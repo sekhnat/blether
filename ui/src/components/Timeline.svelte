@@ -15,6 +15,7 @@
   let windowSize = $state(STEP);
   let atBottom = $state(true);
   let loading = $state(false);
+  let expanding = false;
   let expanded = $state<Record<string, boolean>>({});
   let newSinceScroll = $state(0);
   let lastBufferId: number | null = null;
@@ -120,22 +121,26 @@
   async function onScroll() {
     atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     if (atBottom) newSinceScroll = 0;
-    if (el.scrollTop > 400 || loading) return;
-    if (windowSize < lines.length) {
-      await anchored(() => {
-        windowSize += STEP;
-      });
-    } else if (buffer.hasMore) {
-      loading = true;
-      const id = buffer.meta.id;
-      try {
+    // One expansion at a time: a second scroll event arriving before the first expansion
+    // re-anchored would otherwise expand again from the stale position.
+    if (el.scrollTop > 400 || expanding) return;
+    expanding = true;
+    try {
+      if (windowSize < lines.length) {
+        await anchored(() => {
+          windowSize += STEP;
+        });
+      } else if (buffer.hasMore) {
+        loading = true;
+        const id = buffer.meta.id;
         await anchored(async () => {
           await app.loadMore(id);
           windowSize += STEP * 2;
         });
-      } finally {
-        loading = false;
       }
+    } finally {
+      loading = false;
+      expanding = false;
     }
   }
 

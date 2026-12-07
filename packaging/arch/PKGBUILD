@@ -6,7 +6,7 @@ pkgdesc='A modern, Linux-first desktop client for WeeChat (relay api)'
 arch=('x86_64' 'aarch64')
 url='https://weechat.org/'
 license=('unknown')
-depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'dbus' 'hicolor-icon-theme')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'libsecret' 'dbus' 'hicolor-icon-theme')
 makedepends=('cargo' 'nodejs' 'pnpm')
 optdepends=('weechat: run WeeChat on this computer ("This computer" connections)'
             'openssh: connect to WeeChat over SSH'
