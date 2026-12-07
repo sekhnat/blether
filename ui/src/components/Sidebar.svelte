@@ -2,6 +2,8 @@
   import { app } from '../lib/app.svelte';
   import { shortLabel, sidebarGroups } from '../lib/format';
   import type { BufferMeta } from '../lib/types';
+  import ConfirmDialog from './ConfirmDialog.svelte';
+  import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
 
   const groups = $derived(sidebarGroups(app.metas));
@@ -24,6 +26,28 @@
     return c[1] + c[2] + c[3] > 0;
   };
 
+  let menu = $state<{ x: number; y: number } | null>(null);
+  let confirmMarkAll = $state(false);
+
+  const menuItems = $derived.by((): MenuItem[] => {
+    const items: MenuItem[] = [];
+    if (app.prefs.mark_all_read_menu) {
+      items.push({
+        id: 'mark-all-read',
+        label: 'Mark all as read',
+        icon: 'checkAll',
+        disabled: !app.connected,
+        onSelect: () => (app.prefs.mark_all_read_confirm ? (confirmMarkAll = true) : app.markAllRead()),
+      });
+    }
+    return items;
+  });
+
+  function openMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = { x: r.left, y: r.bottom + 4 };
+  }
+
   const statusLabel = $derived(
     {
       idle: 'Offline',
@@ -44,10 +68,32 @@
         <small>{statusLabel}</small>
       </span>
     </button>
+    {#if menuItems.length}
+      <button class="icon-btn" title="More" aria-haspopup="menu" aria-expanded={!!menu} data-sidebar-menu onclick={openMenu}>
+        <Icon name="more" size={18} stroke={2.6} />
+      </button>
+    {/if}
     <button class="icon-btn" title="Settings (Ctrl+,)" onclick={() => (app.settingsOpen = true)}>
       <Icon name="settings" size={17} />
     </button>
   </header>
+  {#if menu}
+    <ContextMenu items={menuItems} x={menu.x} y={menu.y} label="Sidebar" onClose={() => (menu = null)} />
+  {/if}
+  {#if confirmMarkAll}
+    <ConfirmDialog
+      title="Mark all as read?"
+      message={app.prefs.sync_read_state
+        ? "Every buffer is marked read here and in WeeChat: its hotlist is cleared and every read marker moves to the end, as seen in the terminal and other clients."
+        : 'Every buffer is marked read in Blether. WeeChat\'s own unread list is not changed (read-state sync is off).'}
+      confirmLabel="Mark all as read"
+      onConfirm={() => {
+        confirmMarkAll = false;
+        app.markAllRead();
+      }}
+      onCancel={() => (confirmMarkAll = false)}
+    />
+  {/if}
 
   <button class="jump" onclick={() => (app.switcherOpen = true)}>
     <Icon name="search" size={15} />

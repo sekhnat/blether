@@ -38,6 +38,8 @@ pub enum ConnState {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Problem {
     Auth { message: String },
+    /// The profile does not remember its password and none was given for this session.
+    PasswordRequired,
     TotpRequired,
     TotpInvalid,
     UntrustedCertificate { fingerprint: String },
@@ -125,9 +127,11 @@ struct Resolved {
 
 impl Core {
     pub fn new(shell: Arc<dyn Shell>, prefs: Prefs) -> Arc<Core> {
+        let mut model = Model::new();
+        model.set_local_read(!prefs.sync_read_state);
         Arc::new(Core {
             shell,
-            model: Mutex::new(Model::new()),
+            model: Mutex::new(model),
             status: Mutex::new(Status::default()),
             view: Mutex::new(View::default()),
             prefs: Mutex::new(prefs),
@@ -137,7 +141,41 @@ impl Core {
     }
 
     pub fn set_prefs(&self, prefs: Prefs) {
+        let deltas = self.model.lock().unwrap().set_local_read(!prefs.sync_read_state);
         *self.prefs.lock().unwrap() = prefs;
+        self.emit_deltas(deltas);
+        if !self.model.lock().unwrap().local_read_mode() {
+            // Back to WeeChat's counts.
+            self.hotlist_kick.notify_one();
+        }
+        self.refresh_unread();
+    }
+
+    fn sync_read_state(&self) -> bool {
+        self.prefs.lock().unwrap().sync_read_state
+    }
+
+    /// Re-send the unread total to the shell (after indicator settings change).
+    pub fn refresh_unread(&self) {
+        let total = self.model.lock().unwrap().total_unread();
+        self.shell.unread_changed(total);
+    }
+
+    /// Full name of a buffer (`irc.libera.#weechat`), stable across WeeChat restarts.
+    pub fn buffer_name(&self, id: BufferId) -> Option<String> {
+        self.model.lock().unwrap().meta(id).map(|m| m.name.clone())
+    }
+
+    /// Ask the hotlist reconciler to run soon (instead of within a minute).
+    pub fn reconcile_hotlist_soon(&self) {
+        self.hotlist_kick.notify_one();
+    }
+
+    /// Report a problem that stops connecting before any attempt (e.g. no password).
+    pub fn fail(&self, profile_id: &str, problem: Problem) {
+        self.set_status(|s| {
+            *s = Status { state: ConnState::Failed, profile_id: Some(profile_id.to_owned()), problem: Some(problem), ..Status::default() }
+        });
     }
 
     pub fn status(&self) -> Status {
@@ -313,6 +351,7 @@ impl Core {
         };
         // Leaving a buffer: move WeeChat's read marker to its end (like switching in the TUI).
         if let Some(prev) = previous.filter(|p| Some(*p) != buffer)
+            && self.sync_read_state()
             && let Ok(conn) = self.connection().await
         {
             let _ = conn.input(prev, "/buffer set unread").await;
@@ -323,6 +362,12 @@ impl Core {
     }
 
     pub async fn mark_read(&self, buffer_id: BufferId) {
+        if !self.sync_read_state() {
+            // Blether only: WeeChat's hotlist and read marker stay as they are.
+            let deltas = self.model.lock().unwrap().mark_read_local(buffer_id);
+            self.emit_deltas(deltas);
+            return;
+        }
         let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
         if let Some(d) = delta {
             self.emit_deltas(vec![d]);
@@ -330,6 +375,21 @@ impl Core {
                 let _ = conn.input(buffer_id, "/hotlist remove").await;
             }
         }
+    }
+
+    /// Mark every buffer read. With read-state sync on, WeeChat is updated too: every read
+    /// marker moves to the end and its hotlist is cleared (seen by the TUI and other clients).
+    pub async fn mark_all_read(&self) -> Result<(), String> {
+        let deltas = self.model.lock().unwrap().clear_all_hotlists();
+        self.emit_deltas(deltas);
+        self.refresh_unread();
+        if self.sync_read_state() {
+            let conn = self.connection().await?;
+            for cmd in ["/allbuf /buffer set unread", "/hotlist clear"] {
+                conn.input_by_name("core.weechat", cmd).await.map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
     }
 
     fn handle_line(&self, buffer_id: BufferId, line: &LineView) -> bool {
@@ -437,7 +497,10 @@ async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
             // Never show unread counts on the buffer being looked at.
             if let (true, Some(id)) = (view.focused, view.buffer) {
                 deltas.retain(|d| !matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id));
-                if let Some(d) = core.model.lock().unwrap().clear_hotlist(id) {
+                let mut model = core.model.lock().unwrap();
+                if model.local_read_mode() {
+                    deltas.extend(model.mark_read_local(id));
+                } else if let Some(d) = model.clear_hotlist(id) {
                     deltas.push(d);
                 }
             }

@@ -18,6 +18,8 @@
   let remotePort = $state('9000');
   let sshOptions = $state('');
   let password = $state('');
+  let rememberPassword = $state(true);
+  let askedPassword = $state('');
   let totpSecret = $state('');
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -38,6 +40,7 @@
     kind = 'remote';
     name = url = path = destination = sshPort = remoteSocket = password = totpSecret = sshOptions = '';
     remotePort = '9000';
+    rememberPassword = true;
     error = null;
   }
 
@@ -47,6 +50,7 @@
     error = null;
     name = p.name;
     password = totpSecret = '';
+    rememberPassword = p.remember_password;
     const t = p.target;
     kind = t.type;
     if (t.type === 'remote') url = t.url;
@@ -107,16 +111,20 @@
       if (kind === 'managed') {
         profile = await app.managedSetup(autostart);
       } else {
-        if (!editing && !password) throw new Error('A relay password is required.');
+        const needsPassword = rememberPassword && !(editing?.remember_password ?? false);
+        if (needsPassword && !password) throw new Error('A relay password is required.');
         profile = await app.saveProfile(
-          { id: editing?.id, name: name.trim() || defaultName(), target: target() },
-          password || null,
+          { id: editing?.id, name: name.trim() || defaultName(), target: target(), remember_password: rememberPassword },
+          rememberPassword ? password || null : null,
           totpSecret.trim() || null,
         );
       }
+      // A password that is not remembered is still used for this connection.
+      const typed = !rememberPassword && password ? password : undefined;
       creating = false;
       editing = null;
-      if (connectAfter) await app.connect(profile.id);
+      password = '';
+      if (connectAfter) await app.connect(profile.id, { password: typed });
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -135,12 +143,20 @@
     await app.connect(failedProfile.id);
   }
 
+  async function submitPassword(e: Event) {
+    e.preventDefault();
+    if (!failedProfile || !askedPassword) return;
+    const pw = askedPassword;
+    askedPassword = '';
+    await app.connect(failedProfile.id, { password: pw });
+  }
+
   async function submitTotp(e: Event) {
     e.preventDefault();
     if (!failedProfile || !/^\d{6}$/.test(totpCode)) return;
     const code = totpCode;
     totpCode = '';
-    await app.connect(failedProfile.id, code);
+    await app.connect(failedProfile.id, { totpCode: code });
   }
 
   function describe(t: Target): string {
@@ -187,6 +203,17 @@
             <button class="btn" onclick={() => app.disconnect()}>Cancel</button>
             <button class="btn primary" onclick={trust}>Trust and connect</button>
           </div>
+        {:else if problem.type === 'password_required'}
+          <div class="ptitle"><Icon name="key" /> Relay password</div>
+          <p>
+            <strong>{failedProfile.name}</strong> does not remember its password. It is kept in memory until you disconnect or
+            quit Blether.
+          </p>
+          <form onsubmit={submitPassword} class="totp password-ask">
+            <!-- svelte-ignore a11y_autofocus -->
+            <input class="input" type="password" autocomplete="off" bind:value={askedPassword} autofocus />
+            <button class="btn primary" disabled={!askedPassword}>Connect</button>
+          </form>
         {:else if problem.type === 'totp_invalid' && failedProfile.has_totp_secret}
           <div class="ptitle danger"><Icon name="key" /> Two-factor code rejected</div>
           <p>
@@ -312,7 +339,10 @@
             <label class="field">
               <span>Relay address</span>
               <input class="input" placeholder="https://chat.example.org:9001" bind:value={url} required />
-              <small>On the server: <code>/relay add tls.api 9001</code> (or <code>api</code> behind a TLS proxy).</small>
+              <small>
+                On the server: <code>/relay add tls.api 9001</code> (or <code>api</code> behind a TLS proxy). Behind a reverse proxy,
+                include its path: <code>https://example.org/weechat</code>.
+              </small>
             </label>
           {:else if kind === 'ssh'}
             <div class="grid2">
@@ -357,8 +387,8 @@
                 class="input"
                 type="password"
                 bind:value={password}
-                placeholder={editing ? 'Unchanged' : ''}
-                required={!editing}
+                placeholder={editing?.remember_password && rememberPassword ? 'Unchanged' : ''}
+                required={rememberPassword && !editing?.remember_password}
                 autocomplete="off"
               />
               <small>Set in WeeChat with <code>/set relay.network.password</code> (or <code>/secure</code>).</small>
@@ -375,6 +405,10 @@
               <small>Without it you'll be asked for a code each time.</small>
             </label>
           </div>
+          <label class="check">
+            <input type="checkbox" bind:checked={rememberPassword} data-setting="remember_password" />
+            <span>Remember password <small>(in your keyring; otherwise asked for when connecting)</small></span>
+          </label>
           <label class="field">
             <span>Name</span>
             <input class="input" placeholder={defaultName()} bind:value={name} />

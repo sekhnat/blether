@@ -176,3 +176,63 @@ async fn parses_colors_generated_by_weechat() {
     assert_eq!(find("keep").fg.as_deref(), Some("green"));
     assert!(!spans.iter().any(|s| s.text.contains('\u{19}') || s.text.contains('\u{1c}')));
 }
+
+/// Read-state sync off: reading in Blether clears local counts and moves the local read
+/// marker only. WeeChat's hotlist, reconciled into the model, must not bring the read counts
+/// back, but lines arriving afterwards count again. Turning sync back on restores WeeChat's
+/// marker and counts.
+#[tokio::test(flavor = "multi_thread")]
+async fn local_read_state_survives_reconciliation() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add r1").command("/buffer add r2").start() else {
+        return;
+    };
+    let (conn, mut rx) = connect(&wc).await;
+    let mut model = Model::new();
+    assert!(model.set_local_read(true).is_empty());
+    let buffers = conn.initial_sync(-50, Colors::Weechat).await.unwrap();
+    model.reset(None, &buffers, &conn.hotlist().await.unwrap(), -50);
+    let (r1, r2) = (model.find_by_name("core.r1").unwrap(), model.find_by_name("core.r2").unwrap());
+    let weechat_marker = model.meta(r1).unwrap().last_read_line_id;
+
+    for b in ["r1", "r2"] {
+        wc.command(&format!("/tk_print core.{b} notify_message,nick_x x one"));
+        wc.command(&format!("/tk_print core.{b} notify_highlight,nick_x x two"));
+    }
+    wc.command("/print marker-a");
+    drain_until_marker(&mut model, &mut rx, "marker-a").await;
+    assert_eq!(model.hotlist(r1).counts, [0, 1, 0, 1]);
+
+    let deltas = model.mark_read_local(r1);
+    assert!(deltas.iter().any(|d| matches!(d, Delta::Hotlist { buffer_id, hotlist } if *buffer_id == r1 && hotlist.is_empty())));
+    let read_line = model.meta(r1).unwrap().last_read_line_id;
+    assert!(read_line > weechat_marker, "local marker moves to the last line");
+
+    // WeeChat still lists both buffers; reconciling keeps r1 read and r2 unread.
+    let server = conn.hotlist().await.unwrap();
+    assert!(server.iter().any(|h| h.buffer_id == r1 && h.count == [0, 1, 0, 1]), "WeeChat's hotlist is untouched");
+    for _ in 0..2 {
+        model.set_hotlist(&server);
+        assert!(model.hotlist(r1).is_empty());
+        assert_eq!(model.hotlist(r2).counts, [0, 1, 0, 1]);
+    }
+
+    // A metadata change rebuilds the buffer from WeeChat's snapshot: the local marker stays.
+    wc.input("core.r1", "/buffer set title changed");
+    wc.command("/tk_print core.r1 notify_message,nick_x x three");
+    wc.command("/print marker-b");
+    drain_until_marker(&mut model, &mut rx, "marker-b").await;
+    assert_eq!(model.meta(r1).unwrap().last_read_line_id, read_line);
+    model.set_hotlist(&conn.hotlist().await.unwrap());
+    assert_eq!(model.hotlist(r1).counts, [0, 1, 0, 0], "a new line counts again");
+
+    // Mark all read, locally: every buffer is cleared and stays cleared.
+    model.clear_all_hotlists();
+    model.set_hotlist(&conn.hotlist().await.unwrap());
+    assert!(model.total_unread().is_empty());
+
+    // Sync back on: WeeChat's view returns.
+    let deltas = model.set_local_read(false);
+    assert!(deltas.iter().any(|d| matches!(d, Delta::BufferUpdated { meta } if meta.id == r1 && meta.last_read_line_id == weechat_marker)));
+    model.set_hotlist(&conn.hotlist().await.unwrap());
+    assert_eq!(model.hotlist(r1).counts, [0, 2, 0, 1]);
+}

@@ -3,6 +3,43 @@
   import type { Prefs } from '../lib/types';
   import Icon from './Icon.svelte';
 
+  type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
+  type Toggle = { key: BoolKey; label: string; help?: string };
+
+  const SECTIONS = ['Appearance', 'Sidebar', 'Messages', 'Notifications', 'Connection', 'Keyboard'] as const;
+  type Section = (typeof SECTIONS)[number];
+
+  const TOGGLES: Partial<Record<Section, Toggle[]>> = {
+    Appearance: [
+      { key: 'monospace', label: 'Monospace messages' },
+      { key: 'time_format_24h', label: '24-hour clock' },
+    ],
+    Sidebar: [
+      { key: 'mark_all_read_menu', label: 'Show "Mark all as read"', help: 'In the ⋯ menu at the top of the sidebar.' },
+      { key: 'mark_all_read_confirm', label: 'Ask before marking all as read' },
+    ],
+    Messages: [
+      { key: 'show_join_part', label: 'Show joins, parts and quits' },
+      { key: 'show_nicklist', label: 'Show member list' },
+    ],
+    Notifications: [
+      { key: 'notifications', label: 'Notify on highlights and private messages' },
+      { key: 'tray_badge', label: 'Unread badge on tray icon' },
+      { key: 'title_unread_count', label: 'Unread count in window title' },
+      { key: 'close_to_tray', label: 'Keep running in the system tray when the window is closed' },
+    ],
+    Connection: [
+      { key: 'connect_on_launch', label: 'Connect on launch', help: 'Connections that do not remember their password ask for it instead.' },
+      { key: 'restore_last_buffer', label: 'Reopen last buffer' },
+      {
+        key: 'sync_read_state',
+        label: 'Sync read state with WeeChat',
+        help: "Reading a buffer here also clears it in WeeChat's hotlist and moves its read marker, as seen in the terminal and other clients. When off, Blether keeps its own unread counts.",
+      },
+    ],
+  };
+
+  let section = $state<Section>('Appearance');
   let prefs = $state<Prefs>({ ...app.prefs });
 
   $effect(() => {
@@ -13,60 +50,59 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (app.settingsOpen = false)}>
-  <div class="dialog" role="dialog" aria-label="Settings">
+  <div class="dialog settings" role="dialog" aria-label="Settings">
     <header>
       <h2>Settings</h2>
       <button class="icon-btn" onclick={() => (app.settingsOpen = false)} aria-label="Close"><Icon name="x" /></button>
     </header>
-    <div class="body">
-      <h3>Appearance</h3>
-      <div class="row">
-        <span>Theme</span>
-        <div class="seg">
-          {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as [v, label] (v)}
-            <button class:on={prefs.theme === v} onclick={() => (prefs.theme = v as Prefs['theme'])}>{label}</button>
-          {/each}
-        </div>
+    <div class="columns">
+      <nav aria-label="Settings sections">
+        {#each SECTIONS as s (s)}
+          <button class:on={section === s} aria-current={section === s ? 'page' : undefined} onclick={() => (section = s)}>{s}</button>
+        {/each}
+      </nav>
+      <div class="body" data-section={section}>
+        <h3>{section}</h3>
+        {#if section === 'Appearance'}
+          <div class="row" data-setting="theme">
+            <span>Theme</span>
+            <div class="seg">
+              {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as [v, label] (v)}
+                <button class:on={prefs.theme === v} onclick={() => (prefs.theme = v as Prefs['theme'])}>{label}</button>
+              {/each}
+            </div>
+          </div>
+          <div class="row" data-setting="layout">
+            <span>Message layout</span>
+            <div class="seg">
+              <button class:on={prefs.layout === 'cozy'} onclick={() => (prefs.layout = 'cozy')}>Cozy</button>
+              <button class:on={prefs.layout === 'compact'} onclick={() => (prefs.layout = 'compact')}>Classic IRC</button>
+            </div>
+          </div>
+          <div class="row" data-setting="font_scale">
+            <span>Text size</span>
+            <input type="range" min="0.85" max="1.3" step="0.05" bind:value={prefs.font_scale} />
+            <span class="val">{Math.round(prefs.font_scale * 100)}%</span>
+          </div>
+        {/if}
+        {#each TOGGLES[section] ?? [] as t (t.key)}
+          <label class="row" data-setting={t.key}>
+            <span>{t.label}{#if t.help}<small>{t.help}</small>{/if}</span>
+            <input type="checkbox" bind:checked={prefs[t.key]} />
+          </label>
+        {/each}
+        {#if section === 'Keyboard'}
+          <dl class="keys">
+            <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Jump to buffer</dd>
+            <dt><kbd>Alt</kbd> <kbd>A</kbd></dt><dd>Next buffer with activity</dd>
+            <dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next buffer</dd>
+            <dt><kbd>Alt</kbd> <kbd>1</kbd>…<kbd>9</kbd></dt><dd>Buffer by position</dd>
+            <dt><kbd>Tab</kbd></dt><dd>Complete nick or command (WeeChat completion)</dd>
+            <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>New line</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>,</kbd></dt><dd>Settings</dd>
+          </dl>
+        {/if}
       </div>
-      <div class="row">
-        <span>Message layout</span>
-        <div class="seg">
-          <button class:on={prefs.layout === 'cozy'} onclick={() => (prefs.layout = 'cozy')}>Cozy</button>
-          <button class:on={prefs.layout === 'compact'} onclick={() => (prefs.layout = 'compact')}>Classic IRC</button>
-        </div>
-      </div>
-      <div class="row">
-        <span>Text size</span>
-        <input type="range" min="0.85" max="1.3" step="0.05" bind:value={prefs.font_scale} />
-        <span class="val">{Math.round(prefs.font_scale * 100)}%</span>
-      </div>
-      <label class="row"><span>Monospace messages</span><input type="checkbox" bind:checked={prefs.monospace} /></label>
-      <label class="row"><span>24-hour clock</span><input type="checkbox" bind:checked={prefs.time_format_24h} /></label>
-
-      <h3>Chat</h3>
-      <label class="row"><span>Show joins, parts and quits</span><input type="checkbox" bind:checked={prefs.show_join_part} /></label>
-      <label class="row"><span>Show member list</span><input type="checkbox" bind:checked={prefs.show_nicklist} /></label>
-
-      <h3>Desktop</h3>
-      <label class="row">
-        <span>Notify on highlights and private messages</span>
-        <input type="checkbox" bind:checked={prefs.notifications} />
-      </label>
-      <label class="row">
-        <span>Keep running in the system tray when the window is closed</span>
-        <input type="checkbox" bind:checked={prefs.close_to_tray} />
-      </label>
-
-      <h3>Keyboard</h3>
-      <dl class="keys">
-        <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Jump to buffer</dd>
-        <dt><kbd>Alt</kbd> <kbd>A</kbd></dt><dd>Next buffer with activity</dd>
-        <dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next buffer</dd>
-        <dt><kbd>Alt</kbd> <kbd>1</kbd>…<kbd>9</kbd></dt><dd>Buffer by position</dd>
-        <dt><kbd>Tab</kbd></dt><dd>Complete nick or command (WeeChat completion)</dd>
-        <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>New line</dd>
-        <dt><kbd>Ctrl</kbd> <kbd>,</kbd></dt><dd>Settings</dd>
-      </dl>
     </div>
   </div>
 </div>
@@ -82,13 +118,54 @@
     margin: 0;
     font-size: 1.15em;
   }
+  .settings {
+    width: min(760px, calc(100vw - 32px));
+  }
+  .columns {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    min-height: 360px;
+  }
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px 16px 12px;
+  }
+  nav button {
+    text-align: left;
+    padding: 7px 10px;
+    border-radius: 7px;
+    color: var(--fg-muted);
+  }
+  nav button:hover {
+    background: var(--bg-hover);
+  }
+  nav button.on {
+    background: var(--bg-elev-2);
+    color: var(--fg);
+    font-weight: 600;
+  }
   .body {
     padding: 0 20px 20px;
     max-height: 70vh;
     overflow-y: auto;
+    border-left: 1px solid var(--border);
+  }
+  @media (max-width: 560px) {
+    .columns {
+      grid-template-columns: 1fr;
+    }
+    nav {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+    .body {
+      border-left: none;
+    }
   }
   h3 {
-    margin: 18px 0 6px;
+    margin: 14px 0 6px;
     font-size: 0.74em;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -103,6 +180,14 @@
   }
   .row > span:first-child {
     flex: 1;
+    padding: 8px 0;
+  }
+  .row small {
+    display: block;
+    margin-top: 2px;
+    color: var(--fg-faint);
+    font-size: 0.85em;
+    line-height: 1.35;
   }
   .val {
     width: 44px;

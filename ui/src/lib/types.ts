@@ -124,6 +124,7 @@ export type ConnState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | '
 
 export type Problem =
   | { type: 'auth'; message: string }
+  | { type: 'password_required' }
   | { type: 'totp_required' }
   | { type: 'totp_invalid' }
   | { type: 'untrusted_certificate'; fingerprint: string }
@@ -164,6 +165,8 @@ export interface Profile {
   name: string;
   target: Target;
   has_totp_secret: boolean;
+  /** Keep the password in the keyring; otherwise it is asked for on connect. */
+  remember_password: boolean;
 }
 
 export interface Prefs {
@@ -176,12 +179,22 @@ export interface Prefs {
   font_scale: number;
   monospace: boolean;
   time_format_24h: boolean;
+  sync_read_state: boolean;
+  connect_on_launch: boolean;
+  restore_last_buffer: boolean;
+  mark_all_read_menu: boolean;
+  mark_all_read_confirm: boolean;
+  tray_badge: boolean;
+  title_unread_count: boolean;
 }
 
 export interface Settings {
+  version: number;
   profiles: Profile[];
   last_profile: string | null;
   prefs: Prefs;
+  /** Full name of the buffer viewed last, per profile id. */
+  last_buffer: Record<string, string>;
 }
 
 export interface Completion {

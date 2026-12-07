@@ -265,6 +265,8 @@ struct BufferState {
     has_more: bool,
     /// Position in WeeChat's buffer list (for buffers sharing a number).
     seq: usize,
+    /// WeeChat's read marker, kept while `meta.last_read_line_id` shows a local one.
+    weechat_last_read: LineId,
 }
 
 impl BufferState {
@@ -278,7 +280,20 @@ impl BufferState {
             hotlist: Hotlist::default(),
             has_more,
             seq,
+            weechat_last_read: b.last_read_line_id,
         }
+    }
+
+    /// Counts of lines after `line_id`, by the same rule as the optimistic update in
+    /// [`Model::apply`]: displayed lines from others, by notify level.
+    fn counts_after(&self, line_id: LineId) -> Hotlist {
+        let mut h = Hotlist::default();
+        for l in self.lines.iter().filter(|l| l.id > line_id) {
+            if l.displayed && !l.self_msg && (0..4).contains(&l.notify_level) {
+                h.counts[l.notify_level as usize] += 1;
+            }
+        }
+        h
     }
 
     fn snapshot(&self) -> BufferSnapshot {
@@ -299,6 +314,9 @@ pub struct Model {
     buffers: HashMap<BufferId, BufferState>,
     next_seq: usize,
     requested_lines: i32,
+    /// Read state kept in Blether only (read-state sync with WeeChat off): the last line
+    /// read per buffer. `None` while sync is on.
+    local_read: Option<HashMap<BufferId, LineId>>,
 }
 
 impl Model {
@@ -318,6 +336,14 @@ impl Model {
         for h in hotlist {
             if let Some(b) = self.buffers.get_mut(&h.buffer_id) {
                 b.hotlist = Hotlist { counts: h.count };
+            }
+        }
+        if let Some(local) = &mut self.local_read {
+            local.retain(|id, _| self.buffers.contains_key(id));
+            for (id, line) in local.iter() {
+                let b = self.buffers.get_mut(id).expect("retained");
+                b.hotlist = b.counts_after(*line);
+                b.meta.last_read_line_id = *line;
             }
         }
         Delta::Reset { buffers: self.ordered().map(BufferState::snapshot).collect(), version }
@@ -384,6 +410,10 @@ impl Model {
                 let Some(state) = self.buffers.get_mut(&buffer.id) else { return out };
                 let old_number = state.meta.number;
                 state.meta = BufferMeta::from_buffer(buffer);
+                state.weechat_last_read = buffer.last_read_line_id;
+                if let Some(line) = self.local_read.as_ref().and_then(|l| l.get(&buffer.id)) {
+                    state.meta.last_read_line_id = *line;
+                }
                 let renumbered = state.meta.number != old_number;
                 out.push(Delta::BufferUpdated { meta: Box::new(state.meta.clone()) });
                 if *change == BufferChange::Cleared {
@@ -456,20 +486,79 @@ impl Model {
     }
 
     /// Replace hotlist counts with the server's view. Returns deltas for changed buffers.
+    /// Buffers read locally (sync off) count only the lines after the local read instead,
+    /// so WeeChat's unchanged hotlist does not bring back what was read in Blether.
     pub fn set_hotlist(&mut self, entries: &[HotlistEntry]) -> Vec<Delta> {
         let mut new: HashMap<BufferId, Hotlist> = HashMap::new();
         for e in entries {
             new.insert(e.buffer_id, Hotlist { counts: e.count });
         }
+        let local = self.local_read.as_ref();
         let mut out = Vec::new();
         for (id, state) in &mut self.buffers {
-            let h = new.get(id).copied().unwrap_or_default();
+            let h = match local.and_then(|l| l.get(id)) {
+                Some(line) => state.counts_after(*line),
+                None => new.get(id).copied().unwrap_or_default(),
+            };
             if h != state.hotlist {
                 state.hotlist = h;
                 out.push(Delta::Hotlist { buffer_id: *id, hotlist: h });
             }
         }
         out
+    }
+
+    /// Keep read state in Blether only (`true`, read-state sync off) or follow WeeChat's
+    /// (`false`). Turning local mode off restores WeeChat's read markers.
+    pub fn set_local_read(&mut self, local: bool) -> Vec<Delta> {
+        if local == self.local_read.is_some() {
+            return vec![];
+        }
+        let mut out = vec![];
+        if local {
+            self.local_read = Some(HashMap::new());
+        } else if let Some(old) = self.local_read.take() {
+            for id in old.keys() {
+                if let Some(b) = self.buffers.get_mut(id)
+                    && b.meta.last_read_line_id != b.weechat_last_read
+                {
+                    b.meta.last_read_line_id = b.weechat_last_read;
+                    out.push(Delta::BufferUpdated { meta: Box::new(b.meta.clone()) });
+                }
+            }
+        }
+        out
+    }
+
+    pub fn local_read_mode(&self) -> bool {
+        self.local_read.is_some()
+    }
+
+    /// Mark a buffer read in Blether only (local mode): clears its counts and moves its read
+    /// marker to the last line. Does nothing unless local mode is on.
+    pub fn mark_read_local(&mut self, id: BufferId) -> Vec<Delta> {
+        let (Some(local), Some(b)) = (self.local_read.as_mut(), self.buffers.get_mut(&id)) else { return vec![] };
+        let last = b.lines.back().map_or(b.meta.last_read_line_id, |l| l.id);
+        local.insert(id, last);
+        let mut out = vec![];
+        if !b.hotlist.is_empty() {
+            b.hotlist = Hotlist::default();
+            out.push(Delta::Hotlist { buffer_id: id, hotlist: b.hotlist });
+        }
+        if b.meta.last_read_line_id != last {
+            b.meta.last_read_line_id = last;
+            out.push(Delta::BufferUpdated { meta: Box::new(b.meta.clone()) });
+        }
+        out
+    }
+
+    /// Clear every buffer's counts (mark all as read); in local mode also record the reads.
+    pub fn clear_all_hotlists(&mut self) -> Vec<Delta> {
+        let ids = self.buffer_ids();
+        if self.local_read.is_some() {
+            return ids.into_iter().flat_map(|id| self.mark_read_local(id)).collect();
+        }
+        ids.into_iter().filter_map(|id| self.clear_hotlist(id)).collect()
     }
 
     /// Clear a buffer's hotlist locally (the app also tells WeeChat).

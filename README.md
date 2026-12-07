@@ -101,9 +101,14 @@ scripts/dev-relay.sh stop
 
 cargo build -p weechat-testkit --example serve
 node ui/e2e/connections.e2e.mjs  # auth errors, TLS trust, TOTP, UNIX/SSH, scrollback,
-                                 # notifications (D-Bus), tray badge, restart, /upgrade
+                                 # notifications (D-Bus), tray badge, restart, /upgrade,
+                                 # nginx proxy path, read-state sync, mark all read, launch options
 node ui/e2e/managed.e2e.mjs      # "This computer" with the real systemd user session
 ```
 
 The e2e tests use a temporary config directory and `BLETHER_SECRETS=file`, so your keyring is never touched.
+The app window is shown on a private headless KWin (`kwin_wayland --virtual`, on its own D-Bus), so tests
+don't depend on what is on your screen; notifications, the tray and the keyring still use your session bus.
+Set `BLETHER_E2E_DISPLAY=host` to watch them on your own display instead. Proxy tests need podman
+(`docker.io/library/nginx:alpine`).
 `managed.e2e.mjs` refuses to run if a Blether setup already exists, and removes everything it creates.

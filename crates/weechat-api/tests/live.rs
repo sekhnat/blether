@@ -78,12 +78,12 @@ async fn tls_requires_pinning_for_self_signed_cert() {
     assert_eq!(fingerprint_sha256.len(), 64);
 
     let Endpoint::Tcp { host, port, .. } = ep else { unreachable!() };
-    let pinned = Endpoint::Tcp { host, port, tls: Some(TlsConfig { pinned_sha256: Some(fingerprint_sha256.clone()) }) };
+    let pinned = Endpoint::tcp(host, port, Some(TlsConfig { pinned_sha256: Some(fingerprint_sha256.clone()) }));
     let (conn, _rx) = connect(&pinned, &creds(), &[HashAlgo::Plain]).await.unwrap();
     conn.version().await.unwrap();
 
     let Endpoint::Tcp { host, port, .. } = pinned else { unreachable!() };
-    let wrong = Endpoint::Tcp { host, port, tls: Some(TlsConfig { pinned_sha256: Some("00".repeat(32)) }) };
+    let wrong = Endpoint::tcp(host, port, Some(TlsConfig { pinned_sha256: Some("00".repeat(32)) }));
     assert!(matches!(connect(&wrong, &creds(), &HashAlgo::ALL).await, Err(Error::UntrustedCertificate { .. })));
 }
 
@@ -448,7 +448,7 @@ async fn real_upgrade_over_tls_reconnects_and_resyncs() {
         panic!("expected untrusted cert")
     };
     let Endpoint::Tcp { host, port, .. } = ep else { unreachable!() };
-    let pinned = Endpoint::Tcp { host, port, tls: Some(TlsConfig { pinned_sha256: Some(fingerprint_sha256) }) };
+    let pinned = Endpoint::tcp(host, port, Some(TlsConfig { pinned_sha256: Some(fingerprint_sha256) }));
     let (session, mut up) = Session::start(SessionConfig::new(pinned, creds()));
     let mut seen = vec![];
     session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
@@ -463,5 +463,65 @@ async fn real_upgrade_over_tls_reconnects_and_resyncs() {
     assert!(buffers.iter().any(|b| b.name == "core.keepme"));
     assert!(wc.core_text(30).contains("Upgrade done"), "{}", wc.core_text(30));
     eprintln!("TLS upgrade sequence: {seen:?}");
+    session.stop();
+}
+
+/// The relay published by a real nginx under `/weechat/` (plain HTTP and TLS terminated at
+/// nginx with a self-signed certificate): only the handshake and the WebSocket upgrade carry
+/// the prefix, certificate pinning applies to the proxy's certificate, and the session
+/// resyncs through the proxy after WeeChat restarts.
+#[tokio::test(flavor = "multi_thread")]
+async fn relay_behind_reverse_proxy_under_a_path() {
+    let Some(mut wc) = tk::start() else { return };
+    let Some(proxy) = tk::TestNginx::start(wc.port, "/weechat") else {
+        eprintln!("skipping: podman, openssl or the nginx image is unavailable");
+        return;
+    };
+    async fn synced(up: &mut UnboundedReceiver<SessionUpdate>, want: &str) {
+        let mut seen = vec![];
+        session_until(up, &mut seen, |u| matches!(u, SessionUpdate::Synced { buffers, .. } if buffers.iter().any(|b| b.name == want)))
+            .await;
+    }
+
+    // Without the path, nginx answers 404 instead of the relay.
+    let root = Endpoint::parse(&format!("http://127.0.0.1:{}", proxy.port)).unwrap();
+    assert!(http::handshake(&root, &HashAlgo::ALL).await.is_err(), "the root must not reach the relay");
+
+    // TLS: unknown certificate first, then pinned.
+    let tls_url = format!("https://localhost:{}/weechat/", proxy.tls_port);
+    let err = connect(&Endpoint::parse(&tls_url).unwrap(), &creds(), &HashAlgo::ALL).await.err().expect("untrusted cert accepted");
+    match err {
+        Error::UntrustedCertificate { fingerprint_sha256 } => assert_eq!(fingerprint_sha256, proxy.fingerprint),
+        other => panic!("expected an untrusted certificate, got {other:?}\nnginx: {}", proxy.log()),
+    }
+    let Endpoint::Tcp { host, port, base_path, .. } = Endpoint::parse(&tls_url).unwrap() else { unreachable!() };
+    assert_eq!(base_path, "/weechat");
+    let pinned = Endpoint::Tcp { host, port, base_path, tls: Some(TlsConfig { pinned_sha256: Some(proxy.fingerprint.clone()) }) };
+    let (tls_session, mut tls_up) = Session::start(SessionConfig::new(pinned, creds()));
+    synced(&mut tls_up, "core.weechat").await;
+    tls_session.stop();
+
+    // Plain HTTP, through a WeeChat restart.
+    let mut cfg = SessionConfig::new(Endpoint::parse(&format!("http://127.0.0.1:{}/weechat", proxy.port)).unwrap(), creds());
+    cfg.ping_interval = Duration::from_secs(1);
+    cfg.ping_timeout = Duration::from_secs(1);
+    let (session, mut up) = Session::start(cfg);
+    synced(&mut up, "core.weechat").await;
+    let conn = session.connection().expect("connected");
+    conn.input_by_name("core.weechat", "/buffer add via_proxy").await.unwrap();
+    eventually(|| {
+        let conn = conn.clone();
+        async move { conn.buffers(0, false, Colors::Strip).await.unwrap().iter().any(|b| b.name == "core.via_proxy").then_some(()) }
+    })
+    .await;
+
+    let _wc = tokio::task::spawn_blocking(move || {
+        wc.restart();
+        wc.command("/buffer add after_restart");
+        wc
+    })
+    .await
+    .unwrap();
+    synced(&mut up, "core.after_restart").await;
     session.stop();
 }

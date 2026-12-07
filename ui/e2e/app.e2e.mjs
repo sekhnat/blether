@@ -150,25 +150,25 @@ try {
   await step('settings switch theme and layout', async () => {
     await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
     await until('#blether', async () => (await bufferTitle())?.includes('blether'));
-    await click('.sidebar header .icon-btn');
+    await click('.sidebar header [title^="Settings"]');
     await until('settings', () => js(`return !!document.querySelector('.seg')`));
     await clickText('.seg button', 'Light');
     await until('light theme', () => js(`return document.documentElement.dataset.theme === 'light'`));
-    await js(`document.querySelector('.dialog header .icon-btn').click()`);
+    await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
     await sleep(300);
     await shot('05-light');
-    await click('.sidebar header .icon-btn');
+    await click('.sidebar header [title^="Settings"]');
     await until('settings', () => js(`return !!document.querySelector('.seg')`));
     await clickText('.seg button', 'Classic IRC');
     await clickText('.seg button', 'Dark');
-    await js(`document.querySelector('.dialog header .icon-btn').click()`);
+    await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
     await until('compact', () => js(`return !!document.querySelector('.timeline.compact')`));
     await sleep(300);
     await shot('06-compact-dark');
-    await click('.sidebar header .icon-btn');
+    await click('.sidebar header [title^="Settings"]');
     await clickText('.seg button', 'Cozy');
     await clickText('.seg button', 'System');
-    await js(`document.querySelector('.dialog header .icon-btn').click()`);
+    await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
   });
 
   await step('preferences are persisted by the backend', async () => {

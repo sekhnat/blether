@@ -74,7 +74,7 @@ impl Connection {
         creds: &Credentials,
     ) -> Result<(Connection, mpsc::UnboundedReceiver<Incoming>)> {
         let stream = endpoint.connect().await?;
-        let mut req = format!("ws://{}/api", endpoint.host_header()).into_client_request()?;
+        let mut req = format!("ws://{}{}", endpoint.host_header(), endpoint.http_path("/api")).into_client_request()?;
         for (k, v) in creds.headers(params)? {
             req.headers_mut().insert(k, HeaderValue::from_str(&v).map_err(|e| Error::Auth(e.to_string()))?);
         }

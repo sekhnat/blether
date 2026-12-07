@@ -24,6 +24,8 @@
     power: 'M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0',
     arrowDown: 'M12 5v14M19 12l-7 7-7-7',
     info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 16v-4M12 8h.01',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
+    checkAll: 'M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16',
   };
   let { name, size = 18, stroke = 1.8 }: { name: string; size?: number; stroke?: number } = $props();
 </script>

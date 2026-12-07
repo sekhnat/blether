@@ -16,6 +16,8 @@ use serde_json::Value;
 
 mod sshd;
 pub use sshd::TestSshd;
+mod nginx;
+pub use nginx::TestNginx;
 
 pub const PASSWORD: &str = "testkit-password";
 

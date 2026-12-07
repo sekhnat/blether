@@ -16,9 +16,11 @@ import {
   js,
   passedCount,
   readPng,
+  restartApp,
   selectBuffer,
   send,
   serveWeechat,
+  setPref,
   setShotsDir,
   sh,
   shot,
@@ -32,13 +34,17 @@ import {
   totp,
   type,
   until,
+  windowTitle,
 } from './lib.mjs';
 
 const SHOTS = resolve(process.argv[2] ?? join(tmpdir(), 'blether-e2e'));
 setShotsDir(SHOTS);
 const config = mkdtempSync(join(tmpdir(), 'blether-e2e-config-'));
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
-const settings = () => JSON.parse(readFileSync(join(config, 'blether/settings.json'), 'utf8'));
+const SETTINGS = join(config, 'blether/settings.json');
+const settings = () => JSON.parse(readFileSync(SETTINGS, 'utf8'));
+const secrets = () => (existsSync(join(config, 'blether/secrets.json')) ? JSON.parse(readFileSync(join(config, 'blether/secrets.json'), 'utf8')) : {});
+const badgeOf = (name) => js(`return ${sidebarItem(name)}?.querySelector('.badge')?.textContent.trim() ?? null`);
 
 const servers = [];
 const monitors = [];
@@ -134,35 +140,36 @@ try {
     await until('latest line', async () => (await text('.timeline .message')).includes('history line 1500'));
     const initial = (await text('.timeline .message')).length;
     if (initial >= 1500) throw new Error(`expected a partial initial window, got ${initial}`);
-    let anchoredChecks = 0;
-    let loads = 0;
+    // Each scroll to the top inserts older lines: first by widening the render window over
+    // lines already loaded, then by fetching pages from WeeChat. Every insertion must keep
+    // the line that was at the top on screen (no jump).
+    const count = () => js(`return document.querySelectorAll('.timeline .message').length`);
+    const changes = [];
     for (let i = 0; i < 40; i++) {
-      const done = await js(`return !!document.querySelector('.history.start')`);
-      if (done) break;
-      // Reaching the top triggers loading; the oldest line on screen at that moment must
-      // stay on screen once older lines are inserted above it.
+      if (await js(`return !!document.querySelector('.history.start')`)) break;
+      const n0 = await count();
       const before = await js(`const t = document.querySelector('.timeline');
         t.scrollTop = 0;
         const first = t.querySelector('.message');
         t.dispatchEvent(new Event('scroll'));
         return first ? first.textContent : null;`);
-      await sleep(400);
-      if (before && before !== 'history line 1') {
-        loads++;
-        // The line that was at the top before loading must still be visible (no jump).
-        const visible = await js(`const t = document.querySelector('.timeline'), r = t.getBoundingClientRect();
-          const m = [...t.querySelectorAll('.message')].find(m => m.textContent === arguments[0]);
-          if (!m) return false; const b = m.getBoundingClientRect(); return b.bottom > r.top && b.top < r.bottom;`, before);
-        if (visible) anchoredChecks++;
-        if (process.env.E2E_DEBUG)
-          console.log('   ', i, JSON.stringify(before), visible, await js(`const t = document.querySelector('.timeline');
-            return [t.scrollTop, t.scrollHeight, t.querySelectorAll('.message').length, t.querySelector('.message')?.textContent]`));
-      }
+      await until('older lines', async () => (await count()) > n0 || (await js(`return !!document.querySelector('.history.start')`)));
+      await sleep(300);
+      const n1 = await count();
+      if (n1 === n0) continue;
+      const visible = await js(`const t = document.querySelector('.timeline'), r = t.getBoundingClientRect();
+        const m = [...t.querySelectorAll('.message')].find(m => m.textContent === arguments[0]);
+        if (!m) return false; const b = m.getBoundingClientRect(); return b.bottom > r.top && b.top < r.bottom;`, before);
+      changes.push({ from: n0, to: n1, anchored: visible });
     }
     const all = await text('.timeline .message');
     if (!all.includes('history line 1') || all.length !== 1500)
       throw new Error(`got ${all.length} lines, first ${all[0]}, start marker ${await js(`return !!document.querySelector('.history.start')`)}`);
-    if (loads < 3 || anchoredChecks !== loads) throw new Error(`scroll position jumped (${anchoredChecks}/${loads} loads anchored)`);
+    // 300 initial lines, 200 rendered: one window step, then pages of 400 up to 1500.
+    const expected = [[200, 300], [300, 700], [700, 1100], [1100, 1500]];
+    if (JSON.stringify(changes.map((c) => [c.from, c.to])) !== JSON.stringify(expected))
+      throw new Error(`unexpected history steps ${JSON.stringify(changes)}`);
+    if (!changes.every((c) => c.anchored)) throw new Error(`scroll position jumped: ${JSON.stringify(changes)}`);
     await shot('11-history-start');
   });
 
@@ -183,16 +190,18 @@ try {
     mon.stop();
   });
 
+  // What the panel draws: <IconThemePath>/<IconName>.png, badge dot in the bottom-right corner.
+  const unq = (v) => v.replace(/^s "|"$/g, '');
+  const trayBadge = (tray) => {
+    const img = readPng(join(unq(tray.prop('IconThemePath')), `${unq(tray.prop('IconName'))}.png`));
+    const r = Math.min(img.width, img.height) * 0.24;
+    return img.px(Math.round(img.width - r), Math.round(img.height - r));
+  };
+  const isRed = ([r, g, b, a]) => r > 200 && g < 100 && b < 100 && a > 200;
+
   await step('tray icon shows a red badge for mentions and clears it when read', async () => {
     const tray = await until('tray item on D-Bus', () => trayItem(), 10000);
-    const unq = (v) => v.replace(/^s "|"$/g, '');
-    // What the panel draws: <IconThemePath>/<IconName>.png, badge dot in the bottom-right corner.
-    const badge = () => {
-      const img = readPng(join(unq(tray.prop('IconThemePath')), `${unq(tray.prop('IconName'))}.png`));
-      const r = Math.min(img.width, img.height) * 0.24;
-      return img.px(Math.round(img.width - r), Math.round(img.height - r));
-    };
-    const isRed = ([r, g, b, a]) => r > 200 && g < 100 && b < 100 && a > 200;
+    const badge = () => trayBadge(tray);
     await P.ctl('command /buffer add trayme');
     await until('trayme', () => js(`return !!${sidebarItem('core.trayme')}`));
     await P.ctl('command /tk_print core.trayme notify_highlight,nick_carol carol tray test');
@@ -228,6 +237,158 @@ try {
     await until('connected', async () => (await statusText()).startsWith('Connected'));
     await P.ctl('command /buffer add after_upgrade');
     await until('live after upgrade', () => js(`return !!${sidebarItem('core.after_upgrade')}`));
+  });
+
+  // ---- Glowing Bear parity, phase 1 (docs/specs/glowing-bear-parity.md) ----
+
+  await step('unread indicators: tray badge and title count, each can be turned off (F7)', async () => {
+    const tray = await until('tray item on D-Bus', () => trayItem(), 10000);
+    await P.ctl('command /buffer add indicators');
+    await until('indicators', () => js(`return !!${sidebarItem('core.indicators')}`));
+    await P.ctl('command /print -buffer core.indicators -tags notify_highlight,nick_carol carol ping for indicators');
+    await until('title count', async () => /^\(\d+\) Blether$/.test(await windowTitle()));
+    await until('red badge', () => isRed(trayBadge(tray)));
+    await setPref('tray_badge', false, SETTINGS);
+    await until('badge gone', () => !isRed(trayBadge(tray)));
+    if (!/^\(\d+\) Blether$/.test(await windowTitle())) throw new Error(`title count lost: ${await windowTitle()}`);
+    await setPref('title_unread_count', false, SETTINGS);
+    await until('plain title', async () => (await windowTitle()) === 'Blether');
+    await P.ctl('command /print -buffer core.indicators -tags notify_highlight,nick_carol carol another ping');
+    await until('unread badge in sidebar', async () => (await badgeOf('core.indicators')) === '2');
+    await sleep(500);
+    if ((await windowTitle()) !== 'Blether' || isRed(trayBadge(tray))) throw new Error('an indicator came back while off');
+    await setPref('tray_badge', true, SETTINGS);
+    await setPref('title_unread_count', true, SETTINGS);
+    await until('both back', async () => isRed(trayBadge(tray)) && /^\(\d+\) Blether$/.test(await windowTitle()));
+    await selectBuffer('core.indicators');
+    await until('read', async () => (await windowTitle()) === 'Blether' && !isRed(trayBadge(tray)));
+  });
+
+  await step('read-state sync off: reading clears Blether only, WeeChat keeps its hotlist (F2)', async () => {
+    await setPref('sync_read_state', false, SETTINGS);
+    await P.ctl('command /buffer add syncoff');
+    await until('syncoff', () => js(`return !!${sidebarItem('core.syncoff')}`));
+    await P.ctl('command /print -buffer core.syncoff -tags notify_highlight,nick_dave dave unread one');
+    await P.ctl('command /print -buffer core.syncoff -tags notify_highlight,nick_dave dave unread two');
+    await until('badge 2', async () => (await badgeOf('core.syncoff')) === '2');
+    const id = (await P.get('/api/buffers/core.syncoff')).id;
+    const marker = (await P.get('/api/buffers/core.syncoff')).last_read_line_id;
+    await selectBuffer('core.syncoff');
+    await until('read here', async () => (await badgeOf('core.syncoff')) === null);
+    await selectBuffer('core.weechat');
+    await sleep(2500); // reconciler runs ~1 s after bursts
+    if ((await badgeOf('core.syncoff')) !== null) throw new Error('the reconciler brought the read count back');
+    const hot = (await P.get('/api/hotlist')).find((h) => h.buffer_id === id);
+    if (!hot || hot.count[3] !== 2) throw new Error(`WeeChat's hotlist changed: ${JSON.stringify(hot)}`);
+    if ((await P.get('/api/buffers/core.syncoff')).last_read_line_id !== marker) throw new Error("WeeChat's read marker moved");
+    await P.ctl('command /print -buffer core.syncoff -tags notify_highlight,nick_dave dave unread three');
+    await until('new line counts', async () => (await badgeOf('core.syncoff')) === '1');
+    await setPref('sync_read_state', true, SETTINGS);
+    await until("back to WeeChat's counts", async () => (await badgeOf('core.syncoff')) === '3');
+  });
+
+  await step('mark all as read, with confirmation, also clears WeeChat; the menu item can be hidden (F6)', async () => {
+    for (const b of ['all1', 'all2']) {
+      await P.ctl(`command /buffer add ${b}`);
+      await until(b, () => js(`return !!${sidebarItem('core.' + b)}`));
+      await P.ctl(`command /print -buffer core.${b} -tags notify_highlight,nick_erin erin unread in ${b}`);
+    }
+    await until('badges', async () => (await badgeOf('core.all1')) && (await badgeOf('core.all2')));
+    await click('[data-sidebar-menu]');
+    await until('menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item="mark-all-read"]')`));
+    await shot('17-sidebar-menu');
+    await click('[data-menu-item="mark-all-read"]');
+    await until('confirmation', () => js(`return !!document.querySelector('[role=alertdialog]')`));
+    const message = await js(`return document.querySelector('[role=alertdialog] p').textContent`);
+    if (!message.includes('WeeChat')) throw new Error(`confirmation does not mention WeeChat: ${message}`);
+    await shot('18-mark-all-read-confirm');
+    await clickText('[role=alertdialog] .btn', 'Mark all as read');
+    await until('no badges', () => js(`return !document.querySelector('.sidebar .badge')`));
+    await until("WeeChat's hotlist empty", async () => (await P.get('/api/hotlist')).length === 0);
+
+    await setPref('mark_all_read_confirm', false, SETTINGS);
+    await P.ctl('command /print -buffer core.all1 -tags notify_highlight,nick_erin erin again');
+    await until('badge', async () => (await badgeOf('core.all1')) === '1');
+    await click('[data-sidebar-menu]');
+    await until('menu', () => js(`return !!document.querySelector('[data-menu-item="mark-all-read"]')`));
+    await click('[data-menu-item="mark-all-read"]');
+    await until('cleared without asking', () => js(`return !document.querySelector('.sidebar .badge') && !document.querySelector('[role=alertdialog]')`));
+
+    await setPref('mark_all_read_menu', false, SETTINGS);
+    if (await js(`return !!document.querySelector('[data-sidebar-menu]')`)) throw new Error('menu still shown');
+    await setPref('mark_all_read_menu', true, SETTINGS);
+    await setPref('mark_all_read_confirm', true, SETTINGS);
+  });
+
+  const profileName = new URL(P.url).host;
+
+  await step('reopens the last buffer after a restart; with the setting off, the default buffer (F4)', async () => {
+    await selectBuffer('core.after_upgrade');
+    await until('saved', () => Object.values(settings().last_buffer ?? {}).includes('core.after_upgrade'), 5000);
+    await restartApp();
+    await connectedTo(profileName);
+    await until('last buffer selected', async () => (await bufferTitle()) === 'after_upgrade');
+    await setPref('restore_last_buffer', false, SETTINGS);
+    await restartApp();
+    await connectedTo(profileName);
+    await sleep(500);
+    if ((await bufferTitle()) === 'after_upgrade') throw new Error('restored the last buffer while the setting is off');
+    await setPref('restore_last_buffer', true, SETTINGS);
+  });
+
+  await step('connect on launch off: starts on the connection screen without connecting (F3)', async () => {
+    await setPref('connect_on_launch', false, SETTINGS);
+    await restartApp();
+    await until('connection screen', () => js(`return !!document.querySelector('.profiles')`));
+    await sleep(2000);
+    if (await js(`return !!document.querySelector('.sidebar')`)) throw new Error('connected on launch');
+    if (await js(`return !!document.querySelector('.progress, .problem')`)) throw new Error('a connection was attempted');
+    await clickText('.profiles li .btn', 'Connect');
+    await connectedTo(profileName);
+    await setPref('connect_on_launch', true, SETTINGS);
+  });
+
+  await step('remember password off: never stored, asked for when connecting and on launch (F3)', async () => {
+    const id = settings().profiles.find((p) => p.name === profileName).id;
+    if (!secrets()[`${id}:password`]) throw new Error('expected a stored password before');
+    await click('.sidebar .profile');
+    await until('profiles', () => js(`return !!document.querySelector('.profiles')`));
+    await clickText('.profiles li .btn', 'Disconnect');
+    await until('disconnected', async () => !(await statusText()).startsWith('Connected'));
+    await js(`const li = [...document.querySelectorAll('.profiles li')].find(l => l.querySelector('strong').textContent === arguments[0]);
+      li.querySelector('button[title="Edit"]').click();`, profileName);
+    await until('edit form', () => js(`return !!document.querySelector('.form')`));
+    await click('[data-setting="remember_password"]');
+    await click('.form button.primary');
+    await until('password asked', async () => (await problemTitle()).includes('Relay password'));
+    if (secrets()[`${id}:password`]) throw new Error('password still stored');
+    if (settings().profiles.find((p) => p.id === id).remember_password !== false) throw new Error('remember_password not saved');
+    await shot('19-password-asked');
+    await type('.password-ask input', P.password);
+    await click('.password-ask button');
+    await connectedTo(profileName);
+    await restartApp();
+    await until('asked on launch', async () => (await problemTitle()).includes('Relay password'));
+    await type('.password-ask input', P.password);
+    await click('.password-ask button');
+    await connectedTo(profileName);
+    if (secrets()[`${id}:password`]) throw new Error('typed password was stored');
+  });
+
+  const R = await serveWeechat(['--proxy', '/weechat']);
+  servers.push(R);
+
+  await step('relay behind nginx under a URL path (F1)', async () => {
+    await openNewConnection();
+    await type('input[placeholder="https://chat.example.org:9001"]', R.proxy.url);
+    await type(passwordInput, R.password);
+    await click('.form button.primary');
+    await connectedTo(new URL(R.proxy.url).host);
+    await until('core buffer', () => js(`return !!${sidebarItem('core.weechat')}`));
+    await R.ctl('command /buffer add via_nginx');
+    await until('live through the proxy', () => js(`return !!${sidebarItem('core.via_nginx')}`));
+    const saved = settings().profiles.find((p) => p.target.url === R.proxy.url);
+    if (!saved) throw new Error(`profile URL not saved as typed: ${JSON.stringify(settings().profiles.map((p) => p.target))}`);
   });
 
   const T = await serveWeechat(['--tls', '--totp', TOTP_SECRET]);

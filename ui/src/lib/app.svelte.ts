@@ -16,12 +16,19 @@ export const DEFAULT_PREFS: Prefs = {
   font_scale: 1,
   monospace: false,
   time_format_24h: true,
+  sync_read_state: true,
+  connect_on_launch: true,
+  restore_last_buffer: true,
+  mark_all_read_menu: true,
+  mark_all_read_confirm: true,
+  tray_badge: true,
+  title_unread_count: true,
 };
 
 class AppState {
   store = $state.raw<Store>(emptyStore());
   status = $state<Status>(IDLE);
-  settings = $state<Settings>({ profiles: [], last_profile: null, prefs: DEFAULT_PREFS });
+  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {} });
   current = $state<number | null>(null);
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
@@ -64,7 +71,7 @@ class AppState {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
     const info = await invoke<{ status: Status; settings: Settings }>('attach', { channel });
-    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs } };
+    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {} };
     this.attached = true;
     window.addEventListener('focus', () => this.setFocused(true));
     window.addEventListener('blur', () => this.setFocused(false));
@@ -96,10 +103,15 @@ class AppState {
   }
 
   private onDelta(d: Delta) {
+    // Buffer ids change when WeeChat restarts: remember the shown buffer by name.
+    const shownName = d.type === 'reset' && this.current !== null ? this.store.buffers[this.current]?.meta.name : undefined;
     this.store = applyDelta(this.store, d);
     if (d.type === 'reset') {
       if (this.current === null || !this.store.buffers[this.current]) {
-        const first = this.metas.find((m) => m.kind === 'channel') ?? this.metas[0];
+        const byName = (name: string | undefined) => (name ? this.metas.find((m) => m.name === name) : undefined);
+        const profile = this.status.profile_id;
+        const last = this.prefs.restore_last_buffer && profile ? byName(this.settings.last_buffer[profile]) : undefined;
+        const first = byName(shownName) ?? last ?? this.metas.find((m) => m.kind === 'channel') ?? this.metas[0];
         if (first) this.select(first.id);
         else this.current = null;
       } else {
@@ -184,9 +196,14 @@ class AppState {
 
   // ---- connection management ----
 
-  async connect(profileId: string, totpCode?: string) {
+  async connect(profileId: string, opts: { totpCode?: string; password?: string } = {}) {
     this.connectOpen = false;
-    await invoke('connect', { profileId, totpCode: totpCode ?? null });
+    await invoke('connect', { profileId, totpCode: opts.totpCode ?? null, password: opts.password ?? null });
+  }
+
+  /** Mark every buffer read (and WeeChat's too, when read state is synced). */
+  async markAllRead() {
+    await invoke('mark_all_read');
   }
 
   async disconnect() {
@@ -195,7 +212,7 @@ class AppState {
   }
 
   async saveProfile(
-    profile: { id?: string; name: string; target: Target },
+    profile: { id?: string; name: string; target: Target; remember_password: boolean },
     password: string | null,
     totpSecret: string | null,
   ): Promise<Profile> {

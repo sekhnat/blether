@@ -3,18 +3,22 @@
 //! reads control lines on stdin until EOF (which kills everything).
 //!
 //!   cargo run -p weechat-testkit --example serve -- [--tls] [--totp SECRET] [--sshd]
-//!       [--script lines.py] [--command '/buffer add x']...
+//!       [--proxy /weechat] [--script lines.py] [--command '/buffer add x']...
 //!
-//! stdin: `command <cmd>` · `input <buffer> <cmd>` · `restart` · `kill` — each answered by `ok`.
+//! `--proxy PATH` also starts a real nginx (podman) publishing the relay under PATH.
+//!
+//! stdin: `command <cmd>` · `input <buffer> <cmd>` · `restart` · `kill` — each answered by `ok`;
+//! `get <path>` (e.g. `get /api/hotlist`) — answered by `ok <json>`.
 
 use std::io::{BufRead, Write};
 
 use serde_json::json;
-use weechat_testkit::{Builder, TestSshd};
+use weechat_testkit::{Builder, TestNginx, TestSshd};
 
 fn main() {
     let mut b = Builder::default();
     let mut want_sshd = false;
+    let mut proxy_path = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -23,11 +27,13 @@ fn main() {
             "--script" => b = b.script(&args.next().expect("--script NAME")),
             "--command" => b = b.command(args.next().expect("--command CMD")),
             "--sshd" => want_sshd = true,
+            "--proxy" => proxy_path = Some(args.next().expect("--proxy PATH")),
             other => panic!("unknown argument {other}"),
         }
     }
     let mut wc = b.start().expect("weechat-headless not available");
     let sshd = if want_sshd { Some(TestSshd::start().expect("OpenSSH not available")) } else { None };
+    let proxy = proxy_path.as_deref().map(|p| (p, TestNginx::start(wc.port, p).expect("podman/nginx not available")));
     let info = json!({
         "url": wc.url(),
         "tls_url": wc.tls_url(),
@@ -35,6 +41,11 @@ fn main() {
         "dir": wc.dir(),
         "password": wc.password(),
         "pid": wc.pid(),
+        "proxy": proxy.as_ref().map(|(path, n)| json!({
+            "url": format!("http://127.0.0.1:{}/{}", n.port, path.trim_matches('/')),
+            "tls_url": format!("https://localhost:{}/{}", n.tls_port, path.trim_matches('/')),
+            "fingerprint": n.fingerprint,
+        })),
         "sshd": sshd.as_ref().map(|s| json!({
             "destination": s.destination(),
             "port": s.port,
@@ -52,6 +63,11 @@ fn main() {
             "input" => {
                 let (buffer, c) = rest.split_once(' ').expect("input <buffer> <cmd>");
                 wc.input(buffer, c);
+            }
+            "get" => {
+                writeln!(out, "ok {}", wc.get(rest)).unwrap();
+                out.flush().unwrap();
+                continue;
             }
             "restart" => wc.restart(),
             "kill" => wc.kill(),

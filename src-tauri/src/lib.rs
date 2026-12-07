@@ -5,7 +5,9 @@ pub mod secrets;
 pub mod settings;
 mod tray_badge;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -18,7 +20,7 @@ use weechat_api::{BufferId, Completion};
 use weechat_local::headless::{self, Managed};
 use weechat_model::Hotlist;
 
-use crate::core::{Core, Shell, Status, UiEvent};
+use crate::core::{Core, Problem, Shell, Status, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{Prefs, Profile, Settings, Target};
 use crate::tray_badge::TrayState;
@@ -29,6 +31,20 @@ struct TauriShell {
     channel: Mutex<Option<Channel<UiEvent>>>,
     tray: Mutex<Option<TrayIcon>>,
     tray_state: Mutex<TrayState>,
+    indicators: Mutex<Indicators>,
+}
+
+/// Which unread indicators are on (preferences `tray_badge`, `title_unread_count`).
+#[derive(Clone, Copy)]
+struct Indicators {
+    tray_badge: bool,
+    title_count: bool,
+}
+
+impl From<&Prefs> for Indicators {
+    fn from(p: &Prefs) -> Self {
+        Indicators { tray_badge: p.tray_badge, title_count: p.title_unread_count }
+    }
 }
 
 impl Shell for TauriShell {
@@ -45,19 +61,20 @@ impl Shell for TauriShell {
     }
 
     fn unread_changed(&self, total: Hotlist) {
+        let on = *self.indicators.lock().unwrap();
         let important = total.counts[1] + total.counts[2] + total.counts[3];
-        let title = if important > 0 { format!("({important}) Blether") } else { "Blether".to_owned() };
+        let title = if on.title_count && important > 0 { format!("({important}) Blether") } else { "Blether".to_owned() };
         if let Some(w) = self.app.get_webview_window("main") {
             let _ = w.set_title(&title);
         }
         if let Some(tray) = self.tray.lock().unwrap().as_ref() {
-            let tip = match (total.counts[3] + total.counts[2], important) {
-                (0, 0) => "Blether".to_owned(),
-                (0, n) => format!("Blether — {n} unread"),
-                (h, n) => format!("Blether — {n} unread, {h} for you"),
+            let tip = match (on.tray_badge, total.counts[3] + total.counts[2], important) {
+                (false, ..) | (true, 0, 0) => "Blether".to_owned(),
+                (true, 0, n) => format!("Blether — {n} unread"),
+                (true, h, n) => format!("Blether — {n} unread, {h} for you"),
             };
             let _ = tray.set_tooltip(Some(&tip));
-            let state = TrayState::from_counts(total.counts);
+            let state = if on.tray_badge { TrayState::from_counts(total.counts) } else { TrayState::Idle };
             let mut last = self.tray_state.lock().unwrap();
             if *last != state {
                 if let Some(icon) = self.app.default_window_icon() {
@@ -74,6 +91,67 @@ struct App {
     core: Arc<Core>,
     shell: Arc<TauriShell>,
     settings: Mutex<Settings>,
+    /// Password typed for a profile that does not remember it: (profile id, password).
+    /// Kept in memory for automatic reconnects; cleared on disconnect and gone on quit.
+    session_password: Mutex<Option<(String, String)>>,
+    /// Generation of the pending debounced settings save (see [`App::save_soon`]).
+    save_generation: Arc<AtomicU64>,
+}
+
+impl App {
+    /// Save settings after 2 s without further changes (for frequent updates like the
+    /// last viewed buffer).
+    fn save_soon(&self, handle: AppHandle) {
+        let generation = self.save_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = self.save_generation.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if current.load(Ordering::SeqCst) == generation {
+                let app = handle.state::<App>();
+                let settings = app.settings.lock().unwrap().clone();
+                if let Err(e) = settings.save() {
+                    tracing::warn!("saving settings failed: {e}");
+                }
+            }
+        });
+    }
+}
+
+/// The password to connect a profile with: typed now, typed earlier this session, or
+/// remembered in the keyring. `None` means it must be asked for.
+fn resolve_password(profile: &Profile, typed: Option<String>, session: &Mutex<Option<(String, String)>>) -> Option<String> {
+    if let Some(pw) = typed.filter(|p| !p.is_empty()) {
+        if remembers_password(profile) {
+            if let Err(e) = secrets::set(&profile.id, Kind::Password, &pw) {
+                tracing::warn!("cannot store password: {e}");
+            }
+        } else {
+            *session.lock().unwrap() = Some((profile.id.clone(), pw.clone()));
+        }
+        return Some(pw);
+    }
+    if let Some((id, pw)) = session.lock().unwrap().as_ref()
+        && *id == profile.id
+    {
+        return Some(pw.clone());
+    }
+    if remembers_password(profile) { secrets::get(&profile.id, Kind::Password) } else { None }
+}
+
+/// "This computer" passwords are generated by Blether and always kept.
+fn remembers_password(profile: &Profile) -> bool {
+    profile.remember_password || matches!(profile.target, Target::Managed { .. })
+}
+
+async fn connect_profile(core: &Arc<Core>, profile: &Profile, password: Option<String>, totp_code: Option<String>) -> Result<(), String> {
+    match password {
+        Some(pw) => core.connect(profile, core::credentials(profile, pw, totp_code)).await,
+        None => {
+            core.disconnect().await;
+            core.fail(&profile.id, Problem::PasswordRequired);
+            Ok(())
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -96,6 +174,12 @@ struct ProfileInput {
     id: Option<String>,
     name: String,
     target: Target,
+    #[serde(default = "yes")]
+    remember_password: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[tauri::command]
@@ -113,6 +197,7 @@ fn save_profile(
         name: profile.name.trim().to_owned(),
         target: profile.target,
         has_totp_secret: existing.as_ref().is_some_and(|e| e.has_totp_secret),
+        remember_password: profile.remember_password,
     };
     // Keep a pinned certificate when the URL did not change.
     if let (Some(Profile { target: Target::Remote { url: old_url, pinned_cert: Some(pin) }, .. }), Target::Remote { url, pinned_cert }) =
@@ -122,7 +207,10 @@ fn save_profile(
     {
         *pinned_cert = Some(pin.clone());
     }
-    if let Some(pw) = password.filter(|p| !p.is_empty()) {
+    if !remembers_password(&p) {
+        // Never written; any password stored earlier is removed.
+        secrets::delete_kind(&id, Kind::Password);
+    } else if let Some(pw) = password.filter(|p| !p.is_empty()) {
         secrets::set(&id, Kind::Password, &pw)?;
     }
     match totp_secret.as_deref().map(str::trim) {
@@ -155,6 +243,7 @@ fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
 
 #[tauri::command]
 fn save_prefs(app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
+    *app.shell.indicators.lock().unwrap() = Indicators::from(&prefs);
     app.core.set_prefs(prefs.clone());
     let mut settings = app.settings.lock().unwrap();
     settings.prefs = prefs;
@@ -162,7 +251,12 @@ fn save_prefs(app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn connect(app: State<'_, App>, profile_id: String, totp_code: Option<String>) -> Result<(), String> {
+async fn connect(
+    app: State<'_, App>,
+    profile_id: String,
+    totp_code: Option<String>,
+    password: Option<String>,
+) -> Result<(), String> {
     let profile = {
         let mut settings = app.settings.lock().unwrap();
         let p = settings.profile(&profile_id).cloned().ok_or("unknown profile")?;
@@ -170,14 +264,20 @@ async fn connect(app: State<'_, App>, profile_id: String, totp_code: Option<Stri
         let _ = settings.save();
         p
     };
-    let password = secrets::get(&profile.id, Kind::Password).unwrap_or_default();
-    app.core.connect(&profile, core::credentials(&profile, password, totp_code)).await
+    let password = resolve_password(&profile, password, &app.session_password);
+    connect_profile(&app.core, &profile, password, totp_code).await
 }
 
 #[tauri::command]
 async fn disconnect(app: State<'_, App>) -> Result<(), String> {
+    *app.session_password.lock().unwrap() = None;
     app.core.disconnect().await;
     Ok(())
+}
+
+#[tauri::command]
+async fn mark_all_read(app: State<'_, App>) -> Result<(), String> {
+    app.core.mark_all_read().await
 }
 
 #[tauri::command]
@@ -191,7 +291,7 @@ async fn trust_certificate(app: State<'_, App>, profile_id: String, fingerprint:
         }
         settings.save().map_err(|e| e.to_string())?;
     }
-    connect(app, profile_id, None).await
+    connect(app, profile_id, None, None).await
 }
 
 #[tauri::command]
@@ -210,8 +310,24 @@ async fn load_more(app: State<'_, App>, buffer_id: BufferId) -> Result<bool, Str
 }
 
 #[tauri::command]
-async fn set_view(app: State<'_, App>, buffer_id: Option<BufferId>, focused: bool) -> Result<(), String> {
+async fn set_view(handle: AppHandle, app: State<'_, App>, buffer_id: Option<BufferId>, focused: bool) -> Result<(), String> {
     app.core.set_view(buffer_id, focused).await;
+    // Remember the buffer for "Reopen last buffer", by full name (ids change on restart).
+    let name = buffer_id.and_then(|id| app.core.buffer_name(id));
+    if let (Some(name), Some(profile)) = (name, app.core.status().profile_id) {
+        let changed = {
+            let mut settings = app.settings.lock().unwrap();
+            if settings.prefs.restore_last_buffer && settings.last_buffer.get(&profile) != Some(&name) {
+                settings.last_buffer.insert(profile, name);
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            app.save_soon(handle);
+        }
+    }
     Ok(())
 }
 
@@ -264,6 +380,7 @@ async fn managed_setup(app: State<'_, App>, autostart: bool) -> Result<Profile, 
         name: existing.map_or_else(|| "Local WeeChat".to_owned(), |p| p.name),
         target: Target::Managed { dir: None },
         has_totp_secret: false,
+        remember_password: true,
     };
     let mut settings = app.settings.lock().unwrap();
     settings.upsert(profile.clone());
@@ -320,6 +437,7 @@ pub fn run() {
                 channel: Mutex::new(None),
                 tray: Mutex::new(None),
                 tray_state: Mutex::new(TrayState::Idle),
+                indicators: Mutex::new(Indicators::from(&settings.prefs)),
             });
             match build_tray(&handle) {
                 Ok(tray) => *shell.tray.lock().unwrap() = Some(tray),
@@ -327,15 +445,24 @@ pub fn run() {
             }
             let core = Core::new(shell.clone(), settings.prefs.clone());
 
-            // Reconnect to the last used profile on startup.
-            if let Some(profile) = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned() {
+            // Connect to the last used profile on startup, unless turned off. A profile that
+            // does not remember its password is never connected automatically: its password
+            // prompt is shown instead.
+            let last = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned();
+            if let Some(profile) = last.filter(|_| settings.prefs.connect_on_launch) {
                 let core = core.clone();
                 tauri::async_runtime::spawn(async move {
-                    let password = secrets::get(&profile.id, Kind::Password).unwrap_or_default();
-                    let _ = core.connect(&profile, core::credentials(&profile, password, None)).await;
+                    let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
+                    let _ = connect_profile(&core, &profile, password, None).await;
                 });
             }
-            app.manage(App { core, shell, settings: Mutex::new(settings) });
+            app.manage(App {
+                core,
+                shell,
+                settings: Mutex::new(settings),
+                session_password: Mutex::new(None),
+                save_generation: Arc::new(AtomicU64::new(0)),
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -360,6 +487,7 @@ pub fn run() {
             complete,
             load_more,
             set_view,
+            mark_all_read,
             managed_status,
             managed_setup,
         ])

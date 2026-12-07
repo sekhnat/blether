@@ -61,12 +61,17 @@ fn unix_profile(wc: &tk::TestWeechat) -> Profile {
         name: "test".into(),
         target: Target::Unix { path: wc.socket.display().to_string() },
         has_totp_secret: false,
+        remember_password: true,
     }
 }
 
 async fn connected(wc: &tk::TestWeechat) -> (Arc<Core>, Arc<Recorder>) {
+    connected_with(wc, Prefs::default()).await
+}
+
+async fn connected_with(wc: &tk::TestWeechat, prefs: Prefs) -> (Arc<Core>, Arc<Recorder>) {
     let rec = Arc::new(Recorder::default());
-    let core = Core::new(rec.clone(), Prefs::default());
+    let core = Core::new(rec.clone(), prefs);
     core.connect(&unix_profile(wc), Credentials::new(tk::PASSWORD)).await.unwrap();
     rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
         .await;
@@ -204,6 +209,7 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
     let rec = Arc::new(Recorder::default());
     let core = Core::new(rec.clone(), Prefs::default());
     let profile = Profile {
+        remember_password: true,
         id: format!("ssh-test-{}", std::process::id()),
         name: "ssh".into(),
         target: Target::Ssh {
@@ -237,4 +243,103 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
     assert!(resets >= 2, "expected a resync after reconnect");
     assert_eq!(sshd.log().matches("Accepted publickey").count(), 2, "{}", sshd.log());
     core.disconnect().await;
+}
+
+/// Counts per buffer in the core's current state.
+fn local_counts(core: &Core, id: BufferId) -> [u32; 4] {
+    let Delta::Reset { buffers, .. } = core.snapshot() else { unreachable!() };
+    buffers.iter().find(|b| b.meta.id == id).map(|b| b.hotlist.counts).expect("buffer")
+}
+
+/// WeeChat's hotlist counts for a buffer (`None` if it is not in the hotlist).
+fn weechat_counts(wc: &tk::TestWeechat, id: BufferId) -> Option<Vec<u64>> {
+    let hot = wc.get("/api/hotlist");
+    hot.as_array().unwrap().iter().find(|h| h["buffer_id"].as_f64().unwrap() as i64 == id).map(|h| {
+        h["count"].as_array().unwrap().iter().map(|c| c.as_u64().unwrap()).collect()
+    })
+}
+
+async fn poll(desc: &str, mut f: impl FnMut() -> bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !f() {
+        assert!(tokio::time::Instant::now() < deadline, "timed out: {desc}");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+/// Read-state sync off (F2): reading in Blether clears Blether's counts only. WeeChat's
+/// hotlist and read marker are untouched, the reconciler does not bring the counts back,
+/// and new lines count again.
+#[tokio::test(flavor = "multi_thread")]
+async fn read_state_stays_local_when_sync_is_off() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add r").command("/buffer add elsewhere").start()
+    else {
+        return;
+    };
+    let (core, rec) = connected_with(&wc, Prefs { sync_read_state: false, ..Prefs::default() }).await;
+    let r = rec.buffer_id("core.r").await;
+    let elsewhere = rec.buffer_id("core.elsewhere").await;
+    let marker_before = wc.get("/api/buffers/core.r")["last_read_line_id"].clone();
+    wc.command("/tk_print core.r notify_message,nick_a a one");
+    wc.command("/tk_print core.r notify_highlight,nick_b b two");
+    poll("lines counted", || local_counts(&core, r) == [0, 1, 0, 1]).await;
+
+    core.set_view(Some(r), true).await;
+    assert_eq!(local_counts(&core, r), [0; 4]);
+    core.set_view(Some(elsewhere), true).await; // leaving does not move WeeChat's marker either
+    for _ in 0..2 {
+        core.reconcile_hotlist_soon();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(local_counts(&core, r), [0; 4], "reconciling must not bring read counts back");
+    }
+    assert_eq!(weechat_counts(&wc, r), Some(vec![0, 1, 0, 1]), "WeeChat's hotlist is untouched");
+    assert_eq!(wc.get("/api/buffers/core.r")["last_read_line_id"], marker_before, "WeeChat's read marker is untouched");
+
+    wc.command("/tk_print core.r notify_message,nick_a a three");
+    poll("new line counts", || local_counts(&core, r) == [0, 1, 0, 0]).await;
+    core.reconcile_hotlist_soon();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(local_counts(&core, r), [0, 1, 0, 0]);
+}
+
+/// Mark all as read (F6): with sync on WeeChat's hotlist is cleared and every read marker
+/// moves to the last line; with sync off only Blether's counts are cleared.
+#[tokio::test(flavor = "multi_thread")]
+async fn mark_all_read_with_and_without_sync() {
+    let Some(wc) = tk::Builder::default()
+        .script("lines.py")
+        .command("/buffer add m1")
+        .command("/buffer add m2")
+        .command("/buffer add m3")
+        .start()
+    else {
+        return;
+    };
+    for sync in [false, true] {
+        let (core, rec) = connected_with(&wc, Prefs { sync_read_state: sync, ..Prefs::default() }).await;
+        let mut ids = vec![];
+        for b in ["m1", "m2", "m3"] {
+            ids.push(rec.buffer_id(&format!("core.{b}")).await);
+            wc.command(&format!("/tk_print core.{b} notify_message,nick_a a unread in {b} sync={sync}"));
+        }
+        poll("unread everywhere", || ids.iter().all(|id| local_counts(&core, *id)[1] > 0)).await;
+        poll("WeeChat hotlist", || ids.iter().all(|id| weechat_counts(&wc, *id).is_some())).await;
+
+        core.mark_all_read().await.unwrap();
+        assert!(ids.iter().all(|id| local_counts(&core, *id) == [0; 4]));
+        assert_eq!(rec.unread.lock().unwrap().unwrap().counts, [0; 4]);
+        if sync {
+            poll("WeeChat hotlist cleared", || wc.get("/api/hotlist").as_array().unwrap().is_empty()).await;
+            for b in ["m1", "m2", "m3"] {
+                let last = wc.get(&format!("/api/buffers/core.{b}/lines?lines=-1"))[0]["id"].clone();
+                assert_eq!(wc.get(&format!("/api/buffers/core.{b}"))["last_read_line_id"], last, "read marker of {b}");
+            }
+        } else {
+            core.reconcile_hotlist_soon();
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            assert!(ids.iter().all(|id| weechat_counts(&wc, *id).is_some()), "WeeChat's hotlist is untouched");
+            assert!(ids.iter().all(|id| local_counts(&core, *id) == [0; 4]));
+        }
+        core.disconnect().await;
+    }
 }

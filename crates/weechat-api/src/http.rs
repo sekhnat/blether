@@ -159,7 +159,7 @@ fn decode_chunked(mut data: &[u8]) -> Result<Vec<u8>> {
 pub async fn handshake(endpoint: &Endpoint, offer: &[HashAlgo]) -> Result<AuthParams> {
     let algos: Vec<&str> = offer.iter().map(|a| a.as_str()).collect();
     let body = serde_json::json!({ "password_hash_algo": algos });
-    let resp = request(endpoint, "POST", "/api/handshake", &[], Some(&body)).await?.check("POST /api/handshake")?;
+    let resp = request(endpoint, "POST", &endpoint.http_path("/api/handshake"), &[], Some(&body)).await?.check("POST /api/handshake")?;
     let hs: HandshakeResponse = resp.json()?;
     let algo = hs.password_hash_algo.as_deref().ok_or(Error::NoCommonHashAlgo)?.parse()?;
     Ok(AuthParams { algo, iterations: hs.password_hash_iterations, totp_required: hs.totp })
