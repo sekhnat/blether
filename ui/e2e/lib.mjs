@@ -2,7 +2,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +38,8 @@ export async function step(name, fn) {
   } catch (e) {
     console.log(`  ✗ ${name}\n    ${e.stack ?? e}`);
     await shot(`failure-${name.replace(/\W+/g, '-').slice(0, 40)}`).catch(() => {});
+    const log = await js('return window.__e2eLog ?? null').catch(() => null);
+    if (log?.length) console.log(`    recent UI input (oldest first):\n      ${log.slice(-25).join('\n      ')}`);
     throw e;
   }
 }
@@ -56,10 +58,52 @@ async function wd(method, path, body) {
 
 const s = (p) => `/session/${sid}${p}`;
 
+/**
+ * A private headless KWin (`kwin_wayland --virtual`) the app is displayed on, so tests do not
+ * depend on the user's desktop: on a real session a new window may land on another virtual
+ * desktop or behind a fullscreen window, where it gets no frames, and WebKit screenshots then
+ * wait forever. KWin runs on its own D-Bus so it cannot touch the desktop KWin's bus names;
+ * the app still uses the real session bus (notifications, tray, keyring).
+ * `BLETHER_E2E_DISPLAY=host` uses the user's display instead.
+ */
+let compositor = null;
+function displayEnv() {
+  if (process.env.BLETHER_E2E_DISPLAY === 'host') return {};
+  const socket = `blether-e2e-${process.pid}`;
+  if (!compositor) {
+    compositor = spawn('dbus-run-session', ['--', 'kwin_wayland', '--virtual', '--no-lockscreen', '--socket', socket, '--width', '1280', '--height', '860'], {
+      stdio: 'ignore',
+      detached: true,
+    });
+    // Must not keep node alive: the suite's end (and the 'exit' handler below) stops it.
+    compositor.unref();
+    const stop = () => {
+      try {
+        process.kill(-compositor.pid, 'SIGTERM');
+      } catch {
+        /* already gone */
+      }
+    };
+    process.on('exit', stop);
+    for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
+    const path = join(process.env.XDG_RUNTIME_DIR, socket);
+    const end = Date.now() + 10000;
+    while (!existsSync(path)) {
+      if (Date.now() > end) throw new Error('headless kwin_wayland did not start (set BLETHER_E2E_DISPLAY=host to use your display)');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  return { WAYLAND_DISPLAY: socket, DISPLAY: '', GDK_BACKEND: 'wayland' };
+}
+
 /** Start tauri-driver (if needed) and a new app session with the given environment. */
 export async function startApp(env) {
+  lastEnv = env;
   if (!driver) {
-    driver = spawn('tauri-driver', ['--port', '4444'], { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
+    driver = spawn('tauri-driver', ['--port', '4444'], {
+      env: { ...process.env, ...displayEnv(), ...env },
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
     await until('tauri-driver', () => fetch(`${DRIVER}/status`).then((r) => r.ok), 10000);
   }
   sid = (await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP } } } })).sessionId;
@@ -68,7 +112,28 @@ export async function startApp(env) {
     await stopApp();
     throw new Error(`${APP} loads the Vite dev server (${href}); build it with \`cargo tauri build --no-bundle\``);
   }
+  await js(RECORDER);
 }
+
+/**
+ * Records keys, clicks and dialogs opening, printed when a step fails, so that UI state
+ * nobody asked for (e.g. a dialog intercepting clicks) can be traced to its cause.
+ */
+const RECORDER = `
+  if (window.__e2eLog) return;
+  const log = (window.__e2eLog = []);
+  const t0 = performance.now();
+  const add = (s) => { log.push(((performance.now() - t0) / 1000).toFixed(2) + 's ' + s); if (log.length > 200) log.shift(); };
+  const desc = (el) => el && el.closest ? (el.closest('[class]')?.className?.toString().slice(0, 60) || el.tagName) : String(el);
+  addEventListener('keydown', (e) => add('keydown ' + JSON.stringify(e.key) + (e.ctrlKey ? ' +ctrl' : '') + (e.altKey ? ' +alt' : '')
+    + (e.metaKey ? ' +meta' : '') + (e.isTrusted ? '' : ' (synthetic)') + ' on ' + desc(e.target)), true);
+  addEventListener('click', (e) => add('click on ' + desc(e.target) + (e.isTrusted ? '' : ' (synthetic)')), true);
+  new MutationObserver(() => {
+    for (const d of document.querySelectorAll('[role=dialog],[role=alertdialog],[role=menu]')) {
+      if (!d.__seen) { d.__seen = true; add('dialog opened: ' + d.getAttribute('aria-label')); }
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+`;
 
 /** End the app session (the app exits) and stop tauri-driver. */
 export async function stopApp() {
@@ -163,6 +228,13 @@ export async function serveWeechat(args = []) {
     const ack = await next();
     if (ack !== 'ok') throw new Error(`serve: ${ack}`);
   };
+  /** GET a relay resource as JSON (e.g. `/api/hotlist`). */
+  info.get = async (path) => {
+    p.stdin.write(`get ${path}\n`);
+    const ack = await next();
+    if (!ack.startsWith('ok ')) throw new Error(`serve: ${ack}`);
+    return JSON.parse(ack.slice(3));
+  };
   info.stop = () => {
     p.stdin.end();
     return new Promise((r) => p.on('exit', r));
@@ -209,4 +281,52 @@ export function readPng(path) {
     }
   }
   return { width, height, px: (x, y) => [...out.subarray(y * stride + x * bpp, y * stride + x * bpp + bpp)] };
+}
+
+/** The native window title (what the taskbar shows), through Tauri's window API. */
+export const windowTitle = () => js(`return window.__TAURI_INTERNALS__.invoke('plugin:window|title', { label: 'main' })`);
+
+const SETTINGS_BUTTON = '.sidebar header [title^="Settings"]';
+
+/** Open the settings dialog with a real click on the sidebar button. */
+export async function openSettings() {
+  if (!(await js(`return !!document.querySelector('.dialog.settings')`))) await click(SETTINGS_BUTTON);
+  await until('settings dialog', () => js(`return !!document.querySelector('.dialog.settings')`));
+}
+
+export async function closeSettings() {
+  await js(`document.querySelector('.dialog.settings header .icon-btn')?.click()`);
+  await until('settings closed', () => js(`return !document.querySelector('.dialog.settings')`));
+}
+
+/**
+ * Turn a boolean preference on or off through the settings dialog (`data-setting` key, as in
+ * Prefs), clicking its checkbox like a user, then wait until the backend saved it.
+ */
+export async function setPref(key, on, settingsFile) {
+  await openSettings();
+  const sections = await text('.dialog.settings nav button');
+  let found = false;
+  for (const section of sections) {
+    await clickText('.dialog.settings nav button', section);
+    if (await until(`section ${section}`, () => js(`return document.querySelector('.dialog.settings .body').dataset.section === arguments[0]`, section)).then(() =>
+      js(`return !!document.querySelector('.dialog.settings [data-setting="${key}"] input[type=checkbox]')`),
+    )) {
+      found = true;
+      break;
+    }
+  }
+  if (!found) throw new Error(`no setting ${key}`);
+  const input = `.dialog.settings [data-setting="${key}"] input[type=checkbox]`;
+  if ((await js(`return document.querySelector(arguments[0]).checked`, input)) !== on) await click(input);
+  if (settingsFile)
+    await until(`${key} saved as ${on}`, () => JSON.parse(readFileSync(settingsFile, 'utf8')).prefs[key] === on);
+  await closeSettings();
+}
+
+let lastEnv = {};
+/** Quit the app and start it again with the same environment (and tauri-driver). */
+export async function restartApp(env = lastEnv) {
+  await stopApp();
+  await startApp(env);
 }
