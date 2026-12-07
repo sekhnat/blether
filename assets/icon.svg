@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6d5cf6"/>
+      <stop offset="1" stop-color="#14b8a6"/>
+    </linearGradient>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="360" y1="350" x2="690" y2="660">
+      <stop offset="0" stop-color="#5b4ae6"/>
+      <stop offset="1" stop-color="#0f9488"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#0b1020" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="220" fill="url(#bg)"/>
+  <path filter="url(#shadow)" fill="#ffffff"
+        d="M300 250h424c66 0 120 54 120 120v232c0 66-54 120-120 120H520l-150 118c-14 11-34 1-34-17V722h-36c-66 0-120-54-120-120V370c0-66 54-120 120-120z"/>
+  <g stroke="url(#ink)" stroke-width="44" stroke-linecap="round" fill="none">
+    <path d="M462 352l-40 300"/>
+    <path d="M600 352l-40 300"/>
+    <path d="M384 442h300"/>
+    <path d="M362 562h300"/>
+  </g>
+</svg>

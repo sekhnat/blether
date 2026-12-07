@@ -1,0 +1,508 @@
+//! Canonical client-side state for one WeeChat connection.
+//!
+//! [`Model::apply`] consumes [`weechat_api::Event`]s and returns [`Delta`]s: small,
+//! serializable updates for the UI. Colors are parsed once here into [`color::Span`]s.
+
+pub mod color;
+
+use std::collections::{HashMap, VecDeque};
+
+use serde::Serialize;
+use weechat_api::event::BufferChange;
+use weechat_api::{Buffer, BufferId, BufferType, Event, HotlistEntry, Line, LineId, Nick, NickGroup, NickId, Version};
+
+pub use color::Span;
+
+/// Lines kept in memory per buffer (older lines can be fetched again).
+pub const MAX_LINES: usize = 4000;
+
+/// Buffer metadata for the UI (no lines, no nicks).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BufferMeta {
+    pub id: BufferId,
+    pub name: String,
+    pub short_name: String,
+    /// Name to show: short name, or the last component of the full name.
+    pub label: String,
+    pub number: i32,
+    pub free: bool,
+    pub hidden: bool,
+    pub title: Vec<Span>,
+    pub modes: String,
+    pub plugin: String,
+    /// `type` local variable: server, channel, private, user, …
+    pub kind: String,
+    /// Server name for IRC buffers (`server` local variable).
+    pub server: Option<String>,
+    /// Own nick on this buffer (`nick` local variable).
+    pub nick: Option<String>,
+    pub has_nicklist: bool,
+    pub nicklist_case_sensitive: bool,
+    pub input_multiline: bool,
+    pub last_read_line_id: LineId,
+    pub local_variables: std::collections::BTreeMap<String, String>,
+}
+
+impl BufferMeta {
+    pub fn from_buffer(b: &Buffer) -> Self {
+        let label = if b.short_name.is_empty() {
+            b.name.rsplit('.').next().unwrap_or(&b.name).to_owned()
+        } else {
+            b.short_name.clone()
+        };
+        BufferMeta {
+            id: b.id,
+            name: b.name.clone(),
+            short_name: b.short_name.clone(),
+            label,
+            number: b.number,
+            free: b.kind == BufferType::Free,
+            hidden: b.hidden,
+            title: color::parse(&b.title),
+            modes: b.modes.clone(),
+            plugin: b.plugin().unwrap_or_default().to_owned(),
+            kind: b.buffer_type().unwrap_or_default().to_owned(),
+            server: b.server().map(str::to_owned),
+            nick: b.local_var("nick").map(str::to_owned),
+            has_nicklist: b.nicklist,
+            nicklist_case_sensitive: b.nicklist_case_sensitive,
+            input_multiline: b.input_multiline,
+            last_read_line_id: b.last_read_line_id,
+            local_variables: b.local_variables.clone(),
+        }
+    }
+}
+
+/// A line ready for display.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LineView {
+    pub id: LineId,
+    /// For free-content buffers: line number (-1 otherwise).
+    pub y: i32,
+    /// Milliseconds since the Unix epoch.
+    pub date: i64,
+    pub displayed: bool,
+    pub highlight: bool,
+    pub notify_level: i8,
+    pub prefix: Vec<Span>,
+    pub message: Vec<Span>,
+    pub tags: Vec<String>,
+    pub nick: Option<String>,
+    pub self_msg: bool,
+    /// Join/part/quit/nick-change and similar: may be collapsed by the UI.
+    pub event: bool,
+}
+
+const EVENT_TAGS: [&str; 9] = [
+    "irc_join",
+    "irc_part",
+    "irc_quit",
+    "irc_nick",
+    "irc_nick_back",
+    "irc_chghost",
+    "irc_account",
+    "irc_setname",
+    "irc_smart_filter",
+];
+
+impl LineView {
+    pub fn from_line(l: &Line) -> Self {
+        LineView {
+            id: l.id,
+            y: l.y,
+            date: l.date.timestamp_millis(),
+            displayed: l.displayed,
+            highlight: l.highlight,
+            notify_level: l.notify_level,
+            prefix: color::parse(&l.prefix),
+            message: color::parse(&l.message),
+            nick: l.nick().map(str::to_owned),
+            self_msg: l.is_self(),
+            event: l.tags.iter().any(|t| EVENT_TAGS.contains(&t.as_str())),
+            tags: l.tags.clone(),
+        }
+    }
+
+    pub fn plain_text(&self) -> String {
+        self.message.iter().map(|s| s.text.as_str()).collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NickGroupView {
+    pub id: NickId,
+    pub parent_id: NickId,
+    /// Name including sort prefix (`000|o`), used for ordering.
+    pub sort_key: String,
+    pub name: String,
+    pub color: Option<String>,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NickView {
+    pub id: NickId,
+    pub group_id: NickId,
+    pub name: String,
+    pub prefix: String,
+    pub prefix_color: Option<String>,
+    pub color: Option<String>,
+    pub visible: bool,
+}
+
+fn first_color(code: &str) -> Option<String> {
+    color::parse(&format!("{code}x")).into_iter().next().and_then(|s| s.fg)
+}
+
+impl NickGroupView {
+    fn from_group(g: &NickGroup) -> Self {
+        NickGroupView {
+            id: g.id,
+            parent_id: g.parent_group_id,
+            sort_key: g.name.clone(),
+            name: g.display_name().to_owned(),
+            color: first_color(&g.color),
+            visible: g.visible,
+        }
+    }
+}
+
+impl NickView {
+    fn from_nick(n: &Nick) -> Self {
+        NickView {
+            id: n.id,
+            group_id: n.parent_group_id,
+            name: n.name.clone(),
+            prefix: n.prefix.trim().to_owned(),
+            prefix_color: first_color(&n.prefix_color),
+            color: first_color(&n.color),
+            visible: n.visible,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Nicklist {
+    pub groups: Vec<NickGroupView>,
+    pub nicks: Vec<NickView>,
+}
+
+impl Nicklist {
+    fn from_root(root: &NickGroup) -> Self {
+        let mut nl = Nicklist::default();
+        fn walk(g: &NickGroup, nl: &mut Nicklist, is_root: bool) {
+            if !is_root {
+                nl.groups.push(NickGroupView::from_group(g));
+            }
+            nl.nicks.extend(g.nicks.iter().map(NickView::from_nick));
+            for sub in &g.groups {
+                walk(sub, nl, false);
+            }
+        }
+        walk(root, &mut nl, true);
+        nl
+    }
+}
+
+/// Unread state of a buffer: counts per notify level `[low, message, private, highlight]`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Hotlist {
+    pub counts: [u32; 4],
+}
+
+impl Hotlist {
+    /// Highest level with a non-zero count (-1 if none).
+    pub fn priority(&self) -> i8 {
+        (0..4).rev().find(|&i| self.counts[i] > 0).map_or(-1, |i| i as i8)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.counts.iter().all(|c| *c == 0)
+    }
+}
+
+/// Full state of one buffer, as sent to the UI on reset.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BufferSnapshot {
+    pub meta: BufferMeta,
+    pub lines: Vec<LineView>,
+    pub nicklist: Nicklist,
+    pub hotlist: Hotlist,
+    /// Whether older lines may exist on the server.
+    pub has_more: bool,
+}
+
+/// Incremental update for the UI.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Delta {
+    /// Replace everything (after (re)connection).
+    Reset { buffers: Vec<BufferSnapshot>, version: Option<Version> },
+    BufferOpened { buffer: Box<BufferSnapshot> },
+    BufferUpdated { meta: Box<BufferMeta> },
+    BufferClosed { buffer_id: BufferId },
+    /// Buffer numbers/order changed; ids in display order.
+    BufferOrder { ids: Vec<BufferId> },
+    LineAdded { buffer_id: BufferId, line: Box<LineView> },
+    LineUpdated { buffer_id: BufferId, line: Box<LineView> },
+    /// Older lines loaded from the server, oldest first.
+    LinesPrepended { buffer_id: BufferId, lines: Vec<LineView>, has_more: bool },
+    /// Lines dropped from memory at the top (oldest) end.
+    LinesTrimmed { buffer_id: BufferId, before_id: LineId },
+    LinesCleared { buffer_id: BufferId },
+    NickGroupUpsert { buffer_id: BufferId, group: NickGroupView },
+    NickGroupRemoved { buffer_id: BufferId, group_id: NickId },
+    NickUpsert { buffer_id: BufferId, nick: NickView },
+    NickRemoved { buffer_id: BufferId, nick_id: NickId },
+    Hotlist { buffer_id: BufferId, hotlist: Hotlist },
+}
+
+#[derive(Debug, Clone)]
+struct BufferState {
+    meta: BufferMeta,
+    lines: VecDeque<LineView>,
+    nicklist: Nicklist,
+    hotlist: Hotlist,
+    has_more: bool,
+    /// Position in WeeChat's buffer list (for buffers sharing a number).
+    seq: usize,
+}
+
+impl BufferState {
+    fn from_buffer(b: &Buffer, seq: usize, requested_lines: i32) -> Self {
+        let lines: VecDeque<LineView> = b.lines.iter().flatten().map(LineView::from_line).collect();
+        let has_more = requested_lines != 0 && lines.len() >= requested_lines.unsigned_abs() as usize;
+        BufferState {
+            meta: BufferMeta::from_buffer(b),
+            lines,
+            nicklist: b.nicklist_root.as_ref().map(Nicklist::from_root).unwrap_or_default(),
+            hotlist: Hotlist::default(),
+            has_more,
+            seq,
+        }
+    }
+
+    fn snapshot(&self) -> BufferSnapshot {
+        BufferSnapshot {
+            meta: self.meta.clone(),
+            lines: self.lines.iter().cloned().collect(),
+            nicklist: self.nicklist.clone(),
+            hotlist: self.hotlist,
+            has_more: self.has_more,
+        }
+    }
+}
+
+/// State of one WeeChat instance.
+#[derive(Debug, Default)]
+pub struct Model {
+    pub version: Option<Version>,
+    buffers: HashMap<BufferId, BufferState>,
+    next_seq: usize,
+    requested_lines: i32,
+}
+
+impl Model {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Replace all state with a fresh sync result.
+    pub fn reset(&mut self, version: Option<Version>, buffers: &[Buffer], hotlist: &[HotlistEntry], requested_lines: i32) -> Delta {
+        self.version = version.clone();
+        self.requested_lines = requested_lines;
+        self.buffers.clear();
+        for (seq, b) in buffers.iter().enumerate() {
+            self.buffers.insert(b.id, BufferState::from_buffer(b, seq, requested_lines));
+        }
+        self.next_seq = buffers.len();
+        for h in hotlist {
+            if let Some(b) = self.buffers.get_mut(&h.buffer_id) {
+                b.hotlist = Hotlist { counts: h.count };
+            }
+        }
+        Delta::Reset { buffers: self.ordered().map(BufferState::snapshot).collect(), version }
+    }
+
+    fn ordered(&self) -> impl Iterator<Item = &BufferState> {
+        let mut v: Vec<&BufferState> = self.buffers.values().collect();
+        v.sort_by_key(|b| (b.meta.number, b.seq));
+        v.into_iter()
+    }
+
+    pub fn buffer_ids(&self) -> Vec<BufferId> {
+        self.ordered().map(|b| b.meta.id).collect()
+    }
+
+    pub fn meta(&self, id: BufferId) -> Option<&BufferMeta> {
+        self.buffers.get(&id).map(|b| &b.meta)
+    }
+
+    pub fn snapshot(&self, id: BufferId) -> Option<BufferSnapshot> {
+        self.buffers.get(&id).map(BufferState::snapshot)
+    }
+
+    pub fn snapshots(&self) -> Vec<BufferSnapshot> {
+        self.ordered().map(BufferState::snapshot).collect()
+    }
+
+    pub fn hotlist(&self, id: BufferId) -> Hotlist {
+        self.buffers.get(&id).map(|b| b.hotlist).unwrap_or_default()
+    }
+
+    pub fn line_count(&self, id: BufferId) -> usize {
+        self.buffers.get(&id).map_or(0, |b| b.lines.len())
+    }
+
+    pub fn find_by_name(&self, name: &str) -> Option<BufferId> {
+        self.buffers.values().find(|b| b.meta.name == name).map(|b| b.meta.id)
+    }
+
+    /// Total unread counts across buffers (for tray badges).
+    pub fn total_unread(&self) -> Hotlist {
+        let mut total = Hotlist::default();
+        for b in self.buffers.values() {
+            for i in 0..4 {
+                total.counts[i] += b.hotlist.counts[i];
+            }
+        }
+        total
+    }
+
+    /// Apply one relay event.
+    pub fn apply(&mut self, event: &Event) -> Vec<Delta> {
+        let mut out = Vec::new();
+        match event {
+            Event::BufferOpened(b) => {
+                let seq = self.next_seq;
+                self.next_seq += 1;
+                let state = BufferState::from_buffer(b, seq, 0);
+                out.push(Delta::BufferOpened { buffer: Box::new(state.snapshot()) });
+                self.buffers.insert(b.id, state);
+                out.push(Delta::BufferOrder { ids: self.buffer_ids() });
+            }
+            Event::BufferChanged { change, buffer } => {
+                let Some(state) = self.buffers.get_mut(&buffer.id) else { return out };
+                let old_number = state.meta.number;
+                state.meta = BufferMeta::from_buffer(buffer);
+                let renumbered = state.meta.number != old_number;
+                out.push(Delta::BufferUpdated { meta: Box::new(state.meta.clone()) });
+                if *change == BufferChange::Cleared {
+                    state.lines.clear();
+                    state.has_more = false;
+                    out.push(Delta::LinesCleared { buffer_id: buffer.id });
+                }
+                if renumbered || matches!(change, BufferChange::Moved | BufferChange::Merged | BufferChange::Unmerged) {
+                    out.push(Delta::BufferOrder { ids: self.buffer_ids() });
+                }
+            }
+            Event::BufferClosing(_) => {}
+            Event::BufferClosed { buffer_id } => {
+                if self.buffers.remove(buffer_id).is_some() {
+                    out.push(Delta::BufferClosed { buffer_id: *buffer_id });
+                }
+            }
+            Event::LineAdded { buffer_id, line } => {
+                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                let view = LineView::from_line(line);
+                // Optimistic hotlist update; reconciled with GET /api/hotlist by the app.
+                if view.displayed && !view.self_msg && (0..4).contains(&view.notify_level) {
+                    state.hotlist.counts[view.notify_level as usize] += 1;
+                    out.push(Delta::Hotlist { buffer_id: *buffer_id, hotlist: state.hotlist });
+                }
+                state.lines.push_back(view.clone());
+                out.push(Delta::LineAdded { buffer_id: *buffer_id, line: Box::new(view) });
+                if state.lines.len() > MAX_LINES {
+                    let excess = state.lines.len() - MAX_LINES;
+                    state.lines.drain(..excess);
+                    state.has_more = true;
+                    let before_id = state.lines.front().map_or(0, |l| l.id);
+                    out.push(Delta::LinesTrimmed { buffer_id: *buffer_id, before_id });
+                }
+            }
+            Event::LineDataChanged { buffer_id, line } => {
+                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                let view = LineView::from_line(line);
+                if let Some(slot) = state.lines.iter_mut().find(|l| l.id == view.id) {
+                    *slot = view.clone();
+                    out.push(Delta::LineUpdated { buffer_id: *buffer_id, line: Box::new(view) });
+                }
+            }
+            Event::NickGroupAdded { buffer_id, group } | Event::NickGroupChanged { buffer_id, group } => {
+                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                let view = NickGroupView::from_group(group);
+                upsert(&mut state.nicklist.groups, view.clone(), |g| g.id);
+                out.push(Delta::NickGroupUpsert { buffer_id: *buffer_id, group: view });
+            }
+            Event::NickGroupRemoving { buffer_id, group } => {
+                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                state.nicklist.groups.retain(|g| g.id != group.id);
+                state.nicklist.nicks.retain(|n| n.group_id != group.id);
+                out.push(Delta::NickGroupRemoved { buffer_id: *buffer_id, group_id: group.id });
+            }
+            Event::NickAdded { buffer_id, nick } | Event::NickChanged { buffer_id, nick } => {
+                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                let view = NickView::from_nick(nick);
+                upsert(&mut state.nicklist.nicks, view.clone(), |n| n.id);
+                out.push(Delta::NickUpsert { buffer_id: *buffer_id, nick: view });
+            }
+            Event::NickRemoving { buffer_id, nick } => {
+                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                state.nicklist.nicks.retain(|n| n.id != nick.id);
+                out.push(Delta::NickRemoved { buffer_id: *buffer_id, nick_id: nick.id });
+            }
+            Event::Upgrade | Event::UpgradeEnded | Event::Quit | Event::Unknown { .. } => {}
+        }
+        out
+    }
+
+    /// Replace hotlist counts with the server's view. Returns deltas for changed buffers.
+    pub fn set_hotlist(&mut self, entries: &[HotlistEntry]) -> Vec<Delta> {
+        let mut new: HashMap<BufferId, Hotlist> = HashMap::new();
+        for e in entries {
+            new.insert(e.buffer_id, Hotlist { counts: e.count });
+        }
+        let mut out = Vec::new();
+        for (id, state) in &mut self.buffers {
+            let h = new.get(id).copied().unwrap_or_default();
+            if h != state.hotlist {
+                state.hotlist = h;
+                out.push(Delta::Hotlist { buffer_id: *id, hotlist: h });
+            }
+        }
+        out
+    }
+
+    /// Clear a buffer's hotlist locally (the app also tells WeeChat).
+    pub fn clear_hotlist(&mut self, id: BufferId) -> Option<Delta> {
+        let state = self.buffers.get_mut(&id)?;
+        if state.hotlist.is_empty() {
+            return None;
+        }
+        state.hotlist = Hotlist::default();
+        Some(Delta::Hotlist { buffer_id: id, hotlist: state.hotlist })
+    }
+
+    /// Merge older lines fetched with `GET /lines?lines=-N` (`requested` = N).
+    pub fn prepend_lines(&mut self, id: BufferId, fetched: &[Line], requested: usize) -> Option<Delta> {
+        let state = self.buffers.get_mut(&id)?;
+        let oldest = state.lines.front().map(|l| l.id);
+        let older: Vec<LineView> = fetched
+            .iter()
+            .filter(|l| oldest.is_none_or(|o| l.id < o))
+            .map(LineView::from_line)
+            .collect();
+        state.has_more = fetched.len() >= requested;
+        for l in older.iter().rev() {
+            state.lines.push_front(l.clone());
+        }
+        Some(Delta::LinesPrepended { buffer_id: id, lines: older, has_more: state.has_more })
+    }
+}
+
+fn upsert<T, K: PartialEq>(v: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
+    let k = key(&item);
+    match v.iter_mut().find(|x| key(x) == k) {
+        Some(slot) => *slot = item,
+        None => v.push(item),
+    }
+}

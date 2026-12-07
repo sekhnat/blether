@@ -1,0 +1,266 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import { app } from '../lib/app.svelte';
+  import { applyCompletion, cpLen } from '../lib/format';
+  import type { BufferMeta, Completion } from '../lib/types';
+  import Icon from './Icon.svelte';
+
+  let { meta }: { meta: BufferMeta } = $props();
+
+  let ta: HTMLTextAreaElement;
+  let text = $state('');
+  let sending = $state(false);
+  let error = $state<string | null>(null);
+  let historyIndex = -1;
+  let lastInsertSeq = 0;
+
+  /** Active completion cycle (Tab pressed repeatedly). */
+  let cycle = $state<{ c: Completion; index: number; base: string; cursor: number } | null>(null);
+  let currentId: number | null = null;
+
+  $effect(() => {
+    const id = meta.id;
+    if (id === currentId) return;
+    if (currentId !== null) app.drafts.set(currentId, text);
+    currentId = id;
+    text = app.drafts.get(id) ?? '';
+    cycle = null;
+    historyIndex = -1;
+    error = null;
+    tick().then(() => {
+      autosize();
+      ta?.focus();
+    });
+  });
+
+  // Mentions requested from the timeline / nicklist.
+  $effect(() => {
+    const req = app.insertRequest;
+    if (!req || req.seq === lastInsertSeq) return;
+    lastInsertSeq = req.seq;
+    const pos = ta.selectionStart ?? text.length;
+    const insert = text.trim() === '' ? `${req.text}: ` : `${req.text} `;
+    text = text.trim() === '' ? insert : text.slice(0, pos) + insert + text.slice(pos);
+    tick().then(() => {
+      const caret = text.trim() === insert.trim() ? text.length : pos + insert.length;
+      ta.focus();
+      ta.setSelectionRange(caret, caret);
+      autosize();
+    });
+  });
+
+  function autosize() {
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`;
+  }
+
+  async function send() {
+    const value = text;
+    if (!value.trim() || sending) return;
+    sending = true;
+    error = null;
+    try {
+      await app.send(value);
+      text = '';
+      app.drafts.delete(meta.id);
+      historyIndex = -1;
+      await tick();
+      autosize();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      sending = false;
+    }
+  }
+
+  async function complete() {
+    const cursor = ta.selectionStart ?? text.length;
+    if (cycle && cycle.c.list.length > 1) {
+      cycle.index = (cycle.index + 1) % cycle.c.list.length;
+      const r = applyCompletion(cycle.base, cycle.cursor, cycle.c, cycle.c.list[cycle.index]);
+      text = r.text;
+      await tick();
+      ta.setSelectionRange(r.cursor, r.cursor);
+      return;
+    }
+    try {
+      const c = await app.complete(text, cpLen(text.slice(0, cursor)));
+      if (!c.list.length) return;
+      const base = text;
+      const r = applyCompletion(base, cursor, c, c.list[0]);
+      text = r.text;
+      cycle = c.list.length > 1 ? { c, index: 0, base, cursor } : null;
+      await tick();
+      ta.setSelectionRange(r.cursor, r.cursor);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  function browseHistory(dir: -1 | 1): boolean {
+    const h = app.history.get(meta.id) ?? [];
+    if (!h.length) return false;
+    if (historyIndex === -1 && dir === 1) return false;
+    if (historyIndex === -1) historyIndex = h.length;
+    historyIndex = Math.min(Math.max(historyIndex + dir, 0), h.length);
+    text = historyIndex === h.length ? '' : h[historyIndex];
+    if (historyIndex === h.length) historyIndex = -1;
+    tick().then(() => {
+      autosize();
+      ta.setSelectionRange(text.length, text.length);
+    });
+    return true;
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      complete();
+      return;
+    }
+    if (e.key !== 'Shift') cycle = e.key === 'Tab' ? cycle : null;
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    } else if (e.key === 'ArrowUp' && !e.shiftKey && !text.slice(0, ta.selectionStart).includes('\n')) {
+      if (browseHistory(-1)) e.preventDefault();
+    } else if (e.key === 'ArrowDown' && !e.shiftKey && !text.slice(ta.selectionEnd).includes('\n')) {
+      if (browseHistory(1)) e.preventDefault();
+    } else if (e.key === 'Escape') {
+      cycle = null;
+    }
+  }
+
+  const placeholder = $derived(
+    meta.kind === 'channel' || meta.kind === 'private' ? `Message ${meta.label}` : `Command for ${meta.label}  (e.g. /help)`,
+  );
+</script>
+
+<div class="composer-wrap">
+  {#if cycle}
+    <div class="completions">
+      {#each cycle.c.list.slice(0, 40) as word, i (word)}
+        <span class:sel={i === cycle.index}>{word}</span>
+      {/each}
+      {#if cycle.c.list.length > 40}<span class="more">+{cycle.c.list.length - 40}</span>{/if}
+    </div>
+  {/if}
+  {#if error}<div class="error">{error}</div>{/if}
+  <div class="composer">
+    {#if meta.nick}<span class="me" title="Your nick">{meta.nick}</span>{/if}
+    <textarea
+      bind:this={ta}
+      bind:value={text}
+      rows="1"
+      {placeholder}
+      spellcheck="true"
+      oninput={() => {
+        autosize();
+        historyIndex = -1;
+      }}
+      onkeydown={onKey}
+    ></textarea>
+    <button class="send" onclick={send} disabled={!text.trim() || sending} title="Send (Enter)">
+      <Icon name="send" size={17} />
+    </button>
+  </div>
+</div>
+
+<style>
+  .composer-wrap {
+    padding: 0 16px 14px;
+    position: relative;
+  }
+  .composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 6px 6px 6px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+    transition: border-color 120ms, box-shadow 120ms;
+  }
+  .composer:focus-within {
+    border-color: color-mix(in oklab, var(--accent) 60%, var(--border));
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .me {
+    align-self: center;
+    font-size: 0.8em;
+    font-weight: 650;
+    color: var(--fg-muted);
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    padding: 2px 8px;
+    border-radius: 999px;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  textarea {
+    flex: 1;
+    resize: none;
+    border: 0;
+    outline: none;
+    background: transparent;
+    line-height: 1.45;
+    padding: 6px 0;
+    max-height: 220px;
+    min-height: 22px;
+  }
+  textarea::placeholder {
+    color: var(--fg-faint);
+  }
+  .send {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    transition: opacity 120ms, transform 80ms;
+  }
+  .send:disabled {
+    background: var(--bg-active);
+    color: var(--fg-faint);
+    cursor: default;
+  }
+  .send:not(:disabled):active {
+    transform: scale(0.96);
+  }
+  .completions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px;
+    margin-bottom: 6px;
+    border-radius: 10px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    font-size: 0.88em;
+    max-height: 120px;
+    overflow: auto;
+  }
+  .completions span {
+    padding: 2px 8px;
+    border-radius: 6px;
+    color: var(--fg-muted);
+  }
+  .completions .sel {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  .completions .more {
+    color: var(--fg-faint);
+  }
+  .error {
+    color: var(--danger);
+    font-size: 0.85em;
+    padding: 0 4px 6px;
+  }
+</style>

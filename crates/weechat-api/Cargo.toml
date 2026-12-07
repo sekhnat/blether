@@ -1,0 +1,30 @@
+[package]
+name = "weechat-api"
+description = "Async client for the WeeChat relay \"api\" protocol (HTTP + WebSocket)"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tokio-rustls.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+base64.workspace = true
+sha2.workspace = true
+sha1.workspace = true
+hmac.workspace = true
+pbkdf2.workspace = true
+hex.workspace = true
+data-encoding.workspace = true
+httparse.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+weechat-testkit.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

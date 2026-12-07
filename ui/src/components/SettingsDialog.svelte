@@ -1,0 +1,150 @@
+<script lang="ts">
+  import { app } from '../lib/app.svelte';
+  import type { Prefs } from '../lib/types';
+  import Icon from './Icon.svelte';
+
+  let prefs = $state<Prefs>({ ...app.prefs });
+
+  $effect(() => {
+    const snapshot = $state.snapshot(prefs);
+    if (JSON.stringify(snapshot) !== JSON.stringify(app.prefs)) app.savePrefs(snapshot);
+  });
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="backdrop" onclick={(e) => e.target === e.currentTarget && (app.settingsOpen = false)}>
+  <div class="dialog" role="dialog" aria-label="Settings">
+    <header>
+      <h2>Settings</h2>
+      <button class="icon-btn" onclick={() => (app.settingsOpen = false)} aria-label="Close"><Icon name="x" /></button>
+    </header>
+    <div class="body">
+      <h3>Appearance</h3>
+      <div class="row">
+        <span>Theme</span>
+        <div class="seg">
+          {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as [v, label] (v)}
+            <button class:on={prefs.theme === v} onclick={() => (prefs.theme = v as Prefs['theme'])}>{label}</button>
+          {/each}
+        </div>
+      </div>
+      <div class="row">
+        <span>Message layout</span>
+        <div class="seg">
+          <button class:on={prefs.layout === 'cozy'} onclick={() => (prefs.layout = 'cozy')}>Cozy</button>
+          <button class:on={prefs.layout === 'compact'} onclick={() => (prefs.layout = 'compact')}>Classic IRC</button>
+        </div>
+      </div>
+      <div class="row">
+        <span>Text size</span>
+        <input type="range" min="0.85" max="1.3" step="0.05" bind:value={prefs.font_scale} />
+        <span class="val">{Math.round(prefs.font_scale * 100)}%</span>
+      </div>
+      <label class="row"><span>Monospace messages</span><input type="checkbox" bind:checked={prefs.monospace} /></label>
+      <label class="row"><span>24-hour clock</span><input type="checkbox" bind:checked={prefs.time_format_24h} /></label>
+
+      <h3>Chat</h3>
+      <label class="row"><span>Show joins, parts and quits</span><input type="checkbox" bind:checked={prefs.show_join_part} /></label>
+      <label class="row"><span>Show member list</span><input type="checkbox" bind:checked={prefs.show_nicklist} /></label>
+
+      <h3>Desktop</h3>
+      <label class="row">
+        <span>Notify on highlights and private messages</span>
+        <input type="checkbox" bind:checked={prefs.notifications} />
+      </label>
+      <label class="row">
+        <span>Keep running in the system tray when the window is closed</span>
+        <input type="checkbox" bind:checked={prefs.close_to_tray} />
+      </label>
+
+      <h3>Keyboard</h3>
+      <dl class="keys">
+        <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Jump to buffer</dd>
+        <dt><kbd>Alt</kbd> <kbd>A</kbd></dt><dd>Next buffer with activity</dd>
+        <dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next buffer</dd>
+        <dt><kbd>Alt</kbd> <kbd>1</kbd>…<kbd>9</kbd></dt><dd>Buffer by position</dd>
+        <dt><kbd>Tab</kbd></dt><dd>Complete nick or command (WeeChat completion)</dd>
+        <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>New line</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>,</kbd></dt><dd>Settings</dd>
+      </dl>
+    </div>
+  </div>
+</div>
+
+<style>
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 14px 6px 20px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 1.15em;
+  }
+  .body {
+    padding: 0 20px 20px;
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+  h3 {
+    margin: 18px 0 6px;
+    font-size: 0.74em;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--fg-faint);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    border-bottom: 1px solid var(--border);
+  }
+  .row > span:first-child {
+    flex: 1;
+  }
+  .val {
+    width: 44px;
+    text-align: right;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
+  }
+  input[type='range'] {
+    accent-color: var(--accent);
+  }
+  .seg {
+    display: inline-flex;
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 2px;
+  }
+  .seg button {
+    padding: 4px 12px;
+    border-radius: 6px;
+    font-size: 0.9em;
+    color: var(--fg-muted);
+  }
+  .seg button.on {
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 16px;
+    margin: 8px 0 0;
+    font-size: 0.92em;
+  }
+  dd {
+    margin: 0;
+    color: var(--fg-muted);
+  }
+</style>

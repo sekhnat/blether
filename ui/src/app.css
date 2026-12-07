@@ -1,0 +1,419 @@
+/* Blether theme. Colors from WeeChat arrive as tokens mapped to the variables below:
+   --c-<name> basic WeeChat colors, --t-<n> terminal colors 0–15, --r-<option> option roles. */
+
+:root {
+  --font-ui: system-ui, 'Inter', 'Noto Sans', 'Cantarell', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Hack', 'Noto Sans Mono', ui-monospace, monospace;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --sidebar-w: 260px;
+  --nicklist-w: 220px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  color-scheme: light dark;
+  font-family: var(--font-ui);
+  font-size: calc(14px * var(--scale, 1));
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+:root,
+:root[data-theme='dark'] {
+  --bg: #14151b;
+  --bg-elev: #191a22;
+  --bg-elev-2: #1f2029;
+  --bg-hover: #23252f;
+  --bg-active: #2b2d3a;
+  --bg-input: #1d1e27;
+  --border: #272935;
+  --border-strong: #343747;
+  --fg: #e7e8ef;
+  --fg-muted: #a0a2b1;
+  --fg-faint: #6c6f80;
+  --accent: #8b7cff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(139, 124, 255, 0.16);
+  --teal: #2dd4bf;
+  --danger: #f87171;
+  --warn: #fbbf24;
+  --ok: #4ade80;
+  --highlight-bg: rgba(251, 191, 36, 0.09);
+  --highlight-bar: #fbbf24;
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+
+  --c-black: #7d8090;
+  --c-darkgray: #8a8d9c;
+  --c-red: #f87171;
+  --c-lightred: #fb7185;
+  --c-green: #4ade80;
+  --c-lightgreen: #86efac;
+  --c-brown: #e0a45e;
+  --c-yellow: #facc15;
+  --c-blue: #60a5fa;
+  --c-lightblue: #93c5fd;
+  --c-magenta: #e879f9;
+  --c-lightmagenta: #f0abfc;
+  --c-cyan: #22d3ee;
+  --c-lightcyan: #67e8f9;
+  --c-gray: #b6b8c4;
+  --c-white: #f5f5f8;
+  --x-mix: 78%;
+  --x-toward: #ffffff;
+}
+
+:root[data-theme='light'] {
+  --bg: #ffffff;
+  --bg-elev: #f5f5f8;
+  --bg-elev-2: #eeeef3;
+  --bg-hover: #ebebf1;
+  --bg-active: #e2e1ee;
+  --bg-input: #f5f5f8;
+  --border: #e4e4ec;
+  --border-strong: #d4d4df;
+  --fg: #1c1d26;
+  --fg-muted: #5c5f70;
+  --fg-faint: #8e91a0;
+  --accent: #6450f0;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(100, 80, 240, 0.1);
+  --teal: #0d9488;
+  --danger: #dc2626;
+  --warn: #b45309;
+  --ok: #16a34a;
+  --highlight-bg: rgba(245, 158, 11, 0.1);
+  --highlight-bar: #f59e0b;
+  --shadow: 0 12px 40px rgba(20, 20, 40, 0.16), 0 2px 8px rgba(20, 20, 40, 0.08);
+
+  --c-black: #1c1d26;
+  --c-darkgray: #5c5f70;
+  --c-red: #dc2626;
+  --c-lightred: #e11d48;
+  --c-green: #15803d;
+  --c-lightgreen: #16a34a;
+  --c-brown: #a16207;
+  --c-yellow: #a16207;
+  --c-blue: #2563eb;
+  --c-lightblue: #0369a1;
+  --c-magenta: #c026d3;
+  --c-lightmagenta: #a21caf;
+  --c-cyan: #0e7490;
+  --c-lightcyan: #0891b2;
+  --c-gray: #6b7280;
+  --c-white: #6b7280;
+  --x-mix: 72%;
+  --x-toward: #000000;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    --bg: #ffffff;
+    --bg-elev: #f5f5f8;
+    --bg-elev-2: #eeeef3;
+    --bg-hover: #ebebf1;
+    --bg-active: #e2e1ee;
+    --bg-input: #f5f5f8;
+    --border: #e4e4ec;
+    --border-strong: #d4d4df;
+    --fg: #1c1d26;
+    --fg-muted: #5c5f70;
+    --fg-faint: #8e91a0;
+    --accent: #6450f0;
+    --accent-soft: rgba(100, 80, 240, 0.1);
+    --teal: #0d9488;
+    --danger: #dc2626;
+    --warn: #b45309;
+    --ok: #16a34a;
+    --highlight-bg: rgba(245, 158, 11, 0.1);
+    --highlight-bar: #f59e0b;
+    --shadow: 0 12px 40px rgba(20, 20, 40, 0.16), 0 2px 8px rgba(20, 20, 40, 0.08);
+    --c-black: #1c1d26;
+    --c-darkgray: #5c5f70;
+    --c-red: #dc2626;
+    --c-lightred: #e11d48;
+    --c-green: #15803d;
+    --c-lightgreen: #16a34a;
+    --c-brown: #a16207;
+    --c-yellow: #a16207;
+    --c-blue: #2563eb;
+    --c-lightblue: #0369a1;
+    --c-magenta: #c026d3;
+    --c-lightmagenta: #a21caf;
+    --c-cyan: #0e7490;
+    --c-lightcyan: #0891b2;
+    --c-gray: #6b7280;
+    --c-white: #6b7280;
+    --x-mix: 72%;
+    --x-toward: #000000;
+  }
+}
+
+:root {
+  /* Terminal colors 0–15 follow the basic palette. */
+  --t-0: var(--c-black);
+  --t-1: var(--c-red);
+  --t-2: var(--c-green);
+  --t-3: var(--c-brown);
+  --t-4: var(--c-blue);
+  --t-5: var(--c-magenta);
+  --t-6: var(--c-cyan);
+  --t-7: var(--c-gray);
+  --t-8: var(--c-darkgray);
+  --t-9: var(--c-lightred);
+  --t-10: var(--c-lightgreen);
+  --t-11: var(--c-yellow);
+  --t-12: var(--c-lightblue);
+  --t-13: var(--c-lightmagenta);
+  --t-14: var(--c-lightcyan);
+  --t-15: var(--c-white);
+
+  /* WeeChat option colors (roles), with defaults close to WeeChat's own. */
+  --r-separator: var(--fg-faint);
+  --r-chat_time: var(--fg-faint);
+  --r-chat_time_delimiters: var(--fg-faint);
+  --r-chat_prefix_error: var(--c-lightred);
+  --r-chat_prefix_network: var(--c-magenta);
+  --r-chat_prefix_action: var(--fg);
+  --r-chat_prefix_join: var(--c-lightgreen);
+  --r-chat_prefix_quit: var(--c-lightred);
+  --r-chat_prefix_more: var(--c-lightmagenta);
+  --r-chat_prefix_suffix: var(--fg-faint);
+  --r-chat_buffer: var(--fg);
+  --r-chat_server: var(--c-brown);
+  --r-chat_channel: var(--fg);
+  --r-chat_nick: var(--c-lightcyan);
+  --r-chat_nick_self: var(--fg);
+  --r-chat_nick_other: var(--c-cyan);
+  --r-chat_host: var(--c-cyan);
+  --r-chat_delimiters: var(--fg-faint);
+  --r-chat_highlight: var(--c-yellow);
+  --r-chat_read_marker: var(--c-magenta);
+  --r-chat_text_found: var(--c-yellow);
+  --r-chat_value: var(--c-cyan);
+  --r-chat_prefix_buffer: var(--c-brown);
+  --r-chat_tags: var(--c-red);
+  --r-chat_inactive_window: var(--fg-faint);
+  --r-chat_inactive_buffer: var(--fg-faint);
+  --r-chat_prefix_buffer_inactive_buffer: var(--fg-faint);
+  --r-chat_nick_offline: var(--fg-faint);
+  --r-chat_nick_offline_highlight: var(--fg-muted);
+  --r-chat_nick_prefix: var(--c-green);
+  --r-chat_nick_suffix: var(--c-green);
+  --r-emphasis: var(--c-yellow);
+  --r-chat_day_change: var(--c-cyan);
+  --r-chat_value_null: var(--c-blue);
+  --r-chat_status_disabled: var(--c-red);
+  --r-chat_status_enabled: var(--c-green);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  overflow: hidden;
+}
+
+body.mono .message,
+body.mono .composer textarea {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--accent);
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+/* Spans */
+.b {
+  font-weight: 650;
+}
+.i {
+  font-style: italic;
+}
+.u {
+  text-decoration: underline;
+}
+.s {
+  text-decoration: line-through;
+}
+.dim {
+  opacity: 0.6;
+}
+.em {
+  background: color-mix(in oklab, var(--c-yellow) 30%, transparent);
+  border-radius: 3px;
+}
+.hasbg {
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--fg-faint) 35%, transparent);
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--fg-faint) 60%, transparent);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Shared controls */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  font-weight: 550;
+  transition: background 120ms var(--ease), border-color 120ms var(--ease), transform 80ms;
+}
+.btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-fg);
+}
+.btn.primary:hover {
+  background: color-mix(in oklab, var(--accent) 88%, white);
+}
+.btn.danger {
+  color: var(--danger);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  transition: background 120ms, color 120ms;
+}
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.icon-btn.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field > span {
+  font-size: 0.86em;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.field small {
+  color: var(--fg-faint);
+  font-size: 0.82em;
+}
+.input {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  outline: none;
+  transition: border-color 120ms, box-shadow 120ms;
+}
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+kbd {
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elev-2);
+  color: var(--fg-muted);
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 8, 14, 0.45);
+  backdrop-filter: blur(3px);
+  display: grid;
+  place-items: start center;
+  padding-top: 12vh;
+  z-index: 50;
+  animation: fade 120ms var(--ease);
+}
+.dialog {
+  width: min(560px, calc(100vw - 32px));
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  animation: pop 160ms var(--ease);
+  overflow: hidden;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}

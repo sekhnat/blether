@@ -1,0 +1,467 @@
+//! Integration tests against a real `weechat-headless` (skipped if it is not installed).
+
+use std::time::Duration;
+
+use tokio::sync::mpsc::UnboundedReceiver;
+use weechat_api::auth::{AuthParams, Totp};
+use weechat_api::connection::Incoming;
+use weechat_api::event::BufferChange;
+use weechat_api::session::{FatalError, SessionUpdate};
+use weechat_api::*;
+use weechat_testkit as tk;
+
+async fn connect(ep: &Endpoint, creds: &Credentials, offer: &[HashAlgo]) -> Result<(Connection, UnboundedReceiver<Incoming>)> {
+    let params = http::handshake(ep, offer).await?;
+    Connection::connect(ep, &params, creds).await
+}
+
+fn creds() -> Credentials {
+    Credentials::new(tk::PASSWORD)
+}
+
+/// Wait for the first event matching `pred`, failing after 5 s.
+async fn wait_event(rx: &mut UnboundedReceiver<Incoming>, mut pred: impl FnMut(&Event) -> bool) -> Event {
+    let fut = async {
+        loop {
+            match rx.recv().await {
+                Some(Incoming::Event(e)) if pred(&e) => return e,
+                Some(Incoming::Event(_)) => continue,
+                other => panic!("connection ended while waiting: {other:?}"),
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), fut).await.expect("timed out waiting for event")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn handshake_reports_negotiated_algo() {
+    let Some(wc) = tk::start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let p = http::handshake(&ep, &HashAlgo::ALL).await.unwrap();
+    assert_eq!(p, AuthParams { algo: HashAlgo::Pbkdf2Sha512, iterations: 1000, totp_required: false });
+    let p = http::handshake(&ep, &[HashAlgo::Sha256]).await.unwrap();
+    assert_eq!(p.algo, HashAlgo::Sha256);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_hash_algo_authenticates_over_tcp_and_unix() {
+    let Some(wc) = tk::start() else { return };
+    let tcp = Endpoint::parse(&wc.url()).unwrap();
+    let unix = Endpoint::Unix { path: wc.socket.clone() };
+    for ep in [&tcp, &unix] {
+        for algo in HashAlgo::ALL {
+            let (conn, _rx) = connect(ep, &creds(), &[algo]).await.unwrap_or_else(|e| panic!("{algo} over {ep}: {e}"));
+            let v = conn.version().await.unwrap();
+            assert!(v.relay_api_version_number >= MIN_RELAY_API_VERSION, "{v:?}");
+            assert!(v.weechat_version.starts_with('4') || v.weechat_version_number >= 0x04000000);
+            conn.close();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_password_is_auth_error() {
+    let Some(wc) = tk::start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    for algo in [HashAlgo::Plain, HashAlgo::Sha512, HashAlgo::Pbkdf2Sha256] {
+        let err = connect(&ep, &Credentials::new("nope"), &[algo]).await.err().expect("must fail");
+        assert!(matches!(err, Error::Auth(ref m) if m.contains("Invalid password")), "{algo}: {err:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tls_requires_pinning_for_self_signed_cert() {
+    let Some(wc) = tk::Builder::default().tls().start() else { return };
+    let ep = Endpoint::parse(&wc.tls_url().unwrap()).unwrap();
+    let err = connect(&ep, &creds(), &HashAlgo::ALL).await.err().expect("self-signed must be rejected");
+    let Error::UntrustedCertificate { fingerprint_sha256 } = err else { panic!("{err:?}") };
+    assert_eq!(fingerprint_sha256.len(), 64);
+
+    let Endpoint::Tcp { host, port, .. } = ep else { unreachable!() };
+    let pinned = Endpoint::Tcp { host, port, tls: Some(TlsConfig { pinned_sha256: Some(fingerprint_sha256.clone()) }) };
+    let (conn, _rx) = connect(&pinned, &creds(), &[HashAlgo::Plain]).await.unwrap();
+    conn.version().await.unwrap();
+
+    let Endpoint::Tcp { host, port, .. } = pinned else { unreachable!() };
+    let wrong = Endpoint::Tcp { host, port, tls: Some(TlsConfig { pinned_sha256: Some("00".repeat(32)) }) };
+    assert!(matches!(connect(&wrong, &creds(), &HashAlgo::ALL).await, Err(Error::UntrustedCertificate { .. })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn totp_secret_generates_valid_codes() {
+    const SECRET: &str = "JBSWY3DPEHPK3PXP";
+    let Some(wc) = tk::Builder::default().totp_secret(SECRET).start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let params = http::handshake(&ep, &HashAlgo::ALL).await.unwrap();
+    assert!(params.totp_required);
+
+    assert!(matches!(Connection::connect(&ep, &params, &creds()).await, Err(Error::TotpRequired)));
+
+    let bad = Credentials { password: tk::PASSWORD.into(), totp: Totp::Code("000000".into()) };
+    let err = Connection::connect(&ep, &params, &bad).await.err().unwrap();
+    // A fixed code is almost surely invalid (1-in-a-million collision aside).
+    assert!(matches!(err, Error::TotpInvalid), "{err:?}");
+    // WeeChat checks the code first: a wrong password with a valid code is a plain auth error.
+    let wrong_pw = Credentials { password: "nope".into(), totp: Totp::Secret(SECRET.into()) };
+    let err = Connection::connect(&ep, &params, &wrong_pw).await.err().unwrap();
+    assert!(matches!(err, Error::Auth(_)), "{err:?}");
+
+    let good = Credentials { password: tk::PASSWORD.into(), totp: Totp::Secret(SECRET.into()) };
+    let (conn, _rx) = Connection::connect(&ep, &params, &good).await.unwrap();
+    conn.version().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn initial_sync_then_buffer_lifecycle_events() {
+    let Some(wc) = tk::Builder::default().script("lines.py").start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, mut rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    let buffers = conn.initial_sync(-10, Colors::Weechat).await.unwrap();
+    assert!(buffers.iter().any(|b| b.name == "core.weechat" && b.number == 1));
+    assert!(buffers.iter().all(|b| b.lines.is_some() && b.nicklist_root.is_some()));
+
+    wc.command("/buffer add tk1");
+    let Event::BufferOpened(b) = wait_event(&mut rx, |e| matches!(e, Event::BufferOpened(_))).await else { unreachable!() };
+    assert_eq!(b.name, "core.tk1");
+    assert_eq!(b.local_var("type"), Some("user"));
+    let id = b.id;
+
+    wc.command("/tk_print core.tk1 notify_message,nick_bob,irc_privmsg bob hello \\x02world");
+    let Event::LineAdded { buffer_id, line } = wait_event(&mut rx, |e| matches!(e, Event::LineAdded { .. })).await else {
+        unreachable!()
+    };
+    assert_eq!(buffer_id, id);
+    assert_eq!(line.prefix, "bob");
+    assert_eq!(line.message, "hello \u{2}world");
+    assert_eq!(line.notify_level, 1);
+    assert_eq!(line.nick(), Some("bob"));
+    assert_eq!(line.y, -1);
+
+    wc.input("core.tk1", "/buffer set title Hello title");
+    let ev = wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::TitleChanged, .. })).await;
+    let Event::BufferChanged { buffer, .. } = ev else { unreachable!() };
+    assert_eq!(buffer.title, "Hello title");
+
+    wc.input("core.tk1", "/buffer set localvar_set_server testnet");
+    let ev = wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::LocalvarAdded, .. })).await;
+    let Event::BufferChanged { buffer, .. } = ev else { unreachable!() };
+    assert_eq!(buffer.server(), Some("testnet"));
+
+    wc.input("core.tk1", "/buffer clear");
+    wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::Cleared, .. })).await;
+
+    wc.input("core.tk1", "/buffer hide");
+    wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::Hidden, .. })).await;
+
+    wc.input("core.tk1", "/buffer close");
+    wait_event(&mut rx, |e| matches!(e, Event::BufferClosing(b) if b.id == id)).await;
+    wait_event(&mut rx, |e| matches!(e, Event::BufferClosed { buffer_id } if *buffer_id == id)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn buffer_move_merge_and_unmerge_events() {
+    let Some(wc) = tk::start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    wc.command("/buffer add tka");
+    wc.command("/buffer add tkb");
+    let (conn, mut rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    conn.initial_sync(0, Colors::Weechat).await.unwrap();
+
+    wc.input("core.tkb", "/buffer move 1");
+    wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::Moved, .. })).await;
+
+    wc.input("core.tka", "/buffer merge core.weechat");
+    wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::Merged, .. })).await;
+    wc.input("core.tka", "/buffer unmerge");
+    wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::Unmerged, .. })).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nicklist_events_and_snapshot() {
+    let Some(wc) = tk::Builder::default().script("nicklist.py").command("/buffer add tkn").start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, mut rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    let buffers = conn.initial_sync(0, Colors::Weechat).await.unwrap();
+    let id = buffers.iter().find(|b| b.name == "core.tkn").unwrap().id;
+
+    wc.command("/tk_nick tkn group 000|o");
+    let Event::NickGroupAdded { group, .. } = wait_event(&mut rx, |e| matches!(e, Event::NickGroupAdded { .. })).await else {
+        unreachable!()
+    };
+    assert_eq!(group.display_name(), "o");
+    assert_eq!(group.parent_group_id, 0);
+
+    wc.command("/tk_nick tkn add alice 000|o");
+    let Event::NickAdded { buffer_id, nick } = wait_event(&mut rx, |e| matches!(e, Event::NickAdded { .. })).await else {
+        unreachable!()
+    };
+    assert_eq!((buffer_id, nick.name.as_str(), nick.prefix.as_str()), (id, "alice", "@"));
+    assert_eq!(nick.parent_group_id, group.id);
+    assert_eq!(nick.color, "\u{19}F06", "lightgreen as a WeeChat color code");
+
+    wc.command("/tk_nick tkn prefix alice +");
+    let Event::NickChanged { nick, .. } = wait_event(&mut rx, |e| matches!(e, Event::NickChanged { .. })).await else {
+        unreachable!()
+    };
+    assert_eq!(nick.prefix, "+");
+
+    let root = conn.nicks(id, Colors::Weechat).await.unwrap();
+    assert_eq!(root.groups[0].nicks[0].name, "alice");
+
+    wc.command("/tk_nick tkn remove alice");
+    wait_event(&mut rx, |e| matches!(e, Event::NickRemoving { nick, .. } if nick.name == "alice")).await;
+}
+
+/// Poll `f` until it returns `Some`, failing after 5 s. Needed because `POST /api/input`
+/// returns before WeeChat executes the command.
+async fn eventually<T, F: std::future::Future<Output = Option<T>>>(mut f: impl FnMut() -> F) -> T {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(v) = f().await {
+            return v;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "condition not reached in time");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hotlist_counts_and_read_marker() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add tkh").start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, mut rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    let buffers = conn.initial_sync(0, Colors::Weechat).await.unwrap();
+    let id = buffers.iter().find(|b| b.name == "core.tkh").unwrap().id;
+    let before = buffers.iter().find(|b| b.id == id).unwrap().last_read_line_id;
+
+    wc.command("/tk_print core.tkh notify_message,nick_a a one");
+    wc.command("/tk_print core.tkh notify_message,nick_a a two");
+    wc.command("/tk_print core.tkh notify_private,nick_b b three");
+    wc.command("/tk_print core.tkh notify_highlight,nick_c c four");
+    let mut levels = Vec::new();
+    while levels.len() < 4 {
+        if let Event::LineAdded { buffer_id, line } = wait_event(&mut rx, |e| matches!(e, Event::LineAdded { .. })).await
+            && buffer_id == id
+        {
+            levels.push((line.notify_level, line.highlight));
+        }
+    }
+    assert_eq!(levels, vec![(1, false), (1, false), (2, false), (3, true)]);
+
+    let hot = conn.hotlist().await.unwrap();
+    let entry = hot.iter().find(|h| h.buffer_id == id).unwrap_or_else(|| panic!("buffer {id} not in hotlist {hot:?}"));
+    assert_eq!(entry.count, [0, 2, 1, 1], "[low, message, private, highlight]");
+    assert_eq!(entry.priority, 3);
+
+    conn.input(id, "/hotlist remove").await.unwrap();
+    conn.input(id, "/buffer set unread").await.unwrap();
+    eventually(|| async { (!conn.hotlist().await.unwrap().iter().any(|h| h.buffer_id == id)).then_some(()) }).await;
+    let after = eventually(|| async {
+        let b = conn.buffer(id, -1, false, Colors::Weechat).await.unwrap();
+        (b.last_read_line_id != before).then_some(b)
+    })
+    .await;
+    assert_eq!(after.last_read_line_id, after.lines.unwrap()[0].id, "read marker is after the newest line");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn completion_and_command_restrictions() {
+    let Some(wc) = tk::start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, _rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    let buffers = conn.initial_sync(0, Colors::Weechat).await.unwrap();
+    let core = buffers.iter().find(|b| b.name == "core.weechat").unwrap().id;
+
+    let c = conn.completion(core, "/hel", None).await.unwrap();
+    assert_eq!(c.context.as_deref(), Some("command"));
+    assert_eq!(c.list, vec!["help"]);
+    assert_eq!((c.position_replace, c.add_space), (1, true));
+
+    let c = conn.completion(core, "/buffer cl", None).await.unwrap();
+    assert_eq!(c.context.as_deref(), Some("command_arg"));
+    assert!(c.list.contains(&"clear".to_owned()), "{:?}", c.list);
+
+    // /quit is denied by the default relay.network.commands ("*,!quit"): WeeChat must survive.
+    let _ = conn.input(core, "/quit").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    conn.version().await.expect("WeeChat must still be running");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scrollback_paging_by_growing_window() {
+    let Some(wc) = tk::Builder::default().command("/buffer add tks").start() else { return };
+    wc.input("core.tks", "/repeat 1500 /print -buffer core.tks line");
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, _rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    let id = conn.buffers(0, false, Colors::Strip).await.unwrap().into_iter().find(|b| b.name == "core.tks").unwrap().id;
+    eventually(|| async { (conn.lines(id, -100_000, Colors::Strip).await.unwrap().len() == 1500).then_some(()) }).await;
+    let last200 = conn.lines(id, -200, Colors::Strip).await.unwrap();
+    let last700 = conn.lines(id, -700, Colors::Strip).await.unwrap();
+    assert_eq!(last200.len(), 200);
+    assert_eq!(last700.len(), 700);
+    assert!(last700.windows(2).all(|w| w[0].id < w[1].id), "lines are oldest → newest");
+    assert_eq!(&last700[500..], &last200[..], "the newest 200 are a suffix of the newest 700");
+    let all = conn.lines(id, -100_000, Colors::Strip).await.unwrap();
+    assert_eq!(all.len(), 1500);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn batch_executes_in_order_with_mixed_results() {
+    let Some(wc) = tk::start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, _rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    use weechat_api::connection::Request;
+    let frames = conn
+        .batch(&[Request::get("/api/version"), Request::get("/api/buffers/core.nope"), Request::get("/api/hotlist")])
+        .await
+        .unwrap();
+    assert_eq!(frames.iter().map(|f| f.code).collect::<Vec<_>>(), vec![200, 404, 200]);
+    assert_eq!(frames[0].body_type.as_deref(), Some("version"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_resyncs_after_weechat_restart() {
+    let Some(mut wc) = tk::start() else { return };
+    let mut cfg = SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds());
+    cfg.ping_interval = Duration::from_secs(1);
+    cfg.ping_timeout = Duration::from_secs(1);
+    let (session, mut up) = Session::start(cfg);
+
+    async fn next_synced(up: &mut UnboundedReceiver<SessionUpdate>) -> Vec<Buffer> {
+        let fut = async {
+            loop {
+                match up.recv().await.expect("session ended") {
+                    SessionUpdate::Synced { buffers, version, .. } => {
+                        assert!(!version.weechat_version.is_empty());
+                        return buffers;
+                    }
+                    SessionUpdate::Disconnected { fatal: Some(f), .. } => panic!("fatal: {f:?}"),
+                    _ => {}
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), fut).await.expect("no sync")
+    }
+
+    let first = next_synced(&mut up).await;
+    assert!(first.iter().any(|b| b.name == "core.weechat"));
+    session.wait_connected().await.unwrap();
+
+    // Keep the restarted instance alive until the end of the test.
+    let _wc = tokio::task::spawn_blocking(move || {
+        wc.restart();
+        wc.command("/buffer add after_restart");
+        wc
+    })
+    .await
+    .unwrap();
+
+    let second = loop {
+        let b = next_synced(&mut up).await;
+        if b.iter().any(|b| b.name == "core.after_restart") {
+            break b;
+        }
+    };
+    assert!(second.iter().any(|b| b.name == "core.weechat"));
+    session.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_reports_fatal_auth_error() {
+    let Some(wc) = tk::start() else { return };
+    let (_s, mut up) = Session::start(SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), Credentials::new("bad")));
+    loop {
+        match tokio::time::timeout(Duration::from_secs(10), up.recv()).await.unwrap().unwrap() {
+            SessionUpdate::Disconnected { fatal: Some(FatalError::Auth(_)), retry_in: None, .. } => break,
+            SessionUpdate::Connecting { .. } => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+/// Collect session updates until `pred` matches one (20 s timeout).
+async fn session_until(
+    up: &mut UnboundedReceiver<SessionUpdate>,
+    seen: &mut Vec<String>,
+    mut pred: impl FnMut(&SessionUpdate) -> bool,
+) -> SessionUpdate {
+    let fut = async {
+        loop {
+            let u = up.recv().await.expect("session ended");
+            seen.push(match &u {
+                SessionUpdate::Event(e) => format!("event {e:?}").chars().take(80).collect(),
+                SessionUpdate::Synced { .. } => "synced".into(),
+                SessionUpdate::Disconnected { error, .. } => format!("disconnected {error:?}"),
+                SessionUpdate::Connecting { attempt } => format!("connecting {attempt}"),
+                SessionUpdate::Latency(_) => "latency".into(),
+            });
+            if let SessionUpdate::Disconnected { fatal: Some(f), .. } = &u {
+                panic!("fatal: {f:?}");
+            }
+            if pred(&u) {
+                return u;
+            }
+        }
+    };
+    match tokio::time::timeout(Duration::from_secs(20), fut).await {
+        Ok(u) => u,
+        Err(_) => panic!("timed out; updates: {seen:#?}"),
+    }
+}
+
+/// A real `/upgrade` (WeeChat re-executes itself): plain connections survive and receive
+/// `upgrade` / `upgrade_ended`; the session then resyncs and buffer ids are unchanged.
+#[tokio::test(flavor = "multi_thread")]
+async fn real_upgrade_over_tcp_emits_events_and_session_resyncs() {
+    let Some(wc) = tk::Builder::default().command("/buffer add keepme").start() else { return };
+    let pid_before = wc.pid();
+    let (session, mut up) = Session::start(SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds()));
+    let mut seen = vec![];
+    let SessionUpdate::Synced { buffers, .. } =
+        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await
+    else {
+        unreachable!()
+    };
+    let keep_id = buffers.iter().find(|b| b.name == "core.keepme").expect("keepme").id;
+
+    wc.command("/upgrade");
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Event(Event::Upgrade))).await;
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Event(Event::UpgradeEnded))).await;
+    let SessionUpdate::Synced { buffers, .. } =
+        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await
+    else {
+        unreachable!()
+    };
+    assert_eq!(buffers.iter().find(|b| b.name == "core.keepme").map(|b| b.id), Some(keep_id), "ids survive /upgrade");
+    assert_eq!(wc.pid(), pid_before, "/upgrade re-executes in place");
+    assert!(wc.core_text(30).contains("Upgrade done"), "{}", wc.core_text(30));
+    session.stop();
+}
+
+/// Over TLS, WeeChat closes relay clients on `/upgrade`; the session must reconnect
+/// (still pinned) and resync.
+#[tokio::test(flavor = "multi_thread")]
+async fn real_upgrade_over_tls_reconnects_and_resyncs() {
+    let Some(wc) = tk::Builder::default().tls().command("/buffer add keepme").start() else { return };
+    let ep = Endpoint::parse(&wc.tls_url().unwrap()).unwrap();
+    let Err(Error::UntrustedCertificate { fingerprint_sha256 }) = connect(&ep, &creds(), &HashAlgo::ALL).await else {
+        panic!("expected untrusted cert")
+    };
+    let Endpoint::Tcp { host, port, .. } = ep else { unreachable!() };
+    let pinned = Endpoint::Tcp { host, port, tls: Some(TlsConfig { pinned_sha256: Some(fingerprint_sha256) }) };
+    let (session, mut up) = Session::start(SessionConfig::new(pinned, creds()));
+    let mut seen = vec![];
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+
+    wc.command("/upgrade");
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Disconnected { .. })).await;
+    let SessionUpdate::Synced { buffers, .. } =
+        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await
+    else {
+        unreachable!()
+    };
+    assert!(buffers.iter().any(|b| b.name == "core.keepme"));
+    assert!(wc.core_text(30).contains("Upgrade done"), "{}", wc.core_text(30));
+    eprintln!("TLS upgrade sequence: {seen:?}");
+    session.stop();
+}

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Blether
+GenericName=IRC Client
+Comment=A modern desktop client for WeeChat
+Exec=blether
+Icon=blether
+Terminal=false
+Categories=Network;Chat;IRCClient;
+Keywords=irc;weechat;chat;relay;
+StartupWMClass=blether

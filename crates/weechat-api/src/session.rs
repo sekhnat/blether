@@ -1,0 +1,226 @@
+//! Reconnecting session: handshake → WebSocket → race-free initial sync → event stream,
+//! with keepalive pings and exponential backoff. After every (re)connection the owner
+//! receives a full snapshot ([`SessionUpdate::Synced`]) and must replace its state.
+
+use std::time::Duration;
+
+use tokio::sync::{mpsc, watch};
+
+use crate::auth::{Credentials, HashAlgo};
+use crate::connection::{Connection, Incoming};
+use crate::error::{Error, Result};
+use crate::event::Event;
+use crate::transport::Endpoint;
+use crate::types::{Buffer, Colors, HotlistEntry, Version};
+use crate::{MIN_RELAY_API_VERSION, http};
+
+#[derive(Debug, Clone)]
+pub struct SessionConfig {
+    pub endpoint: Endpoint,
+    pub credentials: Credentials,
+    /// Lines fetched per buffer on sync (negative = last N).
+    pub initial_lines: i32,
+    pub colors: Colors,
+    /// Algorithms offered in the handshake (strongest first).
+    pub hash_algos: Vec<HashAlgo>,
+    pub ping_interval: Duration,
+    pub ping_timeout: Duration,
+    pub max_backoff: Duration,
+}
+
+impl SessionConfig {
+    pub fn new(endpoint: Endpoint, credentials: Credentials) -> Self {
+        Self {
+            endpoint,
+            credentials,
+            initial_lines: -300,
+            colors: Colors::Weechat,
+            // `plain` is only offered on transports that are already private.
+            hash_algos: HashAlgo::ALL.to_vec(),
+            ping_interval: Duration::from_secs(30),
+            ping_timeout: Duration::from_secs(15),
+            max_backoff: Duration::from_secs(60),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum SessionUpdate {
+    Connecting { attempt: u32 },
+    /// Fresh full state; replaces anything known before.
+    Synced { version: Version, buffers: Vec<Buffer>, hotlist: Vec<HotlistEntry> },
+    Event(Event),
+    Latency(Duration),
+    /// Connection lost. `retry_in == None` means a permanent error (bad password,
+    /// untrusted certificate, …): the session has stopped and needs user action.
+    Disconnected { error: Option<String>, fatal: Option<FatalError>, retry_in: Option<Duration> },
+}
+
+/// Errors that stop the session until the user changes something.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FatalError {
+    Auth(String),
+    TotpRequired,
+    TotpInvalid,
+    NoCommonHashAlgo,
+    UntrustedCertificate { fingerprint_sha256: String },
+    UnsupportedVersion(String),
+}
+
+fn fatal(e: &Error) -> Option<FatalError> {
+    Some(match e {
+        Error::Auth(m) => FatalError::Auth(m.clone()),
+        Error::TotpRequired => FatalError::TotpRequired,
+        Error::TotpInvalid => FatalError::TotpInvalid,
+        Error::NoCommonHashAlgo => FatalError::NoCommonHashAlgo,
+        Error::UntrustedCertificate { fingerprint_sha256 } => {
+            FatalError::UntrustedCertificate { fingerprint_sha256: fingerprint_sha256.clone() }
+        }
+        Error::UnsupportedVersion { found, .. } => FatalError::UnsupportedVersion(found.clone()),
+        _ => return None,
+    })
+}
+
+/// Handle to a running session task.
+pub struct Session {
+    conn: watch::Receiver<Option<Connection>>,
+    stop: watch::Sender<bool>,
+}
+
+impl Session {
+    pub fn start(config: SessionConfig) -> (Session, mpsc::UnboundedReceiver<SessionUpdate>) {
+        let (conn_tx, conn_rx) = watch::channel(None);
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let (up_tx, up_rx) = mpsc::unbounded_channel();
+        tokio::spawn(run(config, conn_tx, stop_rx, up_tx));
+        (Session { conn: conn_rx, stop: stop_tx }, up_rx)
+    }
+
+    /// The current live connection, if synced.
+    pub fn connection(&self) -> Option<Connection> {
+        self.conn.borrow().clone()
+    }
+
+    /// Wait until a connection is available (or the session stops).
+    pub async fn wait_connected(&self) -> Option<Connection> {
+        let mut rx = self.conn.clone();
+        loop {
+            if let Some(c) = rx.borrow_and_update().clone() {
+                return Some(c);
+            }
+            rx.changed().await.ok()?;
+        }
+    }
+
+    pub fn stop(&self) {
+        let _ = self.stop.send(true);
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+async fn connect_once(
+    cfg: &SessionConfig,
+) -> Result<(Connection, mpsc::UnboundedReceiver<Incoming>, Version, Vec<Buffer>, Vec<HotlistEntry>)> {
+    let mut offer = cfg.hash_algos.clone();
+    if !cfg.endpoint.is_secure() {
+        offer.retain(|a| *a != HashAlgo::Plain);
+    }
+    let params = http::handshake(&cfg.endpoint, &offer).await?;
+    let (conn, rx) = Connection::connect(&cfg.endpoint, &params, &cfg.credentials).await?;
+    let version = conn.version().await?;
+    if version.relay_api_version_number < MIN_RELAY_API_VERSION {
+        conn.close();
+        return Err(Error::UnsupportedVersion { found: version.relay_api_version, min: MIN_RELAY_API_VERSION });
+    }
+    let buffers = conn.initial_sync(cfg.initial_lines, cfg.colors).await?;
+    let hotlist = conn.hotlist().await?;
+    Ok((conn, rx, version, buffers, hotlist))
+}
+
+async fn run(
+    cfg: SessionConfig,
+    conn_tx: watch::Sender<Option<Connection>>,
+    mut stop: watch::Receiver<bool>,
+    up: mpsc::UnboundedSender<SessionUpdate>,
+) {
+    let mut attempt: u32 = 0;
+    loop {
+        if *stop.borrow() {
+            return;
+        }
+        let _ = up.send(SessionUpdate::Connecting { attempt });
+        let result = tokio::select! {
+            r = connect_once(&cfg) => r,
+            _ = stop.changed() => return,
+        };
+        let mut immediate_retry = false;
+        let error = match result {
+            Err(e) => {
+                if let Some(f) = fatal(&e) {
+                    let _ = up.send(SessionUpdate::Disconnected { error: Some(e.to_string()), fatal: Some(f), retry_in: None });
+                    return;
+                }
+                Some(e.to_string())
+            }
+            Ok((conn, mut rx, version, buffers, hotlist)) => {
+                attempt = 0;
+                conn_tx.send_replace(Some(conn.clone()));
+                let _ = up.send(SessionUpdate::Synced { version, buffers, hotlist });
+                let mut ping = tokio::time::interval(cfg.ping_interval);
+                ping.tick().await;
+                let reason = loop {
+                    tokio::select! {
+                        msg = rx.recv() => match msg {
+                            Some(Incoming::Event(ev)) => {
+                                let after_upgrade = matches!(ev, Event::UpgradeEnded);
+                                let quit = matches!(ev, Event::Quit);
+                                let _ = up.send(SessionUpdate::Event(ev));
+                                if after_upgrade {
+                                    // Pointers/ids survive /upgrade but resync to be safe.
+                                    immediate_retry = true;
+                                    conn.close();
+                                    break Some("WeeChat upgraded".to_owned());
+                                }
+                                if quit {
+                                    break Some("WeeChat quit".to_owned());
+                                }
+                            }
+                            Some(Incoming::Closed(r)) => break r.or_else(|| Some("connection closed".into())),
+                            None => break Some("connection closed".into()),
+                        },
+                        _ = ping.tick() => {
+                            match tokio::time::timeout(cfg.ping_timeout, conn.ping()).await {
+                                Ok(Ok(rtt)) => { let _ = up.send(SessionUpdate::Latency(rtt)); }
+                                _ => { conn.close(); break Some("ping timeout".into()); }
+                            }
+                        }
+                        _ = stop.changed() => {
+                            conn.close();
+                            conn_tx.send_replace(None);
+                            return;
+                        }
+                    }
+                };
+                conn_tx.send_replace(None);
+                reason
+            }
+        };
+        let delay = if immediate_retry {
+            Duration::from_millis(200)
+        } else {
+            let secs = 1u64 << attempt.min(6);
+            Duration::from_secs(secs).min(cfg.max_backoff)
+        };
+        attempt = attempt.saturating_add(1);
+        let _ = up.send(SessionUpdate::Disconnected { error, fatal: None, retry_in: Some(delay) });
+        tokio::select! {
+            _ = tokio::time::sleep(delay) => {}
+            _ = stop.changed() => return,
+        }
+    }
+}

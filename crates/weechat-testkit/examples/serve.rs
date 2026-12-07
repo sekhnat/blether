@@ -1,0 +1,64 @@
+//! Serve a throwaway weechat-headless (and optionally a private sshd) to other test
+//! runners, e.g. the WebDriver e2e: prints one JSON line describing the instance, then
+//! reads control lines on stdin until EOF (which kills everything).
+//!
+//!   cargo run -p weechat-testkit --example serve -- [--tls] [--totp SECRET] [--sshd]
+//!       [--script lines.py] [--command '/buffer add x']...
+//!
+//! stdin: `command <cmd>` · `input <buffer> <cmd>` · `restart` · `kill` — each answered by `ok`.
+
+use std::io::{BufRead, Write};
+
+use serde_json::json;
+use weechat_testkit::{Builder, TestSshd};
+
+fn main() {
+    let mut b = Builder::default();
+    let mut want_sshd = false;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--tls" => b = b.tls(),
+            "--totp" => b = b.totp_secret(&args.next().expect("--totp SECRET")),
+            "--script" => b = b.script(&args.next().expect("--script NAME")),
+            "--command" => b = b.command(args.next().expect("--command CMD")),
+            "--sshd" => want_sshd = true,
+            other => panic!("unknown argument {other}"),
+        }
+    }
+    let mut wc = b.start().expect("weechat-headless not available");
+    let sshd = if want_sshd { Some(TestSshd::start().expect("OpenSSH not available")) } else { None };
+    let info = json!({
+        "url": wc.url(),
+        "tls_url": wc.tls_url(),
+        "socket": wc.socket,
+        "dir": wc.dir(),
+        "password": wc.password(),
+        "pid": wc.pid(),
+        "sshd": sshd.as_ref().map(|s| json!({
+            "destination": s.destination(),
+            "port": s.port,
+            "options": s.client_options(),
+        })),
+    });
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{info}").unwrap();
+    out.flush().unwrap();
+    for line in std::io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let (cmd, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+        match cmd {
+            "command" => wc.command(rest),
+            "input" => {
+                let (buffer, c) = rest.split_once(' ').expect("input <buffer> <cmd>");
+                wc.input(buffer, c);
+            }
+            "restart" => wc.restart(),
+            "kill" => wc.kill(),
+            "" => continue,
+            other => panic!("unknown control command {other}"),
+        }
+        writeln!(out, "ok").unwrap();
+        out.flush().unwrap();
+    }
+}

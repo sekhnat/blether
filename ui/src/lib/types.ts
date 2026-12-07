@@ -1,0 +1,202 @@
+// Types mirroring the serde output of weechat-model and the app core (src-tauri/src/core.rs).
+
+export interface Span {
+  text: string;
+  /** WeeChat color name ("lightgreen"), terminal color number ("214") or option role ("@chat_nick"). */
+  fg?: string;
+  bg?: string;
+  /** Bit set of ATTR flags. */
+  attrs?: number;
+  href?: string;
+}
+
+export const ATTR = {
+  BOLD: 1,
+  REVERSE: 2,
+  ITALIC: 4,
+  UNDERLINE: 8,
+  BLINK: 16,
+  DIM: 32,
+  EMPHASIS: 64,
+  STRIKE: 128,
+} as const;
+
+export interface BufferMeta {
+  id: number;
+  name: string;
+  short_name: string;
+  label: string;
+  number: number;
+  free: boolean;
+  hidden: boolean;
+  title: Span[];
+  modes: string;
+  plugin: string;
+  kind: string;
+  server: string | null;
+  nick: string | null;
+  has_nicklist: boolean;
+  nicklist_case_sensitive: boolean;
+  input_multiline: boolean;
+  last_read_line_id: number;
+  local_variables: Record<string, string>;
+}
+
+export interface LineView {
+  id: number;
+  y: number;
+  /** ms since epoch */
+  date: number;
+  displayed: boolean;
+  highlight: boolean;
+  notify_level: number;
+  prefix: Span[];
+  message: Span[];
+  tags: string[];
+  nick: string | null;
+  self_msg: boolean;
+  event: boolean;
+}
+
+export interface NickGroupView {
+  id: number;
+  parent_id: number;
+  sort_key: string;
+  name: string;
+  color: string | null;
+  visible: boolean;
+}
+
+export interface NickView {
+  id: number;
+  group_id: number;
+  name: string;
+  prefix: string;
+  prefix_color: string | null;
+  color: string | null;
+  visible: boolean;
+}
+
+export interface Nicklist {
+  groups: NickGroupView[];
+  nicks: NickView[];
+}
+
+export interface Hotlist {
+  /** [low, message, private, highlight] */
+  counts: [number, number, number, number];
+}
+
+export interface BufferSnapshot {
+  meta: BufferMeta;
+  lines: LineView[];
+  nicklist: Nicklist;
+  hotlist: Hotlist;
+  has_more: boolean;
+}
+
+export interface Version {
+  weechat_version: string;
+  weechat_version_git: string;
+  weechat_version_number: number;
+  relay_api_version: string;
+  relay_api_version_number: number;
+}
+
+export type Delta =
+  | { type: 'reset'; buffers: BufferSnapshot[]; version: Version | null }
+  | { type: 'buffer_opened'; buffer: BufferSnapshot }
+  | { type: 'buffer_updated'; meta: BufferMeta }
+  | { type: 'buffer_closed'; buffer_id: number }
+  | { type: 'buffer_order'; ids: number[] }
+  | { type: 'line_added'; buffer_id: number; line: LineView }
+  | { type: 'line_updated'; buffer_id: number; line: LineView }
+  | { type: 'lines_prepended'; buffer_id: number; lines: LineView[]; has_more: boolean }
+  | { type: 'lines_trimmed'; buffer_id: number; before_id: number }
+  | { type: 'lines_cleared'; buffer_id: number }
+  | { type: 'nick_group_upsert'; buffer_id: number; group: NickGroupView }
+  | { type: 'nick_group_removed'; buffer_id: number; group_id: number }
+  | { type: 'nick_upsert'; buffer_id: number; nick: NickView }
+  | { type: 'nick_removed'; buffer_id: number; nick_id: number }
+  | { type: 'hotlist'; buffer_id: number; hotlist: Hotlist };
+
+export type ConnState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed';
+
+export type Problem =
+  | { type: 'auth'; message: string }
+  | { type: 'totp_required' }
+  | { type: 'totp_invalid' }
+  | { type: 'untrusted_certificate'; fingerprint: string }
+  | { type: 'unsupported_version'; version: string }
+  | { type: 'no_common_hash_algo' }
+  | { type: 'setup'; message: string };
+
+export interface Status {
+  state: ConnState;
+  profile_id: string | null;
+  message: string | null;
+  retry_in_ms: number | null;
+  problem: Problem | null;
+  weechat_version: string | null;
+}
+
+export type UiEvent =
+  | { kind: 'status'; status: Status }
+  | { kind: 'delta'; delta: Delta }
+  | { kind: 'latency'; ms: number };
+
+export type Target =
+  | { type: 'remote'; url: string; pinned_cert?: string | null }
+  | { type: 'unix'; path: string }
+  | {
+      type: 'ssh';
+      destination: string;
+      port?: number | null;
+      remote_socket?: string | null;
+      remote_port?: number | null;
+      /** Extra `ssh -o` options, e.g. "IdentityFile=~/.ssh/irc". */
+      options?: string[];
+    }
+  | { type: 'managed'; dir?: string | null };
+
+export interface Profile {
+  id: string;
+  name: string;
+  target: Target;
+  has_totp_secret: boolean;
+}
+
+export interface Prefs {
+  theme: 'system' | 'light' | 'dark';
+  layout: 'cozy' | 'compact';
+  notifications: boolean;
+  show_join_part: boolean;
+  show_nicklist: boolean;
+  close_to_tray: boolean;
+  font_scale: number;
+  monospace: boolean;
+  time_format_24h: boolean;
+}
+
+export interface Settings {
+  profiles: Profile[];
+  last_profile: string | null;
+  prefs: Prefs;
+}
+
+export interface Completion {
+  context: string | null;
+  base_word: string;
+  position_replace: number;
+  add_space: boolean;
+  list: string[];
+}
+
+export interface ManagedStatus {
+  weechat_version: string | null;
+  provisioned: boolean;
+  active: boolean;
+  dir: string;
+  socket: string;
+  unit_installed: boolean;
+}

@@ -1,0 +1,520 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { app } from '../lib/app.svelte';
+  import { cssColor, nickHue } from '../lib/colors';
+  import { buildRows, dropPrefix, eventSummary, formatTime, isMessage, plain } from '../lib/format';
+  import type { BufferState } from '../lib/store';
+  import type { LineView } from '../lib/types';
+  import Icon from './Icon.svelte';
+  import Spans from './Spans.svelte';
+
+  let { buffer }: { buffer: BufferState } = $props();
+
+  const STEP = 200;
+  let el: HTMLDivElement;
+  let windowSize = $state(STEP);
+  let atBottom = $state(true);
+  let loading = $state(false);
+  let expanded = $state<Record<string, boolean>>({});
+  let newSinceScroll = $state(0);
+  let lastBufferId: number | null = null;
+  let lastCount = 0;
+
+  const lines = $derived(buffer.lines);
+  const visible = $derived(lines.slice(Math.max(0, lines.length - windowSize)));
+  const rows = $derived(buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part }));
+  const compact = $derived(app.prefs.layout === 'compact');
+  const h24 = $derived(app.prefs.time_format_24h);
+
+  // Buffer switch: reset the window and jump to the unread marker or the bottom.
+  $effect(() => {
+    const id = buffer.meta.id;
+    if (id === lastBufferId) return;
+    lastBufferId = id;
+    untrack(() => {
+      windowSize = STEP;
+      expanded = {};
+      newSinceScroll = 0;
+      lastCount = buffer.lines.length;
+      atBottom = true;
+    });
+    tick().then(() => {
+      const marker = el?.querySelector('.unread-marker') as HTMLElement | null;
+      if (marker && marker.offsetTop > el.clientHeight * 0.6) {
+        el.scrollTop = marker.offsetTop - el.clientHeight * 0.3;
+        atBottom = false;
+      } else if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+  });
+
+  // New lines: follow the bottom if we are there, otherwise count them.
+  $effect(() => {
+    const count = lines.length;
+    const last = lines[count - 1];
+    untrack(() => {
+      if (count > lastCount && last) {
+        const ownLine = last.self_msg;
+        if (atBottom || ownLine) {
+          windowSize = Math.max(windowSize, STEP);
+          tick().then(() => el && (el.scrollTop = el.scrollHeight));
+        } else {
+          newSinceScroll += count - lastCount;
+          windowSize += count - lastCount;
+        }
+      }
+      lastCount = count;
+    });
+  });
+
+  /**
+   * Keep the line at the top of the view in place while older lines are inserted above it.
+   * Lines loaded from WeeChat arrive as a delta on the event channel, which is not ordered
+   * with the load request's reply, so the position is restored on every re-render while
+   * the load settles rather than once after it.
+   */
+  let anchor: { key: string; offset: number } | null = null;
+  let anchorTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function captureAnchor() {
+    const top = el.getBoundingClientRect().top;
+    for (const node of el.querySelectorAll<HTMLElement>('[data-anchor]')) {
+      const r = node.getBoundingClientRect();
+      if (r.bottom > top) {
+        anchor = { key: node.dataset.anchor!, offset: r.top - top };
+        return;
+      }
+    }
+    anchor = null;
+  }
+
+  function restoreAnchor() {
+    if (!anchor || !el) return;
+    const node = el.querySelector<HTMLElement>(`[data-anchor="${anchor.key}"]`);
+    if (!node) return;
+    const delta = node.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
+    if (Math.abs(delta) >= 1) el.scrollTop += delta;
+  }
+
+  $effect(() => {
+    void rows;
+    if (anchor) restoreAnchor();
+  });
+
+  async function anchored(change: () => void | Promise<unknown>) {
+    clearTimeout(anchorTimer);
+    captureAnchor();
+    await change();
+    await tick();
+    restoreAnchor();
+    // Late deltas re-render (and re-anchor through the effect) shortly after.
+    anchorTimer = setTimeout(() => (anchor = null), 1500);
+  }
+
+  /** Any user scrolling ends anchoring. */
+  function releaseAnchor() {
+    anchor = null;
+  }
+
+  async function onScroll() {
+    atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (atBottom) newSinceScroll = 0;
+    if (el.scrollTop > 400 || loading) return;
+    if (windowSize < lines.length) {
+      await anchored(() => {
+        windowSize += STEP;
+      });
+    } else if (buffer.hasMore) {
+      loading = true;
+      const id = buffer.meta.id;
+      try {
+        await anchored(async () => {
+          await app.loadMore(id);
+          windowSize += STEP * 2;
+        });
+      } finally {
+        loading = false;
+      }
+    }
+  }
+
+  function toBottom() {
+    windowSize = STEP;
+    newSinceScroll = 0;
+    tick().then(() => el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }));
+  }
+
+  function nickColor(line: LineView): string | null {
+    const span = line.prefix.find((s) => line.nick && s.text.includes(line.nick)) ?? line.prefix.find((s) => s.fg);
+    return cssColor(span?.fg);
+  }
+
+  function avatarStyle(line: LineView): string {
+    const c = nickColor(line);
+    const base = line.self_msg ? 'var(--accent)' : (c ?? `hsl(${nickHue(line.nick ?? '?')} 60% 55%)`);
+    return `background: color-mix(in oklab, ${base} 22%, var(--bg)); color: ${base}`;
+  }
+
+  const initial = (nick: string | null) => (nick ?? '?').replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?';
+
+  function mention(nick: string | null) {
+    if (nick) app.insert(nick);
+  }
+</script>
+
+<div
+  class="timeline"
+  class:compact
+  role="log"
+  aria-label="Messages"
+  bind:this={el}
+  onscroll={onScroll}
+  onwheel={releaseAnchor}
+  ontouchstart={releaseAnchor}
+>
+  <div class="spacer"></div>
+  {#if buffer.hasMore || windowSize < lines.length}
+    <div class="history">{loading ? 'Loading history…' : 'Scroll up for older messages'}</div>
+  {:else if lines.length}
+    <div class="history start">Beginning of {buffer.meta.label}</div>
+  {/if}
+
+  {#each rows as row (row.key)}
+    {#if row.kind === 'day'}
+      <div class="day"><span>{row.label}</span></div>
+    {:else if row.kind === 'unread'}
+      <div class="unread-marker"><span>New</span></div>
+    {:else if row.kind === 'events'}
+      <div class="events" data-anchor={row.key}>
+        <button class="events-toggle" onclick={() => (expanded[row.key] = !expanded[row.key])}>
+          <span class="time">{formatTime(row.lines[0].date, h24)}</span>
+          <span class="marker">⇄</span>
+          <span class="summary">{eventSummary(row.lines)} <span class="more">{expanded[row.key] ? 'hide' : 'show'}</span></span>
+        </button>
+        {#if expanded[row.key]}
+          {#each row.lines as l (l.id)}
+            <div class="row system">
+              <span class="time">{formatTime(l.date, h24)}</span>
+              <span class="prefix"><Spans spans={l.prefix} /></span>
+              <span class="message"><Spans spans={l.message} /></span>
+            </div>
+          {/each}
+        {/if}
+      </div>
+    {:else}
+      {@const l = row.line}
+      {@const msg = isMessage(l)}
+      {@const action = l.tags.includes('irc_action')}
+      {#if compact}
+        <div class="row c" class:hl={l.highlight} class:self={l.self_msg} data-anchor={row.key}>
+          <span class="time">{formatTime(l.date, h24)}</span>
+          <button class="prefix" onclick={() => mention(l.nick)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
+          <span class="message"><Spans spans={l.message} /></span>
+        </div>
+      {:else if msg && !action}
+        <div class="row msg" class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key}>
+          {#if row.continued}
+            <span class="gutter-time">{formatTime(l.date, h24)}</span>
+          {:else}
+            <button class="avatar" style={avatarStyle(l)} onclick={() => mention(l.nick)}>{initial(l.nick)}</button>
+          {/if}
+          <div class="body">
+            {#if !row.continued}
+              <div class="head">
+                <button class="nick" style={nickColor(l) ? `color:${nickColor(l)}` : ''} onclick={() => mention(l.nick)}>
+                  {l.nick}
+                </button>
+                <span class="time">{formatTime(l.date, h24)}</span>
+              </div>
+            {/if}
+            <div class="message"><Spans spans={l.message} /></div>
+          </div>
+        </div>
+      {:else if action}
+        <div class="row action" class:hl={l.highlight} data-anchor={row.key}>
+          <span class="gutter-time">{formatTime(l.date, h24)}</span>
+          <div class="message">
+            <span class="star">∗</span>
+            <button class="nick" style={nickColor(l) ? `color:${nickColor(l)}` : ''} onclick={() => mention(l.nick)}>{l.nick}</button>
+            <Spans spans={dropPrefix(l.message, `${l.nick ?? ''} `)} />
+          </div>
+        </div>
+      {:else}
+        <div class="row system" class:hl={l.highlight} data-anchor={row.key}>
+          <span class="time">{formatTime(l.date, h24)}</span>
+          {#if plain(l.prefix).trim()}<span class="prefix"><Spans spans={l.prefix} /></span>{/if}
+          <span class="message"><Spans spans={l.message} /></span>
+        </div>
+      {/if}
+    {/if}
+  {/each}
+  <div class="end"></div>
+</div>
+
+{#if !atBottom}
+  <button class="jump-latest" onclick={toBottom}>
+    <Icon name="arrowDown" size={15} />
+    {newSinceScroll ? `${newSinceScroll} new` : 'Latest'}
+  </button>
+{/if}
+
+<style>
+  .timeline {
+    position: relative;
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 10px;
+    overflow-anchor: none;
+    user-select: text;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .history {
+    text-align: center;
+    color: var(--fg-faint);
+    font-size: 0.82em;
+    padding: 18px 0 8px;
+  }
+  .history.start {
+    padding-top: 28px;
+  }
+  .day {
+    position: sticky;
+    top: 6px;
+    z-index: 2;
+    display: flex;
+    justify-content: center;
+    margin: 14px 0 6px;
+    pointer-events: none;
+  }
+  .day span {
+    font-size: 0.74em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--fg-muted);
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    padding: 3px 10px;
+    border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  }
+  .unread-marker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 16px;
+    color: var(--danger);
+    font-size: 0.72em;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .unread-marker::before,
+  .unread-marker::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: color-mix(in oklab, var(--danger) 60%, transparent);
+  }
+  .unread-marker::before {
+    flex: 0 0 0;
+  }
+  .unread-marker span {
+    order: 2;
+  }
+
+  .row {
+    position: relative;
+    padding: 1px 18px 1px 16px;
+    line-height: 1.5;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+  .row:hover {
+    background: color-mix(in oklab, var(--bg-hover) 55%, transparent);
+  }
+  .row.hl {
+    background: var(--highlight-bg);
+    box-shadow: inset 3px 0 0 var(--highlight-bar);
+  }
+  .time {
+    color: var(--fg-faint);
+    font-size: 0.78em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .message {
+    white-space: pre-wrap;
+    min-width: 0;
+  }
+  .nick {
+    font-weight: 650;
+    color: var(--r-chat_nick);
+  }
+  .nick:hover {
+    text-decoration: underline;
+  }
+
+  /* Cozy messages */
+  .row.msg {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    padding-top: 8px;
+  }
+  .row.msg.continued {
+    padding-top: 1px;
+  }
+  .avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    font-weight: 750;
+    font-size: 0.95em;
+    margin-top: 2px;
+  }
+  .head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .gutter-time {
+    font-size: 0.7em;
+    color: var(--fg-faint);
+    opacity: 0;
+    padding-top: 0.35em;
+    font-variant-numeric: tabular-nums;
+  }
+  .row:hover .gutter-time {
+    opacity: 1;
+  }
+  .row.action {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    font-style: italic;
+    color: var(--fg-muted);
+  }
+  .star {
+    color: var(--fg-faint);
+    margin-right: 4px;
+  }
+
+  /* System lines and events */
+  .row.system {
+    display: grid;
+    grid-template-columns: 44px auto 1fr;
+    gap: 0 8px;
+    color: var(--fg-muted);
+    font-size: 0.92em;
+  }
+  .row.system .time {
+    padding-top: 0.15em;
+  }
+  .prefix {
+    white-space: nowrap;
+    text-align: left;
+    align-self: start;
+  }
+  .events-toggle {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    gap: 0;
+    align-items: baseline;
+    width: 100%;
+    padding: 2px 16px;
+    text-align: left;
+    color: var(--fg-faint);
+    font-size: 0.86em;
+  }
+  .events-toggle:hover {
+    background: color-mix(in oklab, var(--bg-hover) 55%, transparent);
+    color: var(--fg-muted);
+  }
+  .events-toggle .marker {
+    display: none;
+  }
+  .events-toggle .more {
+    color: var(--accent);
+    font-size: 0.9em;
+    margin-left: 6px;
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  .events-toggle:hover .more,
+  .events-toggle:focus-visible .more {
+    opacity: 1;
+  }
+
+  /* Compact (classic IRC) layout */
+  .row.c {
+    display: grid;
+    grid-template-columns: 50px minmax(60px, 140px) 1fr;
+    gap: 0 10px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .row.c .time {
+    padding-top: 0.2em;
+  }
+  .row.c .prefix {
+    align-self: stretch;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-right: 1px solid var(--border);
+    padding-right: 10px;
+    font-weight: 600;
+  }
+  .timeline.compact .row.system {
+    grid-template-columns: 50px minmax(60px, 140px) 1fr;
+    gap: 0 10px;
+    font-size: 1em;
+  }
+  .timeline.compact .row.system .prefix {
+    text-align: right;
+    border-right: 1px solid var(--border);
+    padding-right: 10px;
+  }
+  .timeline.compact .events-toggle {
+    grid-template-columns: 50px minmax(60px, 140px) 1fr;
+    gap: 0 10px;
+    font-size: 1em;
+  }
+  .timeline.compact .events-toggle .marker {
+    display: block;
+    text-align: right;
+    border-right: 1px solid var(--border);
+    padding-right: 10px;
+  }
+
+  .jump-latest {
+    position: absolute;
+    right: 22px;
+    bottom: 86px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: 0.85em;
+    font-weight: 650;
+    box-shadow: var(--shadow);
+    z-index: 5;
+    animation: pop 140ms var(--ease);
+  }
+  .end {
+    height: 2px;
+  }
+</style>

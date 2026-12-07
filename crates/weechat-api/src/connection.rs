@@ -1,0 +1,340 @@
+//! Authenticated WebSocket connection to `/api`.
+//!
+//! Requests are JSON objects `{request, body, request_id}`; several requests can be sent
+//! in one frame as a JSON array and the relay executes them in order (used for the
+//! race-free initial sync). Responses are matched by `request_id`, which this client
+//! always sets (the relay echoes `null` otherwise). Frames with `code == 0` are events.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::{self, Message};
+
+use crate::auth::{AuthParams, Credentials};
+use crate::error::{Error, Result};
+use crate::event::{Event, RawFrame};
+use crate::transport::Endpoint;
+use crate::types::*;
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// A request to send over the WebSocket.
+#[derive(Debug, Clone)]
+pub struct Request {
+    pub method: &'static str,
+    pub path: String,
+    pub body: Option<Value>,
+}
+
+impl Request {
+    pub fn get(path: impl Into<String>) -> Self {
+        Self { method: "GET", path: path.into(), body: None }
+    }
+    pub fn post(path: impl Into<String>, body: Value) -> Self {
+        Self { method: "POST", path: path.into(), body: Some(body) }
+    }
+    fn line(&self) -> String {
+        format!("{} {}", self.method, self.path)
+    }
+}
+
+/// What the connection pushes to its owner.
+#[derive(Debug)]
+pub enum Incoming {
+    Event(Event),
+    /// The socket closed; no more frames will arrive. Carries a reason when known.
+    Closed(Option<String>),
+}
+
+type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<RawFrame>>>>;
+
+/// Handle to a live connection. Cheap to clone; the socket closes when [`Connection::close`]
+/// is called or every handle is dropped.
+#[derive(Clone)]
+pub struct Connection {
+    out: mpsc::UnboundedSender<Message>,
+    pending: Pending,
+    next_id: Arc<AtomicU64>,
+}
+
+impl Connection {
+    /// Open and authenticate the WebSocket. `params` come from [`crate::http::handshake`].
+    pub async fn connect(
+        endpoint: &Endpoint,
+        params: &AuthParams,
+        creds: &Credentials,
+    ) -> Result<(Connection, mpsc::UnboundedReceiver<Incoming>)> {
+        let stream = endpoint.connect().await?;
+        let mut req = format!("ws://{}/api", endpoint.host_header()).into_client_request()?;
+        for (k, v) in creds.headers(params)? {
+            req.headers_mut().insert(k, HeaderValue::from_str(&v).map_err(|e| Error::Auth(e.to_string()))?);
+        }
+        let mut config = WebSocketConfig::default();
+        config.max_message_size = Some(512 << 20);
+        config.max_frame_size = Some(512 << 20);
+        let (ws, _resp) = match tokio_tungstenite::client_async_with_config(req, stream, Some(config)).await {
+            Ok(ok) => ok,
+            Err(tungstenite::Error::Http(resp)) => {
+                let status = resp.status().as_u16();
+                let text = resp
+                    .body()
+                    .as_deref()
+                    .and_then(|b| serde_json::from_slice::<Value>(b).ok())
+                    .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+                    .unwrap_or_else(|| format!("HTTP {status}"));
+                return Err(match (status, text.as_str()) {
+                    (401, "Missing TOTP") => Error::TotpRequired,
+                    (401, "Invalid TOTP") => Error::TotpInvalid,
+                    (401, _) => Error::Auth(text),
+                    _ => Error::Http(text),
+                });
+            }
+            Err(e) => return Err(e.into()),
+        };
+
+        let (mut sink, mut source) = ws.split();
+        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
+        let (in_tx, in_rx) = mpsc::unbounded_channel::<Incoming>();
+        let pending: Pending = Arc::default();
+
+        tokio::spawn(async move {
+            while let Some(msg) = out_rx.recv().await {
+                let is_close = matches!(msg, Message::Close(_));
+                if sink.send(msg).await.is_err() || is_close {
+                    break;
+                }
+            }
+            let _ = sink.close().await;
+        });
+
+        let reader_pending = pending.clone();
+        let reader_out = out_tx.clone();
+        tokio::spawn(async move {
+            let reason = loop {
+                let msg = match source.next().await {
+                    None => break None,
+                    Some(Err(e)) => break Some(e.to_string()),
+                    Some(Ok(m)) => m,
+                };
+                let text = match msg {
+                    Message::Text(t) => t,
+                    Message::Binary(b) => match String::from_utf8(b.to_vec()) {
+                        Ok(s) => s.into(),
+                        Err(_) => continue,
+                    },
+                    Message::Ping(p) => {
+                        let _ = reader_out.send(Message::Pong(p));
+                        continue;
+                    }
+                    Message::Close(frame) => break frame.map(|f| f.reason.to_string()).filter(|r| !r.is_empty()),
+                    _ => continue,
+                };
+                dispatch(&text, &reader_pending, &in_tx);
+            };
+            // Fail all outstanding requests.
+            reader_pending.lock().unwrap().clear();
+            let _ = in_tx.send(Incoming::Closed(reason));
+        });
+
+        Ok((Connection { out: out_tx, pending, next_id: Arc::new(AtomicU64::new(1)) }, in_rx))
+    }
+
+    /// Send several requests in one frame (executed in order by the relay) and wait for
+    /// every response. Error responses are returned as frames, not as `Err`.
+    pub async fn batch(&self, requests: &[Request]) -> Result<Vec<RawFrame>> {
+        let mut receivers = Vec::with_capacity(requests.len());
+        let mut payload = Vec::with_capacity(requests.len());
+        for r in requests {
+            let id = format!("r{}", self.next_id.fetch_add(1, Ordering::Relaxed));
+            let (tx, rx) = oneshot::channel();
+            self.pending.lock().unwrap().insert(id.clone(), tx);
+            let mut obj = json!({ "request": r.line(), "request_id": id });
+            if let Some(b) = &r.body {
+                obj["body"] = b.clone();
+            }
+            payload.push(obj);
+            receivers.push((id, rx));
+        }
+        let frame = if payload.len() == 1 { payload.pop().unwrap() } else { Value::Array(payload) };
+        self.out.send(Message::Text(frame.to_string().into())).map_err(|_| Error::Closed)?;
+
+        let mut frames = Vec::with_capacity(receivers.len());
+        for (id, rx) in receivers {
+            match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
+                Ok(Ok(f)) => frames.push(f),
+                Ok(Err(_)) => return Err(Error::Closed),
+                Err(_) => {
+                    self.pending.lock().unwrap().remove(&id);
+                    return Err(Error::Timeout);
+                }
+            }
+        }
+        Ok(frames)
+    }
+
+    /// Send one request; error codes (≥ 400) become [`Error::Request`].
+    pub async fn request(&self, request: Request) -> Result<RawFrame> {
+        let frame = self.batch(std::slice::from_ref(&request)).await?.pop().ok_or(Error::Closed)?;
+        check(frame)
+    }
+
+    async fn request_json<T: DeserializeOwned>(&self, request: Request) -> Result<T> {
+        Ok(serde_json::from_value(self.request(request).await?.body)?)
+    }
+
+    pub async fn version(&self) -> Result<Version> {
+        self.request_json(Request::get("/api/version")).await
+    }
+
+    /// All buffers. `lines`: negative = last N lines, 0 = none, positive = first N.
+    pub async fn buffers(&self, lines: i32, nicks: bool, colors: Colors) -> Result<Vec<Buffer>> {
+        self.request_json(Request::get(buffers_path(lines, nicks, colors))).await
+    }
+
+    pub async fn buffer(&self, id: BufferId, lines: i32, nicks: bool, colors: Colors) -> Result<Buffer> {
+        self.request_json(Request::get(format!(
+            "/api/buffers/{id}?lines={lines}&nicks={nicks}&colors={}",
+            colors.as_str()
+        )))
+        .await
+    }
+
+    /// Lines of a buffer (`count` negative = last N lines).
+    pub async fn lines(&self, id: BufferId, count: i32, colors: Colors) -> Result<Vec<Line>> {
+        self.request_json(Request::get(format!("/api/buffers/{id}/lines?lines={count}&colors={}", colors.as_str())))
+            .await
+    }
+
+    pub async fn nicks(&self, id: BufferId, colors: Colors) -> Result<NickGroup> {
+        self.request_json(Request::get(format!("/api/buffers/{id}/nicks?colors={}", colors.as_str()))).await
+    }
+
+    pub async fn hotlist(&self) -> Result<Vec<HotlistEntry>> {
+        self.request_json(Request::get("/api/hotlist")).await
+    }
+
+    pub async fn scripts(&self) -> Result<Vec<Script>> {
+        self.request_json(Request::get("/api/scripts")).await
+    }
+
+    /// Execute a command or send text on a buffer (`POST /api/input`).
+    ///
+    /// The relay answers 204 *before* running the command: WeeChat schedules it on the
+    /// next main-loop iteration (`delay` option of `command_options`). Observe the effect
+    /// through events, or poll, rather than assuming it is done when this returns.
+    /// Note: when both are given the relay prefers `buffer_name` over `buffer_id`.
+    pub async fn input(&self, buffer_id: BufferId, command: &str) -> Result<()> {
+        self.request(Request::post("/api/input", json!({ "buffer_id": buffer_id, "command": command }))).await?;
+        Ok(())
+    }
+
+    /// Same as [`Connection::input`], addressing the buffer by full name.
+    pub async fn input_by_name(&self, buffer_name: &str, command: &str) -> Result<()> {
+        self.request(Request::post("/api/input", json!({ "buffer_name": buffer_name, "command": command })))
+            .await?;
+        Ok(())
+    }
+
+    /// Completion of `command` at character `position` (`None` = end of string).
+    pub async fn completion(&self, buffer_id: BufferId, command: &str, position: Option<usize>) -> Result<Completion> {
+        let mut body = json!({ "buffer_id": buffer_id, "command": command });
+        if let Some(p) = position {
+            body["position"] = json!(p);
+        }
+        self.request_json(Request::post("/api/completion", body)).await
+    }
+
+    /// Round-trip ping; returns the latency.
+    pub async fn ping(&self) -> Result<Duration> {
+        let start = std::time::Instant::now();
+        self.request(Request::post("/api/ping", json!({ "data": "rtt" }))).await?;
+        Ok(start.elapsed())
+    }
+
+    /// Fetch every buffer and start receiving events, in a single frame so that no event
+    /// is lost between the snapshot and the subscription.
+    pub async fn initial_sync(&self, lines: i32, colors: Colors) -> Result<Vec<Buffer>> {
+        let frames = self
+            .batch(&[
+                Request::get(buffers_path(lines, true, colors)),
+                Request::post("/api/sync", json!({ "sync": true, "nicks": true, "input": true, "colors": colors.as_str() })),
+            ])
+            .await?;
+        let mut it = frames.into_iter();
+        let buffers = check(it.next().ok_or(Error::Closed)?)?;
+        check(it.next().ok_or(Error::Closed)?)?;
+        Ok(serde_json::from_value(buffers.body)?)
+    }
+
+    /// Close the socket gracefully.
+    pub fn close(&self) {
+        let _ = self.out.send(Message::Close(None));
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.out.is_closed()
+    }
+}
+
+fn buffers_path(lines: i32, nicks: bool, colors: Colors) -> String {
+    format!("/api/buffers?lines={lines}&nicks={nicks}&colors={}", colors.as_str())
+}
+
+fn check(frame: RawFrame) -> Result<RawFrame> {
+    if frame.code >= 400 {
+        let error = frame.body.get("error").and_then(Value::as_str).map(str::to_owned);
+        return Err(Error::Request {
+            code: frame.code,
+            message: frame.message,
+            request: frame.request.unwrap_or_default(),
+            error,
+        });
+    }
+    Ok(frame)
+}
+
+fn dispatch(text: &str, pending: &Pending, events: &mpsc::UnboundedSender<Incoming>) {
+    let value: Value = match serde_json::from_str(text) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("invalid JSON frame from relay: {e}");
+            return;
+        }
+    };
+    let frames = match value {
+        Value::Array(items) => items,
+        other => vec![other],
+    };
+    for v in frames {
+        let frame: RawFrame = match serde_json::from_value(v) {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::warn!("unexpected frame shape: {e}");
+                continue;
+            }
+        };
+        if frame.is_event() {
+            match Event::from_frame(frame) {
+                Ok(ev) => {
+                    let _ = events.send(Incoming::Event(ev));
+                }
+                Err(e) => tracing::warn!("cannot decode event: {e}"),
+            }
+        } else if let Some(id) = frame.request_id.clone() {
+            if let Some(tx) = pending.lock().unwrap().remove(&id) {
+                let _ = tx.send(frame);
+            }
+        } else {
+            tracing::debug!("uncorrelated response: {} {}", frame.code, frame.message);
+        }
+    }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "weechat-local"
+description = "Linux integration: managed weechat-headless (systemd user unit) and SSH tunnels"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+weechat-api.workspace = true
+weechat-testkit.workspace = true
+tempfile.workspace = true

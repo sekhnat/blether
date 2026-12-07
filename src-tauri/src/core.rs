@@ -1,0 +1,502 @@
+//! Connection manager: owns the session, the model, SSH tunnels and read-state logic.
+//!
+//! Independent of Tauri: the window layer implements [`Shell`]. This makes the whole
+//! pipeline (relay → model → UI events, notifications, read state) testable against a
+//! real WeeChat without a GUI.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::Serialize;
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
+use weechat_api::auth::Totp;
+use weechat_api::session::{FatalError, SessionUpdate};
+use weechat_api::{BufferId, Colors, Completion, Credentials, Endpoint, Event, Session, SessionConfig, TlsConfig};
+use weechat_local::headless::Managed;
+use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
+use weechat_model::{Delta, Hotlist, LineView, Model};
+
+use crate::settings::{Prefs, Profile, Target};
+
+/// Lines fetched per buffer on (re)connection.
+pub const INITIAL_LINES: i32 = -300;
+/// Lines fetched per "load more" step.
+pub const PAGE_LINES: usize = 400;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnState {
+    #[default]
+    Idle,
+    Connecting,
+    Connected,
+    Reconnecting,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Problem {
+    Auth { message: String },
+    TotpRequired,
+    TotpInvalid,
+    UntrustedCertificate { fingerprint: String },
+    UnsupportedVersion { version: String },
+    NoCommonHashAlgo,
+    Setup { message: String },
+}
+
+impl From<FatalError> for Problem {
+    fn from(f: FatalError) -> Self {
+        match f {
+            FatalError::Auth(message) => Problem::Auth { message },
+            FatalError::TotpRequired => Problem::TotpRequired,
+            FatalError::TotpInvalid => Problem::TotpInvalid,
+            FatalError::NoCommonHashAlgo => Problem::NoCommonHashAlgo,
+            FatalError::UntrustedCertificate { fingerprint_sha256 } => {
+                Problem::UntrustedCertificate { fingerprint: fingerprint_sha256 }
+            }
+            FatalError::UnsupportedVersion(version) => Problem::UnsupportedVersion { version },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct Status {
+    pub state: ConnState,
+    pub profile_id: Option<String>,
+    pub message: Option<String>,
+    pub retry_in_ms: Option<u64>,
+    pub problem: Option<Problem>,
+    pub weechat_version: Option<String>,
+}
+
+/// Events pushed to the UI.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum UiEvent {
+    Status { status: Status },
+    Delta { delta: Delta },
+    Latency { ms: u64 },
+}
+
+/// What the window layer provides.
+pub trait Shell: Send + Sync + 'static {
+    fn emit(&self, event: UiEvent);
+    fn notify(&self, title: &str, body: &str, buffer_id: BufferId);
+    fn unread_changed(&self, total: Hotlist);
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct View {
+    focused: bool,
+    buffer: Option<BufferId>,
+}
+
+struct Active {
+    session: Session,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.session.stop();
+        for t in &self.tasks {
+            t.abort();
+        }
+    }
+}
+
+pub struct Core {
+    shell: Arc<dyn Shell>,
+    model: Mutex<Model>,
+    status: Mutex<Status>,
+    view: Mutex<View>,
+    prefs: Mutex<Prefs>,
+    active: AsyncMutex<Option<Active>>,
+    hotlist_kick: Arc<Notify>,
+}
+
+/// Endpoint plus any SSH tunnel that must live as long as the connection.
+struct Resolved {
+    endpoint: Endpoint,
+    tunnel: Option<TunnelConfig>,
+}
+
+impl Core {
+    pub fn new(shell: Arc<dyn Shell>, prefs: Prefs) -> Arc<Core> {
+        Arc::new(Core {
+            shell,
+            model: Mutex::new(Model::new()),
+            status: Mutex::new(Status::default()),
+            view: Mutex::new(View::default()),
+            prefs: Mutex::new(prefs),
+            active: AsyncMutex::new(None),
+            hotlist_kick: Arc::new(Notify::new()),
+        })
+    }
+
+    pub fn set_prefs(&self, prefs: Prefs) {
+        *self.prefs.lock().unwrap() = prefs;
+    }
+
+    pub fn status(&self) -> Status {
+        self.status.lock().unwrap().clone()
+    }
+
+    fn set_status(&self, f: impl FnOnce(&mut Status)) {
+        let status = {
+            let mut s = self.status.lock().unwrap();
+            f(&mut s);
+            s.clone()
+        };
+        self.shell.emit(UiEvent::Status { status });
+    }
+
+    fn emit_deltas(&self, deltas: Vec<Delta>) {
+        let mut hot_changed = false;
+        for d in deltas {
+            hot_changed |= matches!(d, Delta::Hotlist { .. } | Delta::Reset { .. } | Delta::BufferClosed { .. });
+            self.shell.emit(UiEvent::Delta { delta: d });
+        }
+        if hot_changed {
+            let total = self.model.lock().unwrap().total_unread();
+            self.shell.unread_changed(total);
+        }
+    }
+
+    /// Full current state for a (re)attaching UI.
+    pub fn snapshot(&self) -> Delta {
+        let m = self.model.lock().unwrap();
+        Delta::Reset { buffers: m.snapshots(), version: m.version.clone() }
+    }
+
+    async fn resolve(profile: &Profile) -> Result<Resolved, String> {
+        Ok(match &profile.target {
+            Target::Remote { url, pinned_cert } => {
+                let mut ep = Endpoint::parse(url).map_err(|e| e.to_string())?;
+                if let Endpoint::Tcp { tls: Some(tls), .. } = &mut ep {
+                    *tls = TlsConfig { pinned_sha256: pinned_cert.clone() };
+                }
+                Resolved { endpoint: ep, tunnel: None }
+            }
+            Target::Unix { path } => Resolved { endpoint: Endpoint::Unix { path: path.into() }, tunnel: None },
+            Target::Managed { dir } => {
+                let m = match dir {
+                    Some(d) => Managed::new(d, weechat_local::headless::DEFAULT_UNIT),
+                    None => Managed::default_location(),
+                };
+                if !m.is_active().await {
+                    m.start().await.map_err(|e| format!("cannot start local WeeChat: {e}"))?;
+                }
+                m.wait_ready(Duration::from_secs(20)).await.map_err(|e| e.to_string())?;
+                Resolved { endpoint: Endpoint::Unix { path: m.socket_path() }, tunnel: None }
+            }
+            Target::Ssh { destination, port, remote_socket, remote_port, options } => {
+                let remote = match (remote_socket.as_deref().filter(|s| !s.is_empty()), remote_port) {
+                    (Some(path), _) => RemoteTarget::Unix(path.to_owned()),
+                    (None, Some(p)) => RemoteTarget::Tcp { host: "localhost".into(), port: *p },
+                    (None, None) => return Err("SSH profile needs a remote socket path or port".into()),
+                };
+                let local_socket = ssh::local_socket_for(&profile.id);
+                let cfg = TunnelConfig {
+                    destination: destination.clone(),
+                    port: *port,
+                    remote,
+                    local_socket: local_socket.clone(),
+                    options: options.clone(),
+                };
+                Resolved { endpoint: Endpoint::Unix { path: local_socket }, tunnel: Some(cfg) }
+            }
+        })
+    }
+
+    /// Connect to a profile (replacing any current connection).
+    pub async fn connect(self: &Arc<Self>, profile: &Profile, credentials: Credentials) -> Result<(), String> {
+        self.disconnect().await;
+        let mut active_guard = self.active.lock().await;
+        self.set_status(|s| {
+            *s = Status { state: ConnState::Connecting, profile_id: Some(profile.id.clone()), ..Status::default() }
+        });
+
+        let resolved = match Self::resolve(profile).await {
+            Ok(r) => r,
+            Err(message) => {
+                self.set_status(|s| {
+                    s.state = ConnState::Failed;
+                    s.problem = Some(Problem::Setup { message: message.clone() });
+                    s.message = Some(message.clone());
+                });
+                return Err(message);
+            }
+        };
+
+        let mut tasks = Vec::new();
+        if let Some(tcfg) = resolved.tunnel {
+            let tunnel = Tunnel::open(&tcfg).await.map_err(|e| {
+                let message = e.to_string();
+                self.set_status(|s| {
+                    s.state = ConnState::Failed;
+                    s.problem = Some(Problem::Setup { message: message.clone() });
+                    s.message = Some(message.clone());
+                });
+                message
+            })?;
+            tasks.push(tokio::spawn(supervise_tunnel(Arc::downgrade(self), tunnel, tcfg)));
+        }
+
+        let mut cfg = SessionConfig::new(resolved.endpoint, credentials);
+        cfg.initial_lines = INITIAL_LINES;
+        cfg.colors = Colors::Weechat;
+        let (session, rx) = Session::start(cfg);
+        tasks.push(tokio::spawn(pump(Arc::downgrade(self), rx)));
+        tasks.push(tokio::spawn(hotlist_reconciler(Arc::downgrade(self))));
+        *active_guard = Some(Active { session, tasks });
+        Ok(())
+    }
+
+    pub async fn disconnect(&self) {
+        let old = self.active.lock().await.take();
+        if old.is_some() {
+            drop(old);
+            *self.model.lock().unwrap() = Model::new();
+            self.set_status(|s| *s = Status::default());
+            self.emit_deltas(vec![Delta::Reset { buffers: vec![], version: None }]);
+        }
+    }
+
+    async fn connection(&self) -> Result<weechat_api::Connection, String> {
+        self.active
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|a| a.session.connection())
+            .ok_or_else(|| "not connected".to_owned())
+    }
+
+    /// Send text or a command. Multi-line text on buffers without multiline input is sent
+    /// line by line, and continuation lines starting with `/` are escaped so they are
+    /// sent as text rather than executed.
+    pub async fn send_input(&self, buffer_id: BufferId, text: &str) -> Result<(), String> {
+        let conn = self.connection().await?;
+        let multiline = self.model.lock().unwrap().meta(buffer_id).is_some_and(|m| m.input_multiline);
+        for cmd in split_input(text, multiline) {
+            conn.input(buffer_id, &cmd).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub async fn complete(&self, buffer_id: BufferId, text: &str, position: usize) -> Result<Completion, String> {
+        let conn = self.connection().await?;
+        conn.completion(buffer_id, text, Some(position)).await.map_err(|e| e.to_string())
+    }
+
+    /// Fetch older lines; returns whether even older lines may exist.
+    pub async fn load_more(&self, buffer_id: BufferId) -> Result<bool, String> {
+        let conn = self.connection().await?;
+        let have = self.model.lock().unwrap().line_count(buffer_id);
+        let want = have + PAGE_LINES;
+        let lines = conn.lines(buffer_id, -(want as i32), Colors::Weechat).await.map_err(|e| e.to_string())?;
+        let delta = self.model.lock().unwrap().prepend_lines(buffer_id, &lines, want);
+        let has_more = matches!(delta, Some(Delta::LinesPrepended { has_more: true, .. }));
+        self.emit_deltas(delta.into_iter().collect());
+        Ok(has_more)
+    }
+
+    /// The UI reports which buffer is shown and whether the window has focus.
+    pub async fn set_view(&self, buffer: Option<BufferId>, focused: bool) {
+        let previous = {
+            let mut v = self.view.lock().unwrap();
+            let prev = v.buffer;
+            *v = View { focused, buffer };
+            prev
+        };
+        // Leaving a buffer: move WeeChat's read marker to its end (like switching in the TUI).
+        if let Some(prev) = previous.filter(|p| Some(*p) != buffer)
+            && let Ok(conn) = self.connection().await
+        {
+            let _ = conn.input(prev, "/buffer set unread").await;
+        }
+        if focused && let Some(id) = buffer {
+            self.mark_read(id).await;
+        }
+    }
+
+    pub async fn mark_read(&self, buffer_id: BufferId) {
+        let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
+        if let Some(d) = delta {
+            self.emit_deltas(vec![d]);
+            if let Ok(conn) = self.connection().await {
+                let _ = conn.input(buffer_id, "/hotlist remove").await;
+            }
+        }
+    }
+
+    fn handle_line(&self, buffer_id: BufferId, line: &LineView) -> bool {
+        let view = *self.view.lock().unwrap();
+        let viewing = view.focused && view.buffer == Some(buffer_id);
+        if !viewing && line.displayed && !line.self_msg && self.prefs.lock().unwrap().notifications {
+            let label = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone()));
+            let (label, kind) = label.unwrap_or_default();
+            let private = line.notify_level == 2 || kind == "private";
+            if line.highlight || private {
+                let nick = line.nick.clone().unwrap_or_else(|| line.prefix.iter().map(|s| s.text.as_str()).collect());
+                let title = if private && !line.highlight { nick } else { format!("{nick} in {label}") };
+                let mut body = line.plain_text();
+                if body.chars().count() > 300 {
+                    body = body.chars().take(300).collect::<String>() + "…";
+                }
+                self.shell.notify(&title, &body, buffer_id);
+            }
+        }
+        viewing
+    }
+}
+
+/// Split composer text into input commands (see [`Core::send_input`]).
+pub fn split_input(text: &str, multiline: bool) -> Vec<String> {
+    let text = text.trim_end_matches(['\n', '\r']);
+    if multiline || !text.contains('\n') {
+        return if text.is_empty() { vec![] } else { vec![text.to_owned()] };
+    }
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.is_empty())
+        .map(|(i, l)| if i > 0 && l.starts_with('/') { format!("/{l}") } else { l.to_owned() })
+        .collect()
+}
+
+async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<SessionUpdate>) {
+    while let Some(update) = rx.recv().await {
+        let Some(core) = core.upgrade() else { return };
+        match update {
+            SessionUpdate::Connecting { attempt } => core.set_status(|s| {
+                s.state = if attempt == 0 { ConnState::Connecting } else { ConnState::Reconnecting };
+                s.retry_in_ms = None;
+            }),
+            SessionUpdate::Synced { version, buffers, hotlist } => {
+                let delta = core.model.lock().unwrap().reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
+                core.emit_deltas(vec![delta]);
+                core.set_status(|s| {
+                    s.state = ConnState::Connected;
+                    s.message = None;
+                    s.problem = None;
+                    s.retry_in_ms = None;
+                    s.weechat_version = Some(version.weechat_version.clone());
+                });
+                // The shown buffer is read.
+                let view = *core.view.lock().unwrap();
+                if let (true, Some(id)) = (view.focused, view.buffer) {
+                    core.mark_read(id).await;
+                }
+            }
+            SessionUpdate::Event(ev) => {
+                let deltas = core.model.lock().unwrap().apply(&ev);
+                let mut viewed_line = None;
+                for d in &deltas {
+                    if let Delta::LineAdded { buffer_id, line } = d
+                        && core.handle_line(*buffer_id, line)
+                    {
+                        viewed_line = Some(*buffer_id);
+                    }
+                }
+                core.emit_deltas(deltas);
+                if let Some(id) = viewed_line {
+                    core.mark_read(id).await;
+                } else if matches!(ev, Event::LineAdded { .. }) {
+                    core.hotlist_kick.notify_one();
+                }
+            }
+            SessionUpdate::Latency(d) => core.shell.emit(UiEvent::Latency { ms: d.as_millis() as u64 }),
+            SessionUpdate::Disconnected { error, fatal, retry_in } => core.set_status(|s| {
+                s.state = if fatal.is_some() { ConnState::Failed } else { ConnState::Reconnecting };
+                s.message = error;
+                s.problem = fatal.map(Problem::from);
+                s.retry_in_ms = retry_in.map(|d| d.as_millis() as u64);
+            }),
+        }
+    }
+}
+
+/// Keep local hotlist counts equal to WeeChat's: shortly after bursts of lines, and every minute.
+async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
+    let kick = match core.upgrade() {
+        Some(c) => c.hotlist_kick.clone(),
+        None => return,
+    };
+    loop {
+        tokio::select! {
+            _ = kick.notified() => tokio::time::sleep(Duration::from_millis(800)).await,
+            _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+        }
+        let Some(core) = core.upgrade() else { return };
+        let Ok(conn) = core.connection().await else { continue };
+        if let Ok(entries) = conn.hotlist().await {
+            let view = *core.view.lock().unwrap();
+            let mut deltas = core.model.lock().unwrap().set_hotlist(&entries);
+            // Never show unread counts on the buffer being looked at.
+            if let (true, Some(id)) = (view.focused, view.buffer) {
+                deltas.retain(|d| !matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id));
+                if let Some(d) = core.model.lock().unwrap().clear_hotlist(id) {
+                    deltas.push(d);
+                }
+            }
+            core.emit_deltas(deltas);
+        }
+    }
+}
+
+/// Re-open the SSH tunnel whenever ssh exits (the session keeps retrying the socket).
+async fn supervise_tunnel(core: std::sync::Weak<Core>, mut tunnel: Tunnel, cfg: TunnelConfig) {
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        let err = tunnel.wait_exit().await;
+        // Drop the dead tunnel before opening a new one on the same socket path.
+        drop(tunnel);
+        if let Some(c) = core.upgrade() {
+            c.set_status(|s| s.message = Some(format!("SSH tunnel closed: {err}")));
+        } else {
+            return;
+        }
+        tunnel = loop {
+            tokio::time::sleep(backoff).await;
+            match Tunnel::open(&cfg).await {
+                Ok(t) => {
+                    backoff = Duration::from_secs(1);
+                    break t;
+                }
+                Err(e) => {
+                    backoff = (backoff * 2).min(Duration::from_secs(60));
+                    match core.upgrade() {
+                        Some(c) => c.set_status(|s| s.message = Some(format!("SSH: {e}"))),
+                        None => return,
+                    }
+                }
+            }
+        };
+    }
+}
+
+/// Build credentials for a profile from stored secrets plus an optional typed TOTP code.
+pub fn credentials(profile: &Profile, password: String, totp_code: Option<String>) -> Credentials {
+    let totp = match (totp_code.filter(|c| !c.trim().is_empty()), profile.has_totp_secret) {
+        (Some(code), _) => Totp::Code(code),
+        (None, true) => crate::secrets::get(&profile.id, crate::secrets::Kind::TotpSecret).map_or(Totp::None, Totp::Secret),
+        (None, false) => Totp::None,
+    };
+    Credentials { password, totp }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_input;
+
+    #[test]
+    fn split_multiline_input() {
+        assert_eq!(split_input("hello", false), vec!["hello"]);
+        assert_eq!(split_input("/join #a", false), vec!["/join #a"]);
+        assert_eq!(split_input("a\n\n/b\nc\n", false), vec!["a", "//b", "c"]);
+        assert_eq!(split_input("a\nb", true), vec!["a\nb"]);
+        assert!(split_input("\n", false).is_empty());
+    }
+}

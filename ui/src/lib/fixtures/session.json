@@ -1,0 +1,3062 @@
+{
+  "deltas": [
+    {
+      "buffers": [
+        {
+          "has_more": false,
+          "hotlist": {
+            "counts": [
+              1,
+              0,
+              0,
+              0
+            ]
+          },
+          "lines": [
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 0,
+              "message": [
+                {
+                  "fg": "@chat_nick",
+                  "text": "  ___       __         ______________        _____ "
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 1,
+              "message": [
+                {
+                  "fg": "@chat_nick",
+                  "text": "  __ |     / /___________  ____/__  /_______ __  /_"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 2,
+              "message": [
+                {
+                  "fg": "@chat_nick",
+                  "text": "  __ | /| / /_  _ \\  _ \\  /    __  __ \\  __ `/  __/"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 3,
+              "message": [
+                {
+                  "fg": "@chat_nick",
+                  "text": "  __ |/ |/ / /  __/  __/ /___  _  / / / /_/ // /_  "
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 4,
+              "message": [
+                {
+                  "fg": "@chat_nick",
+                  "text": "  ____/|__/  \\___/\\___/\\____/  /_/ /_/\\__,_/ \\__/  "
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 5,
+              "message": [
+                {
+                  "fg": "@chat_buffer",
+                  "text": "WeeChat 4.10.5 "
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": "["
+                },
+                {
+                  "fg": "@chat_value",
+                  "text": "compiled on Nov 27 2026 08:32:28"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": "]"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 6,
+              "message": [
+                {
+                  "text": "- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 7,
+              "message": [
+                {
+                  "text": "Welcome to WeeChat!"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 8,
+              "message": [
+                {
+                  "text": "If you are discovering WeeChat, it is recommended to read at least the quickstart guide, and the user's guide if you have some time; they explain main WeeChat concepts."
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 9,
+              "message": [
+                {
+                  "text": "All WeeChat docs are available at: "
+                },
+                {
+                  "href": "https://weechat.org/doc/",
+                  "text": "https://weechat.org/doc/"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 10,
+              "message": [
+                {
+                  "text": "Moreover, there is inline help with /help on all commands and options (use Tab key to complete the name)."
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 11,
+              "message": [
+                {
+                  "text": "The command /fset can help to customize WeeChat."
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 12,
+              "message": [
+                {
+                  "text": "You can add and connect to an IRC server with /server and /connect commands (see /help server)."
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910024,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 13,
+              "message": [],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910025,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 14,
+              "message": [
+                {
+                  "text": "---"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910025,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 15,
+              "message": [],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910025,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 16,
+              "message": [
+                {
+                  "text": "Bar \"input\" created"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910025,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 17,
+              "message": [
+                {
+                  "text": "Bar \"title\" created"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910025,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 18,
+              "message": [
+                {
+                  "text": "Bar \"status\" created"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910025,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 19,
+              "message": [
+                {
+                  "text": "Bar \"nicklist\" created"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910027,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 20,
+              "message": [
+                {
+                  "text": "Unable to load plugin \"/usr/lib/weechat/plugins/ruby.so\": libruby.so.3.4: cannot open shared object file: No such file or directory"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [
+                {
+                  "fg": "@chat_prefix_error",
+                  "text": "=!="
+                }
+              ],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910027,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 21,
+              "message": [
+                {
+                  "text": "If you're trying to load a script and not a C plugin, try command to load scripts (/perl, /python, ...)"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [
+                {
+                  "fg": "@chat_prefix_error",
+                  "text": "=!="
+                }
+              ],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910040,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 22,
+              "message": [
+                {
+                  "text": "Plugins loaded: alias, buflist, charset, exec, fifo, fset, guile, irc, logger, lua, perl, python, relay, script, spell, tcl, trigger, typing, xfer"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910040,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 23,
+              "message": [
+                {
+                  "text": "Option changed: relay.network.password"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": " = \""
+                },
+                {
+                  "fg": "@chat_value",
+                  "text": "testkit-password"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": "\"  ("
+                },
+                {
+                  "text": "default: "
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": "\"\")"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [
+                "no_trigger",
+                "no_highlight"
+              ],
+              "y": -1
+            },
+            {
+              "date": 1796668910040,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 24,
+              "message": [
+                {
+                  "text": "Option changed: relay.network.password_hash_iterations"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": " = "
+                },
+                {
+                  "fg": "@chat_value",
+                  "text": "1000"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": "  ("
+                },
+                {
+                  "text": "default: "
+                },
+                {
+                  "fg": "@chat_value",
+                  "text": "100000"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": ")"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [
+                "no_trigger",
+                "no_highlight"
+              ],
+              "y": -1
+            },
+            {
+              "date": 1796668910040,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 25,
+              "message": [
+                {
+                  "text": "Option changed: relay.network.max_clients"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": " = "
+                },
+                {
+                  "fg": "@chat_value",
+                  "text": "0"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": "  ("
+                },
+                {
+                  "text": "default: "
+                },
+                {
+                  "fg": "@chat_value",
+                  "text": "5"
+                },
+                {
+                  "fg": "@chat_delimiters",
+                  "text": ")"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [
+                "no_trigger",
+                "no_highlight"
+              ],
+              "y": -1
+            },
+            {
+              "date": 1796668910040,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 26,
+              "message": [
+                {
+                  "text": "relay: listening on port 42355 (relay: ipv4.api, IPv4)"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910040,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 27,
+              "message": [
+                {
+                  "text": "relay: relay \"ipv4.api\" (port: 42355) added"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910041,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 28,
+              "message": [
+                {
+                  "text": "relay: listening on path /tmp/weechat-testkit-zlnzUs/api.sock (relay: unix.api, UNIX)"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910041,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 29,
+              "message": [
+                {
+                  "text": "relay: relay \"unix.api\" (path: /tmp/weechat-testkit-zlnzUs/api.sock) added"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910041,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 30,
+              "message": [
+                {
+                  "text": "python: loading script \"/src/blether/crates/weechat-testkit/fixtures/lines.py\""
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910048,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 31,
+              "message": [
+                {
+                  "text": "python: registered script \"tk_lines\", version 1 (testkit line printer)"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910048,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 32,
+              "message": [
+                {
+                  "text": "python: loading script \"/src/blether/crates/weechat-testkit/fixtures/nicklist.py\""
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910055,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 33,
+              "message": [
+                {
+                  "text": "python: registered script \"tk_nicklist\", version 1 (testkit nicklist fixture)"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            },
+            {
+              "date": 1796668910065,
+              "displayed": true,
+              "event": false,
+              "highlight": false,
+              "id": 34,
+              "message": [
+                {
+                  "text": "setup-done"
+                }
+              ],
+              "nick": null,
+              "notify_level": 0,
+              "prefix": [],
+              "self_msg": false,
+              "tags": [],
+              "y": -1
+            }
+          ],
+          "meta": {
+            "free": false,
+            "has_nicklist": false,
+            "hidden": false,
+            "id": 1796668910024630,
+            "input_multiline": false,
+            "kind": "",
+            "label": "weechat",
+            "last_read_line_id": -1,
+            "local_variables": {
+              "name": "weechat",
+              "plugin": "core"
+            },
+            "modes": "",
+            "name": "core.weechat",
+            "nick": null,
+            "nicklist_case_sensitive": false,
+            "number": 1,
+            "plugin": "core",
+            "server": null,
+            "short_name": "weechat",
+            "title": [
+              {
+                "text": "WeeChat 4.10.5 (C) 2003-2026 - "
+              },
+              {
+                "href": "https://weechat.org/",
+                "text": "https://weechat.org/"
+              }
+            ]
+          },
+          "nicklist": {
+            "groups": [],
+            "nicks": []
+          }
+        },
+        {
+          "has_more": false,
+          "hotlist": {
+            "counts": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "lines": [],
+          "meta": {
+            "free": false,
+            "has_nicklist": false,
+            "hidden": false,
+            "id": 1796668910065466,
+            "input_multiline": false,
+            "kind": "user",
+            "label": "#rust",
+            "last_read_line_id": -1,
+            "local_variables": {
+              "name": "#rust",
+              "plugin": "core",
+              "type": "user"
+            },
+            "modes": "",
+            "name": "core.#rust",
+            "nick": null,
+            "nicklist_case_sensitive": false,
+            "number": 2,
+            "plugin": "core",
+            "server": null,
+            "short_name": "#rust",
+            "title": []
+          },
+          "nicklist": {
+            "groups": [],
+            "nicks": []
+          }
+        },
+        {
+          "has_more": false,
+          "hotlist": {
+            "counts": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "lines": [],
+          "meta": {
+            "free": false,
+            "has_nicklist": false,
+            "hidden": false,
+            "id": 1796668910065498,
+            "input_multiline": false,
+            "kind": "user",
+            "label": "bob",
+            "last_read_line_id": -1,
+            "local_variables": {
+              "name": "bob",
+              "plugin": "core",
+              "type": "user"
+            },
+            "modes": "",
+            "name": "core.bob",
+            "nick": null,
+            "nicklist_case_sensitive": false,
+            "number": 3,
+            "plugin": "core",
+            "server": null,
+            "short_name": "bob",
+            "title": []
+          },
+          "nicklist": {
+            "groups": [],
+            "nicks": []
+          }
+        }
+      ],
+      "type": "reset",
+      "version": {
+        "relay_api_version": "0.6.0",
+        "relay_api_version_number": 1536,
+        "weechat_version": "4.10.5",
+        "weechat_version_git": "",
+        "weechat_version_number": 67765504
+      }
+    },
+    {
+      "meta": {
+        "free": false,
+        "has_nicklist": false,
+        "hidden": false,
+        "id": 1796668910065466,
+        "input_multiline": false,
+        "kind": "user",
+        "label": "#rust",
+        "last_read_line_id": -1,
+        "local_variables": {
+          "name": "#rust",
+          "plugin": "core",
+          "type": "user"
+        },
+        "modes": "",
+        "name": "core.#rust",
+        "nick": null,
+        "nicklist_case_sensitive": false,
+        "number": 2,
+        "plugin": "core",
+        "server": null,
+        "short_name": "#rust",
+        "title": [
+          {
+            "text": "Welcome to "
+          },
+          {
+            "attrs": 1,
+            "text": "#rust"
+          },
+          {
+            "text": " — "
+          },
+          {
+            "href": "https://www.rust-lang.org",
+            "text": "https://www.rust-lang.org"
+          }
+        ]
+      },
+      "type": "buffer_updated"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "hotlist": {
+        "counts": [
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "line": {
+        "date": 1796668910368,
+        "displayed": true,
+        "event": true,
+        "highlight": false,
+        "id": 0,
+        "message": [
+          {
+            "text": "alice has joined"
+          }
+        ],
+        "nick": "alice",
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [
+          "irc_join",
+          "nick_alice",
+          "log4"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "hotlist": {
+        "counts": [
+          2,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "line": {
+        "date": 1796668910368,
+        "displayed": true,
+        "event": true,
+        "highlight": false,
+        "id": 1,
+        "message": [
+          {
+            "text": "bob has joined"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [
+          "irc_join",
+          "nick_bob",
+          "log4"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "hotlist": {
+        "counts": [
+          3,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "line": {
+        "date": 1796668910368,
+        "displayed": true,
+        "event": true,
+        "highlight": false,
+        "id": 2,
+        "message": [
+          {
+            "text": "dave has quit"
+          }
+        ],
+        "nick": "dave",
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [
+          "irc_quit",
+          "nick_dave",
+          "log4"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "hotlist": {
+        "counts": [
+          3,
+          1,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "line": {
+        "date": 1796668910368,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 3,
+        "message": [
+          {
+            "text": "hi "
+          },
+          {
+            "fg": "lightred",
+            "text": "red"
+          },
+          {
+            "text": " and "
+          },
+          {
+            "attrs": 1,
+            "text": "bold"
+          }
+        ],
+        "nick": "alice",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "alice"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_alice",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "hotlist": {
+        "counts": [
+          3,
+          2,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "line": {
+        "date": 1796668910368,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 4,
+        "message": [
+          {
+            "text": "second line"
+          }
+        ],
+        "nick": "alice",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "alice"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_alice",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "hotlist": {
+        "counts": [
+          3,
+          2,
+          0,
+          1
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "line": {
+        "date": 1796668910368,
+        "displayed": true,
+        "event": false,
+        "highlight": true,
+        "id": 5,
+        "message": [
+          {
+            "text": "ping me "
+          },
+          {
+            "href": "https://weechat.org/doc",
+            "text": "https://weechat.org/doc"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 3,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_highlight",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "line": {
+        "date": 1796668910369,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 6,
+        "message": [
+          {
+            "text": "answer"
+          }
+        ],
+        "nick": "me",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "me"
+          }
+        ],
+        "self_msg": true,
+        "tags": [
+          "notify_message",
+          "nick_me",
+          "irc_privmsg",
+          "self_msg",
+          "no_highlight",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "hotlist": {
+        "counts": [
+          3,
+          3,
+          0,
+          1
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "line": {
+        "date": 1796668910369,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 7,
+        "message": [
+          {
+            "text": "alice waves"
+          }
+        ],
+        "nick": "alice",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "*"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "irc_action",
+          "notify_message",
+          "nick_alice",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065498,
+      "hotlist": {
+        "counts": [
+          0,
+          0,
+          1,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910065498,
+      "line": {
+        "date": 1796668910369,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 0,
+        "message": [
+          {
+            "text": "psst"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 2,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_private",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "group": {
+        "color": "green",
+        "id": 1796668910369166,
+        "name": "o",
+        "parent_id": 0,
+        "sort_key": "000|o",
+        "visible": true
+      },
+      "type": "nick_group_upsert"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "group": {
+        "color": "green",
+        "id": 1796668910369196,
+        "name": "v",
+        "parent_id": 0,
+        "sort_key": "001|v",
+        "visible": true
+      },
+      "type": "nick_group_upsert"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "nick": {
+        "color": "lightgreen",
+        "group_id": 1796668910369166,
+        "id": 1796668910369216,
+        "name": "alice",
+        "prefix": "@",
+        "prefix_color": "lightgreen",
+        "visible": true
+      },
+      "type": "nick_upsert"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "nick": {
+        "color": "lightgreen",
+        "group_id": 1796668910369196,
+        "id": 1796668910369237,
+        "name": "bob",
+        "prefix": "",
+        "prefix_color": "lightgreen",
+        "visible": true
+      },
+      "type": "nick_upsert"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "nick": {
+        "color": "lightgreen",
+        "group_id": 0,
+        "id": 1796668910369253,
+        "name": "carol",
+        "prefix": "",
+        "prefix_color": "lightgreen",
+        "visible": true
+      },
+      "type": "nick_upsert"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "nick": {
+        "color": "lightgreen",
+        "group_id": 0,
+        "id": 1796668910369268,
+        "name": "dave",
+        "prefix": "",
+        "prefix_color": "lightgreen",
+        "visible": true
+      },
+      "type": "nick_upsert"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "nick": {
+        "color": "lightgreen",
+        "group_id": 1796668910369196,
+        "id": 1796668910369237,
+        "name": "bob",
+        "prefix": "+",
+        "prefix_color": "lightgreen",
+        "visible": true
+      },
+      "type": "nick_upsert"
+    },
+    {
+      "buffer_id": 1796668910065466,
+      "nick_id": 1796668910369268,
+      "type": "nick_removed"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "hotlist": {
+        "counts": [
+          2,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "line": {
+        "date": 1796668910369,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 35,
+        "message": [
+          {
+            "text": "marker-1"
+          }
+        ],
+        "nick": null,
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer": {
+        "has_more": false,
+        "hotlist": {
+          "counts": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "lines": [],
+        "meta": {
+          "free": false,
+          "has_nicklist": false,
+          "hidden": false,
+          "id": 1796668910409187,
+          "input_multiline": false,
+          "kind": "user",
+          "label": "scratch",
+          "last_read_line_id": -1,
+          "local_variables": {
+            "name": "scratch",
+            "plugin": "core",
+            "type": "user"
+          },
+          "modes": "",
+          "name": "core.scratch",
+          "nick": null,
+          "nicklist_case_sensitive": false,
+          "number": 4,
+          "plugin": "core",
+          "server": null,
+          "short_name": "scratch",
+          "title": []
+        },
+        "nicklist": {
+          "groups": [],
+          "nicks": []
+        }
+      },
+      "type": "buffer_opened"
+    },
+    {
+      "ids": [
+        1796668910024630,
+        1796668910065466,
+        1796668910065498,
+        1796668910409187
+      ],
+      "type": "buffer_order"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "hotlist": {
+        "counts": [
+          3,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "line": {
+        "date": 1796668910409,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 36,
+        "message": [
+          {
+            "text": "marker-1b"
+          }
+        ],
+        "nick": null,
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "meta": {
+        "free": false,
+        "has_nicklist": false,
+        "hidden": false,
+        "id": 1796668910409187,
+        "input_multiline": false,
+        "kind": "user",
+        "label": "scratch",
+        "last_read_line_id": -1,
+        "local_variables": {
+          "name": "scratch",
+          "plugin": "core",
+          "type": "user"
+        },
+        "modes": "",
+        "name": "core.scratch",
+        "nick": null,
+        "nicklist_case_sensitive": false,
+        "number": 1,
+        "plugin": "core",
+        "server": null,
+        "short_name": "scratch",
+        "title": []
+      },
+      "type": "buffer_updated"
+    },
+    {
+      "ids": [
+        1796668910024630,
+        1796668910409187,
+        1796668910065466,
+        1796668910065498
+      ],
+      "type": "buffer_order"
+    },
+    {
+      "meta": {
+        "free": false,
+        "has_nicklist": false,
+        "hidden": false,
+        "id": 1796668910024630,
+        "input_multiline": false,
+        "kind": "",
+        "label": "weechat",
+        "last_read_line_id": -1,
+        "local_variables": {
+          "name": "weechat",
+          "plugin": "core"
+        },
+        "modes": "",
+        "name": "core.weechat",
+        "nick": null,
+        "nicklist_case_sensitive": false,
+        "number": 2,
+        "plugin": "core",
+        "server": null,
+        "short_name": "weechat",
+        "title": [
+          {
+            "text": "WeeChat 4.10.5 (C) 2003-2026 - "
+          },
+          {
+            "href": "https://weechat.org/",
+            "text": "https://weechat.org/"
+          }
+        ]
+      },
+      "type": "buffer_updated"
+    },
+    {
+      "ids": [
+        1796668910409187,
+        1796668910024630,
+        1796668910065466,
+        1796668910065498
+      ],
+      "type": "buffer_order"
+    },
+    {
+      "meta": {
+        "free": false,
+        "has_nicklist": true,
+        "hidden": false,
+        "id": 1796668910065466,
+        "input_multiline": false,
+        "kind": "user",
+        "label": "#rust",
+        "last_read_line_id": -1,
+        "local_variables": {
+          "name": "#rust",
+          "plugin": "core",
+          "type": "user"
+        },
+        "modes": "",
+        "name": "core.#rust",
+        "nick": null,
+        "nicklist_case_sensitive": false,
+        "number": 3,
+        "plugin": "core",
+        "server": null,
+        "short_name": "#rust",
+        "title": [
+          {
+            "text": "Welcome to "
+          },
+          {
+            "attrs": 1,
+            "text": "#rust"
+          },
+          {
+            "text": " — "
+          },
+          {
+            "href": "https://www.rust-lang.org",
+            "text": "https://www.rust-lang.org"
+          }
+        ]
+      },
+      "type": "buffer_updated"
+    },
+    {
+      "ids": [
+        1796668910409187,
+        1796668910024630,
+        1796668910065466,
+        1796668910065498
+      ],
+      "type": "buffer_order"
+    },
+    {
+      "meta": {
+        "free": false,
+        "has_nicklist": false,
+        "hidden": false,
+        "id": 1796668910065498,
+        "input_multiline": false,
+        "kind": "user",
+        "label": "bob",
+        "last_read_line_id": -1,
+        "local_variables": {
+          "name": "bob",
+          "plugin": "core",
+          "type": "user"
+        },
+        "modes": "",
+        "name": "core.bob",
+        "nick": null,
+        "nicklist_case_sensitive": false,
+        "number": 4,
+        "plugin": "core",
+        "server": null,
+        "short_name": "bob",
+        "title": []
+      },
+      "type": "buffer_updated"
+    },
+    {
+      "ids": [
+        1796668910409187,
+        1796668910024630,
+        1796668910065466,
+        1796668910065498
+      ],
+      "type": "buffer_order"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "hotlist": {
+        "counts": [
+          4,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "line": {
+        "date": 1796668910410,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 37,
+        "message": [
+          {
+            "text": "marker-2"
+          }
+        ],
+        "nick": null,
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "meta": {
+        "free": false,
+        "has_nicklist": false,
+        "hidden": false,
+        "id": 1796668910409187,
+        "input_multiline": false,
+        "kind": "",
+        "label": "scratch",
+        "last_read_line_id": -1,
+        "local_variables": {},
+        "modes": "",
+        "name": "core.scratch",
+        "nick": null,
+        "nicklist_case_sensitive": false,
+        "number": 1,
+        "plugin": "",
+        "server": null,
+        "short_name": "scratch",
+        "title": []
+      },
+      "type": "buffer_updated"
+    },
+    {
+      "buffer_id": 1796668910409187,
+      "type": "buffer_closed"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "hotlist": {
+        "counts": [
+          5,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "line": {
+        "date": 1796668910412,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 38,
+        "message": [
+          {
+            "text": "marker-3"
+          }
+        ],
+        "nick": null,
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "hotlist": {
+        "counts": [
+          6,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1796668910024630,
+      "line": {
+        "date": 1796668910413,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 39,
+        "message": [
+          {
+            "text": "marker-4"
+          }
+        ],
+        "nick": null,
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [],
+        "y": -1
+      },
+      "type": "line_added"
+    }
+  ],
+  "final": {
+    "buffers": [
+      {
+        "has_more": false,
+        "hotlist": {
+          "counts": [
+            6,
+            0,
+            0,
+            0
+          ]
+        },
+        "lines": [
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 0,
+            "message": [
+              {
+                "fg": "@chat_nick",
+                "text": "  ___       __         ______________        _____ "
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 1,
+            "message": [
+              {
+                "fg": "@chat_nick",
+                "text": "  __ |     / /___________  ____/__  /_______ __  /_"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 2,
+            "message": [
+              {
+                "fg": "@chat_nick",
+                "text": "  __ | /| / /_  _ \\  _ \\  /    __  __ \\  __ `/  __/"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 3,
+            "message": [
+              {
+                "fg": "@chat_nick",
+                "text": "  __ |/ |/ / /  __/  __/ /___  _  / / / /_/ // /_  "
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 4,
+            "message": [
+              {
+                "fg": "@chat_nick",
+                "text": "  ____/|__/  \\___/\\___/\\____/  /_/ /_/\\__,_/ \\__/  "
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 5,
+            "message": [
+              {
+                "fg": "@chat_buffer",
+                "text": "WeeChat 4.10.5 "
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": "["
+              },
+              {
+                "fg": "@chat_value",
+                "text": "compiled on Nov 27 2026 08:32:28"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": "]"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 6,
+            "message": [
+              {
+                "text": "- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 7,
+            "message": [
+              {
+                "text": "Welcome to WeeChat!"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 8,
+            "message": [
+              {
+                "text": "If you are discovering WeeChat, it is recommended to read at least the quickstart guide, and the user's guide if you have some time; they explain main WeeChat concepts."
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 9,
+            "message": [
+              {
+                "text": "All WeeChat docs are available at: "
+              },
+              {
+                "href": "https://weechat.org/doc/",
+                "text": "https://weechat.org/doc/"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 10,
+            "message": [
+              {
+                "text": "Moreover, there is inline help with /help on all commands and options (use Tab key to complete the name)."
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 11,
+            "message": [
+              {
+                "text": "The command /fset can help to customize WeeChat."
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 12,
+            "message": [
+              {
+                "text": "You can add and connect to an IRC server with /server and /connect commands (see /help server)."
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910024,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 13,
+            "message": [],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910025,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 14,
+            "message": [
+              {
+                "text": "---"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910025,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 15,
+            "message": [],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910025,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 16,
+            "message": [
+              {
+                "text": "Bar \"input\" created"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910025,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 17,
+            "message": [
+              {
+                "text": "Bar \"title\" created"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910025,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 18,
+            "message": [
+              {
+                "text": "Bar \"status\" created"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910025,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 19,
+            "message": [
+              {
+                "text": "Bar \"nicklist\" created"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910027,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 20,
+            "message": [
+              {
+                "text": "Unable to load plugin \"/usr/lib/weechat/plugins/ruby.so\": libruby.so.3.4: cannot open shared object file: No such file or directory"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [
+              {
+                "fg": "@chat_prefix_error",
+                "text": "=!="
+              }
+            ],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910027,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 21,
+            "message": [
+              {
+                "text": "If you're trying to load a script and not a C plugin, try command to load scripts (/perl, /python, ...)"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [
+              {
+                "fg": "@chat_prefix_error",
+                "text": "=!="
+              }
+            ],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910040,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 22,
+            "message": [
+              {
+                "text": "Plugins loaded: alias, buflist, charset, exec, fifo, fset, guile, irc, logger, lua, perl, python, relay, script, spell, tcl, trigger, typing, xfer"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910040,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 23,
+            "message": [
+              {
+                "text": "Option changed: relay.network.password"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": " = \""
+              },
+              {
+                "fg": "@chat_value",
+                "text": "testkit-password"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": "\"  ("
+              },
+              {
+                "text": "default: "
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": "\"\")"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [
+              "no_trigger",
+              "no_highlight"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910040,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 24,
+            "message": [
+              {
+                "text": "Option changed: relay.network.password_hash_iterations"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": " = "
+              },
+              {
+                "fg": "@chat_value",
+                "text": "1000"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": "  ("
+              },
+              {
+                "text": "default: "
+              },
+              {
+                "fg": "@chat_value",
+                "text": "100000"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": ")"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [
+              "no_trigger",
+              "no_highlight"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910040,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 25,
+            "message": [
+              {
+                "text": "Option changed: relay.network.max_clients"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": " = "
+              },
+              {
+                "fg": "@chat_value",
+                "text": "0"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": "  ("
+              },
+              {
+                "text": "default: "
+              },
+              {
+                "fg": "@chat_value",
+                "text": "5"
+              },
+              {
+                "fg": "@chat_delimiters",
+                "text": ")"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [
+              "no_trigger",
+              "no_highlight"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910040,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 26,
+            "message": [
+              {
+                "text": "relay: listening on port 42355 (relay: ipv4.api, IPv4)"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910040,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 27,
+            "message": [
+              {
+                "text": "relay: relay \"ipv4.api\" (port: 42355) added"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910041,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 28,
+            "message": [
+              {
+                "text": "relay: listening on path /tmp/weechat-testkit-zlnzUs/api.sock (relay: unix.api, UNIX)"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910041,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 29,
+            "message": [
+              {
+                "text": "relay: relay \"unix.api\" (path: /tmp/weechat-testkit-zlnzUs/api.sock) added"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910041,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 30,
+            "message": [
+              {
+                "text": "python: loading script \"/src/blether/crates/weechat-testkit/fixtures/lines.py\""
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910048,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 31,
+            "message": [
+              {
+                "text": "python: registered script \"tk_lines\", version 1 (testkit line printer)"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910048,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 32,
+            "message": [
+              {
+                "text": "python: loading script \"/src/blether/crates/weechat-testkit/fixtures/nicklist.py\""
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910055,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 33,
+            "message": [
+              {
+                "text": "python: registered script \"tk_nicklist\", version 1 (testkit nicklist fixture)"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910065,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 34,
+            "message": [
+              {
+                "text": "setup-done"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910369,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 35,
+            "message": [
+              {
+                "text": "marker-1"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910409,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 36,
+            "message": [
+              {
+                "text": "marker-1b"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910410,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 37,
+            "message": [
+              {
+                "text": "marker-2"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910412,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 38,
+            "message": [
+              {
+                "text": "marker-3"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1796668910413,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 39,
+            "message": [
+              {
+                "text": "marker-4"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          }
+        ],
+        "meta": {
+          "free": false,
+          "has_nicklist": false,
+          "hidden": false,
+          "id": 1796668910024630,
+          "input_multiline": false,
+          "kind": "",
+          "label": "weechat",
+          "last_read_line_id": -1,
+          "local_variables": {
+            "name": "weechat",
+            "plugin": "core"
+          },
+          "modes": "",
+          "name": "core.weechat",
+          "nick": null,
+          "nicklist_case_sensitive": false,
+          "number": 2,
+          "plugin": "core",
+          "server": null,
+          "short_name": "weechat",
+          "title": [
+            {
+              "text": "WeeChat 4.10.5 (C) 2003-2026 - "
+            },
+            {
+              "href": "https://weechat.org/",
+              "text": "https://weechat.org/"
+            }
+          ]
+        },
+        "nicklist": {
+          "groups": [],
+          "nicks": []
+        }
+      },
+      {
+        "has_more": false,
+        "hotlist": {
+          "counts": [
+            3,
+            3,
+            0,
+            1
+          ]
+        },
+        "lines": [
+          {
+            "date": 1796668910368,
+            "displayed": true,
+            "event": true,
+            "highlight": false,
+            "id": 0,
+            "message": [
+              {
+                "text": "alice has joined"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [
+              "irc_join",
+              "nick_alice",
+              "log4"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910368,
+            "displayed": true,
+            "event": true,
+            "highlight": false,
+            "id": 1,
+            "message": [
+              {
+                "text": "bob has joined"
+              }
+            ],
+            "nick": "bob",
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [
+              "irc_join",
+              "nick_bob",
+              "log4"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910368,
+            "displayed": true,
+            "event": true,
+            "highlight": false,
+            "id": 2,
+            "message": [
+              {
+                "text": "dave has quit"
+              }
+            ],
+            "nick": "dave",
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [
+              "irc_quit",
+              "nick_dave",
+              "log4"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910368,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 3,
+            "message": [
+              {
+                "text": "hi "
+              },
+              {
+                "fg": "lightred",
+                "text": "red"
+              },
+              {
+                "text": " and "
+              },
+              {
+                "attrs": 1,
+                "text": "bold"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910368,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 4,
+            "message": [
+              {
+                "text": "second line"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910368,
+            "displayed": true,
+            "event": false,
+            "highlight": true,
+            "id": 5,
+            "message": [
+              {
+                "text": "ping me "
+              },
+              {
+                "href": "https://weechat.org/doc",
+                "text": "https://weechat.org/doc"
+              }
+            ],
+            "nick": "bob",
+            "notify_level": 3,
+            "prefix": [
+              {
+                "text": "bob"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_highlight",
+              "nick_bob",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910369,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 6,
+            "message": [
+              {
+                "text": "answer"
+              }
+            ],
+            "nick": "me",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "me"
+              }
+            ],
+            "self_msg": true,
+            "tags": [
+              "notify_message",
+              "nick_me",
+              "irc_privmsg",
+              "self_msg",
+              "no_highlight",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1796668910369,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 7,
+            "message": [
+              {
+                "text": "alice waves"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "*"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "irc_action",
+              "notify_message",
+              "nick_alice",
+              "log1"
+            ],
+            "y": -1
+          }
+        ],
+        "meta": {
+          "free": false,
+          "has_nicklist": true,
+          "hidden": false,
+          "id": 1796668910065466,
+          "input_multiline": false,
+          "kind": "user",
+          "label": "#rust",
+          "last_read_line_id": -1,
+          "local_variables": {
+            "name": "#rust",
+            "plugin": "core",
+            "type": "user"
+          },
+          "modes": "",
+          "name": "core.#rust",
+          "nick": null,
+          "nicklist_case_sensitive": false,
+          "number": 3,
+          "plugin": "core",
+          "server": null,
+          "short_name": "#rust",
+          "title": [
+            {
+              "text": "Welcome to "
+            },
+            {
+              "attrs": 1,
+              "text": "#rust"
+            },
+            {
+              "text": " — "
+            },
+            {
+              "href": "https://www.rust-lang.org",
+              "text": "https://www.rust-lang.org"
+            }
+          ]
+        },
+        "nicklist": {
+          "groups": [
+            {
+              "color": "green",
+              "id": 1796668910369166,
+              "name": "o",
+              "parent_id": 0,
+              "sort_key": "000|o",
+              "visible": true
+            },
+            {
+              "color": "green",
+              "id": 1796668910369196,
+              "name": "v",
+              "parent_id": 0,
+              "sort_key": "001|v",
+              "visible": true
+            }
+          ],
+          "nicks": [
+            {
+              "color": "lightgreen",
+              "group_id": 1796668910369166,
+              "id": 1796668910369216,
+              "name": "alice",
+              "prefix": "@",
+              "prefix_color": "lightgreen",
+              "visible": true
+            },
+            {
+              "color": "lightgreen",
+              "group_id": 1796668910369196,
+              "id": 1796668910369237,
+              "name": "bob",
+              "prefix": "+",
+              "prefix_color": "lightgreen",
+              "visible": true
+            },
+            {
+              "color": "lightgreen",
+              "group_id": 0,
+              "id": 1796668910369253,
+              "name": "carol",
+              "prefix": "",
+              "prefix_color": "lightgreen",
+              "visible": true
+            }
+          ]
+        }
+      },
+      {
+        "has_more": false,
+        "hotlist": {
+          "counts": [
+            0,
+            0,
+            1,
+            0
+          ]
+        },
+        "lines": [
+          {
+            "date": 1796668910369,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 0,
+            "message": [
+              {
+                "text": "psst"
+              }
+            ],
+            "nick": "bob",
+            "notify_level": 2,
+            "prefix": [
+              {
+                "text": "bob"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_private",
+              "nick_bob",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          }
+        ],
+        "meta": {
+          "free": false,
+          "has_nicklist": false,
+          "hidden": false,
+          "id": 1796668910065498,
+          "input_multiline": false,
+          "kind": "user",
+          "label": "bob",
+          "last_read_line_id": -1,
+          "local_variables": {
+            "name": "bob",
+            "plugin": "core",
+            "type": "user"
+          },
+          "modes": "",
+          "name": "core.bob",
+          "nick": null,
+          "nicklist_case_sensitive": false,
+          "number": 4,
+          "plugin": "core",
+          "server": null,
+          "short_name": "bob",
+          "title": []
+        },
+        "nicklist": {
+          "groups": [],
+          "nicks": []
+        }
+      }
+    ],
+    "order": [
+      1796668910024630,
+      1796668910065466,
+      1796668910065498
+    ]
+  }
+}

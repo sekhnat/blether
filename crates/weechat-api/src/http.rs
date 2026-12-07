@@ -1,0 +1,189 @@
+//! Minimal HTTP/1.1 client for the relay REST endpoints (one request per connection).
+//!
+//! Used for the unauthenticated `POST /api/handshake` and for one-off REST calls; all
+//! steady-state traffic goes over the WebSocket. Works over every [`Endpoint`] transport,
+//! including UNIX sockets.
+
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use crate::auth::{AuthParams, Credentials, HashAlgo};
+use crate::error::{Error, Result};
+use crate::transport::Endpoint;
+use crate::types::HandshakeResponse;
+
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+impl HttpResponse {
+    pub fn json<T: DeserializeOwned>(&self) -> Result<T> {
+        Ok(serde_json::from_slice(&self.body)?)
+    }
+
+    fn error_text(&self) -> Option<String> {
+        serde_json::from_slice::<Value>(&self.body)
+            .ok()
+            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+    }
+
+    /// Turn a non-2xx status into an error.
+    pub fn check(self, request: &str) -> Result<Self> {
+        match self.status {
+            200..=299 => Ok(self),
+            401 => Err(Error::Auth(self.error_text().unwrap_or_else(|| "unauthorized".into()))),
+            code => Err(Error::Request {
+                code: i32::from(code),
+                message: String::new(),
+                request: request.to_owned(),
+                error: self.error_text(),
+            }),
+        }
+    }
+}
+
+/// Perform one HTTP request.
+pub async fn request(
+    endpoint: &Endpoint,
+    method: &str,
+    path: &str,
+    headers: &[(&str, String)],
+    body: Option<&Value>,
+) -> Result<HttpResponse> {
+    tokio::time::timeout(TIMEOUT, request_inner(endpoint, method, path, headers, body))
+        .await
+        .map_err(|_| Error::Timeout)?
+}
+
+async fn request_inner(
+    endpoint: &Endpoint,
+    method: &str,
+    path: &str,
+    headers: &[(&str, String)],
+    body: Option<&Value>,
+) -> Result<HttpResponse> {
+    let mut stream = endpoint.connect().await?;
+    let body_bytes = body.map(serde_json::to_vec).transpose()?.unwrap_or_default();
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: application/json\r\nUser-Agent: weechat-api-rs\r\n",
+        endpoint.host_header()
+    );
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    if body.is_some() {
+        req.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body_bytes.len()));
+    }
+    req.push_str("\r\n");
+    stream.write_all(req.as_bytes()).await?;
+    stream.write_all(&body_bytes).await?;
+    stream.flush().await?;
+
+    let mut buf = Vec::with_capacity(4096);
+    let (status, header_len, content_length, chunked) = loop {
+        let mut chunk = [0u8; 4096];
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            return Err(Error::Http("connection closed before response headers".into()));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        let mut hdrs = [httparse::EMPTY_HEADER; 64];
+        let mut resp = httparse::Response::new(&mut hdrs);
+        match resp.parse(&buf).map_err(|e| Error::Http(e.to_string()))? {
+            httparse::Status::Partial => continue,
+            httparse::Status::Complete(len) => {
+                let mut content_length = None;
+                let mut chunked = false;
+                for h in resp.headers.iter() {
+                    if h.name.eq_ignore_ascii_case("content-length") {
+                        content_length = std::str::from_utf8(h.value).ok().and_then(|v| v.trim().parse::<usize>().ok());
+                    } else if h.name.eq_ignore_ascii_case("transfer-encoding") {
+                        chunked = String::from_utf8_lossy(h.value).to_ascii_lowercase().contains("chunked");
+                    }
+                }
+                break (resp.code.unwrap_or(0), len, content_length, chunked);
+            }
+        }
+    };
+
+    let mut body = buf.split_off(header_len);
+    let no_body = status == 204 || status == 304 || method == "HEAD";
+    if no_body {
+        body.clear();
+    } else if let Some(len) = content_length {
+        while body.len() < len {
+            let mut chunk = [0u8; 8192];
+            let n = stream.read(&mut chunk).await?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&chunk[..n]);
+        }
+        body.truncate(len);
+    } else {
+        stream.read_to_end(&mut body).await?;
+        if chunked {
+            body = decode_chunked(&body)?;
+        }
+    }
+    Ok(HttpResponse { status, body })
+}
+
+fn decode_chunked(mut data: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let line_end = data.windows(2).position(|w| w == b"\r\n").ok_or_else(|| Error::Http("bad chunk".into()))?;
+        let size_str = std::str::from_utf8(&data[..line_end]).map_err(|e| Error::Http(e.to_string()))?;
+        let size = usize::from_str_radix(size_str.split(';').next().unwrap_or("").trim(), 16)
+            .map_err(|e| Error::Http(e.to_string()))?;
+        data = &data[line_end + 2..];
+        if size == 0 {
+            return Ok(out);
+        }
+        if data.len() < size {
+            return Err(Error::Http("truncated chunk".into()));
+        }
+        out.extend_from_slice(&data[..size]);
+        data = data.get(size + 2..).unwrap_or_default();
+    }
+}
+
+/// `POST /api/handshake`: negotiate the password hash algorithm.
+pub async fn handshake(endpoint: &Endpoint, offer: &[HashAlgo]) -> Result<AuthParams> {
+    let algos: Vec<&str> = offer.iter().map(|a| a.as_str()).collect();
+    let body = serde_json::json!({ "password_hash_algo": algos });
+    let resp = request(endpoint, "POST", "/api/handshake", &[], Some(&body)).await?.check("POST /api/handshake")?;
+    let hs: HandshakeResponse = resp.json()?;
+    let algo = hs.password_hash_algo.as_deref().ok_or(Error::NoCommonHashAlgo)?.parse()?;
+    Ok(AuthParams { algo, iterations: hs.password_hash_iterations, totp_required: hs.totp })
+}
+
+/// Authenticated REST call returning JSON (or `Value::Null` for 204).
+pub async fn call(
+    endpoint: &Endpoint,
+    params: &AuthParams,
+    creds: &Credentials,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<Value> {
+    let headers = creds.headers(params)?;
+    let resp = request(endpoint, method, path, &headers, body).await?.check(&format!("{method} {path}"))?;
+    if resp.body.is_empty() { Ok(Value::Null) } else { resp.json() }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn chunked() {
+        let data = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+        assert_eq!(super::decode_chunked(data).unwrap(), b"hello world");
+    }
+}

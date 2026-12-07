@@ -1,0 +1,51 @@
+# Builds Blether from this source tree (makepkg -si in packaging/arch).
+pkgname=blether
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A modern, Linux-first desktop client for WeeChat (relay api)'
+arch=('x86_64' 'aarch64')
+url='https://weechat.org/'
+license=('unknown')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'dbus' 'hicolor-icon-theme')
+makedepends=('cargo' 'nodejs' 'pnpm')
+optdepends=('weechat: run WeeChat on this computer ("This computer" connections)'
+            'openssh: connect to WeeChat over SSH'
+            'org.freedesktop.secrets: keep passwords in the desktop keyring (otherwise a private 0600 file)')
+options=('!lto' '!debug')
+
+_root="$(realpath "$startdir/../..")"
+
+prepare() {
+  cd "$_root"
+  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  pnpm -C ui install --frozen-lockfile
+}
+
+build() {
+  cd "$_root"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  pnpm -C ui build
+  # What `cargo tauri build` does: embed ui/dist and serve it over the tauri:// protocol.
+  cargo build --frozen --release -p blether --features tauri/custom-protocol
+}
+
+check() {
+  cd "$_root"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  pnpm -C ui test
+  # Unit tests only; the live suites need weechat-headless and run in development.
+  cargo test --frozen --release --lib -p weechat-model -p weechat-api -p blether
+}
+
+package() {
+  cd "$_root"
+  install -Dm755 "$srcdir/target/release/blether" "$pkgdir/usr/bin/blether"
+  install -Dm644 packaging/linux/blether.desktop "$pkgdir/usr/share/applications/blether.desktop"
+  for size in 32x32 128x128; do
+    install -Dm644 "src-tauri/icons/$size.png" "$pkgdir/usr/share/icons/hicolor/$size/apps/blether.png"
+  done
+  install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/blether.png"
+  install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/blether.png"
+  install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/blether.svg"
+}
