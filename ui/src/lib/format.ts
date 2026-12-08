@@ -337,3 +337,81 @@ export function dropPrefix(spans: Span[], prefix: string): Span[] {
   }
   return out;
 }
+
+// ---- text extras: colour swatches, maths, channel links ----
+
+/** Bubbling DOM event fired by content that changes its size after being laid out (maths). */
+export const REFLOW = 'blether-reflow';
+
+/** A piece of text; `colour` is set when the piece is a CSS colour value (gets a swatch). */
+export interface TextPiece {
+  text: string;
+  colour: string | null;
+}
+
+// `#rrggbb` / `#rrggbbaa` (not 3-digit `#abc`: too often a channel), rgb[a]() and hsl[a]()
+// with plain numeric arguments only, so the match is safe to use as a CSS value.
+const NUM = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:%|deg)?`;
+const COLOUR = new RegExp(
+  String.raw`(?<![\w#&])#(?:[0-9a-f]{8}|[0-9a-f]{6})(?![\w])|(?<![\w-])(?:rgba?|hsla?)\(\s*${NUM}(?:\s*,\s*|\s+)${NUM}(?:\s*,\s*|\s+)${NUM}(?:\s*[,/]\s*${NUM})?\s*\)`,
+  'gi',
+);
+
+/** Split text at colour values (for swatches). */
+export function swatchSegments(text: string): TextPiece[] {
+  const out: TextPiece[] = [];
+  let last = 0;
+  for (const m of text.matchAll(COLOUR)) {
+    if (m.index > last) out.push({ text: text.slice(last, m.index), colour: null });
+    out.push({ text: m[0], colour: m[0] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length || !out.length) out.push({ text: text.slice(last), colour: null });
+  return out;
+}
+
+export type MathSegment = { kind: 'spans'; spans: Span[] } | { kind: 'math'; tex: string; display: boolean };
+
+const MATH = /\$\$([\s\S]+?)\$\$|\\\(([\s\S]+?)\\\)/g;
+
+/** The part of `spans` in the range [a, b) (UTF-16 indices) of their joined text. */
+function sliceSpans(spans: Span[], a: number, b: number): Span[] {
+  const out: Span[] = [];
+  let pos = 0;
+  for (const s of spans) {
+    const start = pos;
+    const end = pos + s.text.length;
+    pos = end;
+    const from = Math.max(a, start);
+    const to = Math.min(b, end);
+    if (from < to) out.push(from === start && to === end ? s : { ...s, text: s.text.slice(from - start, to - start) });
+  }
+  return out;
+}
+
+/**
+ * Split spans into text and maths: `$$…$$` (display) and `\(…\)` (inline). Not single `$`
+ * (prices). A formula may cross style boundaries; one that touches a link stays text.
+ */
+export function mathSegments(spans: Span[]): MathSegment[] {
+  const full = plain(spans);
+  const out: MathSegment[] = [];
+  let last = 0;
+  for (const m of full.matchAll(MATH)) {
+    const tex = (m[1] ?? m[2]).trim();
+    const a = m.index;
+    const b = a + m[0].length;
+    if (!tex || sliceSpans(spans, a, b).some((s) => s.href)) continue;
+    if (a > last) out.push({ kind: 'spans', spans: sliceSpans(spans, last, a) });
+    out.push({ kind: 'math', tex, display: m[1] !== undefined });
+    last = b;
+  }
+  if (!out.length) return [{ kind: 'spans', spans }];
+  if (last < full.length) out.push({ kind: 'spans', spans: sliceSpans(spans, last, full.length) });
+  return out;
+}
+
+/** The channel a span links to, if channel links are on and the buffer is an IRC one. */
+export function linkedChannel(span: Span, ctx: { linkChannels: boolean; plugin: string | null; server: string | null }): string | null {
+  return ctx.linkChannels && ctx.plugin === 'irc' && ctx.server && span.channel ? span.channel : null;
+}

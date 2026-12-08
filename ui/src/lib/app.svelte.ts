@@ -134,6 +134,9 @@ class AppState {
       } else {
         this.notifyView();
       }
+    } else if (d.type === 'buffer_opened' && this.pendingJoin && d.buffer.meta.name.toLowerCase() === this.pendingJoin.name) {
+      if (Date.now() < this.pendingJoin.until) this.select(d.buffer.meta.id);
+      this.pendingJoin = null;
     } else if (d.type === 'buffer_closed' && d.buffer_id === this.current) {
       const next = this.metas[0];
       this.current = null;
@@ -209,6 +212,22 @@ class AppState {
 
   insert(text: string) {
     this.insertRequest = { text, seq: (this.insertRequest?.seq ?? 0) + 1 };
+  }
+
+  // ---- channel links ----
+
+  /** A channel joined from a link: selected when its buffer opens (within 15 s). */
+  private pendingJoin: { name: string; until: number } | null = null;
+
+  /** Open an IRC channel from a link: select its buffer, or join it on that server. */
+  async openChannel(server: string, channel: string) {
+    const name = `irc.${server}.${channel}`.toLowerCase();
+    const open = this.metas.find((m) => m.name.toLowerCase() === name);
+    if (open) return this.select(open.id);
+    const srv = this.metas.find((m) => m.plugin === 'irc' && m.kind === 'server' && m.server === server);
+    if (!srv) return;
+    this.pendingJoin = { name, until: Date.now() + 15_000 };
+    await invoke('send_input', { bufferId: srv.id, text: `/join ${channel}` });
   }
 
   // ---- pinned buffers ----

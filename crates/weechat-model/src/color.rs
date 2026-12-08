@@ -115,6 +115,10 @@ pub struct Span {
     /// Target URL when this span is a link.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub href: Option<String>,
+    /// IRC channel name when this span is a `#channel` / `&channel` token (see
+    /// [`find_channels`]). Set in every buffer; the UI decides where it is a link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
 }
 
 fn is_zero(v: &u8) -> bool {
@@ -246,6 +250,7 @@ pub fn parse(input: &str) -> Vec<Span> {
             bg: style.bg.clone(),
             attrs: style.attrs,
             href: None,
+            channel: None,
         });
     };
 
@@ -426,20 +431,58 @@ pub fn find_urls(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// Split spans at URL boundaries and set `href`.
+/// Byte ranges of IRC channel names (`#chan`, `&chan`) in `text`, outside the given URL
+/// ranges. A name starts at the beginning, after whitespace or after `(`; it runs to
+/// whitespace or `,` (not allowed in channel names) and loses trailing punctuation.
+/// Channel prefixes are fixed to `#&`: the server's `CHANTYPES` is not available through
+/// the api relay.
+pub fn find_channels(text: &str, urls: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut prev: Option<char> = None;
+    let mut iter = text.char_indices().peekable();
+    while let Some((i, c)) = iter.next() {
+        let starts = matches!(c, '#' | '&') && prev.is_none_or(|p| p.is_whitespace() || p == '(');
+        prev = Some(c);
+        if !starts || urls.iter().any(|&(a, b)| i >= a && i < b) {
+            continue;
+        }
+        let rest = &text[i + 1..];
+        let len = rest.find(|ch: char| ch.is_whitespace() || ch.is_control() || ch == ',').unwrap_or(rest.len());
+        let mut end = i + 1 + len;
+        while end > i + 1 {
+            let last = text[..end].chars().next_back().unwrap();
+            if !matches!(last, '.' | ',' | ':' | ';' | '!' | '?' | ')' | ']' | '\'' | '"') {
+                break;
+            }
+            end -= last.len_utf8();
+        }
+        // At least one name character, and not inside a URL.
+        if end > i + 1 && !urls.iter().any(|&(a, b)| end > a && i < b) {
+            out.push((i, end));
+            // Skip the name.
+            while iter.peek().is_some_and(|&(j, _)| j < end) {
+                prev = iter.next().map(|(_, ch)| ch);
+            }
+        }
+    }
+    out
+}
+
+/// Split spans at URL and channel boundaries and set `href` / `channel`.
 fn linkify(spans: Vec<Span>) -> Vec<Span> {
     let full: String = spans.iter().map(|s| s.text.as_str()).collect();
     let urls = find_urls(&full);
-    if urls.is_empty() {
+    let channels = find_channels(&full, &urls);
+    if urls.is_empty() && channels.is_empty() {
         return spans;
     }
-    let mut out = Vec::with_capacity(spans.len() + urls.len() * 2);
+    let mut out = Vec::with_capacity(spans.len() + (urls.len() + channels.len()) * 2);
     let mut offset = 0;
     for span in spans {
         let (s_start, s_end) = (offset, offset + span.text.len());
         offset = s_end;
         let mut cuts = vec![s_start, s_end];
-        for &(u0, u1) in &urls {
+        for &(u0, u1) in urls.iter().chain(&channels) {
             for c in [u0, u1] {
                 if c > s_start && c < s_end {
                     cuts.push(c);
@@ -450,8 +493,10 @@ fn linkify(spans: Vec<Span>) -> Vec<Span> {
         cuts.dedup();
         for w in cuts.windows(2) {
             let (a, b) = (w[0], w[1]);
-            let href = urls.iter().find(|(u0, u1)| a >= *u0 && b <= *u1).map(|(u0, u1)| full[*u0..*u1].to_owned());
-            out.push(Span { text: full[a..b].to_owned(), href, ..span.clone() });
+            let within = |r: &&(usize, usize)| a >= r.0 && b <= r.1;
+            let href = urls.iter().find(within).map(|(u0, u1)| full[*u0..*u1].to_owned());
+            let channel = channels.iter().find(within).map(|(c0, c1)| full[*c0..*c1].to_owned());
+            out.push(Span { text: full[a..b].to_owned(), href, channel, ..span.clone() });
         }
     }
     out
@@ -562,5 +607,37 @@ mod tests {
         let links: Vec<_> = spans.iter().filter(|s| s.href.is_some()).collect();
         assert_eq!(links.len(), 2, "{spans:?}");
         assert!(links.iter().all(|s| s.href.as_deref() == Some("https://a.org/xy")));
+    }
+
+    fn channels_of(t: &str) -> Vec<&str> {
+        find_channels(t, &find_urls(t)).into_iter().map(|(a, b)| &t[a..b]).collect()
+    }
+
+    #[test]
+    fn channel_names() {
+        assert_eq!(channels_of("join #weechat."), ["#weechat"]);
+        assert_eq!(channels_of("#rust, &local and #c++!"), ["#rust", "&local", "#c++"]);
+        assert_eq!(channels_of("(see #ergo-dev) or \"#x\"?"), ["#ergo-dev"]);
+        assert_eq!(channels_of("'#quoted'"), Vec::<&str>::new(), "only after whitespace or (");
+        assert_eq!(channels_of("a#b c&d # & #"), Vec::<&str>::new());
+        assert_eq!(channels_of("#a,#b"), ["#a"], "a comma ends the name; #b does not follow whitespace");
+        assert_eq!(channels_of("#日本 ok"), ["#日本"]);
+        // Inside URLs: no channel.
+        assert_eq!(channels_of("https://x.org/#frag and #real"), ["#real"]);
+        assert_eq!(channels_of("irc://irc.libera.chat/#weechat"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn channel_spans_across_colors_and_next_to_links() {
+        let spans = parse("go to \u{19}F06#wee\u{19}F05chat, see https://a.org/#x");
+        let ch: Vec<_> = spans.iter().filter(|s| s.channel.is_some()).collect();
+        assert_eq!(ch.len(), 2, "{spans:?}");
+        assert!(ch.iter().all(|s| s.channel.as_deref() == Some("#weechat") && s.href.is_none()));
+        assert_eq!(ch.iter().map(|s| s.text.as_str()).collect::<String>(), "#weechat");
+        let link = spans.iter().find(|s| s.href.is_some()).unwrap();
+        assert_eq!((link.text.as_str(), link.channel.as_deref()), ("https://a.org/#x", None));
+        assert_eq!(strip("go to \u{19}F06#wee\u{19}F05chat"), "go to #weechat");
+        // Serialized only when set.
+        assert!(!serde_json::to_string(&parse("plain")).unwrap().contains("channel"));
     }
 }

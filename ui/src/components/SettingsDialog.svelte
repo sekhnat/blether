@@ -34,6 +34,13 @@
     Messages: [
       { key: 'show_join_part', label: 'Show joins, parts and quits' },
       { key: 'show_nicklist', label: 'Show member list' },
+      { key: 'link_channels', label: 'Link channel names', help: 'In IRC buffers, #channel opens the channel, joining it if needed.' },
+      { key: 'colour_swatches', label: 'Show colour swatches', help: 'A small square after colour values such as #ff8800 or rgb(0, 128, 255).' },
+      {
+        key: 'math',
+        label: 'Render maths',
+        help: 'Formulas between $$ … $$ (display) or \\( … \\) (inline), rendered with KaTeX. Loaded only when on.',
+      },
     ],
     Notifications: [
       { key: 'notifications', label: 'Notify on highlights and private messages' },

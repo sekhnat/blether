@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { cssColor, nickHue } from '../lib/colors';
-  import { buildRows, dropPrefix, eventSummary, formatTime, isMessage, plain } from '../lib/format';
+  import { REFLOW, buildRows, dropPrefix, eventSummary, formatTime, isMessage, plain } from '../lib/format';
   import type { BufferState } from '../lib/store';
   import type { LineView } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -26,6 +26,8 @@
   const rows = $derived(buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part }));
   const compact = $derived(app.prefs.layout === 'compact');
   const h24 = $derived(app.prefs.time_format_24h);
+  /** Buffer context for message text: channel links (IRC), swatches, maths. */
+  const ctx = $derived({ plugin: buffer.meta.plugin, server: buffer.meta.server });
 
   // Buffer switch: reset the window and jump to the unread marker or the bottom.
   $effect(() => {
@@ -112,6 +114,17 @@
     // Late deltas re-render (and re-anchor through the effect) shortly after.
     anchorTimer = setTimeout(() => (anchor = null), 1500);
   }
+
+  // Content that grew after layout (rendered maths): stay at the bottom, or on the anchor.
+  $effect(() => {
+    const node = el;
+    const onReflow = () => {
+      if (anchor) restoreAnchor();
+      else if (atBottom) node.scrollTop = node.scrollHeight;
+    };
+    node.addEventListener(REFLOW, onReflow);
+    return () => node.removeEventListener(REFLOW, onReflow);
+  });
 
   /** Any user scrolling ends anchoring. */
   function releaseAnchor() {
@@ -202,7 +215,7 @@
             <div class="row system">
               <span class="time">{formatTime(l.date, h24)}</span>
               <span class="prefix"><Spans spans={l.prefix} /></span>
-              <span class="message"><Spans spans={l.message} /></span>
+              <span class="message"><Spans spans={l.message} context={ctx} /></span>
             </div>
           {/each}
         {/if}
@@ -215,7 +228,7 @@
         <div class="row c" class:hl={l.highlight} class:self={l.self_msg} data-anchor={row.key}>
           <span class="time">{formatTime(l.date, h24)}</span>
           <button class="prefix" onclick={() => mention(l.nick)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
-          <span class="message"><Spans spans={l.message} /></span>
+          <span class="message"><Spans spans={l.message} context={ctx} /></span>
         </div>
       {:else if msg && !action}
         <div class="row msg" class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key}>
@@ -233,7 +246,7 @@
                 <span class="time">{formatTime(l.date, h24)}</span>
               </div>
             {/if}
-            <div class="message"><Spans spans={l.message} /></div>
+            <div class="message"><Spans spans={l.message} context={ctx} /></div>
           </div>
         </div>
       {:else if action}
@@ -242,14 +255,14 @@
           <div class="message">
             <span class="star">∗</span>
             <button class="nick" style={nickColor(l) ? `color:${nickColor(l)}` : ''} onclick={() => mention(l.nick)}>{l.nick}</button>
-            <Spans spans={dropPrefix(l.message, `${l.nick ?? ''} `)} />
+            <Spans spans={dropPrefix(l.message, `${l.nick ?? ''} `)} context={ctx} />
           </div>
         </div>
       {:else}
         <div class="row system" class:hl={l.highlight} data-anchor={row.key}>
           <span class="time">{formatTime(l.date, h24)}</span>
           {#if plain(l.prefix).trim()}<span class="prefix"><Spans spans={l.prefix} /></span>{/if}
-          <span class="message"><Spans spans={l.message} /></span>
+          <span class="message"><Spans spans={l.message} context={ctx} /></span>
         </div>
       {/if}
     {/if}

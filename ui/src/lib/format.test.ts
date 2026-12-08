@@ -13,6 +13,9 @@ import {
   plain,
   sidebarGroups,
   topMatch,
+  swatchSegments,
+  mathSegments,
+  linkedChannel,
 } from './format';
 import { ATTR, type BufferMeta, type BufferSnapshot, type Completion } from './types';
 
@@ -209,5 +212,57 @@ describe('misc', () => {
   });
   it('formats fingerprints', () => {
     expect(formatFingerprint('abcd01')).toBe('AB:CD:01');
+  });
+});
+
+describe('text extras', () => {
+  const colours = (t: string) => swatchSegments(t).filter((p) => p.colour).map((p) => p.colour);
+
+  it('finds colour values for swatches', () => {
+    expect(colours('red is #ff0000, translucent #FF000080 and rgb(0, 128, 255)')).toEqual(['#ff0000', '#FF000080', 'rgb(0, 128, 255)']);
+    expect(colours('rgba(0,0,0,.5) hsl(120deg 50% 50%) hsla(120, 50%, 50%, 0.3) rgb(1 2 3 / 50%)')).toEqual([
+      'rgba(0,0,0,.5)',
+      'hsl(120deg 50% 50%)',
+      'hsla(120, 50%, 50%, 0.3)',
+      'rgb(1 2 3 / 50%)',
+    ]);
+    // Not: 3-digit, 7 digits, inside words, non-numeric arguments, channel-like.
+    expect(colours('#abc #ff00001 a#ff0000 rgb(var(--x)) rgb(1,2) xrgb(1,2,3) #channel &ff0000')).toEqual([]);
+    expect(swatchSegments('plain').map((p) => p.text)).toEqual(['plain']);
+    expect(swatchSegments('').map((p) => p.text)).toEqual(['']);
+    expect(swatchSegments('a #123456 b').map((p) => p.text).join('')).toBe('a #123456 b');
+  });
+
+  it('splits maths from text, across style boundaries', () => {
+    const s = (text: string, extra: object = {}) => ({ text, ...extra });
+    expect(mathSegments([s('x is \\(x^2\\) and $$\\sum_i i$$!')])).toEqual([
+      { kind: 'spans', spans: [s('x is ')] },
+      { kind: 'math', tex: 'x^2', display: false },
+      { kind: 'spans', spans: [s(' and ')] },
+      { kind: 'math', tex: '\\sum_i i', display: true },
+      { kind: 'spans', spans: [s('!')] },
+    ]);
+    // Across a colour change: the formula takes the text of both spans.
+    expect(mathSegments([s('a $$x', { fg: 'red' }), s('+1$$ b')])).toEqual([
+      { kind: 'spans', spans: [s('a ', { fg: 'red' })] },
+      { kind: 'math', tex: 'x+1', display: true },
+      { kind: 'spans', spans: [s(' b')] },
+    ]);
+    // Untouched: prices, unclosed, empty, inside links.
+    for (const text of ['costs $5 and $6', 'open $$x', 'empty $$ $$', 'a \\(b']) {
+      const spans = [s(text)];
+      expect(mathSegments(spans)).toEqual([{ kind: 'spans', spans }]);
+    }
+    const link = [s('https://x.org/$$a$$', { href: 'https://x.org/$$a$$' })];
+    expect(mathSegments(link)).toEqual([{ kind: 'spans', spans: link }]);
+  });
+
+  it('links channels only in IRC buffers, when on', () => {
+    const span = { text: '#weechat', channel: '#weechat' };
+    expect(linkedChannel(span, { linkChannels: true, plugin: 'irc', server: 'ergo' })).toBe('#weechat');
+    expect(linkedChannel(span, { linkChannels: false, plugin: 'irc', server: 'ergo' })).toBeNull();
+    expect(linkedChannel(span, { linkChannels: true, plugin: 'core', server: null })).toBeNull();
+    expect(linkedChannel(span, { linkChannels: true, plugin: 'irc', server: null })).toBeNull();
+    expect(linkedChannel({ text: 'x' }, { linkChannels: true, plugin: 'irc', server: 'ergo' })).toBeNull();
   });
 });

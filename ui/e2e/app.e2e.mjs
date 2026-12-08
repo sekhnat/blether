@@ -320,6 +320,72 @@ try {
     await setPref('custom_css', false, SETTINGS);
   });
 
+  await step('channel names in IRC buffers are links: open ones are selected, others joined; off, plain text (F10)', async () => {
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
+    dev('say', 'alice', '#blether', 'news in #weechat, chat in (#newchan).');
+    const link = (ch) => `.timeline .message a.channel[data-channel="${ch}"]`;
+    await until('channel links', () => js(`return !!document.querySelector(arguments[0]) && !!document.querySelector(arguments[1])`, link('#weechat'), link('#newchan')));
+    await shot('05h-channel-links');
+    await click(link('#weechat'));
+    await until('#weechat selected', async () => (await bufferTitle())?.includes('#weechat'));
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('#blether again', async () => (await bufferTitle())?.includes('blether'));
+    await click(link('#newchan'));
+    await until('joined and selected #newchan', async () => (await bufferTitle())?.includes('newchan'), 20000);
+    // Seen by another IRC client: alice joins and finds the channel's creator (blether, op) there.
+    writeFileSync(join(RUN, 'alice', 'fifo'), 'irc.server.ergo */join #newchan\n');
+    await until('alice finds blether in #newchan', () => /Channel #newchan: 2 nicks \(0 owners, 0 admins, 1 op/.test(ircLog('alice', '#newchan')), 20000);
+
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await setPref('link_channels', false, SETTINGS);
+    await until('no channel links', () => js(`return !document.querySelector('.timeline .message a.channel')`));
+    if (!(await text('.timeline .message')).some((t) => t.includes('news in #weechat'))) throw new Error('text lost');
+    await setPref('link_channels', true, SETTINGS);
+    // Not in non-IRC buffers.
+    weechat('core.weechat', '/print not a link: #weechat');
+    await click(`.sidebar .item[title="core.weechat"]`);
+    await until('core line', async () => (await text('.timeline .message')).some((t) => t.includes('not a link: #weechat')));
+    if (await js(`return !!document.querySelector('.timeline .message a.channel')`)) throw new Error('channel link in a non-IRC buffer');
+  });
+
+  await step('colour values get swatches; off, none (F10)', async () => {
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
+    dev('say', 'alice', '#blether', 'brand colours: #ff0000 and rgb(0, 128, 255), not #abc');
+    const swatches = () => js(`return [...document.querySelectorAll('.timeline .message .swatch')].map(s => getComputedStyle(s).backgroundColor)`);
+    await until('two swatches', async () => {
+      const s = await swatches();
+      return s.includes('rgb(255, 0, 0)') && s.includes('rgb(0, 128, 255)') && s.length === 2;
+    });
+    await shot('05i-swatches');
+    await setPref('colour_swatches', false, SETTINGS);
+    await until('no swatches', async () => (await swatches()).length === 0);
+    await setPref('colour_swatches', true, SETTINGS);
+  });
+
+  await step('maths renders with KaTeX only when on; while off, no KaTeX file is loaded (F10)', async () => {
+    const MATH_LINE = 'area: \\(x^2\\) and sum $$\\sum_{i=1}^n i$$ costs $5';
+    dev('say', 'alice', '#blether', MATH_LINE);
+    await until('maths line', async () => (await text('.timeline .message')).some((t) => t.includes('costs $5')));
+    const katexLoaded = () =>
+      js(`return performance.getEntriesByType('resource').some(e => /katex/i.test(e.name))
+        || [...document.styleSheets].some(s => /katex/i.test(s.href ?? '') || [...(s.cssRules ?? [])].some(r => /\\.katex\\b/.test(r.selectorText ?? '')))`);
+    if (await js(`return !!document.querySelector('.timeline .katex')`)) throw new Error('rendered while off');
+    if (!(await text('.timeline .message')).some((t) => t.includes('\\(x^2\\)'))) throw new Error('formula source not shown as text');
+    if (await katexLoaded()) throw new Error('KaTeX loaded while maths is off');
+    await setPref('math', true, SETTINGS);
+    await until('rendered', () => js(`return document.querySelectorAll('.timeline .katex').length >= 2 && !!document.querySelector('.timeline .katex-display')`));
+    if (!(await katexLoaded())) throw new Error('the KaTeX check sees nothing even when loaded');
+    if (!(await text('.timeline .message')).some((t) => t.includes('costs $5'))) throw new Error('single $ was touched');
+    await until('still at the bottom after rendering', () =>
+      js(`const t = document.querySelector('.timeline'); return t.scrollHeight - t.scrollTop - t.clientHeight < 4`),
+    );
+    await shot('05j-maths');
+    await setPref('math', false, SETTINGS);
+    await until('plain again', () => js(`return !document.querySelector('.timeline .katex')`));
+  });
+
   await step('settings switch theme and layout', async () => {
     await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
     await until('#blether', async () => (await bufferTitle())?.includes('blether'));

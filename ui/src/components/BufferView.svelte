@@ -31,7 +31,7 @@
         </h1>
         {#if plain(m.title).trim()}
           <button class="topic" class:open={topicOpen} onclick={() => (topicOpen = !topicOpen)} title="Show full topic">
-            <Spans spans={m.title} />
+            <Spans spans={m.title} context={m} />
           </button>
         {/if}
       </div>
