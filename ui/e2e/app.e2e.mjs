@@ -35,6 +35,7 @@ import {
   text,
   type,
   until,
+  windowSize,
 } from './lib.mjs';
 
 const DEV = join(ROOT, 'scripts/dev-relay.sh');
@@ -649,6 +650,116 @@ try {
     await clickText('.seg button', 'Cozy');
     await clickText('.seg button', 'System');
     await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
+  });
+
+  // ---- Layout: window sizes, long lists, drawer and member overlay ----
+  const LAYOUT_CHANNELS = Array.from({ length: 45 }, (_, i) => `#layout${i}`);
+  /** Where the main panels are, against the window. */
+  const geometry = () =>
+    js(`const r = (s) => document.querySelector(s)?.getBoundingClientRect() ?? null;
+      const nav = document.querySelector('.sidebar nav'), side = document.querySelector('.sidebar');
+      return { w: innerWidth, h: innerHeight, shell: r('.shell'), header: r('.main header'), composer: r('.composer'), nav: r('.sidebar nav'),
+        navScroll: [nav.scrollHeight, nav.clientHeight], nicklistInline: !!document.querySelector('.view > .nicklist'),
+        sidebarShown: getComputedStyle(side).visibility === 'visible' && side.getBoundingClientRect().right > 0,
+        drawerButton: !!document.querySelector('[data-open-sidebar]'), pageScroll: [document.scrollingElement.scrollTop, document.getElementById('app').scrollTop] };`);
+
+  await step('with many buffers every panel stays inside the window at any size; the buffer list scrolls', async () => {
+    weechat('irc.server.ergo', `/join ${LAYOUT_CHANNELS.join(',')}`);
+    await until('the channels in the sidebar', () => js(`return !!(${sidebarItem('irc.ergo.#layout44')})`), 30000);
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
+    for (const [w, h, sidebar, nicklist] of [
+      [1240, 800, true, true],
+      [880, 640, true, false],
+      [480, 600, false, false],
+      [360, 420, false, false],
+    ]) {
+      const inner = await windowSize(w, h);
+      if (inner[0] !== w) throw new Error(`window not resized to ${w}×${h}: ${inner}`);
+      await sleep(200);
+      const g = await geometry();
+      const at = `${w}×${h}: ${JSON.stringify(g)}`;
+      if (Math.round(g.shell.top) !== 0 || Math.round(g.shell.height) !== g.h) throw new Error(`shell is not the window's height at ${at}`);
+      if (g.header.top < 0 || g.composer.bottom > g.h || g.composer.top < g.header.bottom) throw new Error(`header or composer outside the window at ${at}`);
+      if (g.nav.bottom > g.h + 1) throw new Error(`buffer list taller than the window at ${at}`);
+      if (g.navScroll[0] <= g.navScroll[1]) throw new Error(`the buffer list does not scroll at ${at}`);
+      if (g.pageScroll[0] || g.pageScroll[1]) throw new Error(`the page itself scrolled at ${at}`);
+      if (g.sidebarShown !== sidebar || g.drawerButton === sidebar) throw new Error(`sidebar inline should be ${sidebar} at ${at}`);
+      if (g.nicklistInline !== nicklist) throw new Error(`nicklist inline should be ${nicklist} at ${at}`);
+      await shot(`07-layout-${w}x${h}`);
+    }
+    // The last buffer can be scrolled to and opened.
+    await windowSize(1240, 800);
+    await js(`document.querySelector('.sidebar nav').scrollTop = 1e6`);
+    await click(`.sidebar .item[title="irc.ergo.#layout44"]`);
+    await until('#layout44 selected', async () => (await bufferTitle())?.includes('layout44'));
+  });
+
+  await step('the Members button hides and shows the member list beside the chat (and saves it)', async () => {
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    await until('nicklist', () => js(`return !!document.querySelector('.view > .nicklist')`));
+    await click('[data-members]');
+    await until('nicklist hidden', () => js(`return !document.querySelector('.nicklist')`));
+    await until('saved off', () => settings().prefs.show_nicklist === false);
+    await click('[data-members]');
+    await until('nicklist back', () => js(`return !!document.querySelector('.view > .nicklist')`));
+    await until('saved on', () => settings().prefs.show_nicklist === true);
+  });
+
+  await step('a narrow window opens the member list over the chat; picking a nick mentions it and closes it', async () => {
+    await windowSize(880, 640);
+    await until('no inline nicklist', () => js(`return !document.querySelector('.nicklist')`));
+    await click('[data-members]');
+    await until('overlay', () => js(`return !!document.querySelector('[data-nicklist-overlay] .nicklist')`));
+    const nicks = await text('[data-nicklist-overlay] li button');
+    if (!nicks.some((t) => t.replace(/\s+/g, '') === '@alice')) throw new Error(`overlay nicks: ${nicks}`);
+    await shot('08-members-overlay');
+    await clearComposer();
+    await js(`[...document.querySelectorAll('[data-nicklist-overlay] li button')].find(b => b.textContent.replace(/\\s+/g, '') === '@alice').click()`);
+    await until('mentioned', async () => (await composerValue()).startsWith('alice'));
+    await until('overlay closed', () => js(`return !document.querySelector('[data-nicklist-overlay]')`));
+    if (settings().prefs.show_nicklist !== true) throw new Error('the overlay changed the saved preference');
+    // The header stays usable while it is open: Members closes it again.
+    await click('[data-members]');
+    await until('overlay again', () => js(`return !!document.querySelector('[data-nicklist-overlay]')`));
+    await click('[data-members]');
+    await until('closed by its button', () => js(`return !document.querySelector('[data-nicklist-overlay]')`));
+    await clearComposer();
+  });
+
+  await step('a narrow window keeps the buffer list in a drawer: it shows activity elsewhere, and closes on a choice or Escape', async () => {
+    await windowSize(480, 640);
+    await until('drawer button', () => js(`return !!document.querySelector('[data-open-sidebar]')`));
+    if (await js(`return !!document.querySelector('[data-attention]')`)) await js(`${sidebarItem('irc.ergo.alice')}?.click()`);
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    dev('say', 'alice', 'blether', `psst ${Date.now()}`);
+    await until('attention dot', () => js(`return !!document.querySelector('[data-attention]')`));
+    await click('[data-open-sidebar]');
+    await until('drawer open', () => js(`return getComputedStyle(document.querySelector('.sidebar')).visibility === 'visible'`));
+    await sleep(250);
+    await shot('09-drawer');
+    await click(`.sidebar .item[title="irc.ergo.#weechat"]`);
+    await until('#weechat selected', async () => (await bufferTitle())?.includes('#weechat'));
+    // Closed once its slide-out has ended (until then it still covers the header's left end).
+    const drawerHidden = () => js(`return !document.querySelector('.shell.open') && getComputedStyle(document.querySelector('.sidebar')).visibility === 'hidden'`);
+    await until('drawer closed', drawerHidden);
+    await click('[data-open-sidebar]');
+    await until('drawer open again', () => js(`return !!document.querySelector('.shell.open')`));
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await until('closed by Escape', drawerHidden);
+    await click('[data-open-sidebar]');
+    await until('drawer open once more', () => js(`return !!document.querySelector('[data-sidebar-scrim]')`));
+    // The scrim's centre is under the drawer: click the part beside it.
+    await js(`const s = document.querySelector('[data-sidebar-scrim]'), d = document.querySelector('.sidebar').getBoundingClientRect();
+      const x = (d.right + innerWidth) / 2, y = innerHeight / 2;
+      if (document.elementFromPoint(x, y) !== s) throw new Error('scrim not exposed beside the drawer');
+      s.click();`);
+    await until('closed by the scrim', () => js(`return !document.querySelector('.shell.open')`));
+    // Back to a wide window: no drawer button, the sidebar is beside the chat again.
+    await windowSize(1240, 800);
+    await until('inline sidebar', () => js(`return !document.querySelector('[data-open-sidebar]') && getComputedStyle(document.querySelector('.sidebar')).position !== 'absolute'`));
+    weechat('irc.server.ergo', `/allchan -include=#layout* /close`);
+    await until('layout channels closed', () => js(`return !(${sidebarItem('irc.ergo.#layout0')})`), 20000);
   });
 
   await step('preferences are persisted by the backend', async () => {

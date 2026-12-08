@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import ConnectScreen from './components/ConnectScreen.svelte';
@@ -10,6 +10,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import Switcher from './components/Switcher.svelte';
   import { app } from './lib/app.svelte';
+  import { layout } from './lib/layout.svelte';
 
   let initError = $state<string | null>(null);
 
@@ -101,6 +102,12 @@
     document.title = b ? `${b.meta.label} — Blether` : 'Blether';
   });
 
+  // A narrow window's drawer and member overlay close when another buffer is chosen.
+  $effect(() => {
+    void app.current;
+    untrack(() => layout.closePanels());
+  });
+
   const showChat = $derived(app.connected && !app.connectOpen && app.store.order.length > 0);
 
   function onKey(e: KeyboardEvent) {
@@ -114,6 +121,7 @@
     } else if (e.key === 'Escape') {
       if (app.switcherOpen) app.switcherOpen = false;
       else if (app.settingsOpen) app.settingsOpen = false;
+      else if (layout.closePanels()) e.preventDefault();
       else if (app.connectOpen && app.connected) app.connectOpen = false;
     } else if (showChat && e.altKey && !mod) {
       if (e.key === 'ArrowUp') {
@@ -145,8 +153,12 @@
 {:else if !app.attached}
   <div class="boot"></div>
 {:else if showChat}
-  <div class="shell">
+  <div class="shell" class:drawer={!layout.sidebarInline} class:open={layout.sidebarOpen}>
     <Sidebar />
+    {#if !layout.sidebarInline && layout.sidebarOpen}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="scrim" onclick={() => (layout.sidebarOpen = false)} data-sidebar-scrim></div>
+    {/if}
     <main>
       {#if app.buffer}
         {#key app.buffer.meta.id}
@@ -183,15 +195,48 @@
 {/if}
 
 <style>
+  /* One row exactly the window's height: every panel scrolls inside it, never the page. */
   .shell {
+    position: relative;
     display: grid;
-    grid-template-columns: var(--sidebar-w) 1fr;
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     height: 100%;
+    overflow: hidden;
   }
   main {
     min-width: 0;
     min-height: 0;
     height: 100%;
+    overflow: hidden;
+  }
+  /* Narrow window: the buffer list is a drawer over the chat. */
+  .shell.drawer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell.drawer :global(.sidebar) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: min(300px, 86vw);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 180ms var(--ease),
+      visibility 0s 180ms;
+  }
+  .shell.drawer.open :global(.sidebar) {
+    transform: none;
+    visibility: visible;
+    box-shadow: var(--shadow);
+    transition: transform 180ms var(--ease);
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 39;
+    background: rgba(8, 8, 14, 0.4);
+    animation: fade 120ms var(--ease);
   }
   .empty {
     height: 100%;

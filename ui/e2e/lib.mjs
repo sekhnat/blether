@@ -171,6 +171,13 @@ export async function rightClick(css) {
 }
 export const type = async (css, text) => wd('POST', s(`/element/${await find(css)}/value`), { text });
 export const clear = async (css) => wd('POST', s(`/element/${await find(css)}/clear`), {});
+/** Resize the app window (WebDriver window rect); returns the page's inner size afterwards. */
+export async function windowSize(width, height) {
+  await wd('POST', s('/window/rect'), { width, height });
+  await until(`window ${width}×${height}`, () => js('return innerWidth === arguments[0]', width), 5000).catch(() => {});
+  await sleep(250);
+  return js('return [innerWidth, innerHeight]');
+}
 export async function shot(name) {
   if (!sid) return;
   const png = await wd('GET', s('/screenshot'));

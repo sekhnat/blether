@@ -6,8 +6,8 @@
   --font-mono: 'JetBrains Mono', 'Hack', 'Noto Sans Mono', ui-monospace, monospace;
   --radius: 10px;
   --radius-sm: 6px;
-  --sidebar-w: 260px;
-  --nicklist-w: 220px;
+  --sidebar-w: clamp(210px, 22vw, 280px);
+  --nicklist-w: clamp(180px, 17vw, 240px);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light dark;
   font-family: var(--font-ui);
@@ -279,13 +279,13 @@ a {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in oklab, var(--fg-faint) 35%, transparent);
+  background: color-mix(in oklab, var(--fg-faint) 55%, transparent);
   border-radius: 10px;
   border: 3px solid transparent;
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklab, var(--fg-faint) 60%, transparent);
+  background: color-mix(in oklab, var(--fg-faint) 85%, transparent);
   background-clip: padding-box;
   border: 3px solid transparent;
 }
@@ -404,7 +404,10 @@ kbd {
   border-radius: 14px;
   box-shadow: var(--shadow);
   animation: pop 160ms var(--ease);
-  overflow: hidden;
+  /* Never taller than the window (the backdrop starts it 12vh down): the dialog scrolls. */
+  max-height: calc(88vh - 16px);
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 @keyframes fade {
   from {

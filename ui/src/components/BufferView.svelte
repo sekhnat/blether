@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import { plain, shortLabel } from '../lib/format';
+  import { layout } from '../lib/layout.svelte';
   import type { BufferState } from '../lib/store';
   import Composer from './Composer.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
@@ -11,9 +12,24 @@
 
   let { buffer }: { buffer: BufferState } = $props();
   let topicOpen = $state(false);
+  let headerHeight = $state(56);
 
   const m = $derived(buffer.meta);
-  const showNicklist = $derived(app.prefs.show_nicklist && m.has_nicklist && buffer.nicklist.nicks.length > 0);
+  // Beside the chat when the window is wide enough (and the preference is on); otherwise an
+  // overlay opened from the Members button.
+  const showNicklist = $derived(
+    layout.nicklistInline && app.prefs.show_nicklist && m.has_nicklist && buffer.nicklist.nicks.length > 0,
+  );
+  const nicklistOverlay = $derived(!layout.nicklistInline && layout.nicklistOpen && m.has_nicklist);
+  const membersOn = $derived(layout.nicklistInline ? app.prefs.show_nicklist : layout.nicklistOpen);
+  // With the buffer list in a drawer: is anything elsewhere asking for attention?
+  const attentionElsewhere = $derived(
+    !layout.sidebarInline &&
+      app.metas.some((o) => {
+        const c = o.id !== m.id ? app.store.buffers[o.id]?.hotlist.counts : undefined;
+        return !!c && c[2] + c[3] > 0;
+      }),
+  );
   const pinned = $derived(app.isPinned(m));
 
   // Previews here: as in settings, on, or off.
@@ -35,16 +51,33 @@
   const memberCount = $derived(buffer.nicklist.nicks.filter((n) => n.visible).length);
 
   function toggleNicklist() {
-    app.savePrefs({ ...app.prefs, show_nicklist: !app.prefs.show_nicklist });
+    if (layout.nicklistInline) app.savePrefs({ ...app.prefs, show_nicklist: !app.prefs.show_nicklist });
+    else layout.nicklistOpen = !layout.nicklistOpen;
   }
 </script>
 
 <div class="view" class:with-nicklist={showNicklist}>
   <section class="main">
-    <header>
+    <header bind:offsetHeight={headerHeight}>
+      {#if !layout.sidebarInline}
+        <button
+          class="icon-btn buffers"
+          class:on={layout.sidebarOpen}
+          onclick={() => (layout.sidebarOpen = !layout.sidebarOpen)}
+          title="Buffers"
+          aria-label="Buffers"
+          aria-expanded={layout.sidebarOpen}
+          data-open-sidebar
+        >
+          <Icon name="menu" size={18} />
+          {#if attentionElsewhere}<span class="attention" data-attention></span>{/if}
+        </button>
+      {/if}
       <div class="title-block">
         <h1>
-          {#if m.kind === 'channel'}<span class="glyph">#</span>{shortLabel(m)}{:else}{m.label}{/if}
+          <span class="name"
+            >{#if m.kind === 'channel'}<span class="glyph">#</span>{shortLabel(m)}{:else}{m.label}{/if}</span
+          >
           {#if m.modes}<span class="modes">{m.modes}</span>{/if}
         </h1>
         {#if plain(m.title).trim()}
@@ -81,7 +114,14 @@
           <Icon name="pin" size={16} />
         </button>
         {#if m.has_nicklist}
-          <button class="icon-btn" class:on={app.prefs.show_nicklist} onclick={toggleNicklist} title="Members">
+          <button
+            class="icon-btn"
+            class:on={membersOn}
+            onclick={toggleNicklist}
+            title="Members"
+            aria-expanded={layout.nicklistInline ? undefined : layout.nicklistOpen}
+            data-members
+          >
             <Icon name="users" size={17} />
             {#if memberCount}<span class="count">{memberCount}</span>{/if}
           </button>
@@ -96,26 +136,61 @@
   </section>
   {#if showNicklist}
     <Nicklist {buffer} />
+  {:else if nicklistOverlay}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="scrim" style:top="{headerHeight}px" onclick={() => (layout.nicklistOpen = false)} data-nicklist-scrim></div>
+    <div class="overlay" style:top="{headerHeight}px" data-nicklist-overlay><Nicklist {buffer} /></div>
   {/if}
 </div>
 
 <style>
   .view {
+    position: relative;
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     height: 100%;
     min-width: 0;
+    overflow: hidden;
   }
   .view.with-nicklist {
-    grid-template-columns: 1fr var(--nicklist-w);
+    grid-template-columns: minmax(0, 1fr) var(--nicklist-w);
   }
-  @media (max-width: 900px) {
-    .view.with-nicklist {
-      grid-template-columns: 1fr;
+  /* Narrow window: the member list slides over the chat from the right. */
+  .overlay {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 30;
+    width: min(260px, 80vw);
+    box-shadow: var(--shadow);
+    animation: slide-in 160ms var(--ease);
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 29;
+    background: rgba(8, 8, 14, 0.3);
+  }
+  @keyframes slide-in {
+    from {
+      transform: translateX(24px);
+      opacity: 0;
     }
-    .view.with-nicklist :global(.nicklist) {
-      display: none;
-    }
+  }
+  .buffers {
+    position: relative;
+    flex: none;
+    margin-left: -6px;
+  }
+  .attention {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+    box-shadow: 0 0 0 2px var(--bg);
   }
   .main {
     position: relative;
@@ -149,6 +224,12 @@
     align-items: baseline;
     gap: 6px;
     white-space: nowrap;
+    min-width: 0;
+  }
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .glyph {
     color: var(--fg-faint);
@@ -175,6 +256,7 @@
     white-space: normal;
   }
   .actions {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 6px;

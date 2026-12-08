@@ -414,7 +414,6 @@
   .columns {
     display: grid;
     grid-template-columns: 170px 1fr;
-    min-height: 360px;
   }
   nav {
     display: flex;
@@ -438,7 +437,8 @@
   }
   .body {
     padding: 0 20px 20px;
-    max-height: 70vh;
+    /* A steady height across sections, within the dialog's own limit (header ~56px). */
+    height: max(200px, min(70vh, 88vh - 72px));
     overflow-y: auto;
     border-left: 1px solid var(--border);
   }
@@ -452,6 +452,9 @@
     }
     .body {
       border-left: none;
+      /* The whole dialog scrolls instead (no scroll area inside a scroll area). */
+      height: auto;
+      overflow: visible;
     }
   }
   h3 {

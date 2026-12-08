@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { app } from '../lib/app.svelte';
+  import { layout } from '../lib/layout.svelte';
   import { cssColor } from '../lib/colors';
   import { nickSections } from '../lib/format';
   import type { BufferState } from '../lib/store';
@@ -36,7 +37,10 @@
           {#each s.nicks as n (n.id)}
             <li>
               <button
-                onclick={() => app.insert(n.name)}
+                onclick={() => {
+                  app.insert(n.name);
+                  layout.nicklistOpen = false;
+                }}
                 ondblclick={() => query(n.name)}
                 title="Click to mention · double-click to open a private chat"
               >
@@ -58,7 +62,9 @@
     border-left: 1px solid var(--border);
     background: var(--bg-elev);
     min-width: 0;
+    min-height: 0;
     height: 100%;
+    overflow: hidden;
   }
   header {
     padding: 14px 14px 8px;
@@ -83,7 +89,9 @@
   }
   .scroll {
     overflow-y: auto;
+    overscroll-behavior: contain;
     flex: 1;
+    min-height: 0;
     padding: 0 6px 12px;
   }
   h4 {

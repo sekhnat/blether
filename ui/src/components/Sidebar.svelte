@@ -250,7 +250,9 @@
     background: var(--bg-elev);
     border-right: 1px solid var(--border);
     min-width: 0;
+    min-height: 0;
     height: 100%;
+    overflow: hidden;
   }
   header {
     display: flex;
@@ -334,7 +336,9 @@
   }
   nav {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0 8px 16px;
   }
   section + section {
