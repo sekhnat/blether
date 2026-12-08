@@ -1,0 +1,51 @@
+# Flatpak of Blether, built by .github/workflows/packages.yml from the .deb that the same
+# workflow builds (copied here as blether.deb), with Flathub's shared module for the tray
+# library (fetched by the workflow into shared-modules/ at a pinned commit).
+id: io.github.sekhnat.Blether
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: blether
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # ssh, weechat-headless, systemctl and the sound players are the host's, started with
+  # flatpak-spawn --host (crates/weechat-local/src/host.rs). This lets Blether run any host
+  # program, which SSH and "This computer" connections need.
+  - --talk-name=org.freedesktop.Flatpak
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # The managed WeeChat's home and its systemd user unit, shared with the host's WeeChat
+  # and systemd (and with a non-Flatpak Blether).
+  - --filesystem=xdg-data/blether:create
+  - --filesystem=xdg-config/systemd/user:create
+modules:
+  - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
+  - name: blether
+    buildsystem: simple
+    sources:
+      - type: file
+        path: blether.deb
+      - type: file
+        path: io.github.sekhnat.Blether.desktop
+      - type: file
+        path: io.github.sekhnat.Blether.metainfo.xml
+      - type: file
+        path: ../../assets/icon.svg
+    build-commands:
+      - ar x blether.deb
+      - tar -xf data.tar.gz
+      - install -Dm755 usr/bin/blether /app/bin/blether
+      - |
+        for size in 32x32 128x128 512x512; do
+          install -Dm644 usr/share/icons/hicolor/$size/apps/blether.png \
+            /app/share/icons/hicolor/$size/apps/io.github.sekhnat.Blether.png
+        done
+      - install -Dm644 icon.svg /app/share/icons/hicolor/scalable/apps/io.github.sekhnat.Blether.svg
+      - install -Dm644 -t /app/share/applications io.github.sekhnat.Blether.desktop
+      - install -Dm644 -t /app/share/metainfo io.github.sekhnat.Blether.metainfo.xml

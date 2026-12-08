@@ -1,0 +1,220 @@
+# Builds the Linux packages: AppImage and .deb (Ubuntu 22.04, so they run on older
+# systems too), then a Flatpak made from that .deb. Each package is started once; the Flatpak
+# is also tested against real host programs (ssh, weechat-headless, systemd).
+#
+# Pushes to main and pull requests keep the packages as workflow artifacts. A tag vX.Y.Z
+# (which must match the version in src-tauri/tauri.conf.json) also publishes them as a
+# GitHub release.
+name: Packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_ID: io.github.sekhnat.Blether
+  # flathub/shared-modules, for libayatana-appindicator (the tray icon) in the Flatpak.
+  SHARED_MODULES_COMMIT: 34add58f536223b780a3c9f077980cdaa51fc81f
+
+jobs:
+  linux:
+    name: AppImage and .deb
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in src-tauri/tauri.conf.json"
+            exit 1
+          fi
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential file patchelf libfuse2 xvfb dbus \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            libsecret-1-dev libdbus-1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: packages
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version '^2' --locked
+      - name: Install UI dependencies
+        run: pnpm -C ui install --frozen-lockfile
+      - name: Build
+        run: cargo tauri build --bundles deb,appimage
+
+      - name: Start the AppImage
+        run: |
+          appimage=$(ls target/release/bundle/appimage/*.AppImage)
+          chmod +x "$appimage"
+          APPIMAGE_EXTRACT_AND_RUN=1 BLETHER_SECRETS=file \
+            dbus-run-session -- xvfb-run -a timeout 20 "$appimage" > appimage.log 2>&1 && status=0 || status=$?
+          cat appimage.log
+          # Still running after 20 s (stopped by timeout): it started and did not crash.
+          test "$status" -eq 124
+          if grep -q panicked appimage.log; then exit 1; fi
+
+      - name: Install and start the .deb
+        run: |
+          sudo apt-get install -y ./target/release/bundle/deb/*.deb
+          BLETHER_SECRETS=file dbus-run-session -- xvfb-run -a timeout 20 blether > deb.log 2>&1 && status=0 || status=$?
+          cat deb.log
+          test "$status" -eq 124
+          if grep -q panicked deb.log; then exit 1; fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: target/release/bundle/deb/*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak
+    needs: linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: dist
+
+      - name: Install Flatpak and the test programs
+        run: |
+          sudo mkdir -p /etc/apt/keyrings
+          # weechat-headless 4.4 or later (Ubuntu's is older), from weechat.org.
+          curl -fsSL https://weechat.org/dev/info/debian_repository_signing_key_asc/ \
+            | sudo tee /etc/apt/keyrings/weechat.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/weechat.asc] https://weechat.org/ubuntu noble main" \
+            | sudo tee /etc/apt/sources.list.d/weechat.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            flatpak flatpak-builder dbus-user-session xvfb appstream desktop-file-utils \
+            weechat-headless openssh-client openssh-server
+          weechat-headless --version
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Start a user session (systemd and a session bus, as on a desktop)
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid=$(id -u)
+          for _ in $(seq 100); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.2; done
+          test -S "/run/user/$uid/bus"
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" >> "$GITHUB_ENV"
+
+      - name: Check the desktop file and AppStream metadata
+        run: |
+          desktop-file-validate "packaging/flatpak/$APP_ID.desktop"
+          appstreamcli validate --no-net "packaging/flatpak/$APP_ID.metainfo.xml"
+
+      - name: Fetch Flathub's shared modules
+        run: |
+          git init -q packaging/flatpak/shared-modules
+          git -C packaging/flatpak/shared-modules fetch -q --depth 1 \
+            https://github.com/flathub/shared-modules "$SHARED_MODULES_COMMIT"
+          git -C packaging/flatpak/shared-modules checkout -q FETCH_HEAD
+
+      - uses: actions/cache@v6
+        with:
+          path: .flatpak-builder
+          key: flatpak-builder-${{ env.SHARED_MODULES_COMMIT }}-${{ hashFiles('packaging/flatpak/*.yml') }}
+          restore-keys: flatpak-builder-${{ env.SHARED_MODULES_COMMIT }}-
+
+      - name: Build
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          cp dist/*.deb packaging/flatpak/blether.deb
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+            --force-clean --repo=repo build "packaging/flatpak/$APP_ID.yml"
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo "Blether_${version}_x86_64.flatpak" "$APP_ID"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: Blether_*.flatpak
+          if-no-files-found: error
+
+      - name: Install
+        run: flatpak install --user -y --noninteractive --bundle Blether_*.flatpak
+
+      - name: Check the libraries in the sandbox
+        run: |
+          flatpak run --command=sh "$APP_ID" -c '
+            if ldd /app/bin/blether | grep "not found"; then exit 1; fi
+            ls -l /app/lib/libayatana-appindicator3.so.1'
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: flatpak-tests
+
+      - name: Run host programs from the sandbox (SSH tunnels, managed WeeChat)
+        env:
+          BLETHER_FLATPAK_APP: ${{ env.APP_ID }}
+        run: cargo test -p weechat-local --test flatpak -- --nocapture
+
+      - name: Start the app
+        run: |
+          xvfb-run -a timeout 20 flatpak run --env=BLETHER_SECRETS=file "$APP_ID" > flatpak.log 2>&1 \
+            && status=0 || status=$?
+          cat flatpak.log
+          test "$status" -eq 124
+          if grep -q panicked flatpak.log; then exit 1; fi
+          # The tray icon is written where the desktop (outside the sandbox) can read it.
+          ls -l "$XDG_RUNTIME_DIR/app/$APP_ID/tray-icon/"
+          ls "$XDG_RUNTIME_DIR/app/$APP_ID/tray-icon/" | grep -q '\.png$'
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, flatpak]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
+            --title "Blether ${GITHUB_REF_NAME#v}"

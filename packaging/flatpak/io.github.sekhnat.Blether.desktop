@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Blether
+GenericName=IRC Client
+Comment=A desktop client for WeeChat
+Exec=blether
+Icon=io.github.sekhnat.Blether
+Terminal=false
+Categories=Network;Chat;IRCClient;
+Keywords=irc;weechat;chat;relay;
+StartupWMClass=blether

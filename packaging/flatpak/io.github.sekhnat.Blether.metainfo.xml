@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sekhnat.Blether</id>
+  <name>Blether</name>
+  <summary>Desktop client for WeeChat</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <developer id="io.github.sekhnat">
+    <name>sekhnat</name>
+  </developer>
+  <description>
+    <p>
+      Blether is a desktop client for WeeChat. WeeChat runs on a server or on this computer and
+      holds the IRC connections and logs; Blether connects to it through the WeeChat relay api
+      protocol (WeeChat 4.4 or later).
+    </p>
+    <ul>
+      <li>Remote relays over HTTPS, SSH tunnels, local sockets, or a WeeChat that Blether runs on this computer</li>
+      <li>Buffers grouped by server with unread and highlight counts, pinned buffers and a filter</li>
+      <li>WeeChat colours, Tab completion, input history and drafts</li>
+      <li>Desktop notifications, a tray icon and passwords kept in the desktop keyring</li>
+      <li>Optional media previews and encrypted file uploads</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.sekhnat.Blether.desktop</launchable>
+  <url type="homepage">https://github.com/sekhnat/blether</url>
+  <url type="bugtracker">https://github.com/sekhnat/blether/issues</url>
+  <url type="vcs-browser">https://github.com/sekhnat/blether</url>
+  <categories>
+    <category>Network</category>
+    <category>Chat</category>
+  </categories>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-08"/>
+  </releases>
+</component>

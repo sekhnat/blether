@@ -7,3 +7,9 @@ node_modules/
 /packaging/arch/pkg/
 /packaging/arch/src/
 /packaging/arch/*.pkg.tar.*
+# Flatpak build (CI)
+/packaging/flatpak/blether.deb
+/packaging/flatpak/shared-modules/
+/.flatpak-builder/
+/build/
+/repo/
