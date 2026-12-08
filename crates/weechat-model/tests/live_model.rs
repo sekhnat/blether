@@ -236,3 +236,43 @@ async fn local_read_state_survives_reconciliation() {
     model.set_hotlist(&conn.hotlist().await.unwrap());
     assert_eq!(model.hotlist(r1).counts, [0, 2, 0, 1]);
 }
+
+/// The initial sync fetches lines after subscribing, so lines printed meanwhile arrive both
+/// in a fetched buffer and as queued events: each must be in the model once.
+#[tokio::test(flavor = "multi_thread")]
+async fn lines_arriving_during_the_initial_sync_are_kept_once() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let Some(wc) = tk::Builder::default().command("/buffer add busy").start() else { return };
+    for i in 0..30 {
+        wc.command(&format!("/buffer add quiet{i}"));
+    }
+    let wc = Arc::new(wc);
+    let stop = Arc::new(AtomicBool::new(false));
+    let printer = {
+        let (wc, stop) = (wc.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut n = 0;
+            while !stop.load(Ordering::Relaxed) {
+                wc.command(&format!("/print -buffer core.busy line {n}"));
+                n += 1;
+            }
+            n
+        })
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    let (conn, mut rx) = connect(&wc).await;
+    let mut model = Model::new();
+    let buffers = conn.initial_sync(LINES, Colors::Weechat).await.unwrap();
+    model.reset(None, &buffers, &[], LINES);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    stop.store(true, Ordering::Relaxed);
+    let printed = tokio::task::spawn_blocking(move || printer.join().unwrap()).await.unwrap();
+    wc.command("/print marker-sync");
+    drain_until_marker(&mut model, &mut rx, "marker-sync").await;
+
+    let id = model.find_by_name("core.busy").unwrap();
+    let server = conn.lines(id, LINES, Colors::Weechat).await.unwrap();
+    assert_eq!(server.len(), printed, "every printed line is in WeeChat");
+    assert_eq!(model.line_count(id), printed, "each line once in the model ({printed} printed)");
+}

@@ -433,6 +433,11 @@ impl Model {
             }
             Event::LineAdded { buffer_id, line } => {
                 let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                // Already loaded: lines fetched after subscribing (initial sync) can include
+                // lines whose events are still queued. Line ids increase within a buffer.
+                if state.lines.iter().rev().take_while(|l| l.id >= line.id).any(|l| l.id == line.id) {
+                    return out;
+                }
                 let view = LineView::from_line(line);
                 // Optimistic hotlist update; reconciled with GET /api/hotlist by the app.
                 if view.displayed && !view.self_msg && (0..4).contains(&view.notify_level) {

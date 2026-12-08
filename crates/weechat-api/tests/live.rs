@@ -525,3 +525,31 @@ async fn relay_behind_reverse_proxy_under_a_path() {
     synced(&mut up, "core.after_restart").await;
     session.stop();
 }
+
+/// WeeChat 4.10.5 disconnects a client when more than 8 MiB is already queued for it and
+/// another message is added. The initial sync must not produce one reply that large: here
+/// 40 buffers × 300 lines of ~1 KB, about 14 MB in a single `GET /api/buffers?lines=-300`.
+#[tokio::test(flavor = "multi_thread")]
+async fn initial_sync_of_more_than_8_mib_of_lines() {
+    let Some(wc) = tk::start() else { return };
+    let text = "x".repeat(1000);
+    for i in 0..40 {
+        wc.command(&format!("/buffer add big{i}"));
+        wc.command(&format!("/repeat 300 /print -buffer core.big{i} {i} {text}"));
+    }
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, mut rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    let buffers = conn.initial_sync(-300, Colors::Weechat).await.unwrap();
+    let big: Vec<_> = buffers.iter().filter(|b| b.name.starts_with("core.big")).collect();
+    assert_eq!(big.len(), 40);
+    for b in &big {
+        let lines = b.lines.as_ref().unwrap();
+        assert_eq!(lines.len(), 300, "{}", b.name);
+        assert!(lines.windows(2).all(|w| w[0].id < w[1].id), "{}: lines in order", b.name);
+    }
+    assert!(buffers.iter().all(|b| b.lines.is_some() && b.nicklist_root.is_some()));
+    // Still connected and synced: new lines arrive as events.
+    wc.command("/print -buffer core.big0 after the sync");
+    let ev = wait_event(&mut rx, |e| matches!(e, Event::LineAdded { line, .. } if line.message == "after the sync")).await;
+    assert!(matches!(ev, Event::LineAdded { .. }));
+}

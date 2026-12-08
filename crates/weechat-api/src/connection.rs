@@ -260,19 +260,43 @@ impl Connection {
         Ok(start.elapsed())
     }
 
-    /// Fetch every buffer and start receiving events, in a single frame so that no event
-    /// is lost between the snapshot and the subscription.
+    /// Fetch every buffer with its last `lines` lines and its nicklist, and start receiving
+    /// events.
+    ///
+    /// The buffer list (without lines or nicks) and the subscription go in a single frame, so
+    /// that no buffer is opened unseen between the two. Lines and nicks are then fetched per
+    /// buffer, [`SYNC_FETCHES`] at a time: WeeChat 4.10.5 disconnects a client that has more
+    /// than 8 MiB queued when another message is added, which a single reply with every
+    /// buffer's lines can exceed. Events received meanwhile may repeat what a fetched buffer
+    /// already contains; applying them is idempotent except for new lines, which the model
+    /// skips by id.
     pub async fn initial_sync(&self, lines: i32, colors: Colors) -> Result<Vec<Buffer>> {
         let frames = self
             .batch(&[
-                Request::get(buffers_path(lines, true, colors)),
+                Request::get(buffers_path(0, false, colors)),
                 Request::post("/api/sync", json!({ "sync": true, "nicks": true, "input": true, "colors": colors.as_str() })),
             ])
             .await?;
         let mut it = frames.into_iter();
-        let buffers = check(it.next().ok_or(Error::Closed)?)?;
+        let list = check(it.next().ok_or(Error::Closed)?)?;
         check(it.next().ok_or(Error::Closed)?)?;
-        Ok(serde_json::from_value(buffers.body)?)
+        let list: Vec<Buffer> = serde_json::from_value(list.body)?;
+
+        let requests: Vec<_> = list.iter().map(|b| self.buffer(b.id, lines, true, colors)).collect();
+        let fetched: Vec<Result<Buffer>> = futures_util::stream::iter(requests).buffered(SYNC_FETCHES).collect().await;
+        let mut buffers = Vec::with_capacity(list.len());
+        for (mut listed, full) in list.into_iter().zip(fetched) {
+            match full {
+                Ok(full) => buffers.push(full),
+                // Closed since it was listed: its BufferClosed event follows.
+                Err(Error::Request { .. }) => {
+                    listed.lines.get_or_insert_with(Vec::new);
+                    buffers.push(listed);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(buffers)
     }
 
     /// Close the socket gracefully.
@@ -284,6 +308,9 @@ impl Connection {
         self.out.is_closed()
     }
 }
+
+/// Buffers fetched at once during [`Connection::initial_sync`].
+pub const SYNC_FETCHES: usize = 8;
 
 fn buffers_path(lines: i32, nicks: bool, colors: Colors) -> String {
     format!("/api/buffers?lines={lines}&nicks={nicks}&colors={}", colors.as_str())
