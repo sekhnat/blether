@@ -121,7 +121,7 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/weechat.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            flatpak flatpak-builder dbus-user-session xvfb appstream desktop-file-utils \
+            flatpak flatpak-builder elfutils dbus-user-session xvfb appstream desktop-file-utils \
             weechat-headless openssh-client openssh-server
           weechat-headless --version
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
