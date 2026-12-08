@@ -128,6 +128,11 @@ jobs:
           # Flathub's flatpak-builder, with current AppStream and elfutils (Ubuntu's AppStream
           # 1.0 fails to compose the metadata).
           flatpak install --user -y --noninteractive flathub org.flatpak.Builder
+          # The runtime and SDK the manifest names, installed from the host: the sandboxed
+          # builder's own `--install-deps-from` finds no refs for the remote.
+          runtime=$(sed -n 's/^runtime-version: *//p' "packaging/flatpak/$APP_ID.yml" | tr -d "'\"")
+          flatpak install --user -y --noninteractive flathub \
+            "org.gnome.Platform//$runtime" "org.gnome.Sdk//$runtime"
 
       - name: Start a user session (systemd and a session bus, as on a desktop)
         run: |
@@ -161,7 +166,7 @@ jobs:
           version=$(jq -r .version src-tauri/tauri.conf.json)
           cp dist/*.deb packaging/flatpak/blether.deb
           flatpak run --command=flatpak-builder org.flatpak.Builder \
-            --user --install-deps-from=flathub --disable-rofiles-fuse \
+            --user --disable-rofiles-fuse \
             --force-clean --repo=repo build "packaging/flatpak/$APP_ID.yml"
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             repo "Blether_${version}_x86_64.flatpak" "$APP_ID"
