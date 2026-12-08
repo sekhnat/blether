@@ -1,0 +1,210 @@
+//! User fonts and the user's style sheet (`$XDG_CONFIG_HOME/blether/custom.css`).
+//!
+//! The style sheet is read only while the "Use custom CSS" preference is on: a watcher sends
+//! its contents to the UI on every change. `BLETHER_NO_CUSTOM_CSS=1` or `--no-custom-css`
+//! ignore it, for when it hides the settings.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use notify::{RecursiveMode, Watcher as _};
+
+/// Largest style sheet sent to the UI.
+pub const MAX_BYTES: u64 = 256 * 1024;
+
+pub fn path() -> PathBuf {
+    crate::settings::dir().join("custom.css")
+}
+
+/// Whether custom CSS is turned off for this run (environment or command line).
+pub fn disabled_by_env() -> bool {
+    disabled_by(std::env::var_os("BLETHER_NO_CUSTOM_CSS").as_deref(), std::env::args())
+}
+
+fn disabled_by(var: Option<&std::ffi::OsStr>, mut args: impl Iterator<Item = String>) -> bool {
+    var.is_some_and(|v| !v.is_empty() && v != "0") || args.any(|a| a == "--no-custom-css")
+}
+
+/// The style sheet, if it exists and is not too big.
+pub fn read(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > MAX_BYTES {
+        tracing::warn!("{} is larger than {} KB: ignored", path.display(), MAX_BYTES / 1024);
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+/// What a new `custom.css` starts with.
+pub const TEMPLATE: &str = r#"/* Blether custom CSS
+ *
+ * Loaded after the built-in styles while Settings → Appearance → "Use custom CSS" is on, and
+ * reloaded whenever this file is saved. If it ever hides the settings, start Blether with
+ * BLETHER_NO_CUSTOM_CSS=1 (or `blether --no-custom-css`) to ignore it.
+ *
+ * Remote images and fonts (url(https://…)) are blocked by the app's content security policy,
+ * so a style sheet cannot track you; use fonts installed on this computer.
+ *
+ * Theme variables (set on :root; the dark theme also on :root[data-theme='dark'], the light
+ * one on :root[data-theme='light']):
+ *   --font-ui, --font-mono          interface and message fonts
+ *   --bg, --bg-elev, --bg-elev-2, --bg-hover, --bg-active, --bg-input
+ *   --border, --border-strong
+ *   --fg, --fg-muted, --fg-faint
+ *   --accent, --accent-fg, --accent-soft
+ *   --danger, --warn, --ok, --teal
+ *   --highlight-bg, --highlight-bar  highlighted messages
+ *   --sidebar-w, --nicklist-w        column widths
+ *   --c-<name>                       WeeChat basic colours (--c-red, --c-lightblue, …)
+ *   --t-<n>                          terminal colours 0–15
+ *   --r-<option>                     WeeChat colour options (--r-chat_nick_self, …)
+ *
+ * Stable class hooks:
+ *   .sidebar  .sidebar .item  .sidebar .badge  .sidebar section[data-group]
+ *   .main header  .timeline  .timeline .row  .timeline .message  .timeline .row.hl
+ *   .composer  .nicklist  .dialog
+ */
+
+/* Example: a wider sidebar and a different accent colour.
+:root {
+  --sidebar-w: 300px;
+  --accent: #e5853b;
+}
+*/
+"#;
+
+/// Create the file from [`TEMPLATE`] unless it exists. Returns its path.
+pub fn ensure(path: &Path) -> std::io::Result<PathBuf> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut f) => std::io::Write::write_all(&mut f, TEMPLATE.as_bytes())?,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    Ok(path.to_owned())
+}
+
+/// Watches the style sheet; `on_change` gets its contents (`None` when removed or too big),
+/// once per burst of writes. Stops when dropped.
+pub struct Watcher {
+    _inner: notify::RecommendedWatcher,
+}
+
+impl Watcher {
+    pub fn start(path: PathBuf, on_change: impl Fn(Option<String>) + Send + 'static) -> notify::Result<Watcher> {
+        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        std::fs::create_dir_all(&dir).map_err(notify::Error::io)?;
+        // What the UI has (or gets from `custom_css()`) when watching starts.
+        let mut last = read(&path);
+        let (tx, rx) = mpsc::channel::<()>();
+        let file = path.file_name().map(ToOwned::to_owned);
+        // Editors save by renaming over the file: watch the directory, not the file.
+        let mut inner = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if let Ok(ev) = res
+                && ev.paths.iter().any(|p| p.file_name() == file.as_deref())
+            {
+                let _ = tx.send(());
+            }
+        })?;
+        inner.watch(&dir, RecursiveMode::NonRecursive)?;
+        std::thread::spawn(move || {
+            // Ends when the watcher (and with it the sender) is dropped.
+            while rx.recv().is_ok() {
+                while rx.recv_timeout(Duration::from_millis(150)).is_ok() {}
+                let now = read(&path);
+                if now != last {
+                    on_change(now.clone());
+                    last = now;
+                }
+            }
+        });
+        Ok(Watcher { _inner: inner })
+    }
+}
+
+/// Installed font families (`fc-list : family`), sorted, without duplicates. Empty if
+/// fontconfig's tools are missing.
+pub fn list_fonts() -> Vec<String> {
+    let Ok(out) = Command::new("fc-list").args([":", "family"]).output() else { return Vec::new() };
+    parse_families(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Parse `fc-list : family` output: one font per line, its family names separated by
+/// commas, with `\` escaping (`Goha\-Tibeb Zemen`).
+fn parse_families(out: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for line in out.lines() {
+        let mut name = String::new();
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => name.extend(chars.next()),
+                ',' => all.push(std::mem::take(&mut name)),
+                c => name.push(c),
+            }
+        }
+        all.push(name);
+    }
+    let mut all: Vec<String> = all.into_iter().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).collect();
+    all.sort_by_key(|n| n.to_lowercase());
+    all.dedup();
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_families_are_unescaped_split_and_deduplicated() {
+        let out = "Noto Sans\nFira Sans,Fira Sans Eight\nGoha\\-Tibeb Zemen\nnoto sans mono\nNoto Sans\n\n";
+        assert_eq!(parse_families(out), ["Fira Sans", "Fira Sans Eight", "Goha-Tibeb Zemen", "Noto Sans", "noto sans mono"]);
+        // The real fontconfig on this machine, if installed.
+        let fonts = list_fonts();
+        assert!(fonts.windows(2).all(|w| w[0].to_lowercase() <= w[1].to_lowercase()));
+    }
+
+    #[test]
+    fn env_and_command_line_turn_it_off() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>().into_iter();
+        assert!(!disabled_by(None, args(&["blether"])));
+        assert!(disabled_by(None, args(&["blether", "--no-custom-css"])));
+        assert!(disabled_by(Some("1".as_ref()), args(&["blether"])));
+        assert!(!disabled_by(Some("".as_ref()), args(&["blether"])));
+        assert!(!disabled_by(Some("0".as_ref()), args(&["blether"])));
+    }
+
+    #[test]
+    fn template_is_written_once_and_big_files_are_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("blether/custom.css");
+        ensure(&p).unwrap();
+        assert_eq!(read(&p).as_deref(), Some(TEMPLATE));
+        std::fs::write(&p, ".sidebar { color: red }").unwrap();
+        ensure(&p).unwrap();
+        assert_eq!(read(&p).as_deref(), Some(".sidebar { color: red }"), "an existing file is kept");
+        std::fs::write(&p, "a".repeat(MAX_BYTES as usize + 1)).unwrap();
+        assert_eq!(read(&p), None);
+    }
+
+    #[test]
+    fn watcher_reports_saves_including_rename_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("custom.css");
+        let (tx, rx) = mpsc::channel();
+        let _w = Watcher::start(p.clone(), move |css| tx.send(css).unwrap()).unwrap();
+        std::fs::write(&p, "a { color: red }").unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap().as_deref(), Some("a { color: red }"));
+        // Like an editor: write elsewhere, rename over.
+        let tmp = dir.path().join(".custom.css.swp");
+        std::fs::write(&tmp, "a { color: blue }").unwrap();
+        std::fs::rename(&tmp, &p).unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap().as_deref(), Some("a { color: blue }"));
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), None);
+    }
+}

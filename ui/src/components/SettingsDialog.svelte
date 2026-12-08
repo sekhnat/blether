@@ -54,6 +54,26 @@
   };
 
   let section = $state<Section>('Appearance');
+
+  // Installed fonts and the custom CSS state, asked for once the Appearance section shows.
+  let fonts = $state<string[]>([]);
+  let cssInfo = $state<{ disabled_by_env: boolean } | null>(null);
+  let cssPath = $state<string | null>(null);
+  let cssError = $state<string | null>(null);
+  $effect(() => {
+    if (section !== 'Appearance' || cssInfo) return;
+    invoke<string[]>('list_fonts').then((f) => (fonts = f)).catch(() => {});
+    invoke<{ disabled_by_env: boolean }>('custom_css').then((r) => (cssInfo = r)).catch(() => {});
+  });
+
+  async function editCss() {
+    cssError = null;
+    try {
+      cssPath = await invoke<string>('edit_custom_css');
+    } catch (e) {
+      cssError = String(e);
+    }
+  }
   let soundError = $state<string | null>(null);
 
   async function chooseSound() {
@@ -118,6 +138,35 @@
             <input type="range" min="0.85" max="1.3" step="0.05" bind:value={prefs.font_scale} />
             <span class="val">{Math.round(prefs.font_scale * 100)}%</span>
           </div>
+          <div class="row" data-setting="font_family">
+            <span>Interface font</span>
+            <input
+              class="text font"
+              list="installed-fonts"
+              placeholder="Theme default"
+              aria-label="Interface font"
+              value={prefs.font_family}
+              onchange={(e) => (prefs.font_family = e.currentTarget.value.trim())}
+            />
+          </div>
+          <div class="row" data-setting="mono_font_family">
+            <span>Message font<small>Used when "Monospace messages" is on.</small></span>
+            <input
+              class="text font"
+              list="installed-fonts"
+              placeholder="Theme default"
+              aria-label="Message font"
+              value={prefs.mono_font_family}
+              onchange={(e) => (prefs.mono_font_family = e.currentTarget.value.trim())}
+            />
+          </div>
+          <p class="preview" data-font-preview>
+            <span style:font-family="var(--font-ui)">The quick brown fox jumps over the lazy dog</span>
+            <span style:font-family="var(--font-mono)">0123456789 &lt;alice&gt; #weechat</span>
+          </p>
+          <datalist id="installed-fonts">
+            {#each fonts as f (f)}<option value={f}></option>{/each}
+          </datalist>
         {/if}
         {#each TOGGLES[section] ?? [] as t (t.key)}
           <label class="row" data-setting={t.key}>
@@ -125,6 +174,25 @@
             <input type="checkbox" bind:checked={prefs[t.key]} />
           </label>
         {/each}
+        {#if section === 'Appearance'}
+          <label class="row" data-setting="custom_css">
+            <span
+              >Use custom CSS<small
+                >Your own style sheet, custom.css in Blether's config folder, applied on every save. If it ever hides these settings, start
+                Blether with BLETHER_NO_CUSTOM_CSS=1 or --no-custom-css.</small
+              ></span
+            >
+            <input type="checkbox" bind:checked={prefs.custom_css} disabled={cssInfo?.disabled_by_env} />
+          </label>
+          {#if cssInfo?.disabled_by_env}
+            <p class="note" data-css-disabled>Custom CSS is ignored for this run (BLETHER_NO_CUSTOM_CSS or --no-custom-css).</p>
+          {:else if prefs.custom_css}
+            <div class="row">
+              <span>{#if cssError}<small class="error">{cssError}</small>{:else if cssPath}<small>{cssPath}</small>{/if}</span>
+              <button class="btn" onclick={editCss}>Edit…</button>
+            </div>
+          {/if}
+        {/if}
         {#if section === 'Notifications'}
           <div class="row" data-setting="sound">
             <span
@@ -299,6 +367,24 @@
     background: var(--bg-input);
     color: var(--fg);
     font: inherit;
+  }
+  input.text.font {
+    flex: 0 1 260px;
+  }
+  .preview {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 8px 0 4px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: var(--bg-elev-2);
+    color: var(--fg-muted);
+  }
+  .note {
+    margin: 8px 0;
+    color: var(--warn);
+    font-size: 0.9em;
   }
   .error {
     color: var(--danger) !important;

@@ -2,6 +2,7 @@
 
 mod alerts;
 pub mod core;
+mod custom_css;
 pub mod secrets;
 pub mod settings;
 mod tray_badge;
@@ -15,7 +16,8 @@ use tauri::ipc::Channel;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::image::Image;
-use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_opener::OpenerExt;
 use weechat_api::{BufferId, Completion};
 use weechat_local::headless::{self, Managed};
 use weechat_model::Hotlist;
@@ -98,6 +100,25 @@ struct App {
     session_password: Mutex<Option<(String, String)>>,
     /// Generation of the pending debounced settings save (see [`App::save_soon`]).
     save_generation: Arc<AtomicU64>,
+    /// Watches `custom.css` while custom CSS is on.
+    css_watcher: Mutex<Option<custom_css::Watcher>>,
+}
+
+/// Start or stop watching `custom.css` to match the preference. The UI gets its contents as
+/// the `custom-css` event on every change.
+fn sync_css_watcher(handle: &AppHandle, slot: &Mutex<Option<custom_css::Watcher>>, on: bool) {
+    let mut w = slot.lock().unwrap();
+    if !on || custom_css::disabled_by_env() {
+        *w = None;
+    } else if w.is_none() {
+        let h = handle.clone();
+        match custom_css::Watcher::start(custom_css::path(), move |css| {
+            let _ = h.emit("custom-css", css);
+        }) {
+            Ok(watcher) => *w = Some(watcher),
+            Err(e) => tracing::warn!("cannot watch {}: {e}", custom_css::path().display()),
+        }
+    }
 }
 
 impl App {
@@ -244,12 +265,44 @@ fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn save_prefs(app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
+fn save_prefs(handle: AppHandle, app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
     *app.shell.indicators.lock().unwrap() = Indicators::from(&prefs);
+    sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
     app.core.set_prefs(prefs.clone());
     let mut settings = app.settings.lock().unwrap();
     settings.prefs = prefs;
     settings.save().map_err(|e| e.to_string())
+}
+
+/// Installed font families, for the font pickers.
+#[tauri::command]
+async fn list_fonts() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(custom_css::list_fonts).await.unwrap_or_default()
+}
+
+#[derive(Serialize)]
+struct CustomCss {
+    /// Ignored for this run (`BLETHER_NO_CUSTOM_CSS`, `--no-custom-css`).
+    disabled_by_env: bool,
+    /// The style sheet, if it exists (and is not ignored).
+    css: Option<String>,
+}
+
+/// The style sheet, for the UI to apply when custom CSS is on (it asks only then; the
+/// preference may not be saved yet when it does).
+#[tauri::command]
+fn custom_css() -> CustomCss {
+    let disabled_by_env = custom_css::disabled_by_env();
+    CustomCss { disabled_by_env, css: (!disabled_by_env).then(|| custom_css::read(&custom_css::path())).flatten() }
+}
+
+/// Create `custom.css` from the template if needed and open it in the user's editor.
+#[tauri::command]
+fn edit_custom_css(handle: AppHandle) -> Result<String, String> {
+    let path = custom_css::ensure(&custom_css::path()).map_err(|e| e.to_string())?;
+    let shown = path.display().to_string();
+    handle.opener().open_path(shown.clone(), None::<&str>).map_err(|e| e.to_string())?;
+    Ok(shown)
 }
 
 /// Play the notification sound once (the settings' "Play" button).
@@ -489,7 +542,11 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 session_password: Mutex::new(None),
                 save_generation: Arc::new(AtomicU64::new(0)),
+                css_watcher: Mutex::new(None),
             });
+            let app_state = app.state::<App>();
+            let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
+            sync_css_watcher(&handle, &app_state.css_watcher, css_on);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -509,6 +566,9 @@ pub fn run() {
             save_prefs,
             set_pins,
             test_sound,
+            list_fonts,
+            custom_css,
+            edit_custom_css,
             connect,
             disconnect,
             trust_certificate,

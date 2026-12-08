@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import { onMount } from 'svelte';
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
@@ -14,14 +16,57 @@
     app.init().catch((e) => (initError = String(e)));
   });
 
+  // The theme's font stacks (app.css), before any user font is put in front of them.
+  const rootStyle = getComputedStyle(document.documentElement);
+  const STACKS = { ui: rootStyle.getPropertyValue('--font-ui').trim(), mono: rootStyle.getPropertyValue('--font-mono').trim() };
+  const withFamily = (family: string, stack: string) => `"${family.replace(/["\\;{}]/g, '')}", ${stack}`;
+
   // Theme, text size and font preferences.
   $effect(() => {
     const p = app.prefs;
     const root = document.documentElement;
+    for (const [prop, family, stack] of [
+      ['--font-ui', p.font_family, STACKS.ui],
+      ['--font-mono', p.mono_font_family, STACKS.mono],
+    ] as const) {
+      if (family?.trim()) root.style.setProperty(prop, withFamily(family.trim(), stack));
+      else root.style.removeProperty(prop);
+    }
     if (p.theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = p.theme;
     root.style.setProperty('--scale', String(p.font_scale || 1));
     document.body.classList.toggle('mono', p.monospace);
+  });
+
+  // Custom CSS: the file's contents in the last <style> of the document, so it wins; updated
+  // by the backend's watcher on every save.
+  function setCustomCss(css: string | null) {
+    let el = document.getElementById('custom-css');
+    if (css === null) return el?.remove();
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'custom-css';
+    }
+    el.textContent = css;
+    document.head.appendChild(el);
+  }
+  $effect(() => {
+    if (!app.attached || !app.prefs.custom_css) return;
+    let stopped = false;
+    let unlisten: (() => void) | undefined;
+    listen<string | null>('custom-css', (e) => !stopped && setCustomCss(e.payload))
+      .then((u) => {
+        if (stopped) u();
+        else unlisten = u;
+        return invoke<{ disabled_by_env: boolean; css: string | null }>('custom_css');
+      })
+      .then((r) => !stopped && setCustomCss(r.css))
+      .catch(() => {});
+    return () => {
+      stopped = true;
+      unlisten?.();
+      setCustomCss(null);
+    };
   });
 
   // Window title: unread total like WeeChat's hotlist.

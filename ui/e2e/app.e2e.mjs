@@ -11,6 +11,8 @@ import { join, resolve } from 'node:path';
 import {
   KEY,
   ROOT,
+  closeSettings,
+  openSettings,
   bufferTitle,
   click,
   clickText,
@@ -50,6 +52,21 @@ const inGroup = (group, name) => js(`return !!document.querySelector('.sidebar s
 const shownItems = () => js(`return [...document.querySelectorAll('.sidebar .item')].map(b => b.title)`);
 const isShown = (name) => js(`return !!(${sidebarItem(name)})`);
 
+const ENV = { XDG_CONFIG_HOME: config, BLETHER_SECRETS: 'file' };
+const CSS = join(config, 'blether/custom.css');
+const sidebarOutline = () => js(`return getComputedStyle(document.querySelector('.sidebar')).outline`);
+
+/** Set a text preference (font fields) in the Appearance section, as typed and committed. */
+async function setText(key, value) {
+  await openSettings();
+  await clickText('.dialog.settings nav button', 'Appearance');
+  await until(`${key} field`, () => js(`return !!document.querySelector('.dialog.settings [data-setting="${key}"] input')`));
+  await js(`const i = document.querySelector('.dialog.settings [data-setting="${key}"] input');
+    i.value = arguments[0]; i.dispatchEvent(new Event('change', { bubbles: true }));`, value);
+  await until(`${key} saved`, () => settings().prefs[key] === value);
+  await closeSettings();
+}
+
 const dev = (...args) => execFileSync(DEV, args, { stdio: 'pipe' }).toString();
 const ircLog = (who, buffer) => {
   try {
@@ -61,7 +78,7 @@ const ircLog = (who, buffer) => {
 
 // ---- run ----
 try {
-  await startApp({ XDG_CONFIG_HOME: config, BLETHER_SECRETS: 'file' });
+  await startApp(ENV);
   console.log(`Blether e2e — screenshots in ${SHOTS}`);
 
   await step('first run shows the connection form', async () => {
@@ -245,6 +262,62 @@ try {
     await until('field cleared', () => js(`return document.querySelector('.sidebar [data-sidebar-filter]').value === ''`));
     await setPref('sidebar_filter_field', false, SETTINGS);
     await until('"Jump to…" back', () => js(`return !!document.querySelector('.sidebar button.jump')`));
+  });
+
+  await step('interface and message fonts from the installed fonts (fontconfig) (F9)', async () => {
+    const installed = execFileSync('fc-list', [':', 'family']).toString();
+    const pick = (want, fallback) => (installed.split('\n').some((l) => l.split(',').includes(want)) ? want : fallback);
+    const ui = pick('DejaVu Sans', installed.split('\n')[0].split(',')[0].replace(/\\/g, ''));
+    const mono = pick('DejaVu Sans Mono', ui);
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Appearance');
+    await until('installed fonts offered', () => js(`return document.querySelectorAll('#installed-fonts option').length > 10`));
+    if (!(await js(`return [...document.querySelectorAll('#installed-fonts option')].some(o => o.value === arguments[0])`, ui)))
+      throw new Error(`${ui} not offered`);
+    await closeSettings();
+    const before = await js(`return getComputedStyle(document.body).fontFamily`);
+    await setText('font_family', ui);
+    // WebKit serializes family names with or without quotes.
+    const first = (v) => v.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    let got = '';
+    await until('interface font applied', async () => first((got = await js(`return getComputedStyle(document.body).fontFamily`))) === ui).catch((e) => {
+      throw new Error(`${e.message}: ${got}; --font-ui ${JSON.stringify(settings().prefs.font_family)}`);
+    });
+    await setText('mono_font_family', mono);
+    await until('message font applied', async () =>
+      first(await js(`return getComputedStyle(document.documentElement).getPropertyValue('--font-mono')`)) === mono,
+    );
+    await shot('05f-fonts');
+    await setText('font_family', '');
+    await setText('mono_font_family', '');
+    await until('theme fonts back', async () => (await js(`return getComputedStyle(document.body).fontFamily`)) === before);
+  });
+
+  await step('custom CSS applies on every save, can be turned off, and BLETHER_NO_CUSTOM_CSS ignores it (F9)', async () => {
+    writeFileSync(CSS, '.sidebar { outline: 3px solid rgb(1, 2, 3) }\n');
+    if ((await sidebarOutline()).includes('rgb(1, 2, 3)')) throw new Error('applied while off');
+    await setPref('custom_css', true, SETTINGS);
+    await until('applied', async () => (await sidebarOutline()).includes('rgb(1, 2, 3)'));
+    writeFileSync(CSS, '.sidebar { outline: 3px solid rgb(4, 5, 6) }\n');
+    await until('reloaded without a restart', async () => (await sidebarOutline()).includes('rgb(4, 5, 6)'));
+    await shot('05g-custom-css');
+    await setPref('custom_css', false, SETTINGS);
+    await until('removed', async () => !(await sidebarOutline()).includes('rgb(4, 5, 6)'));
+    if (await js(`return !!document.getElementById('custom-css')`)) throw new Error('style element left over');
+
+    await setPref('custom_css', true, SETTINGS);
+    await until('applied again', async () => (await sidebarOutline()).includes('rgb(4, 5, 6)'));
+    await restartApp({ ...ENV, BLETHER_NO_CUSTOM_CSS: '1' });
+    await until('reconnected', () => js(`return !!(${sidebarItem('irc.ergo.#blether')})`), 30000);
+    await sleep(1000);
+    if ((await sidebarOutline()).includes('rgb(4, 5, 6)')) throw new Error('custom CSS applied despite BLETHER_NO_CUSTOM_CSS');
+    await openSettings();
+    await until('note shown', () => js(`return !!document.querySelector('.dialog.settings [data-css-disabled]')`));
+    await closeSettings();
+    await restartApp(ENV);
+    await until('reconnected', () => js(`return !!(${sidebarItem('irc.ergo.#blether')})`), 30000);
+    await until('applied after a normal start', async () => (await sidebarOutline()).includes('rgb(4, 5, 6)'));
+    await setPref('custom_css', false, SETTINGS);
   });
 
   await step('settings switch theme and layout', async () => {
