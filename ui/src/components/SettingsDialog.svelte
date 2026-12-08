@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { app } from '../lib/app.svelte';
+  import { CYBER_REGIONS, factor, SIZE_MAX, SIZE_MIN } from '../lib/cyberSizes';
   import { PROVIDERS } from '../lib/embeds';
   import type { Prefs, UploadRecord } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -9,8 +10,11 @@
   type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
   type Toggle = { key: BoolKey; label: string; help?: string };
 
-  const SECTIONS = ['Appearance', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard'] as const;
+  const SECTIONS = ['Appearance', 'Cyber', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard'] as const;
   type Section = (typeof SECTIONS)[number];
+  let prefs = $state<Prefs>({ ...app.prefs });
+  // The Cyber section is listed only while the Cyber theme is on.
+  const sections = $derived(SECTIONS.filter((s) => s !== 'Cyber' || prefs.theme === 'cyber'));
 
   const TOGGLES: Partial<Record<Section, Toggle[]>> = {
     Appearance: [
@@ -77,6 +81,25 @@
   };
 
   let section = $state<Section>('Appearance');
+  $effect(() => {
+    if (!sections.includes(section)) section = 'Appearance';
+  });
+
+  // Cyber sizes (lib/cyberSizes.ts): factors by `region` or `region.part`, 100% stored as absent.
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  function setSize(key: string, v: number) {
+    const t = { ...prefs.cyber_text };
+    v = Math.round(v * 100) / 100;
+    if (v === 1) delete t[key];
+    else t[key] = v;
+    prefs.cyber_text = t;
+  }
+  const rowPad = $derived(prefs.cyber_row_pad ?? (prefs.layout === 'compact' ? 2 : 6));
+  function setTheme(v: Prefs['theme']) {
+    // Leaving Cyber: bring the wider text size range back into the other themes' range.
+    if (prefs.theme === 'cyber' && v !== 'cyber') prefs.font_scale = Math.min(1.3, Math.max(0.85, prefs.font_scale));
+    prefs.theme = v;
+  }
 
   // Installed fonts and the custom CSS state, asked for once the Appearance section shows.
   let fonts = $state<string[]>([]);
@@ -141,13 +164,38 @@
       soundError = String(e);
     }
   }
-  let prefs = $state<Prefs>({ ...app.prefs });
 
   $effect(() => {
     const snapshot = $state.snapshot(prefs);
     if (JSON.stringify(snapshot) !== JSON.stringify(app.prefs)) app.savePrefs(snapshot);
   });
 </script>
+
+{#snippet sizeRow(key: string, label: string, part: boolean)}
+  <div class="row size" class:part data-size-key={key}>
+    <span>{label}</span>
+    <input
+      type="range"
+      min={SIZE_MIN}
+      max={SIZE_MAX}
+      step="0.05"
+      value={factor(prefs, key)}
+      oninput={(e) => setSize(key, +e.currentTarget.value)}
+      aria-label="{label} size"
+    />
+    <span class="val">{pct(factor(prefs, key))}</span>
+    <button class="reset" title="Reset to 100%" aria-label="Reset {label} size" disabled={factor(prefs, key) === 1} onclick={() => setSize(key, 1)}>↺</button>
+  </div>
+{/snippet}
+
+{#snippet pxRow(key: 'cyber_sidebar_w' | 'cyber_nicklist_w' | 'cyber_nick_col', label: string, min: number, max: number, def: number, help = '')}
+  <div class="row size" data-setting={key}>
+    <span>{label}{#if help}<small>{help}</small>{/if}</span>
+    <input type="range" {min} {max} step="2" value={prefs[key]} oninput={(e) => (prefs[key] = +e.currentTarget.value)} aria-label={label} />
+    <span class="val">{prefs[key]}px</span>
+    <button class="reset" title="Reset to {def}px" aria-label="Reset {label}" disabled={prefs[key] === def} onclick={() => (prefs[key] = def)}>↺</button>
+  </div>
+{/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (app.settingsOpen = false)}>
@@ -158,7 +206,7 @@
     </header>
     <div class="columns">
       <nav aria-label="Settings sections">
-        {#each SECTIONS as s (s)}
+        {#each sections as s (s)}
           <button class:on={section === s} aria-current={section === s ? 'page' : undefined} onclick={() => (section = s)}>{s}</button>
         {/each}
       </nav>
@@ -169,38 +217,29 @@
             <span>Theme</span>
             <div class="seg">
               {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['cyber', 'Cyber']] as [v, label] (v)}
-                <button class:on={prefs.theme === v} onclick={() => (prefs.theme = v as Prefs['theme'])}>{label}</button>
+                <button class:on={prefs.theme === v} onclick={() => setTheme(v as Prefs['theme'])}>{label}</button>
               {/each}
             </div>
           </div>
           {#if prefs.theme === 'cyber'}
-            <div class="row" data-setting="cyber_accent">
-              <span>Accent</span>
+            <div class="row" data-setting="cyber_more">
+              <span>Accent, sizes, layout and window frame<small>Cyber has its own section.</small></span>
+              <button class="btn" onclick={() => (section = 'Cyber')}>Cyber settings</button>
+            </div>
+          {:else}
+            <div class="row" data-setting="layout">
+              <span>Message layout</span>
               <div class="seg">
-                {#each [['acid', 'Acid'], ['ice', 'Ice'], ['blood', 'Blood']] as [v, label] (v)}
-                  <button class:on={prefs.cyber_accent === v} data-value={v} onclick={() => (prefs.cyber_accent = v as Prefs['cyber_accent'])}
-                    >{label}</button
-                  >
-                {/each}
+                <button class:on={prefs.layout === 'cozy'} onclick={() => (prefs.layout = 'cozy')}>Cozy</button>
+                <button class:on={prefs.layout === 'compact'} onclick={() => (prefs.layout = 'compact')}>Classic IRC</button>
               </div>
             </div>
-            <label class="row" data-setting="cyber_scanlines">
-              <span>Scanlines<small>A faint CRT line pattern over the window.</small></span>
-              <input type="checkbox" bind:checked={prefs.cyber_scanlines} />
-            </label>
-          {/if}
-          <div class="row" data-setting="layout">
-            <span>Message layout</span>
-            <div class="seg">
-              <button class:on={prefs.layout === 'cozy'} onclick={() => (prefs.layout = 'cozy')}>Cozy</button>
-              <button class:on={prefs.layout === 'compact'} onclick={() => (prefs.layout = 'compact')}>Classic IRC</button>
+            <div class="row" data-setting="font_scale">
+              <span>Text size</span>
+              <input type="range" min="0.85" max="1.3" step="0.05" bind:value={prefs.font_scale} />
+              <span class="val">{Math.round(prefs.font_scale * 100)}%</span>
             </div>
-          </div>
-          <div class="row" data-setting="font_scale">
-            <span>Text size</span>
-            <input type="range" min="0.85" max="1.3" step="0.05" bind:value={prefs.font_scale} />
-            <span class="val">{Math.round(prefs.font_scale * 100)}%</span>
-          </div>
+          {/if}
           <div class="row" data-setting="font_family">
             <span>Interface font</span>
             <input
@@ -230,6 +269,68 @@
           <datalist id="installed-fonts">
             {#each fonts as f (f)}<option value={f}></option>{/each}
           </datalist>
+        {/if}
+        {#if section === 'Cyber'}
+          <p class="group">Look</p>
+          <div class="row" data-setting="cyber_accent">
+            <span>Accent</span>
+            <div class="seg">
+              {#each [['acid', 'Acid'], ['ice', 'Ice'], ['blood', 'Blood']] as [v, label] (v)}
+                <button class:on={prefs.cyber_accent === v} data-value={v} onclick={() => (prefs.cyber_accent = v as Prefs['cyber_accent'])}
+                  >{label}</button
+                >
+              {/each}
+            </div>
+          </div>
+          <label class="row" data-setting="cyber_scanlines">
+            <span>Scanlines<small>A faint CRT line pattern over the window.</small></span>
+            <input type="checkbox" bind:checked={prefs.cyber_scanlines} />
+          </label>
+          <div class="row" data-setting="cyber_frameless">
+            <span>Window frame<small>Built in: minimize, maximize and close in the top bar, which also moves the window.</small></span>
+            <div class="seg">
+              <button class:on={!prefs.cyber_frameless} data-value="system" onclick={() => (prefs.cyber_frameless = false)}>System</button>
+              <button class:on={prefs.cyber_frameless} data-value="built-in" onclick={() => (prefs.cyber_frameless = true)}>Built in</button>
+            </div>
+          </div>
+
+          <p class="group">Text size</p>
+          <div class="row size" data-setting="font_scale">
+            <span>Everything</span>
+            <input type="range" min={SIZE_MIN} max={SIZE_MAX} step="0.05" bind:value={prefs.font_scale} aria-label="Text size" />
+            <span class="val">{pct(prefs.font_scale)}</span>
+            <button class="reset" title="Reset to 100%" aria-label="Reset text size" disabled={prefs.font_scale === 1} onclick={() => (prefs.font_scale = 1)}>↺</button>
+          </div>
+          {#each CYBER_REGIONS as r (r.key)}
+            {@render sizeRow(r.key, r.label, false)}
+            {#if r.parts.length}
+              <details class="fine" data-size-region={r.key}>
+                <summary>Fine-tune {r.label.toLowerCase()}</summary>
+                {#each r.parts as part (part.key)}
+                  {@render sizeRow(`${r.key}.${part.key}`, part.label, true)}
+                {/each}
+              </details>
+            {/if}
+          {/each}
+          <div class="actions">
+            <button class="btn" data-reset-sizes disabled={!Object.keys(prefs.cyber_text).length && prefs.font_scale === 1}
+              onclick={() => {
+                prefs.cyber_text = {};
+                prefs.font_scale = 1;
+              }}>Reset all sizes</button
+            >
+          </div>
+
+          <p class="group">Layout</p>
+          {@render pxRow('cyber_sidebar_w', 'Buffer list width', 180, 520, 264, 'At 100% buffer list size; it grows with that size.')}
+          {@render pxRow('cyber_nicklist_w', 'Member list width', 160, 480, 232, 'At 100% members size; it grows with that size.')}
+          {@render pxRow('cyber_nick_col', 'Nick column', 60, 300, 124, 'At 100% nick size; it grows with the nick size, up to about a third of the row.')}
+          <div class="row size" data-setting="cyber_row_pad">
+            <span>Row spacing<small>{prefs.cyber_row_pad == null ? `From the message layout (${prefs.layout === 'compact' ? 'Classic IRC' : 'Cozy'}).` : 'Space above and below each message.'}</small></span>
+            <input type="range" min="0" max="20" step="1" value={rowPad} oninput={(e) => (prefs.cyber_row_pad = +e.currentTarget.value)} aria-label="Row spacing" />
+            <span class="val">{rowPad}px</span>
+            <button class="reset" title="Follow the message layout" aria-label="Reset row spacing" disabled={prefs.cyber_row_pad == null} onclick={() => (prefs.cyber_row_pad = null)}>↺</button>
+          </div>
         {/if}
         {#if section === 'Media'}
           <div class="row" data-setting="media_previews">
@@ -497,6 +598,56 @@
     color: var(--fg-faint);
     font-size: 0.85em;
     line-height: 1.35;
+  }
+  .group {
+    margin: 18px 0 2px;
+    font-size: 0.78em;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .row.size input[type='range'] {
+    flex: 0 1 220px;
+    min-width: 90px;
+  }
+  .row.size.part {
+    padding-left: 16px;
+  }
+  .reset {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    color: var(--fg-muted);
+  }
+  .reset:disabled {
+    visibility: hidden;
+  }
+  .row.size .val {
+    width: 52px;
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    padding: 10px 0 2px;
+  }
+  .fine {
+    border-bottom: 1px solid var(--border);
+  }
+  .fine summary {
+    padding: 6px 0 6px 16px;
+    cursor: pointer;
+    font-size: 0.86em;
+    color: var(--fg-faint);
+  }
+  .fine summary:hover {
+    color: var(--fg);
+  }
+  .fine[open] summary {
+    border-bottom: 1px solid var(--border);
+  }
+  .fine .row:last-child {
+    border-bottom: 0;
   }
   .val {
     width: 44px;

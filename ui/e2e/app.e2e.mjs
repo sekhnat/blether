@@ -716,6 +716,9 @@ try {
     await clickText('.dialog.settings nav button', 'Appearance');
     await clickText('.dialog.settings [data-setting="theme"] .seg button', 'Cyber');
     await until('cyber theme', () => js(`return document.documentElement.dataset.theme === 'cyber' && document.documentElement.dataset.accent === 'acid'`));
+    // Cyber's own settings have their own section, listed only while Cyber is on.
+    await click('.dialog.settings [data-setting="cyber_more"] button');
+    await until('Cyber section', () => js(`return document.querySelector('.dialog.settings .body').dataset.section === 'Cyber'`));
     await click('.dialog.settings [data-setting="cyber_accent"] button[data-value="blood"]');
     await until('blood accent', () => js(`return document.documentElement.dataset.accent === 'blood'`));
     await until('accent saved', () => settings().prefs.cyber_accent === 'blood');
@@ -732,12 +735,61 @@ try {
     await shot('06c-cyber');
     await setPref('cyber_scanlines', false, SETTINGS);
     await until('no scanlines', () => js(`return !document.querySelector('[data-scanlines]')`));
+  });
+
+  await step('Cyber sizes: per region and part, panel widths, row spacing, built-in window buttons', async () => {
+    const range = (selector, value) =>
+      js(`const i = document.querySelector(arguments[0]); i.value = String(arguments[1]); i.dispatchEvent(new Event('input', {bubbles: true}));`, selector, value);
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Cyber');
+    await range('.dialog.settings [data-size-key="messages"] input', 2);
+    await range('.dialog.settings [data-size-key="messages.nick"] input', 1.5);
+    await range('.dialog.settings [data-setting="cyber_sidebar_w"] input', 300);
+    await range('.dialog.settings [data-setting="cyber_row_pad"] input', 10);
+    await until('sizes saved', () => {
+      const p = settings().prefs;
+      return p.cyber_text.messages === 2 && p.cyber_text['messages.nick'] === 1.5 && p.cyber_sidebar_w === 300 && p.cyber_row_pad === 10;
+    });
+    await closeSettings();
+    const scale = settings().prefs.font_scale;
+    const m = await js(`const row = document.querySelector('.timeline .row.c'), cs = getComputedStyle(row);
+      return { text: getComputedStyle(row.querySelector('.message')).fontSize, nick: getComputedStyle(row.querySelector('.prefix')).fontSize,
+        cols: cs.gridTemplateColumns.split(' ').map(parseFloat), pad: cs.paddingTop,
+        inner: row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), sidebar: document.querySelector('.sidebar').offsetWidth, w: innerWidth }`);
+    const near = (a, b) => Math.abs(a - b) < 1;
+    if (!near(parseFloat(m.text), 13 * 2 * scale) || !near(parseFloat(m.nick), 13 * 3 * scale)) throw new Error(`text sizes: ${JSON.stringify(m)}`);
+    // The nick column grows with the nick size, up to 35% of the row.
+    if (!near(m.cols[1], Math.min(Math.round(124 * 3 * scale), 0.35 * m.inner)) || !near(m.cols[0], 44 * 2 * scale))
+      throw new Error(`grid columns: ${JSON.stringify(m)}`);
+    if (m.pad !== '10px') throw new Error(`row spacing: ${JSON.stringify(m)}`);
+    if (!near(m.sidebar, Math.min(300 * scale, 0.45 * m.w))) throw new Error(`buffer list width: ${JSON.stringify(m)}`);
+    await shot('06d-cyber-sizes');
+
+    // Built in window frame: no system title bar, the buttons in the top bar.
+    const decorated = () => js(`return window.__TAURI_INTERNALS__.invoke('plugin:window|is_decorated', { label: 'main' })`);
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Cyber');
+    await click('.dialog.settings [data-setting="cyber_frameless"] button[data-value="built-in"]');
+    await click('.dialog.settings [data-reset-sizes]');
+    await click('.dialog.settings [data-setting="cyber_row_pad"] .reset');
+    await click('.dialog.settings [data-setting="cyber_sidebar_w"] .reset');
+    await closeSettings();
+    await until('window buttons', async () => (await js(`return !!document.querySelector('[data-window-controls]')`)) && (await decorated()) === false);
+    await until('sizes reset', () => {
+      const p = settings().prefs;
+      return !Object.keys(p.cyber_text).length && p.cyber_row_pad === null && p.cyber_sidebar_w === 264 && p.cyber_frameless;
+    });
+
     await openSettings();
     await clickText('.dialog.settings nav button', 'Appearance');
     await clickText('.dialog.settings [data-setting="theme"] .seg button', 'System');
     await until('system theme', () => js(`return !document.documentElement.dataset.theme && !document.documentElement.dataset.accent`));
+    if (await js(`return [...document.querySelectorAll('.dialog.settings nav button')].some((b) => b.textContent.trim() === 'Cyber')`))
+      throw new Error('Cyber section listed outside Cyber');
     await closeSettings();
     await until('no top bar', () => js(`return !document.querySelector('[data-topbar]') && !document.querySelector('.timeline.compact')`));
+    await until('title bar back', async () => (await decorated()) === true);
+    if (await js(`return document.documentElement.style.getPropertyValue('--k-messages') !== ''`)) throw new Error('Cyber size variables left behind');
   });
 
   // ---- Layout: window sizes, long lists, drawer and member overlay ----

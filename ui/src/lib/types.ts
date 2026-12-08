@@ -177,6 +177,17 @@ export interface Prefs {
   cyber_accent: 'acid' | 'ice' | 'blood';
   /** Cyber theme: the scanline overlay. */
   cyber_scanlines: boolean;
+  /** Cyber theme: size factors by `region` or `region.part` (see lib/cyberSizes.ts); absent = 1. */
+  cyber_text: Record<string, number>;
+  /** Cyber theme: buffer list and member list widths, in px. */
+  cyber_sidebar_w: number;
+  cyber_nicklist_w: number;
+  /** Cyber theme: nick column width in px, at 100% nick text. */
+  cyber_nick_col: number;
+  /** Cyber theme: message row padding in px; null follows the message layout (Cozy 6, Classic IRC 2). */
+  cyber_row_pad: number | null;
+  /** Cyber theme: window buttons in the top bar instead of the system title bar. */
+  cyber_frameless: boolean;
   layout: 'cozy' | 'compact';
   notifications: boolean;
   show_join_part: boolean;

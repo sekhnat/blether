@@ -58,6 +58,8 @@ pub const TEMPLATE: &str = r#"/* Blether custom CSS
  *   --danger, --warn, --ok, --teal
  *   --highlight-bg, --highlight-bar  highlighted messages
  *   --sidebar-w, --nicklist-w        column widths
+ *   --k-<region>, --k-<region>-<part>  Cyber only: size factors from Settings → Cyber
+ *                                    (e.g. --k-messages-nick), already multiplied by Text size
  *   --c-<name>                       WeeChat basic colours (--c-red, --c-lightblue, …)
  *   --t-<n>                          terminal colours 0–15
  *   --r-<option>                     WeeChat colour options (--r-chat_nick_self, …)

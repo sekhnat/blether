@@ -34,6 +34,9 @@
     check: 'M20 6 9 17l-5-5',
     paperclip: 'm21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8-8',
     upload: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12',
+    minimize: 'M5 12h14',
+    maximize: 'M5 5h14v14H5Z',
+    restore: 'M8 8h11v11H8ZM5 16V5h11',
   };
   let { name, size = 18, stroke = 1.8 }: { name: string; size?: number; stroke?: number } = $props();
 </script>

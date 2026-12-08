@@ -645,10 +645,13 @@ fn show_main(app: &AppHandle) {
 /// handler: links that embedded players open (target=_blank, window.open) go to the system
 /// browser instead of nowhere. (No navigation filter: WebKitGTK reports the players' own
 /// frame navigations to it too, and the app's links never navigate the main frame.)
-fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
+/// `decorated` is false when the Cyber theme's window buttons replace the title bar, so the
+/// title bar does not flash at startup.
+fn create_main_window(app: &AppHandle, decorated: bool) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("main window in tauri.conf.json");
     let opener = app.clone();
     tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .decorations(decorated)
         .on_new_window(move |url, _features| {
             if matches!(url.scheme(), "http" | "https") {
                 let _ = opener.opener().open_url(url.as_str(), None::<&str>);
@@ -679,8 +682,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
-            create_main_window(&handle)?;
             let settings = Settings::load();
+            create_main_window(&handle, !(settings.prefs.theme == "cyber" && settings.prefs.cyber_frameless))?;
             let shell = Arc::new(TauriShell {
                 app: handle.clone(),
                 channel: Mutex::new(None),

@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount, untrack } from 'svelte';
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
@@ -11,6 +12,7 @@
   import Switcher from './components/Switcher.svelte';
   import TopBar from './components/TopBar.svelte';
   import { app } from './lib/app.svelte';
+  import { cyberVars, factor } from './lib/cyberSizes';
   import { layout } from './lib/layout.svelte';
 
   let initError = $state<string | null>(null);
@@ -41,6 +43,37 @@
     else delete root.dataset.accent;
     root.style.setProperty('--scale', String(p.font_scale || 1));
     document.body.classList.toggle('mono', p.monospace);
+  });
+
+  // Cyber sizes (lib/cyberSizes.ts): the size factors, panel widths, nick column and row
+  // padding as variables on <html>, removed again when another theme is chosen.
+  let cyberProps: string[] = [];
+  $effect(() => {
+    const p = app.prefs;
+    const root = document.documentElement;
+    for (const name of cyberProps) root.style.removeProperty(name);
+    cyberProps = [];
+    if (p.theme !== 'cyber') return;
+    const vars: Record<string, string> = {
+      ...cyberVars(p),
+      // Panels grow with their text too, but never take more than about half the window.
+      '--sidebar-w': `min(calc(${p.cyber_sidebar_w}px * var(--k-sidebar, 1)), 45vw)`,
+      '--nicklist-w': `min(calc(${p.cyber_nicklist_w}px * var(--k-members, 1)), 40vw)`,
+      '--cy-nick-col': `${Math.round(p.cyber_nick_col * (p.font_scale || 1) * factor(p, 'messages') * factor(p, 'messages.nick'))}px`,
+    };
+    vars['--cy-dialog-zoom'] = String(factor(p, 'dialogs'));
+    if (p.cyber_row_pad != null) vars['--cy-row-pad'] = `${p.cyber_row_pad}px`;
+    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+    cyberProps = Object.keys(vars);
+  });
+
+  // Cyber's built-in window buttons (TopBar.svelte) replace the system title bar.
+  $effect(() => {
+    const decorated = !(app.cyber && app.prefs.cyber_frameless);
+    if (!app.attached) return;
+    getCurrentWindow()
+      .setDecorations(decorated)
+      .catch(() => {});
   });
 
   // Custom CSS: the file's contents in the last <style> of the document, so it wins; updated
@@ -209,9 +242,9 @@
     height: 100%;
     overflow: hidden;
   }
-  /* Below the Cyber theme's top bar (TopBar.svelte, 34px). */
+  /* Below the Cyber theme's top bar (TopBar.svelte, 34px at 100%). */
   .shell.under-bar {
-    height: calc(100% - 34px);
+    height: calc(100% - 34px * var(--k-topbar, 1));
   }
   main {
     min-width: 0;

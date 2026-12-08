@@ -201,15 +201,15 @@
 :root[data-theme='cyber'] .switcher .badge {
   position: relative;
   flex: none;
-  min-width: 24px;
-  height: 18px;
-  padding: 0 7px;
+  min-width: calc(24px * var(--kbadge, 1));
+  height: calc(18px * var(--kbadge, 1));
+  padding: 0 calc(7px * var(--kbadge, 1));
   display: grid;
   place-items: center;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--kbadge, 1));
   font-weight: 700;
-  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+  clip-path: polygon(calc(4px * var(--kbadge, 1)) 0, 100% 0, calc(100% - calc(4px * var(--kbadge, 1))) 100%, 0 100%);
   background: #1a1f29;
   color: var(--fg-muted);
 }
@@ -243,7 +243,7 @@
 /* ---------- Shell ---------- */
 
 :root[data-theme='cyber'] .shell.drawer .sidebar {
-  width: min(280px, 86vw);
+  width: min(max(280px, var(--sidebar-w)), 86vw);
 }
 :root[data-theme='cyber'] .shell.drawer.open .sidebar {
   box-shadow: 20px 0 60px rgba(0, 0, 0, 0.6);
@@ -259,42 +259,50 @@
 /* ---------- Sidebar ---------- */
 
 :root[data-theme='cyber'] .sidebar {
+  --kbadge: var(--k-sidebar-badges, 1);
+  font-size: calc(14px * var(--k-sidebar, 1));
   background: #0b0d12;
   border-right-color: #1e2430;
 }
 :root[data-theme='cyber'] .sidebar > .jump {
   flex: none;
-  gap: 10px;
-  margin: 14px 12px 0;
-  height: 36px;
-  padding: 0 12px;
+  gap: calc(10px * var(--k-sidebar-jump, 1));
+  margin: calc(14px * var(--k-sidebar-jump, 1)) calc(12px * var(--k-sidebar-jump, 1)) 0;
+  height: calc(36px * var(--k-sidebar-jump, 1));
+  padding: 0 calc(12px * var(--k-sidebar-jump, 1));
   background: #10131a;
   border: 1px solid #1e2430;
   color: var(--fg-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--k-sidebar-jump, 1));
   text-align: left;
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  clip-path: polygon(0 0, calc(100% - calc(10px * var(--k-sidebar-jump, 1))) 0, 100% calc(10px * var(--k-sidebar-jump, 1)), 100% 100%, 0 100%);
 }
 :root[data-theme='cyber'] .sidebar > .jump:hover,
 :root[data-theme='cyber'] .sidebar > .jump:focus-within {
   border-color: var(--cy-dim);
   color: var(--fg);
 }
+:root[data-theme='cyber'] .sidebar > .jump > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 :root[data-theme='cyber'] .sidebar > .jump kbd {
   flex: none;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 10px;
-  padding: 2px 6px;
+  font-size: calc(10px * var(--k-sidebar-jump, 1));
+  padding: calc(2px * var(--k-sidebar-jump, 1)) calc(6px * var(--k-sidebar-jump, 1));
   border: 1px solid #2c3442;
   color: var(--fg-muted);
 }
 :root[data-theme='cyber'] .sidebar > header {
-  gap: 8px;
-  padding: 12px 12px 10px;
+  gap: calc(8px * var(--k-sidebar, 1));
+  padding: calc(12px * var(--k-sidebar, 1)) calc(12px * var(--k-sidebar, 1)) calc(10px * var(--k-sidebar, 1));
 }
 :root[data-theme='cyber'] .sidebar .section-label {
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--k-sidebar-labels, 1));
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -308,8 +316,8 @@
   background: #1e2430;
 }
 :root[data-theme='cyber'] .sidebar > header .icon-btn {
-  width: 26px;
-  height: 26px;
+  width: calc(26px * var(--k-sidebar, 1));
+  height: calc(26px * var(--k-sidebar, 1));
   display: grid;
   place-items: center;
   color: var(--fg-muted);
@@ -327,12 +335,12 @@
   background: none;
 }
 :root[data-theme='cyber'] .sidebar section + section {
-  margin-top: 14px;
+  margin-top: calc(14px * var(--k-sidebar, 1));
 }
 :root[data-theme='cyber'] .sidebar .group-head {
-  gap: 4px;
-  height: 26px;
-  padding: 0 4px 0 0;
+  gap: calc(4px * var(--k-sidebar-labels, 1));
+  height: calc(26px * var(--k-sidebar-labels, 1));
+  padding: 0 calc(4px * var(--k-sidebar-labels, 1)) 0 0;
 }
 :root[data-theme='cyber'] .sidebar .chev {
   color: var(--fg-faint);
@@ -343,7 +351,7 @@
 :root[data-theme='cyber'] .sidebar .group-title {
   min-width: 0;
   padding: 0;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--k-sidebar-labels, 1));
   font-weight: 600;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -361,11 +369,12 @@
 }
 :root[data-theme='cyber'] .sidebar .item {
   position: relative;
-  gap: 10px;
-  height: 30px;
-  padding: 0 10px;
+  gap: calc(10px * var(--k-sidebar-names, 1));
+  height: auto;
+  min-height: calc(30px * var(--k-sidebar-names, 1));
+  padding: 0 calc(10px * var(--k-sidebar-names, 1));
   margin-bottom: 1px;
-  font-size: 14px;
+  font-size: calc(14px * var(--k-sidebar-names, 1));
   font-weight: 500;
   color: var(--fg-muted);
   transition: none;
@@ -383,12 +392,12 @@
   background: var(--acc);
   color: #07080b;
   font-weight: 600;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - calc(9px * var(--k-sidebar-names, 1))), calc(100% - calc(9px * var(--k-sidebar-names, 1))) 100%, 0 100%);
 }
 :root[data-theme='cyber'] .sidebar .glyph {
-  width: 14px;
+  width: calc(14px * var(--k-sidebar-marks, 1));
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--k-sidebar-marks, 1));
   font-weight: 700;
   color: var(--cy-dim);
 }
@@ -405,7 +414,7 @@
 :root[data-theme='cyber'] .sidebar .index {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: calc(10px * var(--k-sidebar-marks, 1));
   font-weight: 400;
   color: var(--cy-dim);
 }
@@ -415,8 +424,8 @@
   color: rgba(7, 8, 11, 0.55);
 }
 :root[data-theme='cyber'] .sidebar .empty {
-  margin: 28px 12px;
-  font-size: 12px;
+  margin: calc(28px * var(--k-sidebar, 1)) calc(12px * var(--k-sidebar, 1));
+  font-size: calc(12px * var(--k-sidebar, 1));
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--fg-faint);
@@ -425,21 +434,22 @@
 /* ---------- Buffer header ---------- */
 
 :root[data-theme='cyber'] .main > header {
-  gap: 14px;
-  padding: 12px 16px 12px 22px;
-  min-height: 72px;
+  font-size: calc(14px * var(--k-header, 1));
+  gap: calc(14px * var(--k-header, 1));
+  padding: calc(12px * var(--k-header, 1)) calc(16px * var(--k-header, 1)) calc(12px * var(--k-header, 1)) calc(22px * var(--k-header, 1));
+  min-height: calc(72px * var(--k-header, 1));
   background: #090b0f;
   border-bottom-color: #1e2430;
 }
 :root[data-theme='cyber'] .main > header .title-block {
-  gap: 3px;
+  gap: calc(3px * var(--k-header, 1));
 }
 :root[data-theme='cyber'] .main > header .kind {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: calc(8px * var(--k-header-kind, 1));
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--k-header-kind, 1));
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--fg-faint);
@@ -448,46 +458,46 @@
 }
 :root[data-theme='cyber'] .main > header .kind-mark {
   flex: none;
-  width: 6px;
-  height: 6px;
+  width: calc(6px * var(--k-header-kind, 1));
+  height: calc(6px * var(--k-header-kind, 1));
   background: var(--acc);
 }
 :root[data-theme='cyber'] .main > header h1 {
   align-items: center;
-  gap: 10px;
-  font-size: 22px;
+  gap: calc(10px * var(--k-header-title, 1));
+  font-size: calc(22px * var(--k-header-title, 1));
   line-height: 1.15;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
 :root[data-theme='cyber'] .main > header h1 .glyph {
   color: var(--acc);
-  margin-right: 2px;
+  margin-right: calc(2px * var(--k-header-title, 1));
 }
 :root[data-theme='cyber'] .main > header .modes {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--k-header-title, 1));
   font-weight: 400;
   letter-spacing: 0;
   color: var(--fg-muted);
   border: 1px solid #2c3442;
-  padding: 1px 6px;
+  padding: 1px calc(6px * var(--k-header-title, 1));
 }
 :root[data-theme='cyber'] .main > header .topic {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--k-header-topic, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='cyber'] .main > header .icon-btn {
-  height: 34px;
-  min-width: 34px;
+  height: calc(34px * var(--k-header-buttons, 1));
+  min-width: calc(34px * var(--k-header-buttons, 1));
   width: auto;
-  padding: 0 9px;
+  padding: 0 calc(9px * var(--k-header-buttons, 1));
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: calc(6px * var(--k-header-buttons, 1));
   border: 1px solid #1e2430;
   color: var(--fg-muted);
   background: transparent;
@@ -504,46 +514,46 @@
 }
 :root[data-theme='cyber'] .main > header .count {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--k-header-buttons, 1));
   font-weight: 700;
 }
 :root[data-theme='cyber'] .main > header .buffers {
   margin-left: 0;
 }
 :root[data-theme='cyber'] .main > header .attention {
-  width: 7px;
-  height: 7px;
+  width: calc(7px * var(--k-header-buttons, 1));
+  height: calc(7px * var(--k-header-buttons, 1));
   background: #ff2a4f;
   box-shadow: none;
 }
 :root[data-theme='cyber'] .main > header .pill {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--k-header-buttons, 1));
   letter-spacing: 0.14em;
   text-transform: uppercase;
   border: 1px solid currentColor;
   background: none;
 }
 :root[data-theme='cyber'] .view .overlay {
-  width: min(260px, 80vw);
+  width: min(max(260px, var(--nicklist-w)), 80vw);
   box-shadow: -20px 0 60px rgba(0, 0, 0, 0.6);
 }
 
 /* ---------- Timeline (always the IRC grid) ---------- */
 
 :root[data-theme='cyber'] .timeline {
-  --row-pad: 2px;
-  padding: 10px 0 12px;
+  --row-pad: calc(2px * var(--k-messages, 1));
+  padding: calc(10px * var(--k-messages, 1)) 0 calc(12px * var(--k-messages, 1));
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: calc(13px * var(--k-messages, 1));
   line-height: 1.6;
 }
 :root[data-theme='cyber'] .timeline.cozy-grid {
-  --row-pad: 6px;
+  --row-pad: calc(6px * var(--k-messages, 1));
 }
 :root[data-theme='cyber'] .timeline .history {
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--k-messages-markers, 1));
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--fg-faint);
@@ -551,9 +561,9 @@
 :root[data-theme='cyber'] .timeline .day {
   position: static;
   align-items: center;
-  gap: 14px;
+  gap: calc(14px * var(--k-messages-markers, 1));
   margin: 0;
-  padding: 14px 20px 8px;
+  padding: calc(14px * var(--k-messages-markers, 1)) calc(20px * var(--k-messages-markers, 1)) calc(8px * var(--k-messages-markers, 1));
 }
 :root[data-theme='cyber'] .timeline .day::before,
 :root[data-theme='cyber'] .timeline .day::after {
@@ -570,19 +580,19 @@
   background: none;
   box-shadow: none;
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: calc(11px * var(--k-messages-markers, 1));
   font-weight: 600;
   letter-spacing: 0.24em;
   text-transform: uppercase;
   color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .timeline .unread-marker {
-  gap: 10px;
+  gap: calc(10px * var(--k-messages-markers, 1));
   margin: 0;
-  padding: 6px 20px;
+  padding: calc(6px * var(--k-messages-markers, 1)) calc(20px * var(--k-messages-markers, 1));
   color: #ff2a4f;
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--k-messages-markers, 1));
   font-weight: 700;
   letter-spacing: 0.22em;
 }
@@ -598,7 +608,7 @@
   opacity: 0.55;
 }
 :root[data-theme='cyber'] .timeline .row {
-  padding: var(--row-pad) 20px;
+  padding: var(--cy-row-pad, var(--row-pad)) calc(20px * var(--k-messages, 1));
   line-height: 1.6;
 }
 :root[data-theme='cyber'] .timeline .row:hover {
@@ -611,11 +621,25 @@
 :root[data-theme='cyber'] .timeline .row.c,
 :root[data-theme='cyber'] .timeline.compact .row.system,
 :root[data-theme='cyber'] .timeline.compact .events-toggle {
-  grid-template-columns: 44px 124px minmax(0, 1fr);
-  gap: 0 14px;
+  grid-template-columns: calc(44px * var(--k-messages-time, 1)) min(var(--cy-nick-col, 124px), 35%) minmax(0, 1fr);
+  gap: 0 calc(14px * var(--k-messages, 1));
+}
+/* The nick column never takes more than 35% of the row. Nick, text and joins/quits each
+   follow their own size. */
+:root[data-theme='cyber'] .timeline .row.c .prefix,
+:root[data-theme='cyber'] .timeline .row.system .prefix {
+  font-size: calc(13px * var(--k-messages-nick, 1));
+}
+:root[data-theme='cyber'] .timeline .row.c .message,
+:root[data-theme='cyber'] .timeline .row.system .message {
+  font-size: calc(13px * var(--k-messages-text, 1));
+}
+:root[data-theme='cyber'] .timeline .events .row.system .prefix,
+:root[data-theme='cyber'] .timeline .events .row.system .message {
+  font-size: calc(13px * var(--k-messages-events, 1));
 }
 :root[data-theme='cyber'] .timeline .time {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--k-messages-time, 1));
   color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .timeline .row.c .time,
@@ -642,7 +666,7 @@
 :root[data-theme='cyber'] .timeline .row.c.hl .prefix {
   justify-self: end;
   max-width: 100%;
-  padding: 0 5px;
+  padding: 0 calc(5px * var(--k-messages-nick, 1));
   background: #ff2a4f;
   color: #07080b;
   font-weight: 700;
@@ -663,8 +687,8 @@
   color: var(--fg-muted);
 }
 :root[data-theme='cyber'] .timeline.compact .events-toggle {
-  padding: var(--row-pad) 20px;
-  font-size: 12px;
+  padding: var(--cy-row-pad, var(--row-pad)) calc(20px * var(--k-messages-events, 1));
+  font-size: calc(12px * var(--k-messages-events, 1));
   color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .timeline.compact .events-toggle:hover {
@@ -686,27 +710,27 @@
   background: var(--acc);
   color: #07080b;
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: calc(11px * var(--k-messages, 1));
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   box-shadow: none;
-  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  clip-path: polygon(calc(8px * var(--k-messages, 1)) 0, 100% 0, 100% calc(100% - calc(8px * var(--k-messages, 1))), calc(100% - calc(8px * var(--k-messages, 1))) 100%, 0 100%, 0 calc(8px * var(--k-messages, 1)));
 }
 
 /* Media previews */
 :root[data-theme='cyber'] .timeline .embed:has(.head) {
-  margin: 8px 0 6px;
-  max-width: 540px;
+  margin: calc(8px * var(--k-messages-media, 1)) 0 calc(6px * var(--k-messages-media, 1));
+  max-width: calc(540px * var(--k-messages-media, 1));
   background: #0b0d12;
   border: 1px solid #1e2430;
 }
 :root[data-theme='cyber'] .timeline .embed .head {
   margin: 0;
-  padding: 7px 8px 7px 12px;
+  padding: calc(7px * var(--k-messages-media, 1)) calc(8px * var(--k-messages-media, 1)) calc(7px * var(--k-messages-media, 1)) calc(12px * var(--k-messages-media, 1));
   border-bottom: 1px solid #1e2430;
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: calc(11px * var(--k-messages-media, 1));
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--fg-muted);
@@ -714,8 +738,8 @@
 :root[data-theme='cyber'] .timeline .embed .head::before {
   content: '';
   flex: none;
-  width: 7px;
-  height: 7px;
+  width: calc(7px * var(--k-messages-media, 1));
+  height: calc(7px * var(--k-messages-media, 1));
   background: var(--acc2);
 }
 :root[data-theme='cyber'] .timeline .embed .head > span {
@@ -726,17 +750,17 @@
   text-overflow: ellipsis;
 }
 :root[data-theme='cyber'] .timeline .embed .head ~ * {
-  margin: 8px 12px;
+  margin: calc(8px * var(--k-messages-media, 1)) calc(12px * var(--k-messages-media, 1));
 }
 :root[data-theme='cyber'] .timeline .embed .hide,
 :root[data-theme='cyber'] .timeline .embed .chip {
-  height: 24px;
-  padding: 0 10px;
+  height: calc(24px * var(--k-messages-media, 1));
+  padding: 0 calc(10px * var(--k-messages-media, 1));
   border: 1px solid var(--acc2);
   background: none;
   color: var(--acc2);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--k-messages-media, 1));
   font-weight: 700;
   font-style: normal;
   letter-spacing: 0.18em;
@@ -750,60 +774,62 @@
 }
 :root[data-theme='cyber'] .timeline .embed pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: calc(10px * var(--k-messages-media, 1)) calc(12px * var(--k-messages-media, 1));
   background: #050608;
   border-top: 1px solid #1e2430;
   color: #ffb547;
-  font-size: 12px;
+  font-size: calc(12px * var(--k-messages-media, 1));
   line-height: 1.55;
 }
 
 /* ---------- Composer ---------- */
 
 :root[data-theme='cyber'] .composer-wrap {
-  padding: 0 20px 14px;
+  --khint: var(--k-composer-hints, 1);
+  font-size: calc(14px * var(--k-composer, 1));
+  padding: 0 calc(20px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1));
 }
 :root[data-theme='cyber'] .composer-wrap .frame {
   padding: 1px;
   background: #2c3442;
-  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  clip-path: polygon(0 0, calc(100% - calc(14px * var(--k-composer, 1))) 0, 100% calc(14px * var(--k-composer, 1)), 100% 100%, calc(14px * var(--k-composer, 1)) 100%, 0 calc(100% - calc(14px * var(--k-composer, 1))));
 }
 :root[data-theme='cyber'] .composer-wrap .frame:focus-within {
   background: color-mix(in oklab, var(--acc) 45%, #2c3442);
 }
 :root[data-theme='cyber'] .composer,
 :root[data-theme='cyber'] .composer:focus-within {
-  gap: 10px;
-  padding: 8px 8px 8px 14px;
+  gap: calc(10px * var(--k-composer, 1));
+  padding: calc(8px * var(--k-composer, 1)) calc(8px * var(--k-composer, 1)) calc(8px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1));
   border: 0;
   background: #0b0d12;
   box-shadow: none;
-  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  clip-path: polygon(0 0, calc(100% - calc(14px * var(--k-composer, 1))) 0, 100% calc(14px * var(--k-composer, 1)), 100% 100%, calc(14px * var(--k-composer, 1)) 100%, 0 calc(100% - calc(14px * var(--k-composer, 1))));
 }
 :root[data-theme='cyber'] .composer .me {
   align-self: center;
   flex: none;
-  max-width: 160px;
+  max-width: calc(160px * var(--k-composer-prompt, 1));
   padding: 0;
   border: 0;
   background: none;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--k-composer-prompt, 1));
   font-weight: 700;
   color: var(--acc);
 }
 :root[data-theme='cyber'] .composer textarea {
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--k-composer-input, 1));
   line-height: 1.5;
-  padding: 7px 0;
-  max-height: 160px;
+  padding: calc(7px * var(--k-composer-input, 1)) 0;
+  max-height: calc(160px * var(--k-composer-input, 1));
   color: var(--fg);
 }
 :root[data-theme='cyber'] .composer .attach {
-  width: 36px;
-  height: 36px;
+  width: calc(36px * var(--k-composer, 1));
+  height: calc(36px * var(--k-composer, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='cyber'] .composer .attach:hover {
@@ -815,18 +841,18 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: calc(8px * var(--k-composer-send, 1));
   width: auto;
-  height: 36px;
-  padding: 0 14px 0 16px;
+  height: calc(36px * var(--k-composer-send, 1));
+  padding: 0 calc(14px * var(--k-composer-send, 1)) 0 calc(16px * var(--k-composer-send, 1));
   background: var(--acc);
   color: #07080b;
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: calc(12px * var(--k-composer-send, 1));
   font-weight: 700;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  clip-path: polygon(calc(10px * var(--k-composer-send, 1)) 0, 100% 0, 100% calc(100% - calc(10px * var(--k-composer-send, 1))), calc(100% - calc(10px * var(--k-composer-send, 1))) 100%, 0 100%, 0 calc(10px * var(--k-composer-send, 1)));
 }
 :root[data-theme='cyber'] .composer .send:not(:disabled):hover {
   filter: brightness(1.12);
@@ -835,17 +861,17 @@
   transform: none;
 }
 :root[data-theme='cyber'] .composer-wrap .completions {
-  gap: 4px;
-  padding: 8px;
-  margin-bottom: 8px;
+  gap: calc(4px * var(--k-composer-completion, 1));
+  padding: calc(8px * var(--k-composer-completion, 1));
+  margin-bottom: calc(8px * var(--k-composer-completion, 1));
   background: #0b0d12;
   border: 1px solid #2c3442;
   box-shadow: none;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--k-composer-completion, 1));
 }
 :root[data-theme='cyber'] .composer-wrap .completions span {
-  padding: 2px 8px;
+  padding: calc(2px * var(--k-composer-completion, 1)) calc(8px * var(--k-composer-completion, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='cyber'] .composer-wrap .completions .sel {
@@ -858,12 +884,12 @@
   display: flex;
   flex-wrap: wrap;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--khint, 1));
   color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .composer-wrap .hints {
-  gap: 6px 18px;
-  padding: 8px 4px 0;
+  gap: calc(6px * var(--khint, 1)) calc(18px * var(--khint, 1));
+  padding: calc(8px * var(--khint, 1)) calc(4px * var(--khint, 1)) 0;
 }
 :root[data-theme='cyber'] .composer-wrap .hints b,
 :root[data-theme='cyber'] .switcher .cy-hints b {
@@ -875,15 +901,16 @@
 /* ---------- Member list ---------- */
 
 :root[data-theme='cyber'] .nicklist {
+  font-size: calc(14px * var(--k-members, 1));
   background: #0b0d12;
   border-left-color: #1e2430;
 }
 :root[data-theme='cyber'] .nicklist > header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 16px 14px 10px;
-  font-size: 10.5px;
+  gap: calc(8px * var(--k-members-header, 1));
+  padding: calc(16px * var(--k-members-header, 1)) calc(14px * var(--k-members-header, 1)) calc(10px * var(--k-members-header, 1));
+  font-size: calc(10.5px * var(--k-members-header, 1));
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -891,33 +918,33 @@
 }
 :root[data-theme='cyber'] .nicklist .total {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--k-members-header, 1));
   font-weight: 700;
   letter-spacing: 0;
   color: var(--acc);
 }
 :root[data-theme='cyber'] .nicklist .filter {
-  margin: 0 12px 8px;
-  height: 30px;
-  padding: 0 10px;
+  margin: 0 calc(12px * var(--k-members-header, 1)) calc(8px * var(--k-members-header, 1));
+  height: calc(30px * var(--k-members-header, 1));
+  padding: 0 calc(10px * var(--k-members-header, 1));
   background: #10131a;
   border: 1px solid #1e2430;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--k-members-header, 1));
   color: var(--fg);
 }
 :root[data-theme='cyber'] .nicklist .filter:focus {
   border-color: var(--acc);
 }
 :root[data-theme='cyber'] .nicklist .scroll {
-  padding: 0 6px 14px;
+  padding: 0 calc(6px * var(--k-members, 1)) calc(14px * var(--k-members, 1));
 }
 :root[data-theme='cyber'] .nicklist h4 {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  margin: 12px 8px 4px;
-  font-size: 10.5px;
+  gap: calc(6px * var(--k-members-sections, 1));
+  margin: calc(12px * var(--k-members-sections, 1)) calc(8px * var(--k-members-sections, 1)) calc(4px * var(--k-members-sections, 1));
+  font-size: calc(10.5px * var(--k-members-sections, 1));
   font-weight: 600;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -931,37 +958,40 @@
   color: var(--cy-dim);
 }
 :root[data-theme='cyber'] .nicklist li button {
-  gap: 4px;
-  padding: 3px 8px;
+  gap: calc(4px * var(--k-members-nicks, 1));
+  padding: calc(3px * var(--k-members-nicks, 1)) calc(8px * var(--k-members-nicks, 1));
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--k-members-nicks, 1));
 }
 :root[data-theme='cyber'] .nicklist li button:hover {
   background: #12151c;
 }
 :root[data-theme='cyber'] .nicklist .prefix {
-  width: 12px;
+  width: calc(12px * var(--k-members-nicks, 1));
   color: var(--fg-faint);
 }
 
 /* ---------- Quick switcher ---------- */
 
 :root[data-theme='cyber'] .dialog.switcher {
-  width: min(580px, calc(100vw - 32px));
+  --kbadge: var(--k-switcher-results, 1);
+  --khint: var(--k-switcher-hints, 1);
+  font-size: calc(14px * var(--k-switcher, 1));
+  width: min(calc(580px * var(--k-switcher, 1)), calc(100vw - calc(32px * var(--k-switcher, 1))));
   background: #0b0d12;
   border: 1px solid #2c3442;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65);
 }
 :root[data-theme='cyber'] .switcher .cy-bar {
-  height: 3px;
+  height: calc(3px * var(--k-switcher, 1));
   background: var(--acc);
 }
 :root[data-theme='cyber'] .switcher .cy-title {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px 0;
-  font-size: 10.5px;
+  gap: calc(10px * var(--k-switcher, 1));
+  padding: calc(10px * var(--k-switcher, 1)) calc(14px * var(--k-switcher, 1)) 0;
+  font-size: calc(10.5px * var(--k-switcher, 1));
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -969,51 +999,52 @@
 }
 :root[data-theme='cyber'] .switcher .cy-title kbd {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--k-switcher, 1));
   letter-spacing: 0;
-  padding: 1px 5px;
+  padding: 1px calc(5px * var(--k-switcher, 1));
   border: 1px solid #2c3442;
   color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .switcher .search {
-  gap: 12px;
-  padding: 10px 16px 12px;
+  gap: calc(12px * var(--k-switcher-input, 1));
+  padding: calc(10px * var(--k-switcher-input, 1)) calc(16px * var(--k-switcher-input, 1)) calc(12px * var(--k-switcher-input, 1));
   border-bottom-color: #1e2430;
 }
 :root[data-theme='cyber'] .switcher .prompt {
   color: var(--acc);
   font-family: var(--font-mono);
-  font-size: 18px;
+  font-size: calc(18px * var(--k-switcher-input, 1));
   font-weight: 700;
 }
 :root[data-theme='cyber'] .switcher .search input {
   min-width: 0;
-  height: 36px;
+  height: calc(36px * var(--k-switcher-input, 1));
   font-family: var(--font-ui);
-  font-size: 20px;
+  font-size: calc(20px * var(--k-switcher-input, 1));
   font-weight: 500;
   color: var(--fg);
 }
 :root[data-theme='cyber'] .switcher ul {
-  padding: 6px;
+  padding: calc(6px * var(--k-switcher-results, 1));
   max-height: 46vh;
 }
 :root[data-theme='cyber'] .switcher li button {
-  gap: 12px;
-  height: 40px;
-  padding: 0 12px;
-  font-size: 15px;
+  gap: calc(12px * var(--k-switcher-results, 1));
+  height: auto;
+  min-height: calc(40px * var(--k-switcher-results, 1));
+  padding: 0 calc(12px * var(--k-switcher-results, 1));
+  font-size: calc(15px * var(--k-switcher-results, 1));
   font-weight: 500;
   color: var(--fg);
 }
 :root[data-theme='cyber'] .switcher li button.sel {
   background: var(--acc);
   color: #07080b;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - calc(10px * var(--k-switcher-results, 1))), calc(100% - calc(10px * var(--k-switcher-results, 1))) 100%, 0 100%);
 }
 :root[data-theme='cyber'] .switcher .glyph {
   flex: none;
-  width: 16px;
+  width: calc(16px * var(--k-switcher-results, 1));
   font-family: var(--font-mono);
   font-weight: 700;
   color: var(--fg-faint);
@@ -1029,7 +1060,7 @@
 :root[data-theme='cyber'] .switcher .where {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--k-switcher-results, 1));
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--fg-faint);
@@ -1041,15 +1072,93 @@
   color: rgba(7, 8, 11, 0.6);
 }
 :root[data-theme='cyber'] .switcher .empty {
-  margin: 18px;
+  margin: calc(18px * var(--k-switcher-results, 1));
   padding: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--k-switcher-results, 1));
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .switcher .cy-hints {
-  gap: 18px;
-  padding: 8px 14px;
+  gap: calc(18px * var(--khint, 1));
+  padding: calc(8px * var(--khint, 1)) calc(14px * var(--khint, 1));
   border-top: 1px solid #1e2430;
+}
+
+/* ---------- Icons ---------- */
+/* Icons follow their region's size: each size the components draw them at, scaled. */
+:root[data-theme='cyber'] .sidebar svg[width='12'] {
+  width: calc(12px * var(--k-sidebar, 1));
+  height: calc(12px * var(--k-sidebar, 1));
+}
+:root[data-theme='cyber'] .sidebar svg[width='13'] {
+  width: calc(13px * var(--k-sidebar, 1));
+  height: calc(13px * var(--k-sidebar, 1));
+}
+:root[data-theme='cyber'] .sidebar svg[width='14'] {
+  width: calc(14px * var(--k-sidebar, 1));
+  height: calc(14px * var(--k-sidebar, 1));
+}
+:root[data-theme='cyber'] .sidebar svg[width='15'] {
+  width: calc(15px * var(--k-sidebar, 1));
+  height: calc(15px * var(--k-sidebar, 1));
+}
+:root[data-theme='cyber'] .sidebar svg[width='16'] {
+  width: calc(16px * var(--k-sidebar, 1));
+  height: calc(16px * var(--k-sidebar, 1));
+}
+:root[data-theme='cyber'] .sidebar svg[width='17'] {
+  width: calc(17px * var(--k-sidebar, 1));
+  height: calc(17px * var(--k-sidebar, 1));
+}
+:root[data-theme='cyber'] .sidebar svg[width='18'] {
+  width: calc(18px * var(--k-sidebar, 1));
+  height: calc(18px * var(--k-sidebar, 1));
+}
+:root[data-theme='cyber'] .sidebar > .jump svg[width='15'] {
+  width: calc(15px * var(--k-sidebar-jump, 1));
+  height: calc(15px * var(--k-sidebar-jump, 1));
+}
+:root[data-theme='cyber'] .sidebar .group-head svg[width='13'] {
+  width: calc(13px * var(--k-sidebar-labels, 1));
+  height: calc(13px * var(--k-sidebar-labels, 1));
+}
+:root[data-theme='cyber'] .main > header svg[width='16'] {
+  width: calc(16px * var(--k-header-buttons, 1));
+  height: calc(16px * var(--k-header-buttons, 1));
+}
+:root[data-theme='cyber'] .main > header svg[width='17'] {
+  width: calc(17px * var(--k-header-buttons, 1));
+  height: calc(17px * var(--k-header-buttons, 1));
+}
+:root[data-theme='cyber'] .main > header svg[width='18'] {
+  width: calc(18px * var(--k-header-buttons, 1));
+  height: calc(18px * var(--k-header-buttons, 1));
+}
+:root[data-theme='cyber'] .composer svg[width='17'] {
+  width: calc(17px * var(--k-composer, 1));
+  height: calc(17px * var(--k-composer, 1));
+}
+:root[data-theme='cyber'] .composer .send svg[width='15'] {
+  width: calc(15px * var(--k-composer-send, 1));
+  height: calc(15px * var(--k-composer-send, 1));
+}
+:root[data-theme='cyber'] .jump-latest svg[width='15'] {
+  width: calc(15px * var(--k-messages, 1));
+  height: calc(15px * var(--k-messages, 1));
+}
+
+/* ---------- Dialogs ---------- */
+/* Settings, the connect screen, confirmations and the upload sheet zoom as a whole (their
+   sizes are their own); still never wider or taller than the window. */
+:root[data-theme='cyber'] .dialog:not(.switcher),
+:root[data-theme='cyber'] .screen > .card {
+  zoom: var(--cy-dialog-zoom, 1);
+}
+:root[data-theme='cyber'] .dialog:not(.switcher) {
+  max-width: calc((100vw - 32px) / var(--cy-dialog-zoom, 1));
+  max-height: calc((88vh - 16px) / var(--cy-dialog-zoom, 1));
+}
+:root[data-theme='cyber'] .dialog.settings .body {
+  height: max(200px, calc(min(70vh, 88vh - 72px) / var(--cy-dialog-zoom, 1)));
 }

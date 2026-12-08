@@ -66,6 +66,17 @@ pub struct Prefs {
     pub cyber_accent: String,
     /// Cyber theme: the scanline overlay.
     pub cyber_scanlines: bool,
+    /// Cyber theme: size factors by `region` or `region.part` (absent = 1).
+    pub cyber_text: BTreeMap<String, f32>,
+    /// Cyber theme: buffer list and member list widths, in px.
+    pub cyber_sidebar_w: u16,
+    pub cyber_nicklist_w: u16,
+    /// Cyber theme: nick column width in px, at 100% nick text.
+    pub cyber_nick_col: u16,
+    /// Cyber theme: message row padding in px (absent = from `layout`).
+    pub cyber_row_pad: Option<u8>,
+    /// Cyber theme: window buttons in the top bar instead of the system title bar.
+    pub cyber_frameless: bool,
     /// `cozy` or `compact`.
     pub layout: String,
     pub notifications: bool,
@@ -181,6 +192,12 @@ impl Default for Prefs {
             theme: "system".into(),
             cyber_accent: "acid".into(),
             cyber_scanlines: true,
+            cyber_text: BTreeMap::new(),
+            cyber_sidebar_w: 264,
+            cyber_nicklist_w: 232,
+            cyber_nick_col: 124,
+            cyber_row_pad: None,
+            cyber_frameless: false,
             layout: "cozy".into(),
             notifications: true,
             show_join_part: true,
@@ -382,6 +399,10 @@ mod tests {
         // Cyber theme preferences.
         assert_eq!(p.cyber_accent, "acid");
         assert!(p.cyber_scanlines);
+        assert!(p.cyber_text.is_empty());
+        assert_eq!((p.cyber_sidebar_w, p.cyber_nicklist_w, p.cyber_nick_col), (264, 232, 124));
+        assert_eq!(p.cyber_row_pad, None);
+        assert!(!p.cyber_frameless);
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {
