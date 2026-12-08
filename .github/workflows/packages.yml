@@ -3,7 +3,9 @@
 #
 # Pushes to main and pull requests keep the packages as workflow artifacts. A tag vX.Y.Z
 # (which must match the version in src-tauri/tauri.conf.json) also publishes them as a
-# GitHub release.
+# GitHub release, with latest.json for the AppImage's self-update (src-tauri/src/updates.rs).
+# The AppImage is signed for that with the TAURI_SIGNING_PRIVATE_KEY secret, whose public key
+# is in tauri.conf.json (plugins.updater); without the secret it is built unsigned.
 name: Packages
 
 on:
@@ -62,13 +64,22 @@ jobs:
       - name: Install UI dependencies
         run: pnpm -C ui install --frozen-lockfile
       - name: Build
-        run: cargo tauri build --bundles deb,appimage
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            # Also the updater signature: target/release/bundle/appimage/*.AppImage.sig
+            cargo tauri build --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          else
+            cargo tauri build --bundles deb,appimage
+          fi
 
       - name: Start the AppImage
         run: |
           appimage=$(ls target/release/bundle/appimage/*.AppImage)
           chmod +x "$appimage"
-          APPIMAGE_EXTRACT_AND_RUN=1 BLETHER_SECRETS=file \
+          APPIMAGE_EXTRACT_AND_RUN=1 BLETHER_SECRETS=file BLETHER_NO_UPDATE=1 \
             dbus-run-session -- xvfb-run -a timeout 20 "$appimage" > appimage.log 2>&1 && status=0 || status=$?
           cat appimage.log
           # Still running after 20 s (stopped by timeout): it started and did not crash.
@@ -91,7 +102,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: appimage
-          path: target/release/bundle/appimage/*.AppImage
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/appimage/*.AppImage.sig
           if-no-files-found: error
 
   release:
@@ -112,5 +125,18 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l dist
+          # The AppImage's self-update reads latest.json from the latest release.
+          appimage=$(cd dist && ls *.AppImage)
+          if [ ! -f "dist/$appimage.sig" ]; then
+            echo "::error::no updater signature: is the TAURI_SIGNING_PRIVATE_KEY secret set?"
+            exit 1
+          fi
+          jq -n \
+            --arg version "${GITHUB_REF_NAME#v}" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/$appimage" \
+            --arg signature "$(cat "dist/$appimage.sig")" \
+            '{version: $version, pub_date: $date, platforms: {"linux-x86_64": {url: $url, signature: $signature}}}' > dist/latest.json
+          cat dist/latest.json
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
             --title "Blether ${GITHUB_REF_NAME#v}"

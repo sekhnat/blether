@@ -90,6 +90,8 @@ pub struct Prefs {
     pub sync_read_state: bool,
     /// Connect to the last profile when Blether starts.
     pub connect_on_launch: bool,
+    /// AppImage: download and install new releases (see updates.rs).
+    pub update_automatically: bool,
     /// Select the buffer viewed last time after connecting.
     pub restore_last_buffer: bool,
     pub mark_all_read_menu: bool,
@@ -208,6 +210,7 @@ impl Default for Prefs {
             time_format_24h: true,
             sync_read_state: true,
             connect_on_launch: true,
+            update_automatically: true,
             restore_last_buffer: true,
             mark_all_read_menu: true,
             mark_all_read_confirm: true,
@@ -403,6 +406,7 @@ mod tests {
         assert_eq!((p.cyber_sidebar_w, p.cyber_nicklist_w, p.cyber_nick_col), (264, 232, 124));
         assert_eq!(p.cyber_row_pad, None);
         assert!(!p.cyber_frameless);
+        assert!(p.update_automatically);
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {

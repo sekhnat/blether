@@ -198,6 +198,8 @@ export interface Prefs {
   time_format_24h: boolean;
   sync_read_state: boolean;
   connect_on_launch: boolean;
+  /** AppImage: download and install new releases; they take effect on restart. */
+  update_automatically: boolean;
   restore_last_buffer: boolean;
   mark_all_read_menu: boolean;
   mark_all_read_confirm: boolean;

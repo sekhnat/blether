@@ -21,6 +21,26 @@
     app.init().catch((e) => (initError = String(e)));
   });
 
+  // AppImage self-update (src-tauri/src/updates.rs): once a newer version is installed, offer
+  // to restart into it.
+  let updateReady = $state<string | null>(null);
+  let updateError = $state<string | null>(null);
+  onMount(() => {
+    const off = listen<string>('update-installed', (e) => (updateReady = e.payload));
+    invoke<{ installed: string | null }>('update_status')
+      .then((s) => (updateReady ??= s.installed))
+      .catch(() => {});
+    return () => void off.then((f) => f());
+  });
+  async function restartForUpdate() {
+    updateError = null;
+    try {
+      await invoke('update_restart');
+    } catch (e) {
+      updateError = String(e);
+    }
+  }
+
   // The theme's font stacks (app.css), before any user font is put in front of them.
   const rootStyle = getComputedStyle(document.documentElement);
   const STACKS = { ui: rootStyle.getPropertyValue('--font-ui').trim(), mono: rootStyle.getPropertyValue('--font-mono').trim() };
@@ -216,6 +236,13 @@
   {#await import('./components/UploadSheet.svelte') then sheet}<sheet.default />{/await}
 {/if}
 {#if dropping}<div class="drop-hint" data-drop-hint>Drop to upload</div>{/if}
+{#if updateReady}
+  <div class="update" role="status" data-update-ready>
+    <span>Blether {updateReady} is installed.{#if updateError}<small>{updateError}</small>{/if}</span>
+    <button class="btn primary" onclick={restartForUpdate}>Restart now</button>
+    <button class="btn" onclick={() => (updateReady = null)}>Later</button>
+  </div>
+{/if}
 {#if app.cyber && app.prefs.cyber_scanlines}<div class="scanlines" aria-hidden="true" data-scanlines></div>{/if}
 {#if app.unpinAsk}
   {@const m = app.unpinAsk}
@@ -285,6 +312,28 @@
     display: grid;
     place-items: center;
     color: var(--fg-faint);
+  }
+  .update {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: calc(100vw - 32px);
+    padding: 10px 10px 10px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius, 10px);
+    background: var(--bg-elev);
+    box-shadow: var(--shadow);
+  }
+  .update span {
+    flex: 1;
+  }
+  .update small {
+    display: block;
+    color: var(--danger);
   }
   .drop-hint {
     position: fixed;

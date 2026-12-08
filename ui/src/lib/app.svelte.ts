@@ -27,6 +27,7 @@ export const DEFAULT_PREFS: Prefs = {
   time_format_24h: true,
   sync_read_state: true,
   connect_on_launch: true,
+  update_automatically: true,
   restore_last_buffer: true,
   mark_all_read_menu: true,
   mark_all_read_confirm: true,

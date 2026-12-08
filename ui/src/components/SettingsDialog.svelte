@@ -73,6 +73,11 @@
       { key: 'connect_on_launch', label: 'Connect on launch', help: 'Connections that do not remember their password ask for it instead.' },
       { key: 'restore_last_buffer', label: 'Reopen last buffer' },
       {
+        key: 'update_automatically',
+        label: 'Update automatically',
+        help: 'AppImage only: new releases are downloaded from GitHub, checked against Blether\'s signing key and installed. They take effect when Blether restarts.',
+      },
+      {
         key: 'sync_read_state',
         label: 'Sync read state with WeeChat',
         help: "Reading a buffer here also clears it in WeeChat's hotlist and moves its read marker, as seen in the terminal and other clients. When off, Blether keeps its own unread counts.",

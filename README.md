@@ -105,6 +105,13 @@ attached to the workflow run as artifacts. Pushing a tag `vX.Y.Z` that matches t
 
 The AppImage and `.deb` are built on Ubuntu 22.04, so they run on that release and later.
 
+The AppImage updates itself: soon after it starts, and every six hours, it looks for a newer
+release on GitHub, checks its signature against the public key in `src-tauri/tauri.conf.json`
+and installs it over the AppImage file; the new version starts with the next launch, or right
+away with "Restart now". Settings → Connection → Update automatically (or `BLETHER_NO_UPDATE=1`)
+turns this off. Releases are signed in CI with the `TAURI_SIGNING_PRIVATE_KEY` secret. The
+`.deb` is updated by the package manager instead.
+
 ## Building and installing
 
 Build requirements:

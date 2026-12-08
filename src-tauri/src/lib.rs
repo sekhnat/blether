@@ -8,6 +8,7 @@ pub mod upload;
 pub mod secrets;
 pub mod settings;
 mod tray_badge;
+mod updates;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -416,6 +417,18 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, prefs: Prefs) -> Result<()
     settings.save().map_err(|e| e.to_string())
 }
 
+/// AppImage self-update (updates.rs): whether it applies, and a version waiting for a restart.
+#[tauri::command]
+fn update_status(updates: State<'_, updates::Updates>) -> updates::Status {
+    updates.status()
+}
+
+/// Restarts into the update installed over the AppImage.
+#[tauri::command]
+fn update_restart(handle: AppHandle) -> Result<(), String> {
+    updates::restart(&handle)
+}
+
 /// Installed font families, for the font pickers.
 #[tauri::command]
 async fn list_fonts() -> Vec<String> {
@@ -680,6 +693,8 @@ pub fn run() {
             responder.respond(media.respond(request.uri().path(), range));
         })
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(|app| {
             let handle = app.handle().clone();
             let settings = Settings::load();
@@ -721,6 +736,7 @@ pub fn run() {
             let app_state = app.state::<App>();
             let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
             sync_css_watcher(&handle, &app_state.css_watcher, css_on);
+            updates::start(handle.clone(), |app| app.state::<App>().settings.lock().unwrap().prefs.update_automatically);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -735,6 +751,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             attach,
+            update_status,
+            update_restart,
             save_profile,
             delete_profile,
             save_prefs,
