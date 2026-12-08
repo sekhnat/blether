@@ -1,0 +1,254 @@
+//! Blether's HTTP client for third-party servers (media previews, uploads).
+//!
+//! - no cookies, no `Referer`, a fixed `User-Agent: Blether/<version>`;
+//! - 10 s connect and read timeouts, at most 5 redirects, `http`/`https` only;
+//! - [`Net::guarded`] refuses private, loopback, link-local and other non-public addresses
+//!   (SSRF): after DNS resolution (a resolver that drops them, so DNS rebinding cannot get
+//!   around it) and for IP-literal URLs and every redirect hop (checked here, as those
+//!   never reach the resolver).
+//!
+//! Tests may allow exact loopback socket addresses with `BLETHER_MEDIA_ALLOW` (see
+//! [`allow_from_env`]); nothing else is exempt.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs as _};
+use std::sync::Arc;
+use std::time::Duration;
+
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::{Url, redirect};
+
+pub use reqwest;
+
+pub const MAX_REDIRECTS: usize = 5;
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("not an http(s) URL: {0}")]
+    BadUrl(String),
+    #[error("refused: {0} is not a public address")]
+    Private(String),
+}
+
+/// Which addresses may be contacted.
+#[derive(Debug, Clone, Default)]
+pub struct Policy {
+    /// Refuse non-public addresses.
+    pub block_private: bool,
+    /// Exact socket addresses allowed even so (tests only).
+    pub allow: Vec<SocketAddr>,
+}
+
+/// An HTTP client with its address policy.
+#[derive(Clone)]
+pub struct Net {
+    client: reqwest::Client,
+    policy: Arc<Policy>,
+}
+
+impl Net {
+    /// For URLs from messages (media previews): non-public addresses are refused, except
+    /// those in `BLETHER_MEDIA_ALLOW`.
+    pub fn guarded() -> Net {
+        Net::new(Policy { block_private: true, allow: allow_from_env() })
+    }
+
+    /// For servers the user configured themselves (a self-hosted Up1 on the LAN is fine).
+    pub fn trusted() -> Net {
+        Net::new(Policy::default())
+    }
+
+    pub fn new(policy: Policy) -> Net {
+        let policy = Arc::new(policy);
+        let redirect_policy = policy.clone();
+        let mut builder = reqwest::Client::builder()
+            .tls_backend_preconfigured(tls_config())
+            .user_agent(concat!("Blether/", env!("CARGO_PKG_VERSION")))
+            .referer(false)
+            .connect_timeout(TIMEOUT)
+            .read_timeout(TIMEOUT)
+            .redirect(redirect::Policy::custom(move |attempt| {
+                if attempt.previous().len() >= MAX_REDIRECTS {
+                    return attempt.error("too many redirects");
+                }
+                match check(attempt.url(), &redirect_policy) {
+                    Ok(()) => attempt.follow(),
+                    Err(e) => attempt.error(e),
+                }
+            }));
+        if policy.block_private {
+            builder = builder.dns_resolver(PublicOnly);
+        }
+        Net { client: builder.build().expect("HTTP client configuration is valid"), policy }
+    }
+
+    pub fn client(&self) -> &reqwest::Client {
+        &self.client
+    }
+
+    /// Parse and check a URL before requesting it.
+    pub fn url(&self, url: &str) -> Result<Url, Error> {
+        let url = Url::parse(url).map_err(|_| Error::BadUrl(url.to_owned()))?;
+        check(&url, &self.policy)?;
+        Ok(url)
+    }
+
+    /// A checked GET request.
+    pub fn get(&self, url: &str) -> Result<reqwest::RequestBuilder, Error> {
+        Ok(self.client.get(self.url(url)?))
+    }
+}
+
+/// Scheme and (for IP literals) address checks; host names are checked at resolution.
+fn check(url: &Url, policy: &Policy) -> Result<(), Error> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(Error::BadUrl(url.to_string()));
+    }
+    if !policy.block_private {
+        return Ok(());
+    }
+    let ip = match url.host() {
+        Some(url::Host::Ipv4(ip)) => IpAddr::V4(ip),
+        Some(url::Host::Ipv6(ip)) => IpAddr::V6(ip),
+        Some(url::Host::Domain(d)) if d.eq_ignore_ascii_case("localhost") || d.to_ascii_lowercase().ends_with(".localhost") => {
+            return Err(Error::Private(d.to_owned()));
+        }
+        Some(url::Host::Domain(_)) => return Ok(()),
+        None => return Err(Error::BadUrl(url.to_string())),
+    };
+    let port = url.port_or_known_default().unwrap_or(0);
+    if is_public(ip) || policy.allow.contains(&SocketAddr::new(ip, port)) {
+        Ok(())
+    } else {
+        Err(Error::Private(SocketAddr::new(ip, port).to_string()))
+    }
+}
+
+/// Socket addresses allowed for tests: `BLETHER_MEDIA_ALLOW=127.0.0.1:8080,[::1]:9000`.
+/// Only loopback addresses are accepted, each with its exact port.
+pub fn allow_from_env() -> Vec<SocketAddr> {
+    std::env::var("BLETHER_MEDIA_ALLOW")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|s| s.trim().parse::<SocketAddr>().ok())
+        .filter(|a| a.ip().is_loopback() && a.port() != 0)
+        .collect()
+}
+
+/// Whether an address is on the public internet.
+pub fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_public_v4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_public_v4(v4);
+            }
+            let s = v6.segments();
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00 // unique local
+                || (s[0] & 0xffc0) == 0xfe80 // link-local
+                || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
+                || (s[0] == 0x0064 && s[1] == 0xff9b) // NAT64 (could reach any IPv4)
+                || s[0] == 0) // other reserved/IPv4-compatible
+        }
+    }
+}
+
+fn is_public_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    !(ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_broadcast()
+        || ip.is_documentation()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || o[0] == 0
+        || (o[0] == 100 && (o[1] & 0xc0) == 64) // shared address space (CGNAT)
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0) // IETF protocol assignments
+        || (o[0] == 198 && (o[1] & 0xfe) == 18) // benchmarking
+        || o[0] >= 240) // reserved
+}
+
+/// A resolver that returns only public addresses.
+struct PublicOnly;
+
+impl Resolve for PublicOnly {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let lookup = host.clone();
+            let addrs = tokio::task::spawn_blocking(move || (lookup.as_str(), 0).to_socket_addrs().map(|a| a.collect::<Vec<_>>()))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)??;
+            let public: Vec<SocketAddr> = addrs.into_iter().filter(|a| is_public(a.ip())).collect();
+            if public.is_empty() {
+                return Err(Box::new(Error::Private(host)) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            Ok(Box::new(public.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// rustls with the ring provider (as in weechat-api: aws-lc-sys does not link in the Tauri
+/// binary with the system toolchain; rustls deprecates ring's provider only for lacking
+/// post-quantum key exchange) and the system's root certificates.
+#[allow(deprecated)]
+fn tls_config() -> rustls::ClientConfig {
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls_native_certs::load_native_certs().certs {
+        let _ = roots.add(cert);
+    }
+    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default TLS versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_addresses() {
+        for ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "::ffff:1.1.1.1"] {
+            assert!(is_public(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in [
+            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "255.255.255.255",
+            "224.0.0.1", "192.0.0.1", "198.18.0.1", "240.0.0.1", "::1", "::", "fd00::1", "fe80::1", "::ffff:127.0.0.1",
+            "64:ff9b::7f00:1", "2001:db8::1", "ff02::1",
+        ] {
+            assert!(!is_public(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn url_checks() {
+        let guarded = Policy { block_private: true, allow: vec!["127.0.0.1:8080".parse().unwrap()] };
+        let ok = |u: &str| check(&Url::parse(u).unwrap(), &guarded).is_ok();
+        assert!(ok("https://example.org/a.png"));
+        assert!(ok("http://127.0.0.1:8080/a.png"), "allowed for tests");
+        assert!(!ok("http://127.0.0.1:8081/a.png"), "only the exact port");
+        assert!(!ok("http://[::1]:8080/"));
+        assert!(!ok("http://localhost:8080/"));
+        assert!(!ok("http://192.168.1.1/"));
+        assert!(!ok("http://169.254.169.254/latest/meta-data"));
+        assert!(!ok("file:///etc/passwd"));
+        assert!(!ok("ftp://example.org/"));
+        let trusted = Policy::default();
+        assert!(check(&Url::parse("http://192.168.1.10:9000/").unwrap(), &trusted).is_ok());
+    }
+
+    #[tokio::test]
+    async fn private_names_are_refused_after_resolution() {
+        let net = Net::new(Policy { block_private: true, allow: vec![] });
+        // `localhost.` resolves to loopback; the trailing dot dodges the name check above,
+        // so this exercises the resolver.
+        let err = net.get("http://localhost.:1/").unwrap().send().await.unwrap_err();
+        assert!(format!("{err:?}").contains("Private(\"localhost.\")"), "{err:?}");
+    }
+}

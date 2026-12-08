@@ -204,6 +204,20 @@ export interface Prefs {
   link_channels: boolean;
   colour_swatches: boolean;
   math: boolean;
+  upload_target: 'off' | 'up1';
+  upload_confirm: boolean;
+  upload_strip_metadata: boolean;
+  upload_hide_name: boolean;
+  upload_auto_send: boolean;
+  upload_history: boolean;
+  upload_up1_server: string;
+  upload_up1_api_key: string;
+  media_previews: 'off' | 'click' | 'auto';
+  /** Provider id → on/off (absent = on). */
+  media_providers: Record<string, boolean>;
+  media_nsfw_guard: boolean;
+  media_iframes_auto: boolean;
+  media_max_mb: number;
 }
 
 export interface Settings {
@@ -215,6 +229,8 @@ export interface Settings {
   last_buffer: Record<string, string>;
   /** Pinned buffers (full names), per profile id. */
   pins: Record<string, string[]>;
+  /** Previews on/off in particular buffers (full names), per profile id. */
+  media_overrides: Record<string, Record<string, boolean>>;
 }
 
 export interface Completion {
@@ -232,4 +248,24 @@ export interface ManagedStatus {
   dir: string;
   socket: string;
   unit_installed: boolean;
+}
+
+/** A file held for the upload sheet. */
+export interface Prepared {
+  id: string;
+  name: string;
+  size: number;
+  mime: string;
+  /** `blether-media:` URL of an image, for the thumbnail. */
+  preview: string | null;
+}
+
+export interface UploadRecord {
+  ident: string;
+  delkey: string;
+  server: string;
+  name: string;
+  link: string;
+  /** ms since epoch */
+  time: number;
 }

@@ -302,6 +302,22 @@ export function readPng(path) {
   return { width, height, px: (x, y) => [...out.subarray(y * stride + x * bpp, y * stride + x * bpp + bpp)] };
 }
 
+/**
+ * A real Up1 server (podman) from the testkit's `up1` example: `{url, api_key, stop()}`, or
+ * null when podman or the image is unavailable.
+ */
+export async function serveUp1() {
+  const p = spawn(join(ROOT, 'target/debug/examples/up1'), [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const line = await new Promise((r) => createInterface({ input: p.stdout }).once('line', r));
+  const info = JSON.parse(line);
+  if (!info) return null;
+  info.stop = () => {
+    p.stdin.end();
+    return new Promise((r) => p.on('exit', r));
+  };
+  return info;
+}
+
 /** The native window title (what the taskbar shows), through Tauri's window API. */
 export const windowTitle = () => js(`return window.__TAURI_INTERNALS__.invoke('plugin:window|title', { label: 'main' })`);
 

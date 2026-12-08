@@ -3,6 +3,8 @@
 mod alerts;
 pub mod core;
 mod custom_css;
+pub mod media;
+pub mod upload;
 pub mod secrets;
 pub mod settings;
 mod tray_badge;
@@ -102,6 +104,90 @@ struct App {
     save_generation: Arc<AtomicU64>,
     /// Watches `custom.css` while custom CSS is on.
     css_watcher: Mutex<Option<custom_css::Watcher>>,
+    uploads: upload::Uploads,
+}
+
+/// Uploads are on (the commands refuse otherwise).
+fn uploads_on(app: &App) -> Result<Prefs, String> {
+    let prefs = app.settings.lock().unwrap().prefs.clone();
+    if prefs.upload_target == crate::settings::UploadTarget::Off {
+        return Err("uploads are turned off".into());
+    }
+    Ok(prefs)
+}
+
+/// `%XX` decoding (file names come percent-encoded in a header).
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Hold pasted bytes (raw invoke body; name and type in `x-name`/`x-mime`) for upload.
+#[tauri::command]
+fn upload_prepare(
+    request: tauri::ipc::Request<'_>,
+    app: State<'_, App>,
+    cache: State<'_, Arc<media::MediaCache>>,
+) -> Result<upload::Prepared, String> {
+    uploads_on(&app)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected the file's bytes".into()) };
+    let header = |h: &str| request.headers().get(h).and_then(|v| v.to_str().ok()).map(percent_decode);
+    let name = header("x-name").unwrap_or_else(|| "pasted".into());
+    app.uploads.prepare(&cache, &name, header("x-mime").as_deref(), bytes.clone())
+}
+
+/// Hold a dropped or chosen file for upload.
+#[tauri::command]
+async fn upload_prepare_path(
+    app: State<'_, App>,
+    cache: State<'_, Arc<media::MediaCache>>,
+    path: String,
+) -> Result<upload::Prepared, String> {
+    uploads_on(&app)?;
+    let size = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?.len();
+    if size > up1::MAX_BYTES as u64 {
+        return Err(format!("the file is larger than {} MB", up1::MAX_BYTES / 1_000_000));
+    }
+    let bytes = tokio::fs::read(&path).await.map_err(|e| format!("{path}: {e}"))?;
+    app.uploads.prepare(&cache, &path, None, bytes)
+}
+
+#[tauri::command]
+fn upload_cancel(app: State<'_, App>, cache: State<'_, Arc<media::MediaCache>>, id: String) {
+    app.uploads.cancel(&cache, &id);
+}
+
+#[tauri::command]
+async fn upload_start(
+    app: State<'_, App>,
+    cache: State<'_, Arc<media::MediaCache>>,
+    id: String,
+) -> Result<upload::Uploaded, String> {
+    let prefs = uploads_on(&app)?;
+    app.uploads.start(&cache, &id, &prefs).await
+}
+
+#[tauri::command]
+fn upload_history(app: State<'_, App>) -> Vec<upload::Record> {
+    app.uploads.history()
+}
+
+#[tauri::command]
+async fn upload_delete(app: State<'_, App>, ident: String) -> Result<(), String> {
+    app.uploads.delete(&ident).await
 }
 
 /// Start or stop watching `custom.css` to match the preference. The UI gets its contents as
@@ -268,6 +354,9 @@ fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
 fn save_prefs(handle: AppHandle, app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
     *app.shell.indicators.lock().unwrap() = Indicators::from(&prefs);
     sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
+    if !prefs.upload_history {
+        app.uploads.forget_all();
+    }
     app.core.set_prefs(prefs.clone());
     let mut settings = app.settings.lock().unwrap();
     settings.prefs = prefs;
@@ -507,6 +596,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_dialog::init())
+        .manage(Arc::new(media::MediaCache::default()))
+        // Media held by Blether (previews, upload thumbnails), served from memory.
+        .register_asynchronous_uri_scheme_protocol(media::SCHEME, |ctx, request, responder| {
+            let cache = ctx.app_handle().state::<Arc<media::MediaCache>>().inner().clone();
+            let range = request.headers().get("range").and_then(|v| v.to_str().ok());
+            responder.respond(cache.respond(request.uri().path(), range));
+        })
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -543,6 +639,7 @@ pub fn run() {
                 session_password: Mutex::new(None),
                 save_generation: Arc::new(AtomicU64::new(0)),
                 css_watcher: Mutex::new(None),
+                uploads: upload::Uploads::new(settings::dir().join("uploads.json")),
             });
             let app_state = app.state::<App>();
             let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
@@ -569,6 +666,12 @@ pub fn run() {
             list_fonts,
             custom_css,
             edit_custom_css,
+            upload_prepare,
+            upload_prepare_path,
+            upload_cancel,
+            upload_start,
+            upload_history,
+            upload_delete,
             connect,
             disconnect,
             trust_certificate,

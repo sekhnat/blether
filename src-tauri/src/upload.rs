@@ -1,0 +1,351 @@
+//! Uploads of pasted or dropped files to an Up1 server (share.riseup.net by default):
+//! files wait as "pending" while the confirmation sheet shows them, then are stripped of
+//! location and camera data, encrypted ([`up1`]) and uploaded. The link carries the key.
+//!
+//! Recent uploads (with their delete keys) are kept in `uploads.json` (mode 0600) until the
+//! server has expired them (12 hours), so they can be deleted early.
+
+use std::collections::HashMap;
+use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use blether_net::Net;
+use serde::{Deserialize, Serialize};
+
+use crate::media::{self, Entry, MediaCache};
+use crate::settings::Prefs;
+
+/// How long share.riseup.net keeps files.
+pub const KEEP: Duration = Duration::from_secs(12 * 3600);
+/// At most one upload this often: share.riseup.net is a donation-funded service.
+pub const INTERVAL: Duration = Duration::from_secs(5);
+
+/// A file waiting for confirmation.
+#[derive(Debug, Clone, Serialize)]
+pub struct Prepared {
+    pub id: String,
+    pub name: String,
+    pub size: usize,
+    pub mime: String,
+    /// `blether-media:` URL of the file, for images (the sheet's thumbnail).
+    pub preview: Option<String>,
+}
+
+struct Pending {
+    name: String,
+    mime: String,
+    bytes: Arc<Vec<u8>>,
+}
+
+/// A finished upload.
+#[derive(Debug, Clone, Serialize)]
+pub struct Uploaded {
+    pub link: String,
+    pub ident: String,
+}
+
+/// A remembered upload (`uploads.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    pub ident: String,
+    pub delkey: String,
+    /// Up1 server base URL.
+    pub server: String,
+    /// The file's real name (kept locally even when hidden from the upload).
+    pub name: String,
+    pub link: String,
+    /// Upload time, ms since the epoch.
+    pub time: u64,
+}
+
+pub struct Uploads {
+    pending: Mutex<HashMap<String, Pending>>,
+    last: tokio::sync::Mutex<Option<Instant>>,
+    history_path: PathBuf,
+    net: Net,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
+impl Uploads {
+    pub fn new(history_path: PathBuf) -> Uploads {
+        // The Up1 server is the user's choice, so it may be on the LAN: no address block.
+        Uploads { pending: Mutex::default(), last: tokio::sync::Mutex::new(None), history_path, net: Net::trusted() }
+    }
+
+    /// Hold a file for the confirmation sheet. Its type is sniffed from the bytes.
+    pub fn prepare(&self, cache: &MediaCache, name: &str, mime_hint: Option<&str>, bytes: Vec<u8>) -> Result<Prepared, String> {
+        if bytes.len() > up1::MAX_BYTES {
+            return Err(format!("{} is larger than {} MB", display_name(name), up1::MAX_BYTES / 1_000_000));
+        }
+        let mime = infer::get(&bytes)
+            .map(|t| t.mime_type().to_owned())
+            .or_else(|| mime_hint.filter(|m| m.contains('/') && !m.contains(['\n', '\r'])).map(str::to_owned))
+            .unwrap_or_else(|| "application/octet-stream".to_owned());
+        let id = crate::settings::random_token(12);
+        let bytes = Arc::new(bytes);
+        let preview = mime.starts_with("image/").then(|| {
+            let key = format!("upload-{id}");
+            cache.insert(key.clone(), Entry { mime: mime.clone(), bytes: bytes.clone() });
+            media::url(&key)
+        });
+        let name = display_name(name);
+        let prepared = Prepared { id: id.clone(), name: name.clone(), size: bytes.len(), mime: mime.clone(), preview };
+        self.pending.lock().unwrap().insert(id, Pending { name, mime, bytes });
+        Ok(prepared)
+    }
+
+    pub fn cancel(&self, cache: &MediaCache, id: &str) {
+        self.pending.lock().unwrap().remove(id);
+        cache.remove(&format!("upload-{id}"));
+    }
+
+    /// Upload a pending file with the current preferences.
+    pub async fn start(&self, cache: &MediaCache, id: &str, prefs: &Prefs) -> Result<Uploaded, String> {
+        let (name, mime, bytes) = {
+            let pending = self.pending.lock().unwrap();
+            let p = pending.get(id).ok_or("this file is no longer waiting to be uploaded")?;
+            (p.name.clone(), p.mime.clone(), p.bytes.clone())
+        };
+        let mut last = self.last.lock().await;
+        if let Some(t) = *last {
+            tokio::time::sleep(INTERVAL.saturating_sub(t.elapsed())).await;
+        }
+        let strip = prefs.upload_strip_metadata;
+        let upload_name = upload_name(&name, &mime, prefs.upload_hide_name);
+        let enc = tokio::task::spawn_blocking(move || {
+            let data = if strip { strip_metadata(&mime, &bytes) } else { bytes.to_vec() };
+            up1::encrypt(&data, &mime, &upload_name)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        let server = up1::Server::new(&prefs.upload_up1_server, &prefs.upload_up1_api_key);
+        let delkey = server.upload(self.net.client(), &enc).await.map_err(|e| e.to_string())?;
+        *last = Some(Instant::now());
+        drop(last);
+        let link = server.link(&enc.seed);
+        if prefs.upload_history {
+            let record = Record { ident: enc.ident.clone(), delkey, server: server.base.clone(), name, link: link.clone(), time: now_ms() };
+            let mut all = self.history();
+            all.push(record);
+            if let Err(e) = self.save_history(&all) {
+                tracing::warn!("cannot save {}: {e}", self.history_path.display());
+            }
+        }
+        self.cancel(cache, id);
+        Ok(Uploaded { link, ident: enc.ident })
+    }
+
+    /// Remembered uploads that have not expired yet, newest first.
+    pub fn history(&self) -> Vec<Record> {
+        let mut all: Vec<Record> =
+            std::fs::read(&self.history_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let cutoff = now_ms().saturating_sub(KEEP.as_millis() as u64);
+        all.retain(|r| r.time > cutoff);
+        all.sort_by_key(|r| std::cmp::Reverse(r.time));
+        all
+    }
+
+    fn save_history(&self, all: &[Record]) -> std::io::Result<()> {
+        if all.is_empty() {
+            return match std::fs::remove_file(&self.history_path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+        }
+        if let Some(dir) = self.history_path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = self.history_path.with_extension("json.tmp");
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        f.write_all(&serde_json::to_vec_pretty(all)?)?;
+        std::fs::rename(tmp, &self.history_path)
+    }
+
+    /// Delete an upload from its server now, and forget it.
+    pub async fn delete(&self, ident: &str) -> Result<(), String> {
+        let record = self.history().into_iter().find(|r| r.ident == ident).ok_or("unknown upload")?;
+        let server = up1::Server::new(&record.server, "");
+        match server.delete(self.net.client(), &record.ident, &record.delkey).await {
+            // Already gone (expired or deleted elsewhere) counts as deleted.
+            Ok(()) | Err(up1::Error::Server { code: 9, .. }) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        let rest: Vec<Record> = self.history().into_iter().filter(|r| r.ident != ident).collect();
+        self.save_history(&rest).map_err(|e| e.to_string())
+    }
+
+    /// Forget all remembered uploads (when the setting is turned off).
+    pub fn forget_all(&self) {
+        let _ = self.save_history(&[]);
+    }
+}
+
+/// A file name for display: no path, no control characters, not empty.
+fn display_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let clean: String = base.chars().filter(|c| !c.is_control()).take(200).collect();
+    if clean.trim().is_empty() { "file".to_owned() } else { clean }
+}
+
+/// The name stored in the encrypted header: the real one, or `upload.<ext>`.
+pub fn upload_name(name: &str, mime: &str, hide: bool) -> String {
+    if !hide {
+        return display_name(name);
+    }
+    let from_mime = match mime {
+        "image/jpeg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/gif" => Some("gif"),
+        "image/webp" => Some("webp"),
+        "text/plain" => Some("txt"),
+        _ => None,
+    };
+    let from_name = display_name(name).rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).filter(|e| e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()));
+    match from_mime.map(str::to_owned).or(from_name) {
+        Some(ext) => format!("upload.{ext}"),
+        None => "upload".to_owned(),
+    }
+}
+
+/// Remove location and camera data (EXIF, XMP, IPTC, comments) from JPEG, PNG and WebP
+/// without re-encoding; other files, and files that fail to parse, are returned unchanged.
+pub fn strip_metadata(mime: &str, bytes: &[u8]) -> Vec<u8> {
+    use img_parts::{Bytes, ImageEXIF};
+    use img_parts::jpeg::{Jpeg, markers};
+    let input = Bytes::copy_from_slice(bytes);
+    let out = match mime {
+        "image/jpeg" => Jpeg::from_bytes(input).ok().map(|mut j| {
+            // APP1: EXIF and XMP; APP13: IPTC (Photoshop); COM: comments. ICC (APP2) stays.
+            for m in [markers::APP1, markers::APP13, markers::COM] {
+                j.remove_segments_by_marker(m);
+            }
+            j.encoder().bytes()
+        }),
+        "image/png" => img_parts::png::Png::from_bytes(input).ok().map(|mut p| {
+            for kind in [*b"eXIf", *b"tEXt", *b"zTXt", *b"iTXt"] {
+                p.remove_chunks_by_type(kind);
+            }
+            p.encoder().bytes()
+        }),
+        "image/webp" => img_parts::webp::WebP::from_bytes(input).ok().map(|mut w| {
+            w.set_exif(None);
+            w.remove_chunks_by_id(*b"XMP ");
+            w.encoder().bytes()
+        }),
+        _ => None,
+    };
+    out.map(|b| b.to_vec()).unwrap_or_else(|| bytes.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(display_name("/home/me/Pictures/cat.JPG"), "cat.JPG");
+        assert_eq!(display_name("a\u{7}b\nc.png"), "abc.png");
+        assert_eq!(display_name(""), "file");
+        assert_eq!(upload_name("holiday at home.JPG", "image/jpeg", true), "upload.jpg");
+        assert_eq!(upload_name("notes.md", "application/octet-stream", true), "upload.md");
+        assert_eq!(upload_name("noext", "application/octet-stream", true), "upload");
+        assert_eq!(upload_name("holiday.png", "image/png", false), "holiday.png");
+    }
+
+    /// A minimal TIFF/EXIF block with a GPS IFD (latitude reference "N").
+    fn exif_with_gps() -> Vec<u8> {
+        let mut t = b"II*\0".to_vec();
+        t.extend(8u32.to_le_bytes()); // IFD0 at 8
+        t.extend(1u16.to_le_bytes()); // one entry: GPSInfo → IFD at 26
+        t.extend(0x8825u16.to_le_bytes());
+        t.extend(4u16.to_le_bytes());
+        t.extend(1u32.to_le_bytes());
+        t.extend(26u32.to_le_bytes());
+        t.extend(0u32.to_le_bytes()); // no next IFD
+        t.extend(1u16.to_le_bytes()); // GPS IFD: GPSLatitudeRef = "N"
+        t.extend(1u16.to_le_bytes());
+        t.extend(2u16.to_le_bytes());
+        t.extend(2u32.to_le_bytes());
+        t.extend(*b"N\0\0\0");
+        t.extend(0u32.to_le_bytes());
+        t
+    }
+
+    #[test]
+    fn jpeg_location_is_removed_without_touching_the_image() {
+        let Some(magick) = ["magick", "convert"].into_iter().find(|c| std::process::Command::new(c).arg("-version").output().is_ok())
+        else {
+            eprintln!("ImageMagick not found: skipping");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.jpg");
+        let ok = std::process::Command::new(magick)
+            .args(["-size", "64x48", "gradient:red-blue", "-strip", "-quality", "80"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let original = std::fs::read(&path).unwrap();
+        let mut jpeg = img_parts::jpeg::Jpeg::from_bytes(original.clone().into()).unwrap();
+        img_parts::ImageEXIF::set_exif(&mut jpeg, Some(exif_with_gps().into()));
+        let with_gps = jpeg.encoder().bytes().to_vec();
+        assert!(with_gps.windows(6).any(|w| w == b"Exif\0\0"), "test image has EXIF");
+
+        let stripped = strip_metadata("image/jpeg", &with_gps);
+        assert!(!stripped.windows(4).any(|w| w == b"Exif"), "EXIF removed");
+        assert_eq!(stripped, original, "everything else byte-identical");
+        // Not an image of that type: unchanged.
+        assert_eq!(strip_metadata("image/jpeg", b"not a jpeg"), b"not a jpeg");
+        assert_eq!(strip_metadata("text/plain", &with_gps), with_gps);
+    }
+
+    #[test]
+    fn png_text_chunks_are_removed() {
+        let Some(magick) = ["magick", "convert"].into_iter().find(|c| std::process::Command::new(c).arg("-version").output().is_ok())
+        else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::process::Command::new(magick)
+            .args(["-size", "8x8", "xc:green", "-set", "comment", "taken at 51.5N 0.1W"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        let png = std::fs::read(&path).unwrap();
+        assert!(png.windows(4).any(|w| w == b"tEXt"), "magick wrote a text chunk");
+        let stripped = strip_metadata("image/png", &png);
+        assert!(!stripped.windows(4).any(|w| w == b"tEXt") && !stripped.windows(4).any(|w| w == b"iTXt"));
+        assert!(stripped.windows(4).any(|w| w == b"IDAT"));
+    }
+
+    #[test]
+    fn history_is_private_and_expires() {
+        let dir = tempfile::tempdir().unwrap();
+        let u = Uploads::new(dir.path().join("uploads.json"));
+        let rec = |ident: &str, time: u64| Record {
+            ident: ident.into(),
+            delkey: "k".into(),
+            server: "https://x/".into(),
+            name: "n".into(),
+            link: "https://x/#s".into(),
+            time,
+        };
+        let old = now_ms() - KEEP.as_millis() as u64 - 1000;
+        u.save_history(&[rec("old", old), rec("new", now_ms())]).unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(dir.path().join("uploads.json")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(u.history().iter().map(|r| r.ident.as_str()).collect::<Vec<_>>(), ["new"]);
+        u.forget_all();
+        assert!(!dir.path().join("uploads.json").exists());
+    }
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { onMount } from 'svelte';
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
@@ -66,6 +67,31 @@
       stopped = true;
       unlisten?.();
       setCustomCss(null);
+    };
+  });
+
+  // Dropped files upload (only while uploads are on: no listener otherwise).
+  let dropping = $state(false);
+  $effect(() => {
+    if (!app.attached || !app.uploadsOn) return;
+    let stop: (() => void) | undefined;
+    let stopped = false;
+    getCurrentWebview()
+      .onDragDropEvent((e) => {
+        const p = e.payload;
+        if (p.type === 'enter' || p.type === 'over') dropping = showChat;
+        else if (p.type === 'leave') dropping = false;
+        else if (p.type === 'drop') {
+          dropping = false;
+          if (showChat && p.paths.length) app.uploadPath(p.paths[0]);
+        }
+      })
+      .then((u) => (stopped ? u() : (stop = u)))
+      .catch(() => {});
+    return () => {
+      stopped = true;
+      stop?.();
+      dropping = false;
     };
   });
 
@@ -137,6 +163,10 @@
 
 {#if app.switcherOpen && showChat}<Switcher />{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
+{#if app.upload}
+  {#await import('./components/UploadSheet.svelte') then sheet}<sheet.default />{/await}
+{/if}
+{#if dropping}<div class="drop-hint" data-drop-hint>Drop to upload</div>{/if}
 {#if app.unpinAsk}
   {@const m = app.unpinAsk}
   <ConfirmDialog
@@ -168,6 +198,20 @@
     display: grid;
     place-items: center;
     color: var(--fg-faint);
+  }
+  .drop-hint {
+    position: fixed;
+    inset: 12px;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--accent);
+    border-radius: 16px;
+    background: color-mix(in oklab, var(--bg) 70%, transparent);
+    color: var(--accent);
+    font-size: 1.3em;
+    font-weight: 650;
+    pointer-events: none;
   }
   .fatal {
     padding: 40px;

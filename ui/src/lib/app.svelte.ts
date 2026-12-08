@@ -3,7 +3,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { isPinned, isWeechatPinned } from './format';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, Delta, ManagedStatus, Prefs, Profile, Settings, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, Delta, ManagedStatus, Prefs, Prepared, Profile, Settings, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null };
 
@@ -40,12 +40,25 @@ export const DEFAULT_PREFS: Prefs = {
   link_channels: true,
   colour_swatches: true,
   math: false,
+  upload_target: 'off',
+  upload_confirm: true,
+  upload_strip_metadata: true,
+  upload_hide_name: true,
+  upload_auto_send: false,
+  upload_history: true,
+  upload_up1_server: 'https://share.riseup.net/',
+  upload_up1_api_key: '59Mnk5nY6eCn4bi9GvfOXhMH54E7Bh6EMJXtyJfs',
+  media_previews: 'click',
+  media_providers: {},
+  media_nsfw_guard: true,
+  media_iframes_auto: false,
+  media_max_mb: 10,
 };
 
 class AppState {
   store = $state.raw<Store>(emptyStore());
   status = $state<Status>(IDLE);
-  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {} });
+  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {} });
   current = $state<number | null>(null);
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
@@ -57,8 +70,10 @@ class AppState {
   settingsOpen = $state(false);
   /** Show the connection manager even while connected. */
   connectOpen = $state(false);
-  /** Text to insert into the composer (consumed by it). */
-  insertRequest = $state<{ text: string; seq: number } | null>(null);
+  /** Text to insert into the composer (consumed by it): a mention (`nick: `) or, raw, as is. */
+  insertRequest = $state<{ text: string; seq: number; raw?: boolean } | null>(null);
+  /** A file waiting for the upload sheet (lazy-loaded) or being uploaded. */
+  upload = $state<{ file: Prepared; busy: boolean; error: string | null } | null>(null);
 
   private readMarkers = new Map<number, number>();
   drafts = new Map<number, string>();
@@ -88,7 +103,7 @@ class AppState {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
     const info = await invoke<{ status: Status; settings: Settings }>('attach', { channel });
-    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {} };
+    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {} };
     this.attached = true;
     window.addEventListener('focus', () => this.setFocused(true));
     window.addEventListener('blur', () => this.setFocused(false));
@@ -210,8 +225,60 @@ class AppState {
     return invoke<boolean>('load_more', { bufferId: id });
   }
 
-  insert(text: string) {
-    this.insertRequest = { text, seq: (this.insertRequest?.seq ?? 0) + 1 };
+  insert(text: string, raw = false) {
+    this.insertRequest = { text, seq: (this.insertRequest?.seq ?? 0) + 1, raw };
+  }
+
+  // ---- uploads (off unless an upload target is chosen) ----
+
+  get uploadsOn(): boolean {
+    return this.prefs.upload_target !== 'off';
+  }
+
+  /** A pasted file (its bytes go to the backend as a raw body). */
+  async uploadFile(file: File) {
+    if (!this.uploadsOn) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await this.offerUpload(() =>
+      invoke<Prepared>('upload_prepare', bytes, { headers: { 'x-name': encodeURIComponent(file.name || 'pasted'), 'x-mime': file.type } }),
+    );
+  }
+
+  /** A dropped or chosen file. */
+  async uploadPath(path: string) {
+    if (!this.uploadsOn) return;
+    await this.offerUpload(() => invoke<Prepared>('upload_prepare_path', { path }));
+  }
+
+  private async offerUpload(prepare: () => Promise<Prepared>) {
+    if (this.upload?.busy) return;
+    try {
+      const file = await prepare();
+      this.upload = { file, busy: false, error: null };
+      if (!this.prefs.upload_confirm) await this.confirmUpload();
+    } catch (e) {
+      this.upload = { file: { id: '', name: 'File', size: 0, mime: '', preview: null }, busy: false, error: String(e) };
+    }
+  }
+
+  async confirmUpload() {
+    const u = this.upload;
+    if (!u || u.busy || !u.file.id) return;
+    this.upload = { ...u, busy: true, error: null };
+    try {
+      const { link } = await invoke<{ link: string; ident: string }>('upload_start', { id: u.file.id });
+      this.upload = null;
+      if (this.prefs.upload_auto_send && this.current !== null) await this.send(link);
+      else this.insert(link, true);
+    } catch (e) {
+      this.upload = { ...u, busy: false, error: String(e) };
+    }
+  }
+
+  cancelUpload() {
+    const id = this.upload?.file.id;
+    this.upload = null;
+    if (id) invoke('upload_cancel', { id }).catch(() => {});
   }
 
   // ---- channel links ----

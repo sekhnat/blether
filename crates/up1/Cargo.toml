@@ -1,0 +1,22 @@
+[package]
+name = "up1"
+description = "Client side of Up1 encrypted file sharing (share.riseup.net): SJCL-compatible crypto, upload, download, delete"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+aes = "0.8"
+ccm = "0.5"
+sha2.workspace = true
+base64.workspace = true
+getrandom = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["multipart"] }
+
+[dev-dependencies]
+tokio.workspace = true
+tempfile.workspace = true
+weechat-testkit.workspace = true
+blether-net.workspace = true

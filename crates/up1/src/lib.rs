@@ -1,0 +1,345 @@
+//! The client side of [Up1](https://github.com/Upload/Up1), the encrypted file sharing that
+//! share.riseup.net runs: files are encrypted before upload and the key lives only in the
+//! link's `#fragment`.
+//!
+//! The crypto matches Up1's web client (`js/encryption.js`, SJCL) byte for byte, which the
+//! interop tests check against pinned copies of Riseup's own client code:
+//! - a 16-byte random seed; `SHA-512(seed)` gives the AES-256 key (bytes 0..32), the CCM IV
+//!   (32..48) and the server-side ident (48..64);
+//! - plaintext: `{"mime":…,"name":…}` as UTF-16BE, two zero bytes, then the file;
+//! - AES-256-CCM with a 64-bit tag and no associated data. Like SJCL, the length field L is
+//!   the smallest of 2, 3, 4 bytes that holds the plaintext length, and the nonce is the
+//!   first 15 − L bytes of the IV;
+//! - seed and ident are base64url without padding (22 characters).
+
+use aes::Aes256;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ccm::aead::{Aead, KeyInit};
+use ccm::consts::{U8, U11, U12, U13};
+use ccm::Ccm;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha512};
+
+/// share.riseup.net, with the public API key from its web client's `config.js`.
+pub const RISEUP: &str = "https://share.riseup.net/";
+pub const RISEUP_API_KEY: &str = "59Mnk5nY6eCn4bi9GvfOXhMH54E7Bh6EMJXtyJfs";
+
+/// Largest file accepted (share.riseup.net's limit). Up1 servers truncate larger uploads
+/// silently instead of refusing them, so this is checked before anything is sent.
+pub const MAX_BYTES: usize = 50_000_000;
+
+/// What the server puts in front of stored files.
+const FILE_HEADER: &[u8] = b"UP1\0";
+const TAG_LEN: usize = 8;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the file is larger than {} MB", MAX_BYTES / 1_000_000)]
+    TooLarge,
+    #[error("not an Up1 link")]
+    BadLink,
+    #[error("the file could not be decrypted (wrong link or damaged file)")]
+    Decrypt,
+    #[error("the decrypted file has no valid header")]
+    BadHeader,
+    #[error("no random numbers from the operating system: {0}")]
+    Random(String),
+    #[error("the file does not exist (expired or deleted)")]
+    NotFound,
+    #[error("the server refused: {message} (code {code})")]
+    Server { code: i64, message: String },
+    #[error("unexpected answer from the server: {0}")]
+    Protocol(String),
+    #[error(transparent)]
+    Http(#[from] reqwest::Error),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Key material derived from a seed.
+pub struct Params {
+    pub key: [u8; 32],
+    pub iv: [u8; 16],
+    pub ident: [u8; 16],
+}
+
+impl Params {
+    pub fn from_seed(seed: &[u8]) -> Params {
+        let h = Sha512::digest(seed);
+        Params { key: h[0..32].try_into().unwrap(), iv: h[32..48].try_into().unwrap(), ident: h[48..64].try_into().unwrap() }
+    }
+
+    pub fn ident_b64(&self) -> String {
+        URL_SAFE_NO_PAD.encode(self.ident)
+    }
+}
+
+/// An encrypted file, ready to upload.
+#[derive(Debug, Clone)]
+pub struct Encrypted {
+    /// The secret part of the link (base64url).
+    pub seed: String,
+    /// The server-side name (base64url).
+    pub ident: String,
+    pub data: Vec<u8>,
+}
+
+/// A decrypted file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decrypted {
+    pub mime: String,
+    pub name: String,
+    pub data: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Header {
+    mime: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// The plaintext Up1 encrypts: UTF-16BE JSON header, `00 00`, the file.
+pub fn plaintext(file: &[u8], mime: &str, name: &str) -> Vec<u8> {
+    let header = serde_json::to_string(&Header { mime: mime.to_owned(), name: name.to_owned() }).expect("serializable");
+    let mut out = Vec::with_capacity(header.len() * 2 + 2 + file.len());
+    for unit in header.encode_utf16() {
+        out.extend_from_slice(&unit.to_be_bytes());
+    }
+    out.extend_from_slice(&[0, 0]);
+    out.extend_from_slice(file);
+    out
+}
+
+/// SJCL's CCM length-field size for a message of `len` bytes.
+fn length_field(len: usize) -> usize {
+    if len < 1 << 16 {
+        2
+    } else if len < 1 << 24 {
+        3
+    } else {
+        4
+    }
+}
+
+fn ccm_seal(key: &[u8; 32], iv: &[u8; 16], pt: &[u8]) -> Vec<u8> {
+    let nonce = &iv[..15 - length_field(pt.len())];
+    let out = match nonce.len() {
+        13 => Ccm::<Aes256, U8, U13>::new(key.into()).encrypt(nonce.into(), pt),
+        12 => Ccm::<Aes256, U8, U12>::new(key.into()).encrypt(nonce.into(), pt),
+        _ => Ccm::<Aes256, U8, U11>::new(key.into()).encrypt(nonce.into(), pt),
+    };
+    out.expect("CCM encryption of a message within its length field cannot fail")
+}
+
+fn ccm_open(key: &[u8; 32], iv: &[u8; 16], ct: &[u8]) -> Result<Vec<u8>> {
+    let len = ct.len().checked_sub(TAG_LEN).ok_or(Error::Decrypt)?;
+    let nonce = &iv[..15 - length_field(len)];
+    match nonce.len() {
+        13 => Ccm::<Aes256, U8, U13>::new(key.into()).decrypt(nonce.into(), ct),
+        12 => Ccm::<Aes256, U8, U12>::new(key.into()).decrypt(nonce.into(), ct),
+        _ => Ccm::<Aes256, U8, U11>::new(key.into()).decrypt(nonce.into(), ct),
+    }
+    .map_err(|_| Error::Decrypt)
+}
+
+/// Encrypt with a given seed (tests and interop); use [`encrypt`] otherwise.
+pub fn encrypt_with_seed(seed: &[u8; 16], file: &[u8], mime: &str, name: &str) -> Result<Encrypted> {
+    if file.len() > MAX_BYTES {
+        return Err(Error::TooLarge);
+    }
+    let p = Params::from_seed(seed);
+    let data = ccm_seal(&p.key, &p.iv, &plaintext(file, mime, name));
+    Ok(Encrypted { seed: URL_SAFE_NO_PAD.encode(seed), ident: p.ident_b64(), data })
+}
+
+/// Encrypt a file under a fresh random seed.
+pub fn encrypt(file: &[u8], mime: &str, name: &str) -> Result<Encrypted> {
+    let mut seed = [0u8; 16];
+    getrandom::fill(&mut seed).map_err(|e| Error::Random(e.to_string()))?;
+    encrypt_with_seed(&seed, file, mime, name)
+}
+
+fn decode_seed(seed: &str) -> Result<Vec<u8>> {
+    let s = seed.trim_end_matches('=');
+    let bytes = URL_SAFE_NO_PAD.decode(s).map_err(|_| Error::BadLink)?;
+    if bytes.is_empty() {
+        return Err(Error::BadLink);
+    }
+    Ok(bytes)
+}
+
+/// The server-side ident for a link's seed.
+pub fn ident_for(seed: &str) -> Result<String> {
+    Ok(Params::from_seed(&decode_seed(seed)?).ident_b64())
+}
+
+/// Decrypt a downloaded file (with or without the server's `UP1\0` header).
+pub fn decrypt(seed: &str, bytes: &[u8]) -> Result<Decrypted> {
+    let p = Params::from_seed(&decode_seed(seed)?);
+    let ct = bytes.strip_prefix(FILE_HEADER).unwrap_or(bytes);
+    let pt = ccm_open(&p.key, &p.iv, ct)?;
+    let mut units = Vec::new();
+    let mut i = 0;
+    loop {
+        let unit = pt.get(i..i + 2).ok_or(Error::BadHeader)?;
+        let unit = u16::from_be_bytes([unit[0], unit[1]]);
+        i += 2;
+        if unit == 0 {
+            break;
+        }
+        units.push(unit);
+    }
+    let header = String::from_utf16(&units).map_err(|_| Error::BadHeader)?;
+    let header: Header = serde_json::from_str(&header).map_err(|_| Error::BadHeader)?;
+    Ok(Decrypted { mime: header.mime, name: header.name, data: pt[i..].to_vec() })
+}
+
+/// An Up1 server: its base URL (ending in `/`) and upload API key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Server {
+    pub base: String,
+    pub api_key: String,
+}
+
+impl Server {
+    pub fn new(base: &str, api_key: &str) -> Server {
+        let mut base = base.trim().to_owned();
+        if !base.ends_with('/') {
+            base.push('/');
+        }
+        Server { base, api_key: api_key.to_owned() }
+    }
+
+    pub fn riseup() -> Server {
+        Server::new(RISEUP, RISEUP_API_KEY)
+    }
+
+    /// The shareable link for an upload.
+    pub fn link(&self, seed: &str) -> String {
+        format!("{}#{seed}", self.base)
+    }
+
+    /// The seed of a link to a file on this server, if it is one.
+    pub fn seed_of<'a>(&self, url: &'a str) -> Option<&'a str> {
+        let (base, seed) = url.split_once('#')?;
+        let base_norm = if base.ends_with('/') { base.to_owned() } else { format!("{base}/") };
+        let valid = seed.len() >= 16 && seed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        (base_norm.eq_ignore_ascii_case(&self.base) && valid).then_some(seed)
+    }
+
+    /// Upload an encrypted file; returns its delete key.
+    pub async fn upload(&self, client: &reqwest::Client, file: &Encrypted) -> Result<String> {
+        if file.data.len() > MAX_BYTES + 4096 {
+            return Err(Error::TooLarge);
+        }
+        let part = reqwest::multipart::Part::bytes(file.data.clone())
+            .file_name("blob")
+            .mime_str("application/octet-stream")
+            .expect("valid MIME type");
+        let form = reqwest::multipart::Form::new()
+            .text("api_key", self.api_key.clone())
+            .text("ident", file.ident.clone())
+            .part("file", part);
+        let resp = client.post(format!("{}up", self.base)).multipart(form).send().await?;
+        let status = resp.status();
+        let body = resp.text().await?;
+        let json = answer(&body).ok_or_else(|| Error::Protocol(format!("HTTP {status}: {}", snippet(&body))))?;
+        if let Some(e) = server_error(&json) {
+            return Err(e);
+        }
+        json.get("delkey").and_then(|d| d.as_str()).map(str::to_owned).ok_or_else(|| Error::Protocol(snippet(&body)))
+    }
+
+    /// Download the (still encrypted) file of a link's seed.
+    pub async fn download(&self, client: &reqwest::Client, seed: &str) -> Result<Vec<u8>> {
+        let resp = client.get(format!("{}i/{}", self.base, ident_for(seed)?)).send().await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Err(Error::NotFound);
+        }
+        let resp = resp.error_for_status()?;
+        Ok(resp.bytes().await?.to_vec())
+    }
+
+    /// Delete an upload before it expires.
+    pub async fn delete(&self, client: &reqwest::Client, ident: &str, delkey: &str) -> Result<()> {
+        let url_safe = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if !url_safe(ident) || !url_safe(delkey) {
+            return Err(Error::Protocol("malformed ident or delete key".into()));
+        }
+        let resp = client.get(format!("{}del?delkey={delkey}&ident={ident}", self.base)).send().await?;
+        let body = resp.text().await?;
+        // Success redirects (to the web client); failures are a JSON error with HTTP 200.
+        match answer(&body) {
+            Some(json) => Err(server_error(&json).unwrap_or_else(|| Error::Protocol(snippet(&body)))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A JSON object answer (Up1 sends errors as `{"error":…,"code":…}` with HTTP 200), or
+/// `None` for other bodies.
+fn answer(body: &str) -> Option<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(body).ok().filter(|v| v.is_object())
+}
+
+fn snippet(body: &str) -> String {
+    body.chars().take(200).collect()
+}
+
+/// Turn a server's JSON error into [`Error::Server`].
+fn server_error(v: &serde_json::Value) -> Option<Error> {
+    let message = v.get("error")?.as_str()?.to_owned();
+    Some(Error::Server { code: v.get("code").and_then(|c| c.as_i64()).unwrap_or(0), message })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_across_length_fields() {
+        let seed = [7u8; 16];
+        for len in [0usize, 1, 65_000, 70_000] {
+            let file: Vec<u8> = (0..len).map(|i| (i * 31 % 251) as u8).collect();
+            let enc = encrypt_with_seed(&seed, &file, "image/png", "été.png").unwrap();
+            assert_eq!(enc.seed.len(), 22);
+            assert_eq!(enc.ident.len(), 22);
+            assert_eq!(enc.data.len(), plaintext(&file, "image/png", "été.png").len() + TAG_LEN);
+            let mut served = FILE_HEADER.to_vec();
+            served.extend_from_slice(&enc.data);
+            let dec = decrypt(&enc.seed, &served).unwrap();
+            assert_eq!(dec, Decrypted { mime: "image/png".into(), name: "été.png".into(), data: file });
+            assert_eq!(ident_for(&enc.seed).unwrap(), enc.ident);
+        }
+        let enc = encrypt_with_seed(&seed, b"x", "text/plain", "a").unwrap();
+        assert!(matches!(decrypt(&URL_SAFE_NO_PAD.encode([8u8; 16]), &enc.data), Err(Error::Decrypt)));
+        assert!(matches!(decrypt("!!", &enc.data), Err(Error::BadLink)));
+        assert_ne!(encrypt(b"x", "text/plain", "a").unwrap().seed, encrypt(b"x", "text/plain", "a").unwrap().seed);
+    }
+
+    #[test]
+    fn length_field_matches_sjcl() {
+        assert_eq!([0, 65_535, 65_536, (1 << 24) - 1, 1 << 24].map(length_field), [2, 2, 3, 3, 4]);
+    }
+
+    #[test]
+    fn too_large_is_refused_before_encrypting() {
+        assert!(matches!(encrypt(&vec![0; MAX_BYTES + 1], "a/b", "x"), Err(Error::TooLarge)));
+    }
+
+    #[test]
+    fn links() {
+        let s = Server::new("https://share.riseup.net", RISEUP_API_KEY);
+        assert_eq!(s.base, "https://share.riseup.net/");
+        let link = s.link("abcdefghijklmnopqrstuv");
+        assert_eq!(link, "https://share.riseup.net/#abcdefghijklmnopqrstuv");
+        assert_eq!(s.seed_of(&link), Some("abcdefghijklmnopqrstuv"));
+        assert_eq!(s.seed_of("https://share.riseup.net#abcdefghijklmnopqrstuv"), Some("abcdefghijklmnopqrstuv"));
+        assert_eq!(s.seed_of("https://share.riseup.net/#short"), None);
+        assert_eq!(s.seed_of("https://evil.example/#abcdefghijklmnopqrstuv"), None);
+        assert_eq!(s.seed_of("https://share.riseup.net/x#abcdefghijklmnopqrstuv"), None);
+        assert_eq!(s.seed_of("https://share.riseup.net/#abc/def?ghijklmnopqrs"), None);
+    }
+}

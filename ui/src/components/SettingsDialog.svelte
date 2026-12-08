@@ -2,13 +2,13 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { app } from '../lib/app.svelte';
-  import type { Prefs } from '../lib/types';
+  import type { Prefs, UploadRecord } from '../lib/types';
   import Icon from './Icon.svelte';
 
   type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
   type Toggle = { key: BoolKey; label: string; help?: string };
 
-  const SECTIONS = ['Appearance', 'Sidebar', 'Messages', 'Notifications', 'Connection', 'Keyboard'] as const;
+  const SECTIONS = ['Appearance', 'Sidebar', 'Messages', 'Notifications', 'Uploads', 'Connection', 'Keyboard'] as const;
   type Section = (typeof SECTIONS)[number];
 
   const TOGGLES: Partial<Record<Section, Toggle[]>> = {
@@ -49,6 +49,13 @@
       { key: 'title_unread_count', label: 'Unread count in window title' },
       { key: 'close_to_tray', label: 'Keep running in the system tray when the window is closed' },
     ],
+    Uploads: [
+      { key: 'upload_confirm', label: 'Ask before uploading' },
+      { key: 'upload_strip_metadata', label: 'Remove location and camera data', help: 'From JPEG, PNG and WebP images, without re-encoding them.' },
+      { key: 'upload_hide_name', label: 'Hide the file name', help: 'The upload is named "upload.png" and so on. Only people with the link could see the name anyway.' },
+      { key: 'upload_auto_send', label: 'Send immediately after upload', help: 'Otherwise the link is put in the message box.' },
+      { key: 'upload_history', label: 'Remember my uploads so I can delete them', help: 'Kept on this computer until they expire (12 hours).' },
+    ],
     Connection: [
       { key: 'connect_on_launch', label: 'Connect on launch', help: 'Connections that do not remember their password ask for it instead.' },
       { key: 'restore_last_buffer', label: 'Reopen last buffer' },
@@ -82,6 +89,30 @@
     }
   }
   let soundError = $state<string | null>(null);
+
+  // Recent uploads, when the Uploads section shows.
+  let uploads = $state<UploadRecord[]>([]);
+  let uploadError = $state<string | null>(null);
+  $effect(() => {
+    if (section !== 'Uploads') return;
+    void prefs.upload_history;
+    invoke<UploadRecord[]>('upload_history').then((u) => (uploads = u)).catch(() => {});
+  });
+  async function deleteUpload(ident: string) {
+    uploadError = null;
+    try {
+      await invoke('upload_delete', { ident });
+      uploads = uploads.filter((u) => u.ident !== ident);
+    } catch (e) {
+      uploadError = String(e);
+    }
+  }
+  const ago = (ms: number) => {
+    const min = Math.round((Date.now() - ms) / 60_000);
+    return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ${min % 60} min ago`;
+  };
+  const RISEUP = 'https://share.riseup.net/';
+  const RISEUP_KEY = '59Mnk5nY6eCn4bi9GvfOXhMH54E7Bh6EMJXtyJfs';
 
   async function chooseSound() {
     const file = await open({
@@ -175,6 +206,21 @@
             {#each fonts as f (f)}<option value={f}></option>{/each}
           </datalist>
         {/if}
+        {#if section === 'Uploads'}
+          <div class="row" data-setting="upload_target">
+            <span
+              >Upload pasted and dropped files<small
+                >Encrypted on this computer, then stored for at most 12 hours. Anyone with the link can open it.</small
+              ></span
+            >
+            <div class="seg">
+              <button class:on={prefs.upload_target === 'off'} data-value="off" onclick={() => (prefs.upload_target = 'off')}>Off</button>
+              <button class:on={prefs.upload_target === 'up1'} data-value="up1" onclick={() => (prefs.upload_target = 'up1')}
+                >{prefs.upload_up1_server === RISEUP ? 'share.riseup.net' : 'Up1 server'}</button
+              >
+            </div>
+          </div>
+        {/if}
         {#each TOGGLES[section] ?? [] as t (t.key)}
           <label class="row" data-setting={t.key}>
             <span>{t.label}{#if t.help}<small>{t.help}</small>{/if}</span>
@@ -198,6 +244,55 @@
               <span>{#if cssError}<small class="error">{cssError}</small>{:else if cssPath}<small>{cssPath}</small>{/if}</span>
               <button class="btn" onclick={editCss}>Edit…</button>
             </div>
+          {/if}
+        {/if}
+        {#if section === 'Uploads'}
+          <details class="advanced">
+            <summary>Advanced: another Up1 server</summary>
+            <div class="row" data-setting="upload_up1_server">
+              <span>Server</span>
+              <input
+                class="text"
+                type="url"
+                aria-label="Up1 server"
+                value={prefs.upload_up1_server}
+                onchange={(e) => (prefs.upload_up1_server = e.currentTarget.value.trim() || RISEUP)}
+              />
+            </div>
+            <div class="row" data-setting="upload_up1_api_key">
+              <span>API key</span>
+              <input
+                class="text"
+                type="text"
+                aria-label="Up1 API key"
+                value={prefs.upload_up1_api_key}
+                onchange={(e) => (prefs.upload_up1_api_key = e.currentTarget.value.trim())}
+              />
+            </div>
+            {#if prefs.upload_up1_server !== RISEUP}
+              <div class="row">
+                <span></span>
+                <button
+                  class="btn"
+                  onclick={() => {
+                    prefs.upload_up1_server = RISEUP;
+                    prefs.upload_up1_api_key = RISEUP_KEY;
+                  }}>Use share.riseup.net</button
+                >
+              </div>
+            {/if}
+          </details>
+          {#if prefs.upload_history}
+            <h3>Recent uploads</h3>
+            {#each uploads as u (u.ident)}
+              <div class="row upload" data-upload={u.ident}>
+                <span>{u.name}<small>{ago(u.time)} · {u.link}</small></span>
+                <button class="btn" data-upload-delete onclick={() => deleteUpload(u.ident)}>Delete now</button>
+              </div>
+            {:else}
+              <p class="note muted">None in the last 12 hours.</p>
+            {/each}
+            {#if uploadError}<p class="note error">{uploadError}</p>{/if}
           {/if}
         {/if}
         {#if section === 'Notifications'}
@@ -392,6 +487,20 @@
     margin: 8px 0;
     color: var(--warn);
     font-size: 0.9em;
+  }
+  .advanced {
+    margin: 10px 0 4px;
+    color: var(--fg-muted);
+  }
+  .advanced summary {
+    cursor: pointer;
+    padding: 6px 0;
+  }
+  .row.upload small {
+    word-break: break-all;
+  }
+  .note.muted {
+    color: var(--fg-faint);
   }
   .error {
     color: var(--danger) !important;

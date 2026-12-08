@@ -1,7 +1,7 @@
 //! Connection profiles and preferences, stored as JSON in `$XDG_CONFIG_HOME/blether/`.
 //! Secrets (passwords, TOTP secrets) are never stored here; see [`crate::secrets`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,49 @@ pub struct Prefs {
     pub colour_swatches: bool,
     /// Render `$$…$$` and `\(…\)` with KaTeX.
     pub math: bool,
+    /// Where pasted or dropped files are uploaded.
+    pub upload_target: UploadTarget,
+    /// Show the confirmation sheet before uploading.
+    pub upload_confirm: bool,
+    /// Remove EXIF/XMP/IPTC (location, camera) from JPEG, PNG and WebP before uploading.
+    pub upload_strip_metadata: bool,
+    /// Store `upload.<ext>` instead of the real file name.
+    pub upload_hide_name: bool,
+    /// Send the link right away instead of inserting it in the composer.
+    pub upload_auto_send: bool,
+    /// Keep the delete keys of recent uploads (`uploads.json`) to allow deleting them early.
+    pub upload_history: bool,
+    /// Up1 server (base URL) and its upload API key.
+    pub upload_up1_server: String,
+    pub upload_up1_api_key: String,
+    /// Media previews: off, click to show, or automatic.
+    pub media_previews: MediaMode,
+    /// Per-provider switches (absent = on).
+    pub media_providers: BTreeMap<String, bool>,
+    /// Never show automatically in messages mentioning NSFW.
+    pub media_nsfw_guard: bool,
+    /// Load third-party players (iframes) without a click in automatic mode.
+    pub media_iframes_auto: bool,
+    /// Largest media file downloaded for a preview, in MB.
+    pub media_max_mb: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadTarget {
+    #[default]
+    Off,
+    /// An Up1 server (share.riseup.net by default).
+    Up1,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaMode {
+    Off,
+    #[default]
+    Click,
+    Auto,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +206,19 @@ impl Default for Prefs {
             link_channels: true,
             colour_swatches: true,
             math: false,
+            upload_target: UploadTarget::Off,
+            upload_confirm: true,
+            upload_strip_metadata: true,
+            upload_hide_name: true,
+            upload_auto_send: false,
+            upload_history: true,
+            upload_up1_server: up1::RISEUP.into(),
+            upload_up1_api_key: up1::RISEUP_API_KEY.into(),
+            media_previews: MediaMode::Click,
+            media_providers: BTreeMap::new(),
+            media_nsfw_guard: true,
+            media_iframes_auto: false,
+            media_max_mb: 10,
         }
     }
 }
@@ -179,6 +235,8 @@ pub struct Settings {
     pub last_buffer: HashMap<String, String>,
     /// Pinned buffers (full names), per profile id.
     pub pins: HashMap<String, Vec<String>>,
+    /// Media previews on (`true`) or off in particular buffers (full names), per profile id.
+    pub media_overrides: HashMap<String, HashMap<String, bool>>,
 }
 
 /// Current [`Settings::version`].
@@ -309,6 +367,12 @@ mod tests {
         assert!(p.font_family.is_empty() && p.mono_font_family.is_empty() && !p.custom_css);
         assert!(p.link_channels && p.colour_swatches && !p.math);
         assert!(s.pins.is_empty());
+        // Phase 3 preferences.
+        assert_eq!((p.upload_target, p.media_previews, p.media_max_mb), (UploadTarget::Off, MediaMode::Click, 10));
+        assert!(p.upload_confirm && p.upload_strip_metadata && p.upload_hide_name && !p.upload_auto_send && p.upload_history);
+        assert_eq!((p.upload_up1_server.as_str(), p.upload_up1_api_key.as_str()), (up1::RISEUP, up1::RISEUP_API_KEY));
+        assert!(p.media_providers.is_empty() && p.media_nsfw_guard && !p.media_iframes_auto);
+        assert!(s.media_overrides.is_empty());
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {
@@ -338,6 +402,11 @@ mod tests {
         s.prefs.font_family = "DejaVu Sans".into();
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!(v["prefs"]["sound"], "file");
+        s.prefs.media_previews = MediaMode::Auto;
+        s.prefs.media_providers.insert("youtube".into(), false);
+        s.media_overrides.entry("r".into()).or_default().insert("irc.libera.#nsfw".into(), false);
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!((v["prefs"]["media_previews"].as_str(), v["prefs"]["upload_target"].as_str()), (Some("auto"), Some("off")));
 
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);

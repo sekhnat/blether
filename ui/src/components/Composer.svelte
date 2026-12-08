@@ -39,15 +39,35 @@
     if (!req || req.seq === lastInsertSeq) return;
     lastInsertSeq = req.seq;
     const pos = ta.selectionStart ?? text.length;
-    const insert = text.trim() === '' ? `${req.text}: ` : `${req.text} `;
-    text = text.trim() === '' ? insert : text.slice(0, pos) + insert + text.slice(pos);
+    const before = text.slice(0, pos);
+    const insert = req.raw
+      ? `${before && !/\s$/.test(before) ? ' ' : ''}${req.text} `
+      : text.trim() === ''
+        ? `${req.text}: `
+        : `${req.text} `;
+    text = !req.raw && text.trim() === '' ? insert : text.slice(0, pos) + insert + text.slice(pos);
     tick().then(() => {
-      const caret = text.trim() === insert.trim() ? text.length : pos + insert.length;
+      const caret = !req.raw && text.trim() === insert.trim() ? text.length : pos + insert.length;
       ta.focus();
       ta.setSelectionRange(caret, caret);
       autosize();
     });
   });
+
+  // Pasting a file uploads it (when uploads are on); text pastes as usual.
+  function onPaste(e: ClipboardEvent) {
+    if (!app.uploadsOn) return;
+    const file = e.clipboardData?.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    app.uploadFile(file);
+  }
+
+  async function attach() {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const path = await open({ title: 'Upload a file', multiple: false, directory: false });
+    if (typeof path === 'string') app.uploadPath(path);
+  }
 
   function autosize() {
     if (!ta) return;
@@ -160,7 +180,13 @@
         historyIndex = -1;
       }}
       onkeydown={onKey}
+      onpaste={onPaste}
     ></textarea>
+    {#if app.uploadsOn}
+      <button class="attach" onclick={attach} title="Upload a file" data-attach>
+        <Icon name="paperclip" size={17} />
+      </button>
+    {/if}
     <button class="send" onclick={send} disabled={!text.trim() || sending} title="Send (Enter)">
       <Icon name="send" size={17} />
     </button>
@@ -181,6 +207,19 @@
     border: 1px solid var(--border);
     background: var(--bg-input);
     transition: border-color 120ms, box-shadow 120ms;
+  }
+  .attach {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    color: var(--fg-faint);
+    flex: none;
+  }
+  .attach:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
   }
   .composer:focus-within {
     border-color: color-mix(in oklab, var(--accent) 60%, var(--border));

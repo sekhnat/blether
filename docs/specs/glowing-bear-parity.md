@@ -453,10 +453,13 @@ share.riseup.net runs [Up1](https://github.com/Upload/Up1), an encrypted file-sh
    - default tag length (64 bits);
    - SJCL picks the length field L from the message length and truncates the 16-byte IV to a nonce of 15 − L bytes.
    - The Rust implementation must match SJCL exactly, so this is pinned by interop tests (below), not by reading SJCL.
-4. **Upload:** `POST https://share.riseup.net/up` as `multipart/form-data` with `api_key` (the public key from `config.js`), `ident`, and `file` (the ciphertext). The response is `{"delkey": "..."}`.
+4. **Upload:** `POST https://share.riseup.net/up` as `multipart/form-data` with `api_key` (the public key from `config.js`, `59Mnk5nY6eCn4bi9GvfOXhMH54E7Bh6EMJXtyJfs`), `ident`, and `file` (the ciphertext). The response is `{"delkey": "..."}`.
+   - Up1's server answers errors with **HTTP 200** and a body `{"error": "...", "code": n}` (2 wrong API key, 3 bad ident, 4 ident taken), so the body decides.
+   - It does **not** refuse oversized files: it truncates them silently. The client-side 50 MB check is the only one that applies.
 5. **Link:** `https://share.riseup.net/#<seed>`.
 6. **Download** (for §F11): `GET /i/<ident>`. Strip the `UP1\0` header the server adds, then decrypt.
-7. **Delete:** `GET /del?delkey=<delkey>&ident=<ident>`.
+7. **Delete:** `GET /del?delkey=<delkey>&ident=<ident>`. Success is a redirect (302 to `/`); failures are the HTTP 200 JSON errors above (10 wrong delete key, 9 no such file).
+8. **CCM detail (verified by interop):** the length field L is 2, 3 or 4 bytes for plaintexts under 64 KiB, under 16 MiB, or larger, and the nonce is the IV's first 15 − L bytes.
 
 #### Behaviour
 - **"Upload images"**: **Off** / **share.riseup.net**. Default **off**. When off, pasting and dropping images do nothing special and no attach button is shown.
@@ -479,6 +482,7 @@ share.riseup.net runs [Up1](https://github.com/Upload/Up1), an encrypted file-sh
 - **Getting the file:**
   - Pasted images: browser bytes (`ClipboardEvent` → `ArrayBuffer`) go to Rust as a raw invoke body.
   - Dropped files: Tauri's drag-drop event provides file paths, which Rust reads.
+- **`crates/blether-net`** (new): the §2.3 HTTP client shared with §F11 (guarded resolver, redirect checks, ring-based rustls with the system's roots).
 - **`crates/up1`** (new, no Tauri): `encrypt(file, mime, name) -> (seed, ident, ciphertext)`, `decrypt(seed, bytes) -> (header, file)`, plus `upload`, `download` and `delete`.
   - Uses `aes`, `ccm` (nonce length chosen at runtime from L, as SJCL does) and `sha2`, with seeds from the OS random generator.
   - It's a separate crate so §F11 previews can use it too.

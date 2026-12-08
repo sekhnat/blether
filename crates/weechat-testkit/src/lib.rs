@@ -18,6 +18,8 @@ mod sshd;
 pub use sshd::TestSshd;
 mod nginx;
 pub use nginx::TestNginx;
+mod up1;
+pub use up1::TestUp1;
 
 pub const PASSWORD: &str = "testkit-password";
 
@@ -101,7 +103,7 @@ pub fn totp_now(secret_b32: &str) -> String {
     format!("{code:06}")
 }
 
-fn free_port() -> u16 {
+pub(crate) fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 

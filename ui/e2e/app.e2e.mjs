@@ -22,6 +22,7 @@ import {
   passedCount,
   restartApp,
   rightClick,
+  serveUp1,
   setPref,
   setShotsDir,
   shot,
@@ -67,6 +68,21 @@ async function setText(key, value) {
   await closeSettings();
 }
 
+/** A real 64×48 PNG (ImageMagick), base64. */
+const PNG = execFileSync('magick', ['-size', '64x48', 'gradient:#2060ff-#ff8040', 'png:-']).toString('base64');
+/** Paste the PNG into the composer the way the clipboard does (a File in a DataTransfer). */
+const pastePng = () =>
+  js(`const bytes = Uint8Array.from(atob(arguments[0]), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'holiday.png', { type: 'image/png' }));
+    const ta = document.querySelector('.composer textarea');
+    ta.focus();
+    ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    return dt.files.length;`, PNG);
+let UP1 = null;
+/** Links uploaded by the F12 steps (for the F11 preview step). */
+const UPLOADED = {};
+
 const dev = (...args) => execFileSync(DEV, args, { stdio: 'pipe' }).toString();
 const ircLog = (who, buffer) => {
   try {
@@ -78,6 +94,7 @@ const ircLog = (who, buffer) => {
 
 // ---- run ----
 try {
+  UP1 = await serveUp1();
   await startApp(ENV);
   console.log(`Blether e2e — screenshots in ${SHOTS}`);
 
@@ -386,6 +403,75 @@ try {
     await until('plain again', () => js(`return !document.querySelector('.timeline .katex')`));
   });
 
+  await step('uploads off: pasting a file does nothing and there is no attach button (F12)', async () => {
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
+    if (await js(`return !!document.querySelector('.composer [data-attach]')`)) throw new Error('attach button shown while off');
+    const files = await pastePng();
+    if (files !== 1) throw new Error(`synthesized paste carried ${files} files`);
+    await sleep(800);
+    if (await js(`return !!document.querySelector('[data-upload-sheet]')`)) throw new Error('upload sheet while off');
+  });
+
+  await step('pasting an image uploads it, encrypted, to Up1 and inserts the link; it reaches IRC; "Delete now" removes it (F12)', async () => {
+    if (!UP1) throw new Error('no Up1 server (podman)');
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Uploads');
+    await click('.dialog.settings [data-setting="upload_target"] button[data-value="up1"]');
+    await js(`document.querySelector('.dialog.settings details.advanced').open = true`);
+    for (const [key, value] of [
+      ['upload_up1_server', UP1.url],
+      ['upload_up1_api_key', UP1.api_key],
+    ]) {
+      await js(`const i = document.querySelector('.dialog.settings [data-setting="${key}"] input');
+        i.value = arguments[0]; i.dispatchEvent(new Event('change', { bubbles: true }));`, value);
+    }
+    await until('upload settings saved', () => {
+      const p = settings().prefs;
+      return p.upload_target === 'up1' && p.upload_up1_server === UP1.url && p.upload_up1_api_key === UP1.api_key;
+    });
+    await closeSettings();
+    await until('attach button', () => js(`return !!document.querySelector('.composer [data-attach]')`));
+
+    await clearComposer();
+    await pastePng();
+    await until('upload sheet with its thumbnail', () =>
+      js(`const i = document.querySelector('[data-upload-sheet] img'); return !!i && i.complete && i.naturalWidth === 64 && i.src.startsWith('blether-media:')`),
+    );
+    await shot('05k-upload-sheet');
+    await click('[data-upload-sheet] [data-upload-confirm]');
+    await until('link inserted', async () => (await composerValue()).startsWith(`${UP1.url}#`));
+    const link = (await composerValue()).trim();
+    if (await js(`return !!document.querySelector('[data-upload-sheet]')`)) throw new Error('sheet still open');
+    await type('.composer textarea', KEY.enter);
+    await until('alice received the link', () => ircLog('alice', '#blether').includes(link));
+    UPLOADED.link = link;
+
+    // Remembered with its delete key: "Delete now" removes it from the server.
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Uploads');
+    await until('recent upload listed', () => js(`return document.querySelectorAll('.dialog.settings [data-upload]').length === 1`));
+    const ident = await js(`return document.querySelector('.dialog.settings [data-upload]').dataset.upload`);
+    if ((await fetch(`${UP1.url}i/${ident}`)).status !== 200) throw new Error('upload not on the server');
+    await shot('05l-recent-uploads');
+    // Upload a second one first (with the sheet turned off), for the preview step.
+    await closeSettings();
+    await setPref('upload_confirm', false, SETTINGS);
+    await clearComposer();
+    await pastePng();
+    await until('second link inserted without a sheet', async () => (await composerValue()).startsWith(`${UP1.url}#`));
+    UPLOADED.kept = (await composerValue()).trim();
+    await clearComposer();
+    await setPref('upload_confirm', true, SETTINGS);
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Uploads');
+    await until('two recent uploads', () => js(`return document.querySelectorAll('.dialog.settings [data-upload]').length === 2`));
+    await click(`.dialog.settings [data-upload="${ident}"] [data-upload-delete]`);
+    await until('gone from the list', () => js(`return !document.querySelector('.dialog.settings [data-upload="${ident}"]')`));
+    await until('deleted on the server', async () => (await fetch(`${UP1.url}i/${ident}`)).status === 404);
+    await closeSettings();
+  });
+
   await step('settings switch theme and layout', async () => {
     await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
     await until('#blether', async () => (await bufferTitle())?.includes('blether'));
@@ -419,8 +505,10 @@ try {
 
   console.log(`\n${passedCount()} passed`);
   await stopApp();
+  await UP1?.stop();
 } catch (e) {
   console.log(`\n${passedCount()} passed, 1 failed`);
   await stopApp();
+  await UP1?.stop();
   process.exit(1);
 }

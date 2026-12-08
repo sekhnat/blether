@@ -11,6 +11,8 @@ weechat-api = { path = "crates/weechat-api" }
 weechat-model = { path = "crates/weechat-model" }
 weechat-local = { path = "crates/weechat-local" }
 weechat-testkit = { path = "crates/weechat-testkit" }
+up1 = { path = "crates/up1" }
+blether-net = { path = "crates/blether-net" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process", "fs"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
