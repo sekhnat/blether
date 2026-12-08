@@ -6,6 +6,10 @@ runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 command: blether
+build-options:
+  # CMake in the GNOME 51 SDK installs into lib64 otherwise, where neither pkg-config nor
+  # the dynamic loader look (the tray library's modules need each other's .pc files).
+  libdir: /app/lib
 finish-args:
   - --share=ipc
   - --share=network
