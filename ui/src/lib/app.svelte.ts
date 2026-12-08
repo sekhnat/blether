@@ -1,6 +1,7 @@
 // Reactive application state (Svelte 5 runes) bridging the Tauri core and the UI.
 
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { isPinned, isWeechatPinned } from './format';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
 import type { BufferMeta, Completion, Delta, ManagedStatus, Prefs, Profile, Settings, Status, Target, UiEvent } from './types';
 
@@ -23,12 +24,28 @@ export const DEFAULT_PREFS: Prefs = {
   mark_all_read_confirm: true,
   tray_badge: true,
   title_unread_count: true,
+  sidebar_unread_only: false,
+  sidebar_unread_button: true,
+  sidebar_unread_includes_low: false,
+  respect_weechat_pinned: true,
+  pinned_section: true,
+  sidebar_group_by_server: true,
+  sidebar_filter_field: false,
+  sound: 'off',
+  sound_file: null,
+  sound_when_focused: false,
+  font_family: '',
+  mono_font_family: '',
+  custom_css: false,
+  link_channels: true,
+  colour_swatches: true,
+  math: false,
 };
 
 class AppState {
   store = $state.raw<Store>(emptyStore());
   status = $state<Status>(IDLE);
-  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {} });
+  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {} });
   current = $state<number | null>(null);
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
@@ -71,7 +88,7 @@ class AppState {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
     const info = await invoke<{ status: Status; settings: Settings }>('attach', { channel });
-    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {} };
+    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {} };
     this.attached = true;
     window.addEventListener('focus', () => this.setFocused(true));
     window.addEventListener('blur', () => this.setFocused(false));
@@ -192,6 +209,41 @@ class AppState {
 
   insert(text: string) {
     this.insertRequest = { text, seq: (this.insertRequest?.seq ?? 0) + 1 };
+  }
+
+  // ---- pinned buffers ----
+
+  /** Full names of the buffers pinned in Blether for the current profile. */
+  get pins(): Set<string> {
+    const p = this.status.profile_id;
+    return new Set(p ? (this.settings.pins[p] ?? []) : []);
+  }
+
+  isPinned(m: BufferMeta): boolean {
+    return isPinned(m, { pins: this.pins, respectWeechatPinned: this.prefs.respect_weechat_pinned });
+  }
+
+  async setPinned(name: string, on: boolean) {
+    const profileId = this.status.profile_id;
+    if (!profileId) return;
+    const current = this.settings.pins[profileId] ?? [];
+    const names = on ? [...current.filter((n) => n !== name), name] : current.filter((n) => n !== name);
+    this.settings = { ...this.settings, pins: { ...this.settings.pins, [profileId]: names } };
+    await invoke('set_pins', { profileId, names });
+  }
+
+  /** A buffer being unpinned that is also pinned by WeeChat's variable (asks what to do). */
+  unpinAsk = $state<BufferMeta | null>(null);
+
+  async togglePin(m: BufferMeta) {
+    if (!this.isPinned(m)) return this.setPinned(m.name, true);
+    if (this.pins.has(m.name)) await this.setPinned(m.name, false);
+    if (this.prefs.respect_weechat_pinned && isWeechatPinned(m)) this.unpinAsk = m;
+  }
+
+  /** Remove WeeChat's `pinned` local variable (Glowing Bear's pin) from a buffer. */
+  async removeWeechatPin(id: number) {
+    await invoke('send_input', { bufferId: id, text: '/buffer set localvar_del_pinned' });
   }
 
   // ---- connection management ----

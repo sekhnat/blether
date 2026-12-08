@@ -14,7 +14,7 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
  */
 export const APP = process.env.BLETHER_APP ?? join(ROOT, 'target/release/blether');
 const DRIVER = 'http://127.0.0.1:4444';
-const ELEMENT = 'element-6066-11e4-a07c-4f68b9b8f20e';
+const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'; // W3C web element identifier
 export const KEY = { enter: '', tab: '', ctrl: '', escape: '', none: '' };
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -150,6 +150,25 @@ export async function find(css) {
   return ref[ELEMENT] ?? Object.values(ref)[0];
 }
 export const click = async (css) => wd('POST', s(`/element/${await find(css)}/click`), {});
+/** A real right-click (WebDriver actions: pointer button 2) on an element. */
+export async function rightClick(css) {
+  const el = await find(css);
+  await wd('POST', s('/actions'), {
+    actions: [
+      {
+        type: 'pointer',
+        id: 'mouse',
+        parameters: { pointerType: 'mouse' },
+        actions: [
+          { type: 'pointerMove', origin: { [ELEMENT]: el }, x: 0, y: 0 },
+          { type: 'pointerDown', button: 2 },
+          { type: 'pointerUp', button: 2 },
+        ],
+      },
+    ],
+  });
+  await wd('DELETE', s('/actions')).catch(() => {});
+}
 export const type = async (css, text) => wd('POST', s(`/element/${await find(css)}/value`), { text });
 export const clear = async (css) => wd('POST', s(`/element/${await find(css)}/clear`), {});
 export async function shot(name) {

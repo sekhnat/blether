@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import BufferView from './components/BufferView.svelte';
+  import ConfirmDialog from './components/ConfirmDialog.svelte';
   import ConnectScreen from './components/ConnectScreen.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -91,6 +92,20 @@
 
 {#if app.switcherOpen && showChat}<Switcher />{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
+{#if app.unpinAsk}
+  {@const m = app.unpinAsk}
+  <ConfirmDialog
+    title="Also unpin in WeeChat?"
+    message={`${m.label} is pinned in WeeChat too, by its "pinned" buffer variable (as Glowing Bear sets it). Remove that variable? If you keep it, the buffer stays pinned here.`}
+    confirmLabel="Remove variable"
+    onConfirm={() => {
+      const id = m.id;
+      app.unpinAsk = null;
+      app.removeWeechatPin(id);
+    }}
+    onCancel={() => (app.unpinAsk = null)}
+  />
+{/if}
 
 <style>
   .shell {

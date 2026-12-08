@@ -8,6 +8,8 @@ export interface Span {
   /** Bit set of ATTR flags. */
   attrs?: number;
   href?: string;
+  /** IRC channel name when this span is a `#channel` / `&channel` token. */
+  channel?: string;
 }
 
 export const ATTR = {
@@ -186,6 +188,22 @@ export interface Prefs {
   mark_all_read_confirm: boolean;
   tray_badge: boolean;
   title_unread_count: boolean;
+  sidebar_unread_only: boolean;
+  sidebar_unread_button: boolean;
+  sidebar_unread_includes_low: boolean;
+  respect_weechat_pinned: boolean;
+  pinned_section: boolean;
+  sidebar_group_by_server: boolean;
+  sidebar_filter_field: boolean;
+  sound: 'off' | 'theme' | 'file';
+  sound_file: string | null;
+  sound_when_focused: boolean;
+  font_family: string;
+  mono_font_family: string;
+  custom_css: boolean;
+  link_channels: boolean;
+  colour_swatches: boolean;
+  math: boolean;
 }
 
 export interface Settings {
@@ -195,6 +213,8 @@ export interface Settings {
   prefs: Prefs;
   /** Full name of the buffer viewed last, per profile id. */
   last_buffer: Record<string, string>;
+  /** Pinned buffers (full names), per profile id. */
+  pins: Record<string, string[]>;
 }
 
 export interface Completion {

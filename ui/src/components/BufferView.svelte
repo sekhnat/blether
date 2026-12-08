@@ -13,6 +13,7 @@
 
   const m = $derived(buffer.meta);
   const showNicklist = $derived(app.prefs.show_nicklist && m.has_nicklist && buffer.nicklist.nicks.length > 0);
+  const pinned = $derived(app.isPinned(m));
   const memberCount = $derived(buffer.nicklist.nicks.filter((n) => n.visible).length);
 
   function toggleNicklist() {
@@ -38,6 +39,16 @@
         {#if app.status.state === 'reconnecting'}
           <span class="pill warn">Reconnecting…</span>
         {/if}
+        <button
+          class="icon-btn"
+          class:on={pinned}
+          onclick={() => app.togglePin(m)}
+          title={pinned ? 'Unpin' : 'Pin to the top of the sidebar'}
+          aria-pressed={pinned}
+          data-pin
+        >
+          <Icon name="pin" size={16} />
+        </button>
         {#if m.has_nicklist}
           <button class="icon-btn" class:on={app.prefs.show_nicklist} onclick={toggleNicklist} title="Members">
             <Icon name="users" size={17} />

@@ -1,13 +1,63 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
-  import { shortLabel, sidebarGroups } from '../lib/format';
+  import { shortLabel, sidebarGroups, topMatch } from '../lib/format';
   import type { BufferMeta } from '../lib/types';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
 
-  const groups = $derived(sidebarGroups(app.metas));
+  let filter = $state('');
+  const groups = $derived(
+    sidebarGroups(app.metas, {
+      unreadOnly: app.prefs.sidebar_unread_only,
+      includeLow: app.prefs.sidebar_unread_includes_low,
+      pins: app.pins,
+      respectWeechatPinned: app.prefs.respect_weechat_pinned,
+      pinnedSection: app.prefs.pinned_section,
+      groupByServer: app.prefs.sidebar_group_by_server,
+      filter: app.prefs.sidebar_filter_field ? filter : '',
+      current: app.current,
+      counts: (id) => app.store.buffers[id]?.hotlist.counts,
+    }),
+  );
   let collapsed = $state<Record<string, boolean>>({});
+
+  function toggleUnreadOnly() {
+    app.savePrefs({ ...app.prefs, sidebar_unread_only: !app.prefs.sidebar_unread_only });
+  }
+
+  function onFilterKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      const m = topMatch(groups, filter);
+      if (m) {
+        app.select(m.id);
+        filter = '';
+      }
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      filter = '';
+    }
+  }
+
+  // Context menu on a buffer (right-click, or a long press on touch screens).
+  let itemMenu = $state<{ x: number; y: number; meta: BufferMeta } | null>(null);
+  const itemMenuItems = $derived.by((): MenuItem[] => {
+    if (!itemMenu) return [];
+    const m = itemMenu.meta;
+    const pinned = app.isPinned(m);
+    return [{ id: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => app.togglePin(m) }];
+  });
+  function onItemMenu(e: MouseEvent, meta: BufferMeta) {
+    e.preventDefault();
+    itemMenu = { x: e.clientX, y: e.clientY, meta };
+  }
+  let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  function onPressStart(e: PointerEvent, meta: BufferMeta) {
+    if (e.pointerType !== 'touch') return;
+    const { clientX: x, clientY: y } = e;
+    pressTimer = setTimeout(() => (itemMenu = { x, y, meta }), 500);
+  }
+  const onPressEnd = () => clearTimeout(pressTimer);
 
   function counts(m: BufferMeta) {
     return app.store.buffers[m.id]?.hotlist.counts ?? [0, 0, 0, 0];
@@ -68,6 +118,18 @@
         <small>{statusLabel}</small>
       </span>
     </button>
+    {#if app.prefs.sidebar_unread_button}
+      <button
+        class="icon-btn"
+        class:on={app.prefs.sidebar_unread_only}
+        title={app.prefs.sidebar_unread_only ? 'Show all buffers' : 'Only show buffers with unread messages'}
+        aria-pressed={app.prefs.sidebar_unread_only}
+        data-sidebar-unread
+        onclick={toggleUnreadOnly}
+      >
+        <Icon name="filter" size={16} />
+      </button>
+    {/if}
     {#if menuItems.length}
       <button class="icon-btn" title="More" aria-haspopup="menu" aria-expanded={!!menu} data-sidebar-menu onclick={openMenu}>
         <Icon name="more" size={18} stroke={2.6} />
@@ -95,49 +157,77 @@
     />
   {/if}
 
-  <button class="jump" onclick={() => (app.switcherOpen = true)}>
-    <Icon name="search" size={15} />
-    <span>Jump to…</span>
-    <kbd>Ctrl K</kbd>
-  </button>
+  {#if itemMenu}
+    <ContextMenu items={itemMenuItems} x={itemMenu.x} y={itemMenu.y} label="Buffer" onClose={() => (itemMenu = null)} />
+  {/if}
+
+  {#if app.prefs.sidebar_filter_field}
+    <label class="jump filter">
+      <Icon name="search" size={15} />
+      <input type="search" placeholder="Filter buffers" aria-label="Filter buffers" bind:value={filter} onkeydown={onFilterKey} data-sidebar-filter />
+    </label>
+  {:else}
+    <button class="jump" onclick={() => (app.switcherOpen = true)}>
+      <Icon name="search" size={15} />
+      <span>Jump to…</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+  {/if}
 
   <nav>
     {#each groups as g (g.key)}
-      <section>
-        <div class="group-head">
-          <button class="chev" class:closed={collapsed[g.key]} onclick={() => (collapsed[g.key] = !collapsed[g.key])} aria-label="Toggle {g.title}">
-            <Icon name="chevron" size={13} stroke={2.2} />
-          </button>
-          {#if g.header}
-            {@const h = g.header}
-            <button class="group-title" class:active={app.current === h.id} onclick={() => app.select(h.id)}>
-              {g.title}
+      <section data-group={g.key}>
+        {#if g.title}
+          <div class="group-head">
+            <button class="chev" class:closed={collapsed[g.key]} onclick={() => (collapsed[g.key] = !collapsed[g.key])} aria-label="Toggle {g.title}">
+              <Icon name="chevron" size={13} stroke={2.2} />
             </button>
-            {@const b = badge(h)}
-            {#if b}<span class="badge {b.cls}">{b.n}</span>{/if}
-          {:else}
-            <span class="group-title static">{g.title}</span>
-          {/if}
-        </div>
+            {#if g.header}
+              {@const h = g.header}
+              <button
+                class="group-title"
+                class:active={app.current === h.id}
+                onclick={() => app.select(h.id)}
+                oncontextmenu={(e) => onItemMenu(e, h)}
+                title={h.name}
+              >
+                {g.title}
+              </button>
+              {@const b = badge(h)}
+              {#if b}<span class="badge {b.cls}">{b.n}</span>{/if}
+            {:else}
+              <span class="group-title static">{g.title}</span>
+            {/if}
+          </div>
+        {/if}
         {#if !collapsed[g.key]}
           <ul>
-            {#each g.items as m (m.id)}
+            {#each g.items as it (it.meta.id)}
+              {@const m = it.meta}
               {@const b = badge(m)}
               <li>
                 <button
                   class="item"
                   class:active={app.current === m.id}
                   class:unread={unread(m)}
+                  class:pinned={it.pinned}
                   onclick={() => app.select(m.id)}
+                  oncontextmenu={(e) => onItemMenu(e, m)}
+                  onpointerdown={(e) => onPressStart(e, m)}
+                  onpointerup={onPressEnd}
+                  onpointercancel={onPressEnd}
+                  onpointerleave={onPressEnd}
                   title={m.name}
+                  data-buffer={m.name}
                 >
                   <span class="glyph">
                     {#if m.kind === 'channel'}<Icon name="hash" size={14} />{:else if m.kind === 'private'}<Icon
                         name="at"
                         size={14}
-                      />{:else}<Icon name="dot" size={14} stroke={5} />{/if}
+                      />{:else if m.kind === 'server'}<Icon name="server" size={14} />{:else}<Icon name="dot" size={14} stroke={5} />{/if}
                   </span>
-                  <span class="label">{shortLabel(m)}</span>
+                  <span class="label">{shortLabel(m)}{#if it.detail}<small class="detail">{it.detail}</small>{/if}</span>
+                  {#if it.pinned && g.key !== 'pinned'}<span class="pin-mark" title="Pinned"><Icon name="pin" size={12} /></span>{/if}
                   {#if b}<span class="badge {b.cls}">{b.n > 999 ? '999+' : b.n}</span>{/if}
                 </button>
               </li>
@@ -145,6 +235,10 @@
           </ul>
         {/if}
       </section>
+    {:else}
+      <p class="empty" data-sidebar-empty>
+        {app.prefs.sidebar_filter_field && filter.trim() ? 'No matches' : app.prefs.sidebar_unread_only ? 'All caught up' : 'No buffers'}
+      </p>
     {/each}
   </nav>
 </aside>
@@ -326,6 +420,35 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .detail {
+    margin-left: 6px;
+    font-size: 0.8em;
+    font-weight: 400;
+    color: var(--fg-faint);
+  }
+  .pin-mark {
+    display: grid;
+    color: var(--fg-faint);
+    flex: none;
+  }
+  .empty {
+    margin: 24px 12px;
+    text-align: center;
+    color: var(--fg-faint);
+    font-size: 0.92em;
+  }
+  .filter input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: none;
+    outline: none;
+    color: var(--fg);
+    font: inherit;
+  }
+  .filter:focus-within {
+    border-color: var(--accent);
   }
   .badge {
     flex: none;

@@ -12,6 +12,7 @@ import {
   nickSections,
   plain,
   sidebarGroups,
+  topMatch,
 } from './format';
 import { ATTR, type BufferMeta, type BufferSnapshot, type Completion } from './types';
 
@@ -58,19 +59,100 @@ describe('nickSections (recorded nicklist)', () => {
 });
 
 describe('sidebarGroups', () => {
-  const meta = (over: Partial<BufferMeta>): BufferMeta => ({ ...rust.meta, hidden: false, ...over });
-  it('groups IRC buffers under their server and others under WeeChat', () => {
-    const g = sidebarGroups([
-      meta({ id: 1, plugin: 'core', kind: 'formatted', server: null, label: 'weechat' }),
-      meta({ id: 2, plugin: 'irc', kind: 'server', server: 'libera', label: 'libera' }),
-      meta({ id: 3, plugin: 'irc', kind: 'channel', server: 'libera', label: '#rust' }),
-      meta({ id: 4, plugin: 'irc', kind: 'private', server: 'libera', label: 'bob' }),
-      meta({ id: 5, plugin: 'irc', kind: 'channel', server: 'oftc', label: '#debian', hidden: true }),
+  const meta = (over: Partial<BufferMeta>): BufferMeta => ({ ...rust.meta, hidden: false, local_variables: {}, ...over });
+  // WeeChat order: core buffer, libera (server, merged channel pair at number 3), oftc.
+  const metas = [
+    meta({ id: 1, number: 1, plugin: 'core', kind: 'formatted', server: null, name: 'core.weechat', label: 'weechat' }),
+    meta({ id: 2, number: 2, plugin: 'irc', kind: 'server', server: 'libera', name: 'irc.server.libera', label: 'libera' }),
+    meta({ id: 3, number: 3, plugin: 'irc', kind: 'channel', server: 'libera', name: 'irc.libera.#rust', label: '#rust' }),
+    meta({ id: 4, number: 3, plugin: 'irc', kind: 'channel', server: 'libera', name: 'irc.libera.#go', label: '#go' }),
+    meta({ id: 5, number: 4, plugin: 'irc', kind: 'private', server: 'libera', name: 'irc.libera.bob', label: 'bob' }),
+    meta({ id: 6, number: 5, plugin: 'irc', kind: 'server', server: 'oftc', name: 'irc.server.oftc', label: 'oftc' }),
+    meta({ id: 7, number: 6, plugin: 'irc', kind: 'channel', server: 'oftc', name: 'irc.oftc.#rust', label: '#rust' }),
+    meta({ id: 8, number: 7, plugin: 'irc', kind: 'channel', server: 'oftc', name: 'irc.oftc.#debian', label: '#debian', hidden: true }),
+    meta({ id: 9, number: 8, plugin: 'irc', kind: 'channel', server: 'oftc', name: 'irc.oftc.#pin', label: '#pin', local_variables: { pinned: 'true' } }),
+  ];
+  const COUNTS: Record<number, [number, number, number, number]> = {
+    3: [0, 2, 0, 0],
+    4: [5, 0, 0, 0],
+    5: [0, 0, 1, 0],
+    7: [0, 0, 0, 1],
+  };
+  const counts = (id: number) => COUNTS[id] ?? [0, 0, 0, 0];
+  const shape = (g: ReturnType<typeof sidebarGroups>) =>
+    g.map((x) => [x.title, x.header?.id ?? null, x.items.map((i) => (i.detail ? `${i.meta.id}:${i.detail}` : i.meta.id))]);
+
+  it('groups IRC buffers under their server and others under WeeChat (pinned first)', () => {
+    expect(shape(sidebarGroups(metas))).toEqual([
+      ['Pinned', null, [9]],
+      ['WeeChat', null, [1]],
+      ['libera', 2, [3, 4, 5]],
+      ['oftc', 6, [7]],
     ]);
-    expect(g.map((x) => [x.title, x.header?.id ?? null, x.items.map((m) => m.id)])).toEqual([
+  });
+
+  it('respects or ignores WeeChat\'s pinned variable, and pins by name', () => {
+    expect(shape(sidebarGroups(metas, { respectWeechatPinned: false }))).toEqual([
+      ['WeeChat', null, [1]],
+      ['libera', 2, [3, 4, 5]],
+      ['oftc', 6, [7, 9]],
+    ]);
+    const pins = new Set(['irc.libera.bob', 'irc.server.oftc']);
+    const g = sidebarGroups(metas, { pins });
+    expect(shape(g)).toEqual([
+      ['Pinned', null, [5, 6, 9]],
       ['WeeChat', null, [1]],
       ['libera', 2, [3, 4]],
+      ['oftc', 6, [7]],
     ]);
+    expect(g[0].items.every((i) => i.pinned)).toBe(true);
+    // Without the section, pinned buffers stay in place (marked).
+    const inPlace = sidebarGroups(metas, { pins, pinnedSection: false });
+    expect(shape(inPlace)).toEqual([
+      ['WeeChat', null, [1]],
+      ['libera', 2, [3, 4, 5]],
+      ['oftc', 6, [7, 9]],
+    ]);
+    expect(inPlace[1].items.find((i) => i.meta.id === 5)!.pinned).toBe(true);
+  });
+
+  it('only unread: keeps unread, current and pinned buffers; drops empty groups', () => {
+    expect(shape(sidebarGroups(metas, { unreadOnly: true, counts, current: 1 }))).toEqual([
+      ['Pinned', null, [9]],
+      ['WeeChat', null, [1]],
+      ['libera', 2, [3, 5]],
+      ['oftc', 6, [7]],
+    ]);
+    // Joins/parts count only when asked; nothing current; nothing pinned.
+    expect(shape(sidebarGroups(metas, { unreadOnly: true, counts, includeLow: true, respectWeechatPinned: false }))).toEqual([
+      ['libera', 2, [3, 4, 5]],
+      ['oftc', 6, [7]],
+    ]);
+    expect(sidebarGroups(metas, { unreadOnly: true, counts: () => [0, 0, 0, 0], respectWeechatPinned: false })).toEqual([]);
+    // A group whose server buffer is current stays, with only its header.
+    expect(shape(sidebarGroups(metas, { unreadOnly: true, counts: () => [0, 0, 0, 0], current: 6, respectWeechatPinned: false }))).toEqual([
+      ['oftc', 6, []],
+    ]);
+  });
+
+  it('flat list in WeeChat order names the server for ambiguous labels', () => {
+    expect(shape(sidebarGroups(metas, { groupByServer: false, pinnedSection: false }))).toEqual([
+      ['', null, [1, 2, '3:libera', 4, 5, 6, '7:oftc', 9]],
+    ]);
+  });
+
+  it('filters fuzzily and picks the top match', () => {
+    const g = sidebarGroups(metas, { filter: 'deb', pinnedSection: false });
+    expect(shape(g)).toEqual([]);
+    const r = sidebarGroups(metas, { filter: 'rust' });
+    expect(shape(r)).toEqual([
+      ['libera', 2, [3]],
+      ['oftc', 6, [7]],
+    ]);
+    expect(topMatch(r, 'rust')!.id).toBe(3);
+    expect(topMatch(sidebarGroups(metas), 'bob')!.id).toBe(5);
+    expect(topMatch(sidebarGroups(metas), 'zzz')).toBeNull();
+    expect(topMatch(sidebarGroups(metas), '  ')).toBeNull();
   });
 });
 

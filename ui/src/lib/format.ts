@@ -66,31 +66,125 @@ export function nickSections(
   return sections;
 }
 
+export interface SidebarItem {
+  meta: BufferMeta;
+  pinned: boolean;
+  /** Secondary text (the server) where the label alone would be ambiguous. */
+  detail: string | null;
+}
+
 export interface SidebarGroup {
   key: string;
   title: string;
   /** The server buffer heading the group, if any. */
   header: BufferMeta | null;
-  items: BufferMeta[];
+  items: SidebarItem[];
 }
 
-/** Group buffers by IRC server (other plugins under "WeeChat"), keeping WeeChat order. */
-export function sidebarGroups(metas: BufferMeta[]): SidebarGroup[] {
+type Counts = readonly [number, number, number, number];
+
+export interface SidebarOpts {
+  /** Only buffers with unread messages, plus the current and pinned ones. */
+  unreadOnly?: boolean;
+  /** Low-level activity (joins, parts) counts as unread. */
+  includeLow?: boolean;
+  /** Full names of buffers pinned in Blether. */
+  pins?: ReadonlySet<string>;
+  /** A buffer with WeeChat's `pinned` local variable set to "true" counts as pinned. */
+  respectWeechatPinned?: boolean;
+  /** Pinned buffers form their own group at the top. */
+  pinnedSection?: boolean;
+  /** Group by IRC server (default); otherwise one flat list in WeeChat order. */
+  groupByServer?: boolean;
+  /** Fuzzy filter on label and full name. */
+  filter?: string;
+  current?: number | null;
+  counts?: (id: number) => Counts | undefined;
+}
+
+export const isWeechatPinned = (m: BufferMeta): boolean => m.local_variables?.pinned === 'true';
+
+export function isPinned(m: BufferMeta, opts: Pick<SidebarOpts, 'pins' | 'respectWeechatPinned'>): boolean {
+  return !!opts.pins?.has(m.name) || ((opts.respectWeechatPinned ?? true) && isWeechatPinned(m));
+}
+
+/** Best fuzzy score of `filter` against a buffer's label and full name (-1: no match). */
+export const bufferScore = (filter: string, m: BufferMeta): number => Math.max(fuzzyScore(filter, m.label), fuzzyScore(filter, m.name));
+
+/**
+ * The sidebar's sections. Buffers keep WeeChat order (so merged buffers stay together);
+ * IRC buffers are grouped under their server and the rest under "WeeChat", unless
+ * `groupByServer` is off. Hidden buffers never appear.
+ */
+export function sidebarGroups(metas: BufferMeta[], opts: SidebarOpts = {}): SidebarGroup[] {
+  const filter = opts.filter?.trim() ?? '';
+  const pinnedSection = opts.pinnedSection ?? true;
+  const pinned = (m: BufferMeta) => isPinned(m, opts);
+  const unread = (m: BufferMeta) => {
+    const c = opts.counts?.(m.id);
+    return !!c && (c[1] + c[2] + c[3] > 0 || (!!opts.includeLow && c[0] > 0));
+  };
+  const keep = (m: BufferMeta) =>
+    (!opts.unreadOnly || unread(m) || m.id === opts.current || pinned(m)) && (!filter || bufferScore(filter, m) >= 0);
+
+  const visible = metas.filter((m) => !m.hidden);
   const groups: SidebarGroup[] = [];
-  const index = new Map<string, SidebarGroup>();
-  for (const m of metas) {
-    if (m.hidden) continue;
-    const key = m.plugin === 'irc' && m.server ? `irc:${m.server}` : 'weechat';
-    let g = index.get(key);
-    if (!g) {
-      g = { key, title: key === 'weechat' ? 'WeeChat' : m.server!, header: null, items: [] };
-      index.set(key, g);
-      groups.push(g);
+  const pinGroup: SidebarGroup = { key: 'pinned', title: 'Pinned', header: null, items: [] };
+  const item = (m: BufferMeta): SidebarItem => ({ meta: m, pinned: pinned(m), detail: null });
+
+  if (opts.groupByServer ?? true) {
+    const index = new Map<string, SidebarGroup>();
+    for (const m of visible) {
+      const key = m.plugin === 'irc' && m.server ? `irc:${m.server}` : 'weechat';
+      let g = index.get(key);
+      if (!g) {
+        g = { key, title: key === 'weechat' ? 'WeeChat' : m.server!, header: null, items: [] };
+        index.set(key, g);
+        groups.push(g);
+      }
+      const isHeader = m.plugin === 'irc' && m.kind === 'server';
+      if (isHeader) g.header = m;
+      if (!keep(m)) continue;
+      if (pinnedSection && pinned(m)) pinGroup.items.push(item(m));
+      else if (!isHeader) g.items.push(item(m));
     }
-    if (m.plugin === 'irc' && m.kind === 'server') g.header = m;
-    else g.items.push(m);
+    // A group shows while it has items, or its server buffer itself passes the filters.
+    const shown = groups.filter((g) => g.items.length || (g.header && keep(g.header) && !(pinnedSection && pinned(g.header))));
+    groups.length = 0;
+    groups.push(...shown);
+  } else {
+    const all: SidebarGroup = { key: 'all', title: '', header: null, items: [] };
+    for (const m of visible) {
+      if (!keep(m)) continue;
+      (pinnedSection && pinned(m) ? pinGroup : all).items.push(item(m));
+    }
+    if (all.items.length) groups.push(all);
+  }
+  if (pinGroup.items.length) groups.unshift(pinGroup);
+
+  // Name the server where two items of a mixed list would otherwise look the same.
+  for (const g of groups) {
+    const seen = new Map<string, number>();
+    for (const it of g.items) seen.set(shortLabel(it.meta).toLowerCase(), (seen.get(shortLabel(it.meta).toLowerCase()) ?? 0) + 1);
+    for (const it of g.items) {
+      if ((seen.get(shortLabel(it.meta).toLowerCase()) ?? 0) > 1) it.detail = it.meta.server ?? it.meta.plugin;
+    }
   }
   return groups;
+}
+
+/** The best match for the sidebar filter, for Enter in the filter field. */
+export function topMatch(groups: SidebarGroup[], filter: string): BufferMeta | null {
+  const f = filter.trim();
+  if (!f) return null;
+  let best: { m: BufferMeta; score: number } | null = null;
+  for (const g of groups) {
+    for (const m of [...(g.header ? [g.header] : []), ...g.items.map((i) => i.meta)]) {
+      const score = bufferScore(f, m);
+      if (score >= 0 && (!best || score > best.score)) best = { m, score };
+    }
+  }
+  return best?.m ?? null;
 }
 
 export type Row =

@@ -15,6 +15,17 @@
       { key: 'time_format_24h', label: '24-hour clock' },
     ],
     Sidebar: [
+      { key: 'sidebar_unread_only', label: 'Only show buffers with unread messages', help: 'The current buffer and pinned buffers stay visible.' },
+      { key: 'sidebar_unread_button', label: 'Show the unread filter button', help: 'A button at the top of the sidebar that turns the option above on and off.' },
+      { key: 'sidebar_unread_includes_low', label: 'Count joins and parts as unread' },
+      { key: 'pinned_section', label: 'Show pinned buffers in their own section', help: 'Pin a buffer from its right-click menu or the pin button above the messages.' },
+      {
+        key: 'respect_weechat_pinned',
+        label: "Respect WeeChat's pinned buffer variable",
+        help: 'Buffers with the local variable "pinned" set to true (as Glowing Bear pins them) count as pinned.',
+      },
+      { key: 'sidebar_group_by_server', label: 'Group buffers by server', help: 'When off, buffers are listed in WeeChat buffer-number order.' },
+      { key: 'sidebar_filter_field', label: 'Filter field in sidebar', help: 'Replaces the "Jump to…" button. Enter opens the top match, Esc clears it.' },
       { key: 'mark_all_read_menu', label: 'Show "Mark all as read"', help: 'In the ⋯ menu at the top of the sidebar.' },
       { key: 'mark_all_read_confirm', label: 'Ask before marking all as read' },
     ],

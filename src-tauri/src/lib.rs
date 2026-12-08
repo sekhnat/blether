@@ -250,6 +250,18 @@ fn save_prefs(app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
     settings.save().map_err(|e| e.to_string())
 }
 
+/// Replace the pinned buffers (full names) of a profile.
+#[tauri::command]
+fn set_pins(app: State<'_, App>, profile_id: String, names: Vec<String>) -> Result<(), String> {
+    let mut settings = app.settings.lock().unwrap();
+    if names.is_empty() {
+        settings.pins.remove(&profile_id);
+    } else {
+        settings.pins.insert(profile_id, names);
+    }
+    settings.save().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn connect(
     app: State<'_, App>,
@@ -480,6 +492,7 @@ pub fn run() {
             save_profile,
             delete_profile,
             save_prefs,
+            set_pins,
             connect,
             disconnect,
             trust_certificate,

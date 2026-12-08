@@ -83,6 +83,49 @@ pub struct Prefs {
     pub tray_badge: bool,
     /// Unread count in the window title.
     pub title_unread_count: bool,
+    /// Sidebar: only buffers with unread messages (plus the current and pinned ones).
+    pub sidebar_unread_only: bool,
+    /// Sidebar: the header button toggling `sidebar_unread_only`.
+    pub sidebar_unread_button: bool,
+    /// Sidebar: joins/parts (low-level activity) count as unread.
+    pub sidebar_unread_includes_low: bool,
+    /// A buffer with WeeChat's `pinned` local variable set counts as pinned.
+    pub respect_weechat_pinned: bool,
+    /// Pinned buffers get their own section at the top of the sidebar.
+    pub pinned_section: bool,
+    /// Group sidebar buffers by IRC server; otherwise a flat list in buffer-number order.
+    pub sidebar_group_by_server: bool,
+    /// A filter field in the sidebar instead of the "Jump to…" button.
+    pub sidebar_filter_field: bool,
+    /// Sound for highlights and private messages.
+    pub sound: SoundMode,
+    /// Sound file used when `sound` is `file`.
+    pub sound_file: Option<String>,
+    /// Play the sound even while the window has focus.
+    pub sound_when_focused: bool,
+    /// Interface font family ("" = theme default).
+    pub font_family: String,
+    /// Message font family when monospace messages are on ("" = theme default).
+    pub mono_font_family: String,
+    /// Load `custom.css` from the config directory.
+    pub custom_css: bool,
+    /// `#channel` names in IRC buffers are links.
+    pub link_channels: bool,
+    /// Colour swatches after `#rrggbb`, `rgb()` and `hsl()` values.
+    pub colour_swatches: bool,
+    /// Render `$$…$$` and `\(…\)` with KaTeX.
+    pub math: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundMode {
+    #[default]
+    Off,
+    /// The desktop sound theme's `message-new-instant`.
+    Theme,
+    /// [`Prefs::sound_file`].
+    File,
 }
 
 impl Default for Prefs {
@@ -104,6 +147,22 @@ impl Default for Prefs {
             mark_all_read_confirm: true,
             tray_badge: true,
             title_unread_count: true,
+            sidebar_unread_only: false,
+            sidebar_unread_button: true,
+            sidebar_unread_includes_low: false,
+            respect_weechat_pinned: true,
+            pinned_section: true,
+            sidebar_group_by_server: true,
+            sidebar_filter_field: false,
+            sound: SoundMode::Off,
+            sound_file: None,
+            sound_when_focused: false,
+            font_family: String::new(),
+            mono_font_family: String::new(),
+            custom_css: false,
+            link_channels: true,
+            colour_swatches: true,
+            math: false,
         }
     }
 }
@@ -118,6 +177,8 @@ pub struct Settings {
     pub prefs: Prefs,
     /// Full name of the buffer last viewed, per profile id.
     pub last_buffer: HashMap<String, String>,
+    /// Pinned buffers (full names), per profile id.
+    pub pins: HashMap<String, Vec<String>>,
 }
 
 /// Current [`Settings::version`].
@@ -240,6 +301,14 @@ mod tests {
         assert!(s.prefs.sync_read_state && s.prefs.connect_on_launch && s.prefs.restore_last_buffer);
         assert!(s.prefs.mark_all_read_menu && s.prefs.mark_all_read_confirm && s.prefs.tray_badge && s.prefs.title_unread_count);
         assert!(s.last_buffer.is_empty());
+        // Phase 2 preferences.
+        let p = &s.prefs;
+        assert!(!p.sidebar_unread_only && p.sidebar_unread_button && !p.sidebar_unread_includes_low);
+        assert!(p.respect_weechat_pinned && p.pinned_section && p.sidebar_group_by_server && !p.sidebar_filter_field);
+        assert_eq!((p.sound, p.sound_file.as_deref(), p.sound_when_focused), (SoundMode::Off, None, false));
+        assert!(p.font_family.is_empty() && p.mono_font_family.is_empty() && !p.custom_css);
+        assert!(p.link_channels && p.colour_swatches && !p.math);
+        assert!(s.pins.is_empty());
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {
@@ -262,6 +331,13 @@ mod tests {
         });
         assert!(!s.migrate());
         assert_eq!(url(&s, "n"), "https://example.org/weechat");
+
+        s.pins.insert("r".into(), vec!["irc.libera.#weechat".into()]);
+        s.prefs.sound = SoundMode::File;
+        s.prefs.sound_file = Some("/tmp/x.oga".into());
+        s.prefs.font_family = "DejaVu Sans".into();
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["prefs"]["sound"], "file");
 
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);

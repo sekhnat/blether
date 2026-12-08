@@ -5,7 +5,7 @@
 //   cargo tauri build --no-bundle
 //   node ui/e2e/app.e2e.mjs [screenshot-dir]
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -18,6 +18,9 @@ import {
   composerValue,
   js,
   passedCount,
+  restartApp,
+  rightClick,
+  setPref,
   setShotsDir,
   shot,
   sidebarItem,
@@ -35,6 +38,17 @@ const RUN = join(process.env.XDG_RUNTIME_DIR ?? '/tmp', 'blether-dev');
 const SHOTS = resolve(process.argv[2] ?? join(tmpdir(), 'blether-e2e'));
 setShotsDir(SHOTS);
 const config = mkdtempSync(join(tmpdir(), 'blether-e2e-config-'));
+
+const SETTINGS = join(config, 'blether/settings.json');
+const settings = () => JSON.parse(readFileSync(SETTINGS, 'utf8'));
+/** Run a WeeChat command in a buffer of the main WeeChat (its FIFO). */
+const weechat = (buffer, command) => writeFileSync(join(RUN, 'main', 'fifo'), `${buffer} *${command}\n`);
+/** A relay API request to the main WeeChat, as another client would make it. */
+const relayGet = (path) =>
+  fetch(`http://127.0.0.1:9900${path}`, { headers: { Authorization: `Basic ${Buffer.from('plain:dev-password').toString('base64')}` } }).then((r) => r.json());
+const inGroup = (group, name) => js(`return !!document.querySelector('.sidebar section[data-group=${JSON.stringify(group)}] .item[title=${JSON.stringify(name)}]')`);
+const shownItems = () => js(`return [...document.querySelectorAll('.sidebar .item')].map(b => b.title)`);
+const isShown = (name) => js(`return !!(${sidebarItem(name)})`);
 
 const dev = (...args) => execFileSync(DEV, args, { stdio: 'pipe' }).toString();
 const ircLog = (who, buffer) => {
@@ -145,6 +159,92 @@ try {
   await step('highlight elsewhere raises a highlight badge', async () => {
     dev('say', 'alice', '#blether', 'blether: are you there?');
     await until('hl badge', () => js(`return ${sidebarItem('irc.ergo.#blether')}.querySelector('.badge.hl')?.textContent`));
+  });
+
+  await step('pins a buffer from its context menu; the pin survives a restart; the header button unpins (F5)', async () => {
+    await rightClick(`.sidebar .item[title="irc.ergo.#weechat"]`);
+    await until('buffer menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=pin]')`));
+    await click('[role=menu] [data-menu-item=pin]');
+    await until('in Pinned', () => inGroup('pinned', 'irc.ergo.#weechat'));
+    if (await inGroup('irc:ergo', 'irc.ergo.#weechat')) throw new Error('pinned buffer still listed under its server');
+    await until('pin saved', () => Object.values(settings().pins ?? {}).some((l) => l.includes('irc.ergo.#weechat')));
+    await shot('05a-pinned');
+    await restartApp();
+    await until('reconnected with the pin', () => inGroup('pinned', 'irc.ergo.#weechat'), 30000);
+    await click(`.sidebar .item[title="irc.ergo.#weechat"]`);
+    await until('#weechat selected', async () => (await bufferTitle())?.includes('#weechat'));
+    await click('.main header [data-pin]');
+    await until('unpinned', () => inGroup('irc:ergo', 'irc.ergo.#weechat'));
+    if (await js(`return !!document.querySelector('.sidebar section[data-group=pinned]')`)) throw new Error('Pinned section left over');
+  });
+
+  await step("WeeChat's pinned buffer variable pins too, unless turned off; unpinning offers to remove it (F5)", async () => {
+    weechat('irc.ergo.#blether', '/buffer set localvar_set_pinned true');
+    await until('pinned by WeeChat', () => inGroup('pinned', 'irc.ergo.#blether'));
+    await setPref('respect_weechat_pinned', false, SETTINGS);
+    await until('ignored', () => inGroup('irc:ergo', 'irc.ergo.#blether'));
+    await setPref('respect_weechat_pinned', true, SETTINGS);
+    await until('pinned again', () => inGroup('pinned', 'irc.ergo.#blether'));
+    await rightClick(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('unpin item', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=unpin]')`));
+    await click('[role=menu] [data-menu-item=unpin]');
+    await until('asks about the variable', () => js(`return !!document.querySelector('[role=alertdialog]')`));
+    await shot('05b-unpin-weechat');
+    await click('[role=alertdialog] button.primary');
+    await until('variable removed in WeeChat', async () => {
+      const b = (await relayGet('/api/buffers')).find((x) => x.name === 'irc.ergo.#blether');
+      return b && !('pinned' in (b.local_variables ?? {}));
+    });
+    await until('unpinned', () => inGroup('irc:ergo', 'irc.ergo.#blether'));
+  });
+
+  await step('only unread buffers: read ones hide, the current one stays, new messages bring one back (F5)', async () => {
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
+    const all = (await shownItems()).length;
+    await click('.sidebar header [data-sidebar-unread]');
+    await until('#weechat hidden', async () => !(await isShown('irc.ergo.#weechat')));
+    if (!(await isShown('irc.ergo.#blether'))) throw new Error('the current buffer was hidden');
+    if (!settings().prefs.sidebar_unread_only) await until('saved', () => settings().prefs.sidebar_unread_only === true);
+    await shot('05c-unread-only');
+    dev('say', 'alice', '#weechat', 'anyone still here?');
+    await until('#weechat back with a badge', () => js(`return !!${sidebarItem('irc.ergo.#weechat')}?.querySelector('.badge')`));
+    await click('.sidebar header [data-sidebar-unread]');
+    await until('all buffers back', async () => (await shownItems()).length === all);
+    await setPref('sidebar_unread_button', false, SETTINGS);
+    if (await js(`return !!document.querySelector('.sidebar header [data-sidebar-unread]')`)) throw new Error('filter button still shown');
+    await setPref('sidebar_unread_button', true, SETTINGS);
+  });
+
+  await step('without grouping, the sidebar is one list in WeeChat buffer order (F5)', async () => {
+    await setPref('sidebar_group_by_server', false, SETTINGS);
+    await until('flat list', () => js(`return !!document.querySelector('.sidebar section[data-group=all]')`));
+    const expected = (await relayGet('/api/buffers')).filter((b) => !b.hidden).sort((a, b) => a.number - b.number).map((b) => b.name);
+    await until('same order as WeeChat', async () => JSON.stringify(await shownItems()) === JSON.stringify(expected));
+    await shot('05d-flat');
+    await setPref('sidebar_group_by_server', true, SETTINGS);
+    await until('grouped again', () => js(`return !!document.querySelector('.sidebar section[data-group="irc:ergo"]')`));
+  });
+
+  await step('the filter field filters in place and Enter opens the top match (F5)', async () => {
+    await setPref('sidebar_filter_field', true, SETTINGS);
+    if (await js(`return !!document.querySelector('.sidebar button.jump')`)) throw new Error('"Jump to…" still shown');
+    // Fuzzy: matches irc.ergo.#weechat only (no "#": the headless compositor's keymap types it as "3").
+    await type('.sidebar [data-sidebar-filter]', 'ergo.weech');
+    const filterValue = await js(`return document.querySelector('.sidebar [data-sidebar-filter]').value`);
+    let items = [];
+    await until('filtered', async () => {
+      items = await shownItems();
+      return JSON.stringify(items) === JSON.stringify(['irc.ergo.#weechat']);
+    }).catch((e) => {
+      throw new Error(`${e.message}: ${JSON.stringify(items)}, field ${JSON.stringify(filterValue)}`);
+    });
+    await shot('05e-filter');
+    await type('.sidebar [data-sidebar-filter]', KEY.enter);
+    await until('#weechat selected', async () => (await bufferTitle())?.includes('#weechat'));
+    await until('field cleared', () => js(`return document.querySelector('.sidebar [data-sidebar-filter]').value === ''`));
+    await setPref('sidebar_filter_field', false, SETTINGS);
+    await until('"Jump to…" back', () => js(`return !!document.querySelector('.sidebar button.jump')`));
   });
 
   await step('settings switch theme and layout', async () => {

@@ -271,8 +271,11 @@ Sizes: **S** is a small change in one or two layers. **M** spans core and UI wit
 - At most one sound every 2 s.
 - **Packaging:** libcanberra becomes a recommended dependency (deb/rpm) or an optional dependency (PKGBUILD).
 
+- **"Custom file…"** opens a file chooser through `tauri-plugin-dialog`; a "Play" button tries the sound.
+
 **Tests:**
-- **e2e:**
+- **Live core test:** with the window unfocused, an alert carries a sound; with it focused, only when "Even when Blether is focused" is on; two alerts within 2 s make one sound; sound works with notifications off.
+- **e2e:** the e2e window is focused, so these steps turn on "Even when Blether is focused". Local playback uses a silent custom WAV, so the run makes no noise on the desktop.
   - Through the notification server: the `Notify` call seen by `dbus-monitor` carries the `sound-name` hint. This is the existing D-Bus test, extended.
   - With notifications off: `pactl list sink-inputs` shows a stream from `canberra-gtk-play` or `pw-play` while the sound plays.
   - With the setting off: neither appears.
@@ -319,6 +322,7 @@ Sizes: **S** is a small change in one or two layers. **M** spans core and UI wit
   - have trailing `.,:;!?)]'"` stripped.
 - **Click:** if `irc.<server>.<channel>` is open, select it. Otherwise send `/join <channel>` to `irc.server.<server>`, and select the buffer once it opens.
 - **Design:** in Rust, next to URL detection (`linkify`, `crates/weechat-model/src/color.rs:430`), a span gets `channel: Option<String>`. Detection always runs, which is cheap; the setting only controls whether the UI renders a link.
+  - The colour parser has no buffer context, so detection runs for every line. The UI renders channel links only in IRC buffers (`plugin == "irc"`); the non-IRC case is tested in vitest and e2e rather than in Rust.
 - **Channel prefixes:** `#&`. The server's `CHANTYPES` isn't available through the api relay, so this is fixed.
 
 #### Colour swatches
@@ -336,13 +340,14 @@ Sizes: **S** is a small change in one or two layers. **M** spans core and UI wit
   - A pure function `mathSegments(spans)` splits spans at the delimiters, as `linkify` does for URLs.
 
 **Tests:**
-- **Rust unit:** channel detection: punctuation, URLs containing `#`, `&` channels, non-IRC buffers.
+- **Rust unit:** channel detection: punctuation, URLs containing `#`, `&` channels.
+- **vitest:** channel links render only in IRC buffers.
 - **vitest:** swatch regex and `mathSegments`.
 - **e2e (real IRC):**
   - A bot says "join #weechat": the link selects the buffer. Saying "#newchan" joins it on ergo, verified by the second WeeChat.
   - `#ff0000` gets a swatch.
   - `\(x^2\)` renders `.katex` only when maths is on.
-  - With maths off, no KaTeX chunk is requested; the WebDriver performance log shows no `katex` asset.
+  - With maths off, no KaTeX chunk is requested: the page's Resource Timing entries (`performance.getEntriesByType('resource')`) and style sheets show no `katex` asset. WebKitWebDriver has no performance log.
 
 ### F11. Media previews (L)
 
