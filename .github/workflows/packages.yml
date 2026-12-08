@@ -127,6 +127,17 @@ jobs:
             https://github.com/flathub/shared-modules "$SHARED_MODULES_COMMIT"
           git -C packaging/flatpak/shared-modules checkout -q FETCH_HEAD
 
+      - name: Install the GNOME runtime and SDK afresh
+        # Updating the image's own copies fails on the container's overlay filesystem
+        # ("Invalid cross-device link", flatpak/flatpak-github-actions#267); a new install
+        # leaves flatpak-builder nothing to update.
+        run: |
+          runtime=$(sed -n "s/^runtime-version: *'\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "packaging/flatpak/$APP_ID.yml")
+          test -n "$runtime"
+          flatpak list --runtime --columns=installation,application,branch
+          flatpak uninstall -y --noninteractive "org.gnome.Sdk//$runtime" "org.gnome.Platform//$runtime" || true
+          flatpak install -y --noninteractive flathub "org.gnome.Platform//$runtime" "org.gnome.Sdk//$runtime"
+
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           manifest-path: packaging/flatpak/${{ env.APP_ID }}.yml
