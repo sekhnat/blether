@@ -5,7 +5,7 @@
 //! real WeeChat without a GUI.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
@@ -16,7 +16,7 @@ use weechat_local::headless::Managed;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
 use weechat_model::{Delta, Hotlist, LineView, Model};
 
-use crate::settings::{Prefs, Profile, Target};
+use crate::settings::{Prefs, Profile, SoundMode, Target};
 
 /// Lines fetched per buffer on (re)connection.
 pub const INITIAL_LINES: i32 = -300;
@@ -85,9 +85,34 @@ pub enum UiEvent {
 /// What the window layer provides.
 pub trait Shell: Send + Sync + 'static {
     fn emit(&self, event: UiEvent);
-    fn notify(&self, title: &str, body: &str, buffer_id: BufferId);
+    /// A highlight or private message to tell the user about: a notification, a sound or both.
+    fn alert(&self, alert: Alert);
     fn unread_changed(&self, total: Hotlist);
 }
+
+/// A notification sound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sound {
+    /// The desktop sound theme's `message-new-instant`.
+    Theme,
+    /// A sound file.
+    File(String),
+}
+
+/// A highlight or private message in a buffer that is not being looked at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alert {
+    pub title: String,
+    pub body: String,
+    pub buffer_id: BufferId,
+    /// Show a desktop notification (preference `notifications`).
+    pub notify: bool,
+    /// Play a sound (preference `sound`), at most one every [`SOUND_INTERVAL`].
+    pub sound: Option<Sound>,
+}
+
+/// Shortest time between two notification sounds.
+pub const SOUND_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, Default)]
 struct View {
@@ -117,6 +142,7 @@ pub struct Core {
     prefs: Mutex<Prefs>,
     active: AsyncMutex<Option<Active>>,
     hotlist_kick: Arc<Notify>,
+    last_sound: Mutex<Option<Instant>>,
 }
 
 /// Endpoint plus any SSH tunnel that must live as long as the connection.
@@ -137,6 +163,7 @@ impl Core {
             prefs: Mutex::new(prefs),
             active: AsyncMutex::new(None),
             hotlist_kick: Arc::new(Notify::new()),
+            last_sound: Mutex::new(None),
         })
     }
 
@@ -395,21 +422,51 @@ impl Core {
     fn handle_line(&self, buffer_id: BufferId, line: &LineView) -> bool {
         let view = *self.view.lock().unwrap();
         let viewing = view.focused && view.buffer == Some(buffer_id);
-        if !viewing && line.displayed && !line.self_msg && self.prefs.lock().unwrap().notifications {
-            let label = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone()));
-            let (label, kind) = label.unwrap_or_default();
-            let private = line.notify_level == 2 || kind == "private";
-            if line.highlight || private {
-                let nick = line.nick.clone().unwrap_or_else(|| line.prefix.iter().map(|s| s.text.as_str()).collect());
-                let title = if private && !line.highlight { nick } else { format!("{nick} in {label}") };
-                let mut body = line.plain_text();
-                if body.chars().count() > 300 {
-                    body = body.chars().take(300).collect::<String>() + "…";
-                }
-                self.shell.notify(&title, &body, buffer_id);
-            }
+        if viewing || !line.displayed || line.self_msg {
+            return viewing;
         }
+        let label = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone()));
+        let (label, kind) = label.unwrap_or_default();
+        let private = line.notify_level == 2 || kind == "private";
+        if !(line.highlight || private) {
+            return viewing;
+        }
+        let notify = self.prefs.lock().unwrap().notifications;
+        let sound = self.sound_for(view.focused);
+        if !notify && sound.is_none() {
+            return viewing;
+        }
+        let nick = line.nick.clone().unwrap_or_else(|| line.prefix.iter().map(|s| s.text.as_str()).collect());
+        let title = if private && !line.highlight { nick } else { format!("{nick} in {label}") };
+        let mut body = line.plain_text();
+        if body.chars().count() > 300 {
+            body = body.chars().take(300).collect::<String>() + "…";
+        }
+        self.shell.alert(Alert { title, body, buffer_id, notify, sound });
         viewing
+    }
+
+    /// The sound for an alert now, if the preferences ask for one and the last sound was
+    /// long enough ago ([`SOUND_INTERVAL`]).
+    fn sound_for(&self, focused: bool) -> Option<Sound> {
+        let sound = {
+            let p = self.prefs.lock().unwrap();
+            if focused && !p.sound_when_focused {
+                return None;
+            }
+            match p.sound {
+                SoundMode::Off => return None,
+                SoundMode::Theme => Sound::Theme,
+                SoundMode::File => Sound::File(p.sound_file.clone().filter(|f| !f.is_empty())?),
+            }
+        };
+        let mut last = self.last_sound.lock().unwrap();
+        let now = Instant::now();
+        if last.is_some_and(|t| now.duration_since(t) < SOUND_INTERVAL) {
+            return None;
+        }
+        *last = Some(now);
+        Some(sound)
     }
 }
 

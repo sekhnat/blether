@@ -14,7 +14,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
-tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
+notify-rust = "4.19"
+zbus = "6"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }

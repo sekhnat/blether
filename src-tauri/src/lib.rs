@@ -1,5 +1,6 @@
 //! Blether — Tauri shell around [`core::Core`].
 
+mod alerts;
 pub mod core;
 pub mod secrets;
 pub mod settings;
@@ -15,12 +16,12 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::image::Image;
 use tauri::{AppHandle, Manager, State, WindowEvent};
-use tauri_plugin_notification::NotificationExt;
 use weechat_api::{BufferId, Completion};
 use weechat_local::headless::{self, Managed};
 use weechat_model::Hotlist;
 
-use crate::core::{Core, Problem, Shell, Status, UiEvent};
+use crate::alerts::Alerter;
+use crate::core::{Alert, Core, Problem, Shell, Sound, Status, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{Prefs, Profile, Settings, Target};
 use crate::tray_badge::TrayState;
@@ -32,6 +33,7 @@ struct TauriShell {
     tray: Mutex<Option<TrayIcon>>,
     tray_state: Mutex<TrayState>,
     indicators: Mutex<Indicators>,
+    alerter: Arc<Alerter>,
 }
 
 /// Which unread indicators are on (preferences `tray_badge`, `title_unread_count`).
@@ -54,10 +56,10 @@ impl Shell for TauriShell {
         }
     }
 
-    fn notify(&self, title: &str, body: &str, _buffer_id: BufferId) {
-        if let Err(e) = self.app.notification().builder().title(title).body(body).show() {
-            tracing::warn!("notification failed: {e}");
-        }
+    fn alert(&self, alert: Alert) {
+        // D-Bus calls and process spawning block: keep them off the core's tasks.
+        let alerter = self.alerter.clone();
+        std::thread::spawn(move || alerter.alert(&alert));
     }
 
     fn unread_changed(&self, total: Hotlist) {
@@ -250,6 +252,18 @@ fn save_prefs(app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
     settings.save().map_err(|e| e.to_string())
 }
 
+/// Play the notification sound once (the settings' "Play" button).
+#[tauri::command]
+fn test_sound(mode: crate::settings::SoundMode, file: Option<String>) -> Result<(), String> {
+    use crate::settings::SoundMode;
+    let sound = match mode {
+        SoundMode::Off => return Ok(()),
+        SoundMode::Theme => Sound::Theme,
+        SoundMode::File => Sound::File(file.filter(|f| !f.is_empty()).ok_or("choose a sound file first")?),
+    };
+    alerts::play_local(&sound).map_err(|e| format!("no sound player found (canberra-gtk-play, pw-play): {e}"))
+}
+
 /// Replace the pinned buffers (full names) of a profile.
 #[tauri::command]
 fn set_pins(app: State<'_, App>, profile_id: String, names: Vec<String>) -> Result<(), String> {
@@ -439,7 +453,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
-        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -450,6 +464,7 @@ pub fn run() {
                 tray: Mutex::new(None),
                 tray_state: Mutex::new(TrayState::Idle),
                 indicators: Mutex::new(Indicators::from(&settings.prefs)),
+                alerter: Arc::new(Alerter::default()),
             });
             match build_tray(&handle) {
                 Ok(tray) => *shell.tray.lock().unwrap() = Some(tray),
@@ -493,6 +508,7 @@ pub fn run() {
             delete_profile,
             save_prefs,
             set_pins,
+            test_sound,
             connect,
             disconnect,
             trust_certificate,

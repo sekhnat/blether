@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Main window permissions","local":true,"windows":["main"],"permissions":["core:default","core:window:allow-set-title","notification:default","opener:default","opener:allow-open-url"]}}
+{"default":{"identifier":"default","description":"Main window permissions","local":true,"windows":["main"],"permissions":["core:default","core:window:allow-set-title","dialog:allow-open","opener:default","opener:allow-open-url"]}}

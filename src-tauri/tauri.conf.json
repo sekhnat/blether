@@ -47,7 +47,9 @@
       "deb": {
         "recommends": [
           "weechat-headless",
-          "openssh-client"
+          "openssh-client",
+          "gnome-session-canberra",
+          "pipewire-bin"
         ],
         "depends": [
           "libsecret-1-0",
@@ -57,7 +59,9 @@
       "rpm": {
         "recommends": [
           "weechat",
-          "openssh-clients"
+          "openssh-clients",
+          "libcanberra-gtk3",
+          "pipewire-utils"
         ],
         "depends": [
           "libsecret",

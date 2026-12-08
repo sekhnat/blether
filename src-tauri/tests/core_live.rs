@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use blether_lib::core::{ConnState, Core, Problem, Shell, UiEvent};
-use blether_lib::settings::{Prefs, Profile, Target};
+use blether_lib::core::{Alert, ConnState, Core, Problem, Shell, Sound, UiEvent};
+use blether_lib::settings::{Prefs, Profile, SoundMode, Target};
 use weechat_api::{BufferId, Credentials};
 use weechat_model::{Delta, Hotlist};
 use weechat_testkit as tk;
@@ -14,6 +14,7 @@ use weechat_testkit as tk;
 struct Recorder {
     events: Mutex<Vec<UiEvent>>,
     notifications: Mutex<Vec<(String, String, BufferId)>>,
+    alerts: Mutex<Vec<Alert>>,
     unread: Mutex<Option<Hotlist>>,
 }
 
@@ -21,8 +22,11 @@ impl Shell for Recorder {
     fn emit(&self, event: UiEvent) {
         self.events.lock().unwrap().push(event);
     }
-    fn notify(&self, title: &str, body: &str, buffer_id: BufferId) {
-        self.notifications.lock().unwrap().push((title.into(), body.into(), buffer_id));
+    fn alert(&self, alert: Alert) {
+        if alert.notify {
+            self.notifications.lock().unwrap().push((alert.title.clone(), alert.body.clone(), alert.buffer_id));
+        }
+        self.alerts.lock().unwrap().push(alert);
     }
     fn unread_changed(&self, total: Hotlist) {
         *self.unread.lock().unwrap() = Some(total);
@@ -342,4 +346,66 @@ async fn mark_all_read_with_and_without_sync() {
         }
         core.disconnect().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sound_follows_focus_preferences_and_rate_limit() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add other").start()
+    else {
+        return;
+    };
+    let prefs = Prefs { sound: SoundMode::Theme, notifications: true, ..Prefs::default() };
+    let (core, rec) = connected_with(&wc, prefs.clone()).await;
+    let seen = rec.buffer_id("core.seen").await;
+    let other = rec.buffer_id("core.other").await;
+    let mut n = 0;
+    // Print a highlight in `other` and return the alert it raised, if any.
+    let mut ping = async |rec: &Recorder| -> Option<Alert> {
+        n += 1;
+        let before = rec.alerts.lock().unwrap().len();
+        wc.command(&format!("/tk_print core.other notify_highlight,nick_b b ping {n}"));
+        let text = format!("ping {n}");
+        // A line in a buffer that is never viewed always reaches the model; wait for it.
+        rec.wait(|evs| {
+            evs.iter()
+                .any(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { line, .. } } if line.plain_text() == text))
+                .then_some(())
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let alerts = rec.alerts.lock().unwrap();
+        assert!(alerts.len() <= before + 1);
+        alerts.get(before).cloned()
+    };
+
+    // Window unfocused: notification with the sound.
+    core.set_view(Some(seen), false).await;
+    let a = ping(&rec).await.expect("alert");
+    assert_eq!((a.notify, a.sound, a.buffer_id), (true, Some(Sound::Theme), other));
+    // A second one within 2 s: notified, silent.
+    let a = ping(&rec).await.expect("alert");
+    assert_eq!((a.notify, a.sound), (true, None));
+
+    // Focused (looking at another buffer): no sound unless asked for.
+    tokio::time::sleep(blether_lib::core::SOUND_INTERVAL).await;
+    core.set_view(Some(seen), true).await;
+    let a = ping(&rec).await.expect("alert");
+    assert_eq!(a.sound, None);
+    core.set_prefs(Prefs { sound_when_focused: true, ..prefs.clone() });
+    let a = ping(&rec).await.expect("alert");
+    assert_eq!(a.sound, Some(Sound::Theme));
+
+    // Sound without notifications, with a custom file.
+    tokio::time::sleep(blether_lib::core::SOUND_INTERVAL).await;
+    core.set_view(Some(seen), false).await;
+    core.set_prefs(Prefs { notifications: false, sound: SoundMode::File, sound_file: Some("/x/ding.oga".into()), ..prefs.clone() });
+    let a = ping(&rec).await.expect("alert");
+    assert_eq!((a.notify, a.sound), (false, Some(Sound::File("/x/ding.oga".into()))));
+
+    // Neither: nothing at all. A file mode without a file is silent too.
+    tokio::time::sleep(blether_lib::core::SOUND_INTERVAL).await;
+    core.set_prefs(Prefs { notifications: false, sound: SoundMode::Off, ..prefs.clone() });
+    assert_eq!(ping(&rec).await, None);
+    core.set_prefs(Prefs { notifications: false, sound: SoundMode::File, sound_file: None, ..prefs });
+    assert_eq!(ping(&rec).await, None);
 }

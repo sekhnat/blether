@@ -10,7 +10,9 @@ depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'glib2' 'cairo' 'pang
 makedepends=('cargo' 'nodejs' 'pnpm')
 optdepends=('weechat: run WeeChat on this computer ("This computer" connections)'
             'openssh: connect to WeeChat over SSH'
-            'org.freedesktop.secrets: keep passwords in the desktop keyring (otherwise a private 0600 file)')
+            'org.freedesktop.secrets: keep passwords in the desktop keyring (otherwise a private 0600 file)'
+            'libcanberra: notification sound (canberra-gtk-play)'
+            'pipewire-audio: notification sound (pw-play, if libcanberra is missing or event sounds are off)')
 options=('!lto' '!debug')
 
 _root="$(realpath "$startdir/../..")"

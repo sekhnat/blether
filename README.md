@@ -26,7 +26,7 @@ Blether is a native-feeling window onto it, speaking WeeChat's relay **`api`** p
   - Nicklist with mode groups.
   - Composer with WeeChat's own Tab completion, history and per-buffer drafts.
 - **Desktop**
-  - Freedesktop notifications for highlights and private messages.
+  - Freedesktop notifications for highlights and private messages, with an optional sound (in the notification when the desktop plays it, otherwise `canberra-gtk-play` or `pw-play`).
   - Tray icon with an unread/mention badge.
   - Light/dark/system themes; cozy or compact layout.
 - **Keyboard**

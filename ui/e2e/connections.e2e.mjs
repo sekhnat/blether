@@ -5,7 +5,7 @@
 //   cargo build -p weechat-testkit --example serve && cargo tauri build --no-bundle
 //   node ui/e2e/connections.e2e.mjs [screenshot-dir]
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -13,7 +13,9 @@ import {
   bufferTitle,
   click,
   clickText,
+  closeSettings,
   js,
+  openSettings,
   passedCount,
   readPng,
   restartApp,
@@ -106,6 +108,67 @@ function trayItem() {
   return null;
 }
 
+/** 1.5 s of silence as a WAV file: a real sound for the players, no noise on the desktop. */
+function silentWav(path) {
+  const rate = 44100, samples = Math.round(rate * 1.5), data = samples * 2;
+  const b = Buffer.alloc(44 + data);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + data, 4);
+  b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); // PCM
+  b.writeUInt16LE(1, 22); // mono
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(data, 40);
+  writeFileSync(path, b);
+  return path;
+}
+
+/** Audio streams of the notification sound players (PipeWire, through its Pulse API). */
+const playerStreams = () =>
+  sh('pactl', ['list', 'sink-inputs'])
+    .split(/\n(?=Sink Input #)/)
+    .filter((s) => /application\.(process\.binary|name) = "(canberra-gtk-play|pw-play)"/.test(s)).length;
+
+/** Watch for a player stream while `fn` runs; resolves to whether one appeared. */
+async function soundPlayedDuring(fn, ms = 4000) {
+  let seen = false;
+  const end = Date.now() + ms;
+  const poll = (async () => {
+    while (Date.now() < end && !seen) {
+      if (playerStreams() > 0) seen = true;
+      await sleep(80);
+    }
+  })();
+  await fn();
+  await poll;
+  return seen;
+}
+
+const notificationServer = (method) =>
+  sh('gdbus', ['call', '--session', '--dest', 'org.freedesktop.Notifications', '--object-path', '/org/freedesktop/Notifications', '--method', method]);
+const dndOn = () =>
+  sh('busctl', ['--user', 'get-property', 'org.freedesktop.Notifications', '/org/freedesktop/Notifications', 'org.freedesktop.Notifications', 'Inhibited'])
+    .trim() === 'b true';
+
+/** Choose the sound mode (and file) in the settings dialog, as a user would. */
+async function setSound(mode, file) {
+  await openSettings();
+  await clickText('.dialog.settings nav button', 'Notifications');
+  await click(`.dialog.settings [data-setting="sound"] button[data-value="${mode}"]`);
+  if (file) {
+    await until('file field', () => js(`return !!document.querySelector('.dialog.settings [data-setting="sound_file"] input')`));
+    await js(`const i = document.querySelector('.dialog.settings [data-setting="sound_file"] input');
+      i.value = arguments[0]; i.dispatchEvent(new Event('change', { bubbles: true }));`, file);
+  }
+  await until(`sound ${mode} saved`, () => settings().prefs.sound === mode && (!file || settings().prefs.sound_file === file));
+  await closeSettings();
+}
+
 try {
   console.log(`Blether connection e2e — screenshots in ${SHOTS}`);
   const P = await serveWeechat(['--script', 'lines.py']);
@@ -113,6 +176,7 @@ try {
   await P.ctl('command /buffer add history');
   await P.ctl('command /repeat 1500 /print -buffer core.history history line ${repeat_index}');
   await P.ctl('command /buffer add notifyme');
+  await P.ctl('command /buffer add soundme');
   await startApp({ XDG_CONFIG_HOME: config, BLETHER_SECRETS: 'file' });
 
   await step('wrong password shows an authentication error', async () => {
@@ -188,6 +252,47 @@ try {
     await sleep(1000);
     if (mon.output().includes('you are looking at me')) throw new Error('notified for the viewed buffer');
     mon.stop();
+  });
+
+  await step('notification sound: with the notification, or played here; none when off (F8)', async () => {
+    // The e2e window has focus (viewing core.notifyme), so sound must be allowed while focused.
+    await setPref('sound_when_focused', true, SETTINGS);
+    await setSound('theme');
+    const serverPlays = notificationServer('org.freedesktop.Notifications.GetCapabilities').includes("'sound'");
+    const dnd = dndOn();
+    let mon = watchNotifications();
+    await sleep(300);
+    const theme = await soundPlayedDuring(async () => {
+      await P.ctl('command /tk_print core.soundme notify_highlight,nick_carol carol sound check one');
+      await until('notified', () => mon.output().includes('sound check one'));
+    });
+    mon.stop();
+    if (serverPlays) {
+      if (!/"sound-name"\s*variant\s*string "message-new-instant"/.test(mon.output())) throw new Error(`no sound-name hint: ${mon.output()}`);
+      if (theme) throw new Error('played locally although the notification server plays the sound');
+    } else if (theme === dnd) throw new Error(`server without sound: local playback ${theme}, do-not-disturb ${dnd}`);
+
+    // Notifications off: the sound file is played here (unless do-not-disturb is on).
+    await setPref('notifications', false, SETTINGS);
+    await setSound('file', silentWav(join(config, 'silence.wav')));
+    await sleep(2100); // one sound every 2 s at most
+    mon = watchNotifications();
+    await sleep(300);
+    const played = await soundPlayedDuring(() => P.ctl('command /tk_print core.soundme notify_highlight,nick_carol carol sound check two'));
+    mon.stop();
+    if (played === dnd) throw new Error(`notifications off: played ${played}, do-not-disturb ${dnd}`);
+    if (mon.output().includes('sound check two')) throw new Error('notified although notifications are off');
+
+    // Sound off: silence.
+    await setSound('off');
+    await sleep(2100);
+    const silent = !(await soundPlayedDuring(() => P.ctl('command /tk_print core.soundme notify_highlight,nick_carol carol sound check three'), 3000));
+    if (!silent) throw new Error('played a sound with the setting off');
+    await setPref('notifications', true, SETTINGS);
+    await setPref('sound_when_focused', false, SETTINGS);
+    // Read them, so later steps start with no unread highlights.
+    await selectBuffer('core.soundme');
+    await until('soundme read', async () => (await badgeOf('core.soundme')) === null);
   });
 
   // What the panel draws: <IconThemePath>/<IconName>.png, badge dot in the bottom-right corner.

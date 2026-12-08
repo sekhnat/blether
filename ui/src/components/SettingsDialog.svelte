@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
+  import { open } from '@tauri-apps/plugin-dialog';
   import { app } from '../lib/app.svelte';
   import type { Prefs } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -35,6 +37,7 @@
     ],
     Notifications: [
       { key: 'notifications', label: 'Notify on highlights and private messages' },
+      { key: 'sound_when_focused', label: 'Play the sound even when Blether is focused', help: 'Never for the buffer you are reading.' },
       { key: 'tray_badge', label: 'Unread badge on tray icon' },
       { key: 'title_unread_count', label: 'Unread count in window title' },
       { key: 'close_to_tray', label: 'Keep running in the system tray when the window is closed' },
@@ -51,6 +54,26 @@
   };
 
   let section = $state<Section>('Appearance');
+  let soundError = $state<string | null>(null);
+
+  async function chooseSound() {
+    const file = await open({
+      title: 'Notification sound',
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'Sounds', extensions: ['oga', 'ogg', 'wav', 'flac', 'mp3', 'opus'] }],
+    });
+    if (typeof file === 'string') prefs.sound_file = file;
+  }
+
+  async function playSound() {
+    soundError = null;
+    try {
+      await invoke('test_sound', { mode: prefs.sound, file: prefs.sound_file });
+    } catch (e) {
+      soundError = String(e);
+    }
+  }
   let prefs = $state<Prefs>({ ...app.prefs });
 
   $effect(() => {
@@ -102,6 +125,40 @@
             <input type="checkbox" bind:checked={prefs[t.key]} />
           </label>
         {/each}
+        {#if section === 'Notifications'}
+          <div class="row" data-setting="sound">
+            <span
+              >Play a sound<small
+                >For highlights and private messages, also with notifications off. When the desktop can play it with the notification, it does,
+                so do-not-disturb applies.</small
+              ></span
+            >
+            <div class="seg">
+              {#each [['off', 'Off'], ['theme', 'Sound theme'], ['file', 'Custom file']] as [v, label] (v)}
+                <button class:on={prefs.sound === v} data-value={v} onclick={() => (prefs.sound = v as Prefs['sound'])}>{label}</button>
+              {/each}
+            </div>
+          </div>
+          {#if prefs.sound === 'file'}
+            <div class="row" data-setting="sound_file">
+              <input
+                class="text"
+                type="text"
+                placeholder="/path/to/sound.oga"
+                aria-label="Sound file"
+                value={prefs.sound_file ?? ''}
+                onchange={(e) => (prefs.sound_file = e.currentTarget.value.trim() || null)}
+              />
+              <button class="btn" onclick={chooseSound}>Choose…</button>
+            </div>
+          {/if}
+          {#if prefs.sound !== 'off'}
+            <div class="row">
+              <span>{#if soundError}<small class="error">{soundError}</small>{/if}</span>
+              <button class="btn" data-play-sound onclick={playSound} disabled={prefs.sound === 'file' && !prefs.sound_file}>Play</button>
+            </div>
+          {/if}
+        {/if}
         {#if section === 'Keyboard'}
           <dl class="keys">
             <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Jump to buffer</dd>
@@ -231,6 +288,20 @@
     background: var(--bg);
     color: var(--fg);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  }
+  input.text {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+    color: var(--fg);
+    font: inherit;
+  }
+  .error {
+    color: var(--danger) !important;
   }
   .keys {
     display: grid;
