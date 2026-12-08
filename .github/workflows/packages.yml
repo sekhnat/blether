@@ -121,10 +121,13 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/weechat.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            flatpak flatpak-builder elfutils dbus-user-session xvfb appstream desktop-file-utils \
+            flatpak dbus-user-session xvfb appstream desktop-file-utils \
             weechat-headless openssh-client openssh-server
           weechat-headless --version
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          # Flathub's flatpak-builder, with current AppStream and elfutils (Ubuntu's AppStream
+          # 1.0 fails to compose the metadata).
+          flatpak install --user -y --noninteractive flathub org.flatpak.Builder
 
       - name: Start a user session (systemd and a session bus, as on a desktop)
         run: |
@@ -150,14 +153,15 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: .flatpak-builder
-          key: flatpak-builder-${{ env.SHARED_MODULES_COMMIT }}-${{ hashFiles('packaging/flatpak/*.yml') }}
-          restore-keys: flatpak-builder-${{ env.SHARED_MODULES_COMMIT }}-
+          key: org.flatpak.Builder-${{ env.SHARED_MODULES_COMMIT }}-${{ hashFiles('packaging/flatpak/*.yml') }}
+          restore-keys: org.flatpak.Builder-${{ env.SHARED_MODULES_COMMIT }}-
 
       - name: Build
         run: |
           version=$(jq -r .version src-tauri/tauri.conf.json)
           cp dist/*.deb packaging/flatpak/blether.deb
-          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+          flatpak run --command=flatpak-builder org.flatpak.Builder \
+            --user --install-deps-from=flathub --disable-rofiles-fuse \
             --force-clean --repo=repo build "packaging/flatpak/$APP_ID.yml"
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             repo "Blether_${version}_x86_64.flatpak" "$APP_ID"
