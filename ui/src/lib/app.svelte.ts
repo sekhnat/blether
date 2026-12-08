@@ -297,6 +297,40 @@ class AppState {
     await invoke('send_input', { bufferId: srv.id, text: `/join ${channel}` });
   }
 
+  // ---- media previews ----
+
+  /** Previews shown (true) or hidden by the user, per line and link, for the session. */
+  embedShown = new Map<string, boolean>();
+
+  /** The buffer's override: previews on/off there, or `null` for the global setting. */
+  mediaOverride(name: string): boolean | null {
+    const p = this.status.profile_id;
+    return (p ? this.settings.media_overrides[p]?.[name] : undefined) ?? null;
+  }
+
+  /** Preview mode in a buffer, with its override applied. */
+  previewMode(name: string): Prefs['media_previews'] {
+    const over = this.mediaOverride(name);
+    if (over === false) return 'off';
+    if (over === true && this.prefs.media_previews === 'off') return 'click';
+    return this.prefs.media_previews;
+  }
+
+  async setMediaOverride(name: string, on: boolean | null) {
+    const profileId = this.status.profile_id;
+    if (!profileId) return;
+    const mine = { ...(this.settings.media_overrides[profileId] ?? {}) };
+    if (on === null) delete mine[name];
+    else mine[name] = on;
+    this.settings = { ...this.settings, media_overrides: { ...this.settings.media_overrides, [profileId]: mine } };
+    await invoke('set_media_override', { profileId, buffer: name, on });
+  }
+
+  /** Up1 servers whose links are previewed (decrypted by Blether). */
+  get up1Servers(): string[] {
+    return [this.prefs.upload_up1_server, 'https://share.riseup.net/'];
+  }
+
   // ---- pinned buffers ----
 
   /** Full names of the buffers pinned in Blether for the current profile. */

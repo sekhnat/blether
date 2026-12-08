@@ -1,0 +1,258 @@
+<script lang="ts">
+  // One preview: a "Show" chip until opened (no request before), then the content with a
+  // header to hide it again. Size changes are announced to the timeline (ANCHOR before,
+  // REFLOW after) so the reading position does not move.
+  import { invoke } from '@tauri-apps/api/core';
+  import { openUrl } from '@tauri-apps/plugin-opener';
+  import { tick } from 'svelte';
+  import { app } from '../lib/app.svelte';
+  import { PROVIDERS, type Embed } from '../lib/embeds';
+  import { ANCHOR, REFLOW } from '../lib/format';
+  import type { MediaPreview } from '../lib/types';
+  import Icon from './Icon.svelte';
+
+  let { embed, lineId, buffer, auto }: { embed: Embed; lineId: number; buffer: string; auto: boolean } = $props();
+
+  const key = $derived(`${lineId} ${embed.url}`);
+  let el = $state<HTMLElement>();
+  let shown = $state(false);
+  let preview = $state<MediaPreview | null>(null);
+  let error = $state<string | null>(null);
+  let loading = $state(false);
+  /** Audio/video play from a blob: URL (WebKitGTK plays no custom schemes). */
+  let blobUrl = $state<string | null>(null);
+  $effect(() => () => {
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+  });
+
+  const label = $derived(PROVIDERS.find((p) => p.id === embed.provider)?.label ?? embed.provider);
+  const host = $derived.by(() => {
+    try {
+      return new URL(embed.url).host;
+    } catch {
+      return '';
+    }
+  });
+  const what = $derived(
+    embed.kind === 'frame' ? 'player' : embed.kind === 'up1' ? 'file' : embed.kind === 'text' ? 'text' : embed.kind,
+  );
+
+  const announce = (name: string) => el?.dispatchEvent(new Event(name, { bubbles: true }));
+
+  async function settle() {
+    await tick();
+    announce(REFLOW);
+  }
+
+  async function load() {
+    if (embed.kind === 'frame' || preview || loading) return;
+    loading = true;
+    error = null;
+    try {
+      const p = await invoke<MediaPreview>('media_preview', { buffer, kind: embed.kind, src: embed.src });
+      if ((p.kind === 'audio' || p.kind === 'video') && p.src) {
+        const bytes = await invoke<ArrayBuffer>('media_bytes', { src: p.src });
+        blobUrl = URL.createObjectURL(new Blob([bytes], { type: p.mime }));
+      }
+      announce(ANCHOR);
+      preview = p;
+    } catch (e) {
+      announce(ANCHOR);
+      error = String(e);
+    } finally {
+      loading = false;
+      settle();
+    }
+  }
+
+  function setShown(on: boolean) {
+    announce(ANCHOR);
+    shown = on;
+    app.embedShown.set(key, on);
+    if (on) load();
+    settle();
+  }
+
+  // Initial state: the user's choice this session, else automatic mode.
+  $effect(() => {
+    const k = key;
+    const initial = app.embedShown.get(k) ?? auto;
+    if (initial && !shown) {
+      shown = true;
+      load();
+    }
+  });
+
+  const box = $derived.by(() => {
+    if (embed.kind === 'frame') return { w: embed.width ?? 480, h: embed.height ?? 270 };
+    if (preview?.width && preview?.height) {
+      const scale = Math.min(1, 400 / preview.width, 300 / preview.height);
+      return { w: Math.max(1, Math.round(preview.width * scale)), h: Math.max(1, Math.round(preview.height * scale)) };
+    }
+    return null;
+  });
+</script>
+
+<div class="embed" bind:this={el} data-embed={embed.provider} data-embed-kind={embed.kind}>
+  {#if !shown}
+    <button class="chip" onclick={() => setShown(true)} data-embed-show title={embed.url}>
+      <Icon name="image" size={13} />
+      Show {what} · {host}
+    </button>
+  {:else}
+    <div class="head">
+      <span>{label} · {host}{#if preview?.name} · {preview.name}{/if}</span>
+      <button class="hide" onclick={() => setShown(false)} data-embed-hide>Hide</button>
+    </div>
+    {#if embed.kind === 'frame'}
+      <iframe
+        src={embed.src}
+        title="{label} player"
+        width={box?.w}
+        height={box?.h}
+        style:aspect-ratio="{box?.w} / {box?.h}"
+        sandbox="allow-scripts allow-same-origin allow-popups allow-presentation"
+        referrerpolicy="no-referrer"
+        loading="lazy"
+        allow="fullscreen; encrypted-media; picture-in-picture"
+        allowfullscreen
+        onload={() => announce(REFLOW)}
+      ></iframe>
+    {:else if error}
+      <p class="error" data-embed-error>Preview failed: {error}</p>
+    {:else if !preview}
+      <div class="placeholder">Loading…</div>
+    {:else if preview.kind === 'image' && embed.open}
+      <button class="open" title="Open in the browser: {embed.open}" onclick={() => openUrl(embed.open!).catch(() => {})} data-embed-open>
+        <img
+          src={preview.src}
+          alt=""
+          width={box?.w}
+          height={box?.h}
+          style:aspect-ratio={box ? `${box.w} / ${box.h}` : undefined}
+          onload={() => announce(REFLOW)}
+        />
+        <span class="play" aria-hidden="true">▶</span>
+      </button>
+    {:else if preview.kind === 'image'}
+      <img
+        src={preview.src}
+        alt=""
+        width={box?.w}
+        height={box?.h}
+        style:aspect-ratio={box ? `${box.w} / ${box.h}` : undefined}
+        onload={() => announce(REFLOW)}
+      />
+    {:else if preview.kind === 'audio'}
+      <audio controls preload="metadata" src={blobUrl} onloadedmetadata={() => announce(REFLOW)}></audio>
+    {:else if preview.kind === 'video'}
+      <!-- svelte-ignore a11y_media_has_caption -->
+      <video controls preload="metadata" src={blobUrl} onloadedmetadata={() => announce(REFLOW)}></video>
+    {:else}
+      {#each preview.files as f (f.name)}
+        <div class="file">
+          <small>{f.name}</small>
+          <pre>{f.text}{#if f.truncated}{'\n'}…{/if}</pre>
+        </div>
+      {/each}
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .embed {
+    margin: 4px 0 2px;
+    max-width: 100%;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--fg-muted);
+    font-size: 0.82em;
+  }
+  .chip:hover {
+    border-color: var(--border-strong);
+    color: var(--fg);
+  }
+  .head {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    font-size: 0.78em;
+    color: var(--fg-faint);
+    margin-bottom: 3px;
+  }
+  .hide {
+    color: var(--fg-muted);
+    text-decoration: underline;
+  }
+  img,
+  video,
+  iframe {
+    display: block;
+    max-width: min(100%, 480px);
+    height: auto;
+    border-radius: 8px;
+    border: 0;
+    background: var(--bg-elev-2);
+  }
+  img {
+    max-height: 300px;
+    object-fit: contain;
+  }
+  video {
+    width: 400px;
+    aspect-ratio: 16 / 9;
+  }
+  audio {
+    width: min(100%, 360px);
+  }
+  .open {
+    position: relative;
+    display: block;
+    padding: 0;
+  }
+  .play {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 2.4em;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+  }
+  .placeholder {
+    width: 160px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    color: var(--fg-faint);
+    font-size: 0.85em;
+    border-radius: 8px;
+    background: var(--bg-elev-2);
+  }
+  .file small {
+    color: var(--fg-faint);
+  }
+  pre {
+    margin: 2px 0 6px;
+    padding: 8px 10px;
+    max-height: 260px;
+    overflow: auto;
+    border-radius: 8px;
+    background: var(--bg-elev-2);
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    white-space: pre;
+  }
+  .error {
+    margin: 2px 0;
+    font-size: 0.85em;
+    color: var(--danger);
+  }
+</style>

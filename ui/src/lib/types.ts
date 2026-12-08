@@ -269,3 +269,15 @@ export interface UploadRecord {
   /** ms since epoch */
   time: number;
 }
+
+/** A fetched media preview (src/media.rs `Preview`). */
+export interface MediaPreview {
+  kind: 'image' | 'audio' | 'video' | 'text';
+  src: string | null;
+  mime: string;
+  bytes: number | null;
+  width: number | null;
+  height: number | null;
+  name: string | null;
+  files: { name: string; text: string; truncated: boolean }[];
+}

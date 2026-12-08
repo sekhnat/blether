@@ -96,7 +96,9 @@ End-to-end UI tests drive the built app through `tauri-driver` + WebKitWebDriver
 ```
 cargo tauri build --no-bundle
 scripts/dev-relay.sh start       # ergo IRC server (podman) + three WeeChats
-node ui/e2e/app.e2e.mjs          # real IRC traffic, rendering, completion, badges
+cargo build -p weechat-testkit --example up1
+node ui/e2e/app.e2e.mjs          # real IRC traffic, rendering, completion, badges, sidebar,
+                                 # fonts/CSS, text extras, uploads (Up1), media previews
 scripts/dev-relay.sh stop
 
 cargo build -p weechat-testkit --example serve
@@ -110,5 +112,11 @@ The e2e tests use a temporary config directory and `BLETHER_SECRETS=file`, so yo
 The app window is shown on a private headless KWin (`kwin_wayland --virtual`, on its own D-Bus), so tests
 don't depend on what is on your screen; notifications, the tray and the keyring still use your session bus.
 Set `BLETHER_E2E_DISPLAY=host` to watch them on your own display instead. Proxy tests need podman
-(`docker.io/library/nginx:alpine`).
+(`docker.io/library/nginx:alpine`). Upload tests run Up1's real server in podman (`localhost/blether-up1`,
+built once from a pinned commit; the first build needs the network). Media-preview tests serve files from
+loopback, which the app allows only for the exact address in `BLETHER_MEDIA_ALLOW` (tests only).
+
+Tests that contact third-party sites are opt-in: `BLETHER_NET_TESTS=1 cargo test -p up1` uploads a tiny
+file to share.riseup.net and deletes it at once, and `BLETHER_NET_TESTS=1 node ui/e2e/net.e2e.mjs`
+shows one real link per media-preview provider (look at the screenshots).
 `managed.e2e.mjs` refuses to run if a Blether setup already exists, and removes everything it creates.

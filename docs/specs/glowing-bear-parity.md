@@ -372,20 +372,20 @@ Sizes: **S** is a small change in one or two layers. **M** spans core and UI wit
 | Audio | `.flac .m4a .mp3 .oga .ogg .opus .wav …` | `<audio controls>` via media proxy |
 | Video | `.mp4 .webm .ogv .mkv …`, imgur `.gifv` → `.mp4` | `<video controls>` via media proxy |
 | Giphy | `giphy.com/gifs/…` | image via media proxy |
-| yr.no meteogram | yr.no location URLs | image via media proxy (URL format to verify) |
+| yr.no meteogram | `yr.no/<lang>/<page>/<page>/<location-id>/…` | image `www.yr.no/en/content/<location-id>/meteogram.svg` via media proxy. *Checked: works* |
 | Gist | `gist.github.com/<user>/<id>` | Rust fetches `api.github.com/gists/<id>`; first 3 files, 200 lines each, as plain preformatted text |
 | share.riseup.net | `https://share.riseup.net/#<seed>` (any Up1 server set in §F12) | Rust downloads `/i/<ident>`, decrypts with the key from the link's fragment (§F12 crypto), then shows it by its type: image, audio, video or plain text. Not in Glowing Bear; added because Blether uploads go there |
 | Pastebin | `pastebin.com/<id>` | Rust fetches `pastebin.com/raw/<id>`; plain text, 200 lines. Glowing Bear used an iframe; raw text loads no third-party scripts |
-| YouTube | `youtube.com/watch?v=`, `youtu.be/`, `t=` start time | iframe `www.youtube-nocookie.com/embed/<id>?start=` |
-| Twitch | clips, videos, channels | iframe `player.twitch.tv` / `clips.twitch.tv`; needs a `parent=` that Twitch accepts. **Verify in the spike**; disable the provider if Twitch rejects the app's origin |
-| Dailymotion | `dailymotion.com/video/…`, `dai.ly/…` | iframe `www.dailymotion.com/embed/video/<id>` |
-| Spotify | `open.spotify.com/{track,album,playlist,artist}/…`, `spotify:` URIs | iframe `open.spotify.com/embed/…`. Full playback needs DRM (EME), likely missing in WebKitGTK; previews expected to work. **Verify** |
-| SoundCloud / Mixcloud | `soundcloud.com/…`, `mixcloud.com/…` | iframe `w.soundcloud.com/player/?url=` / `www.mixcloud.com/widget/iframe/?feed=` |
-| Streamable | `streamable.com/<id>` | iframe `streamable.com/e/<id>` |
-| TikTok | `tiktok.com/@…/video/<id>` | iframe `www.tiktok.com/embed/v2/<id>`. Not Glowing Bear's `embed.js`, which the CSP forbids |
-| asciinema | `asciinema.org/a/<id>` | iframe `asciinema.org/a/<id>/iframe` |
-| Google Maps | `maps.google.*`, `google.*/maps` | iframe with `output=embed`. **Verify** it still embeds |
-| AlloCine | AlloCine video URLs | Glowing Bear's `iblogvision.aspx` endpoint is plain HTTP and likely gone. **Verify; drop if dead** |
+| YouTube | `youtube.com/watch?v=`, `youtu.be/`, `shorts/` | **Thumbnail** (`i.ytimg.com/vi/<id>/hqdefault.jpg` via media proxy) that opens the video in the browser. *Checked 2026-12-08:* the player answers "Error 153" without an HTTP Referer, which a `tauri://` page cannot send |
+| ~~Twitch~~ | — | **Dropped** (checked 2026-12-08): Twitch's `frame-ancestors` allows only `http(s)://localhost` parents, not `tauri://localhost` |
+| ~~Dailymotion~~ | — | **Dropped** (checked 2026-12-08): embeds now redirect to `geo.dailymotion.com`, which answers 403 without a player id registered with Dailymotion |
+| Spotify | `open.spotify.com/{track,album,playlist,artist,episode,show}/…` | iframe `open.spotify.com/embed/…`. *Checked:* the preview player works (full playback needs DRM). `spotify:` URIs are not links in Blether, so they are not matched |
+| SoundCloud / Mixcloud | `soundcloud.com/<user>/<track>`, `mixcloud.com/<user>/<mix>/` | iframe `w.soundcloud.com/player/?url=` / `player-widget.mixcloud.com/?feed=` (Mixcloud's old widget URL redirects there). *Checked: both work* |
+| Streamable | `streamable.com/<id>` | iframe `streamable.com/e/<id>`. *Checked: works* |
+| TikTok | `tiktok.com/@…/video/<id>` | iframe `www.tiktok.com/embed/v2/<id>`. Not Glowing Bear's `embed.js`, which the CSP forbids. *Checked: works* |
+| asciinema | `asciinema.org/a/<id>` | iframe `asciinema.org/a/<id>/iframe`. *Checked: works* |
+| Google Maps | `maps.google.*`, `google.*/maps` | iframe with `output=embed` (redirects to `/maps/embed`). *Checked: works* |
+| ~~AlloCine~~ | — | **Dropped** (checked 2026-12-08): `iblogvision.aspx` still answers over HTTPS and embeds, but its player never got past a spinner |
 
 #### Design
 
@@ -401,15 +401,16 @@ Sizes: **S** is a small change in one or two layers. **M** spans core and UI wit
     - Image dimensions come from the header bytes (`imagesize`), without decoding the whole image.
   - **Serving:**
     - Bytes go into an in-memory LRU cache (64 MB), served to the webview through a custom scheme: `blether-media://localhost/<sha256(url)>` (`register_asynchronous_uri_scheme_protocol`).
-    - Audio and video pass `Range` requests through to the origin rather than buffering whole files, so seeking works.
+    - **Audio and video** are downloaded whole (within "Largest preview to download") and handed to the page as bytes, which plays them from a `blob:` URL. *Found in implementation:* WebKitGTK's media player only loads `http(s)` and `blob:` URLs, so it cannot play from a custom scheme, and a `Range` pass-through through `blether-media:` cannot work. A loopback HTTP server was rejected: other local programs could reach it.
 - **No scroll jumps:**
   - The preview box is sized from the probe's width and height *before* the content loads.
   - Showing or hiding a preview above the viewport uses the Timeline's existing anchoring (`captureAnchor` / `restoreAnchor`). Previews must not reintroduce the scroll-jump bug that was fixed.
 - **Iframes:**
   - Attributes: `sandbox="allow-scripts allow-same-origin allow-popups allow-presentation"`, `referrerpolicy="no-referrer"`, `loading="lazy"`, `allow="fullscreen; encrypted-media; picture-in-picture"`, no autoplay.
-  - Popups and links from players open in the system browser, via a navigation and new-window handler on the webview.
+  - Popups and links from players open in the system browser, via a new-window handler. The main window is created in `setup` (not from the config) to install it.
+  - *No navigation filter:* WebKitGTK reports the players' own frame navigations to the same handler as the main frame's, without saying which, so a filter would break players. The app's own links never navigate the main frame.
 - **CSP** (`src-tauri/tauri.conf.json`):
-  - `img-src` and `media-src` gain `blether-media:`.
+  - `img-src` gains `blether-media:`; `media-src` is `blob:` (see Serving).
   - `frame-src` lists exactly the player hosts above.
   - Nothing loads unless the UI renders it.
 - **UI:** `Embeds.svelte` under each message row in `Timeline.svelte`, plus the header menu override from F5's `ContextMenu`.
@@ -423,7 +424,7 @@ Sizes: **S** is a small change in one or two layers. **M** spans core and UI wit
   - a redirect loop;
   - a redirect to `127.0.0.1` (must be refused with the guard on);
   - a Range request.
-  - Test builds allow loopback for the test server's own address only.
+  - Tests allow exact loopback addresses with `BLETHER_MEDIA_ALLOW=127.0.0.1:<port>` (loopback only, exact port); nothing else is exempt from the guard.
 - **e2e (real IRC):**
   - A bot posts the test server's image URL.
   - Click to show: `img.naturalWidth > 0`, with the source on `blether-media:`.

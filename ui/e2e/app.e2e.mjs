@@ -5,6 +5,7 @@
 //   cargo tauri build --no-bundle
 //   node ui/e2e/app.e2e.mjs [screenshot-dir]
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -53,7 +54,54 @@ const inGroup = (group, name) => js(`return !!document.querySelector('.sidebar s
 const shownItems = () => js(`return [...document.querySelectorAll('.sidebar .item')].map(b => b.title)`);
 const isShown = (name) => js(`return !!(${sidebarItem(name)})`);
 
-const ENV = { XDG_CONFIG_HOME: config, BLETHER_SECRETS: 'file' };
+/** Media files for previews (F11), from a local server the app may reach (BLETHER_MEDIA_ALLOW). */
+const MEDIA = await (async () => {
+  const dir = join(ROOT, 'src-tauri/tests/fixtures/media');
+  const types = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', mp4: 'video/mp4', opus: 'audio/ogg' };
+  const log = [];
+  const server = createServer((req, res) => {
+    const name = req.url.split('?')[0].slice(1);
+    log.push({ path: `/${name}`, range: !!req.headers.range });
+    let body;
+    try {
+      body = readFileSync(join(dir, name.replace(/[/\\]/g, '')));
+    } catch {
+      res.writeHead(404).end();
+      return;
+    }
+    const type = types[name.split('.').pop()] ?? 'application/octet-stream';
+    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
+    if (m) {
+      const a = Number(m[1]);
+      const b = Math.min(m[2] ? Number(m[2]) : body.length - 1, body.length - 1);
+      res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${a}-${b}/${body.length}`, 'Accept-Ranges': 'bytes' });
+      res.end(body.subarray(a, b + 1));
+    } else {
+      res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes' });
+      res.end(body);
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  server.unref();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    allow: `127.0.0.1:${port}`,
+    hits: (path, rangeOnly = false) => log.filter((l) => l.path === path && (!rangeOnly || l.range)).length,
+  };
+})();
+const ENV = { XDG_CONFIG_HOME: config, BLETHER_SECRETS: 'file', BLETHER_MEDIA_ALLOW: MEDIA.allow };
+/** JS expression: the last timeline row whose message contains `t`. */
+const lastRowWith = (t) =>
+  `[...document.querySelectorAll('.timeline [data-anchor]')].reverse().find(r => r.querySelector('.message')?.textContent.includes(${JSON.stringify(t)}))`;
+/** Choose the media preview mode in the settings dialog. */
+async function setMediaMode(mode) {
+  await openSettings();
+  await clickText('.dialog.settings nav button', 'Media');
+  await click(`.dialog.settings [data-setting="media_previews"] button[data-value="${mode}"]`);
+  await until(`previews ${mode} saved`, () => settings().prefs.media_previews === mode);
+  await closeSettings();
+}
 const CSS = join(config, 'blether/custom.css');
 const sidebarOutline = () => js(`return getComputedStyle(document.querySelector('.sidebar')).outline`);
 
@@ -470,6 +518,113 @@ try {
     await until('gone from the list', () => js(`return !document.querySelector('.dialog.settings [data-upload="${ident}"]')`));
     await until('deleted on the server', async () => (await fetch(`${UP1.url}i/${ident}`)).status === 404);
     await closeSettings();
+  });
+
+  await step('click to show: nothing is fetched until the click, then the image comes through blether-media: (F11)', async () => {
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
+    const before = MEDIA.hits('/a.png');
+    dev('say', 'alice', '#blether', `look at this ${MEDIA.url}/a.png`);
+    const row = lastRowWith('look at this');
+    await until('preview chip', () => js(`return !!(${row})?.querySelector('[data-embed-show]')`));
+    await sleep(500);
+    if (MEDIA.hits('/a.png') !== before) throw new Error('fetched before the click');
+    await js(`(${row}).querySelector('[data-embed-show]').click()`);
+    await until('image shown', () =>
+      js(`const i = (${row})?.querySelector('.embed img'); return !!i && i.complete && i.naturalWidth === 120 && i.src.startsWith('blether-media:')`),
+    );
+    if (MEDIA.hits('/a.png') !== before + 1) throw new Error(`expected one fetch, got ${MEDIA.hits('/a.png') - before}`);
+    await shot('05m-preview-click');
+    // Hide and show again: the session remembers, nothing is fetched again.
+    await js(`(${row}).querySelector('[data-embed-hide]').click()`);
+    await until('hidden', () => js(`return !(${row}).querySelector('.embed img') && !!(${row}).querySelector('[data-embed-show]')`));
+  });
+
+  await step('automatic mode: images, audio and video expand by themselves, not in messages mentioning NSFW; off shows nothing (F11)', async () => {
+    await setMediaMode('auto');
+    dev('say', 'alice', '#blether', `auto gif ${MEDIA.url}/a.gif`);
+    const gif = lastRowWith('auto gif');
+    await until('gif shown without a click', () => js(`const i = (${gif})?.querySelector('.embed img'); return !!i && i.complete && i.naturalWidth === 40`));
+    dev('say', 'alice', '#blether', `sound and picture ${MEDIA.url}/a.opus ${MEDIA.url}/a.mp4`);
+    const av = lastRowWith('sound and picture');
+    let avState = null;
+    await until('audio and video playable (from blob: URLs)', async () => {
+      avState = await js(`const r = (${av}); const a = r?.querySelector('.embed audio'), v = r?.querySelector('.embed video');
+        return { html: r?.querySelector('.embed')?.outerHTML.slice(0, 300), a: a && { rs: a.readyState, err: a.error?.code, msg: a.error?.message, src: a.src },
+          v: v && { rs: v.readyState, w: v.videoWidth, err: v.error?.code, msg: v.error?.message, src: v.src }, errs: [...(r?.querySelectorAll('[data-embed-error]') ?? [])].map(e => e.textContent) }`);
+      const { a, v } = avState;
+      return !!a && !!v && a.rs >= 1 && v.rs >= 1 && a.src.startsWith('blob:') && v.src.startsWith('blob:') && v.w === 160;
+    }).catch((e) => {
+      throw new Error(`${e.message}: ${JSON.stringify(avState)}; requests ${JSON.stringify([MEDIA.hits('/a.mp4'), MEDIA.hits('/a.opus')])}`);
+    });
+    if (MEDIA.hits('/a.mp4') !== 1 || MEDIA.hits('/a.opus') !== 1) throw new Error('audio/video not fetched exactly once');
+    dev('say', 'alice', '#blether', `NSFW warning ${MEDIA.url}/a.jpg`);
+    const nsfw = lastRowWith('NSFW warning');
+    await until('nsfw line', () => js(`return !!(${nsfw})?.querySelector('[data-embed-show]')`));
+    await sleep(800);
+    if (await js(`return !!(${nsfw}).querySelector('.embed img')`)) throw new Error('auto-shown despite NSFW');
+    if (MEDIA.hits('/a.jpg') !== 0) throw new Error('NSFW image fetched');
+    await shot('05n-preview-auto');
+    await setMediaMode('off');
+    await until('no previews at all', () => js(`return !document.querySelector('.timeline .embed')`));
+    await setMediaMode('click');
+  });
+
+  await step('previews can be turned off in one buffer only (F11)', async () => {
+    await click('.main header [data-previews-menu]');
+    await click('[role=menu] [data-menu-item="previews-off"]');
+    await until('override saved', () => Object.values(settings().media_overrides ?? {}).some((m) => m['irc.ergo.#blether'] === false));
+    await until('no previews in #blether', () => js(`return !document.querySelector('.timeline .embed')`));
+    dev('say', 'alice', '#weechat', `elsewhere ${MEDIA.url}/a.png`);
+    await click(`.sidebar .item[title="irc.ergo.#weechat"]`);
+    await until('#weechat', async () => (await bufferTitle())?.includes('#weechat'));
+    await until('previews in #weechat', () => js(`return !!(${lastRowWith('elsewhere')})?.querySelector('[data-embed-show]')`));
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('#blether', async () => (await bufferTitle())?.includes('blether'));
+    await click('.main header [data-previews-menu]');
+    await click('[role=menu] [data-menu-item="previews-default"]');
+    await until('previews back', () => js(`return !!document.querySelector('.timeline .embed')`));
+  });
+
+  await step('opening a preview above the view keeps the reading position (F11)', async () => {
+    dev('say', 'alice', '#blether', `scrolled away ${MEDIA.url}/a.jpg`);
+    const row = lastRowWith('scrolled away');
+    await until('chip', () => js(`return !!(${row})?.querySelector('[data-embed-show]')`));
+    // Local lines (IRC bots are slowed by WeeChat's anti-flood).
+    for (let i = 0; i < 60; i++) weechat('irc.ergo.#blether', `/print filler line ${i}`);
+    await until('filler', async () => (await text('.timeline .message')).some((t) => t === 'filler line 59'));
+    // Put the preview's line just above the view (not at the bottom).
+    await js(`const t = document.querySelector('.timeline'), r = (${row});
+      t.scrollTop += r.getBoundingClientRect().bottom - t.getBoundingClientRect().top + 30;`);
+    await sleep(300);
+    if (await js(`const t = document.querySelector('.timeline'); return t.scrollHeight - t.scrollTop - t.clientHeight < 200`))
+      throw new Error('not scrolled up: the test needs more lines below the preview');
+    const probe = `const t = document.querySelector('.timeline'), top = t.getBoundingClientRect().top;
+      const first = [...t.querySelectorAll('[data-anchor]')].find(n => n.getBoundingClientRect().top >= top);
+      return { key: first.dataset.anchor, offset: first.getBoundingClientRect().top - top };`;
+    const before = await js(probe);
+    await js(`window.__dbg = []; const t = document.querySelector('.timeline');
+      for (const n of ['blether-anchor', 'blether-reflow', 'scroll']) t.addEventListener(n, () => window.__dbg.push(n + ' ' + Math.round(t.scrollTop) + '/' + t.scrollHeight), true);`);
+    await js(`(${row}).querySelector('[data-embed-show]').click()`);
+    await until('image loaded above', () => js(`const i = (${row}).querySelector('.embed img'); return !!i && i.complete && i.naturalWidth === 120`));
+    await sleep(300);
+    const after = await js(`const t = document.querySelector('.timeline'), top = t.getBoundingClientRect().top;
+      const n = t.querySelector('[data-anchor="${before.key}"]'); return { key: '${before.key}', offset: n.getBoundingClientRect().top - top };`);
+    if (Math.abs(after.offset - before.offset) > 2)
+      throw new Error(`reading position moved: ${JSON.stringify(before)} → ${JSON.stringify(after)}; ${JSON.stringify(await js('return window.__dbg'))}`);
+    await js(`const t = document.querySelector('.timeline'); t.scrollTop = t.scrollHeight;`);
+  });
+
+  await step('an Up1 link (as from share.riseup.net) previews decrypted by Blether (F11)', async () => {
+    if (!UPLOADED.kept) throw new Error('no upload from the F12 step');
+    dev('say', 'alice', '#blether', `encrypted ${UPLOADED.kept}`);
+    const row = lastRowWith('encrypted');
+    await until('chip', () => js(`return !!(${row})?.querySelector('[data-embed="up1"] [data-embed-show]')`));
+    await js(`(${row}).querySelector('[data-embed-show]').click()`);
+    await until('decrypted image', () =>
+      js(`const i = (${row}).querySelector('.embed img'); return !!i && i.complete && i.naturalWidth === 64 && i.src.startsWith('blether-media:')`),
+    );
+    await shot('05o-preview-up1');
   });
 
   await step('settings switch theme and layout', async () => {

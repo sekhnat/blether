@@ -2,13 +2,14 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { app } from '../lib/app.svelte';
+  import { PROVIDERS } from '../lib/embeds';
   import type { Prefs, UploadRecord } from '../lib/types';
   import Icon from './Icon.svelte';
 
   type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
   type Toggle = { key: BoolKey; label: string; help?: string };
 
-  const SECTIONS = ['Appearance', 'Sidebar', 'Messages', 'Notifications', 'Uploads', 'Connection', 'Keyboard'] as const;
+  const SECTIONS = ['Appearance', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard'] as const;
   type Section = (typeof SECTIONS)[number];
 
   const TOGGLES: Partial<Record<Section, Toggle[]>> = {
@@ -48,6 +49,14 @@
       { key: 'tray_badge', label: 'Unread badge on tray icon' },
       { key: 'title_unread_count', label: 'Unread count in window title' },
       { key: 'close_to_tray', label: 'Keep running in the system tray when the window is closed' },
+    ],
+    Media: [
+      { key: 'media_nsfw_guard', label: 'Never show automatically in messages mentioning NSFW' },
+      {
+        key: 'media_iframes_auto',
+        label: 'Load embedded players automatically',
+        help: 'Players (YouTube, Spotify, …) run the site’s own scripts, so by default they wait for a click even in automatic mode.',
+      },
     ],
     Uploads: [
       { key: 'upload_confirm', label: 'Ask before uploading' },
@@ -206,6 +215,23 @@
             {#each fonts as f (f)}<option value={f}></option>{/each}
           </datalist>
         {/if}
+        {#if section === 'Media'}
+          <div class="row" data-setting="media_previews">
+            <span
+              >Media previews<small
+                >Images, audio, video and players for links in messages. Nothing is fetched before a preview is shown. Each buffer can override
+                this (the image button above its messages).</small
+              ></span
+            >
+            <div class="seg">
+              {#each [['off', 'Off'], ['click', 'Click to show'], ['auto', 'Automatic']] as [v, label] (v)}
+                <button class:on={prefs.media_previews === v} data-value={v} onclick={() => (prefs.media_previews = v as Prefs['media_previews'])}
+                  >{label}</button
+                >
+              {/each}
+            </div>
+          </div>
+        {/if}
         {#if section === 'Uploads'}
           <div class="row" data-setting="upload_target">
             <span
@@ -245,6 +271,32 @@
               <button class="btn" onclick={editCss}>Edit…</button>
             </div>
           {/if}
+        {/if}
+        {#if section === 'Media'}
+          <div class="row" data-setting="media_max_mb">
+            <span>Largest preview to download</span>
+            <input
+              class="text num"
+              type="number"
+              min="1"
+              max="200"
+              aria-label="Largest preview in MB"
+              value={prefs.media_max_mb}
+              onchange={(e) => (prefs.media_max_mb = Math.max(1, Math.min(200, Math.round(Number(e.currentTarget.value) || 10))))}
+            />
+            <span class="val">MB</span>
+          </div>
+          <h3>Sources</h3>
+          {#each PROVIDERS as p (p.id)}
+            <label class="row" data-setting="provider-{p.id}">
+              <span>{p.label}{#if p.frame}<small>Player from {p.label}</small>{/if}</span>
+              <input
+                type="checkbox"
+                checked={prefs.media_providers[p.id] !== false}
+                onchange={(e) => (prefs.media_providers = { ...prefs.media_providers, [p.id]: e.currentTarget.checked })}
+              />
+            </label>
+          {/each}
         {/if}
         {#if section === 'Uploads'}
           <details class="advanced">
@@ -469,6 +521,9 @@
     background: var(--bg-input);
     color: var(--fg);
     font: inherit;
+  }
+  input.text.num {
+    flex: 0 0 80px;
   }
   input.text.font {
     flex: 0 1 260px;

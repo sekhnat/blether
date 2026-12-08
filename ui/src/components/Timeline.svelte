@@ -2,10 +2,11 @@
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { cssColor, nickHue } from '../lib/colors';
-  import { REFLOW, buildRows, dropPrefix, eventSummary, formatTime, isMessage, plain } from '../lib/format';
+  import { ANCHOR, REFLOW, buildRows, dropPrefix, eventSummary, formatTime, isMessage, plain } from '../lib/format';
   import type { BufferState } from '../lib/store';
   import type { LineView } from '../lib/types';
   import Icon from './Icon.svelte';
+  import Embeds from './Embeds.svelte';
   import Spans from './Spans.svelte';
 
   let { buffer }: { buffer: BufferState } = $props();
@@ -122,8 +123,20 @@
       if (anchor) restoreAnchor();
       else if (atBottom) node.scrollTop = node.scrollHeight;
     };
+    // A preview about to open or close: keep the line at the top of the view where it is
+    // (unless following the bottom).
+    const onAnchor = () => {
+      if (atBottom) return;
+      clearTimeout(anchorTimer);
+      captureAnchor();
+      anchorTimer = setTimeout(() => (anchor = null), 1500);
+    };
     node.addEventListener(REFLOW, onReflow);
-    return () => node.removeEventListener(REFLOW, onReflow);
+    node.addEventListener(ANCHOR, onAnchor);
+    return () => {
+      node.removeEventListener(REFLOW, onReflow);
+      node.removeEventListener(ANCHOR, onAnchor);
+    };
   });
 
   /** Any user scrolling ends anchoring. */
@@ -228,7 +241,7 @@
         <div class="row c" class:hl={l.highlight} class:self={l.self_msg} data-anchor={row.key}>
           <span class="time">{formatTime(l.date, h24)}</span>
           <button class="prefix" onclick={() => mention(l.nick)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
-          <span class="message"><Spans spans={l.message} context={ctx} /></span>
+          <span class="message"><Spans spans={l.message} context={ctx} /><Embeds line={l} meta={buffer.meta} /></span>
         </div>
       {:else if msg && !action}
         <div class="row msg" class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key}>
@@ -247,6 +260,7 @@
               </div>
             {/if}
             <div class="message"><Spans spans={l.message} context={ctx} /></div>
+            <Embeds line={l} meta={buffer.meta} />
           </div>
         </div>
       {:else if action}
@@ -256,6 +270,7 @@
             <span class="star">∗</span>
             <button class="nick" style={nickColor(l) ? `color:${nickColor(l)}` : ''} onclick={() => mention(l.nick)}>{l.nick}</button>
             <Spans spans={dropPrefix(l.message, `${l.nick ?? ''} `)} context={ctx} />
+            <Embeds line={l} meta={buffer.meta} />
           </div>
         </div>
       {:else}

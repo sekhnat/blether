@@ -3,6 +3,7 @@
   import { plain, shortLabel } from '../lib/format';
   import type { BufferState } from '../lib/store';
   import Composer from './Composer.svelte';
+  import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
   import Nicklist from './Nicklist.svelte';
   import Spans from './Spans.svelte';
@@ -14,6 +15,23 @@
   const m = $derived(buffer.meta);
   const showNicklist = $derived(app.prefs.show_nicklist && m.has_nicklist && buffer.nicklist.nicks.length > 0);
   const pinned = $derived(app.isPinned(m));
+
+  // Previews here: as in settings, on, or off.
+  let previewMenu = $state<{ x: number; y: number } | null>(null);
+  const previewItems = $derived.by((): MenuItem[] => {
+    const over = app.mediaOverride(m.name);
+    const item = (id: string, label: string, value: boolean | null): MenuItem => ({
+      id,
+      label,
+      icon: over === value ? 'check' : undefined,
+      onSelect: () => app.setMediaOverride(m.name, value),
+    });
+    return [
+      item('previews-default', `Previews here: as in settings (${app.prefs.media_previews === 'off' ? 'off' : 'on'})`, null),
+      item('previews-on', 'Previews here: on', true),
+      item('previews-off', 'Previews here: off', false),
+    ];
+  });
   const memberCount = $derived(buffer.nicklist.nicks.filter((n) => n.visible).length);
 
   function toggleNicklist() {
@@ -41,6 +59,19 @@
         {/if}
         <button
           class="icon-btn"
+          class:on={previewMenu !== null}
+          title="Media previews in this buffer"
+          aria-haspopup="menu"
+          data-previews-menu
+          onclick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            previewMenu = { x: r.right - 220, y: r.bottom + 4 };
+          }}
+        >
+          <Icon name="image" size={16} />
+        </button>
+        <button
+          class="icon-btn"
           class:on={pinned}
           onclick={() => app.togglePin(m)}
           title={pinned ? 'Unpin' : 'Pin to the top of the sidebar'}
@@ -57,6 +88,9 @@
         {/if}
       </div>
     </header>
+    {#if previewMenu}
+      <ContextMenu items={previewItems} x={previewMenu.x} y={previewMenu.y} label="Previews" onClose={() => (previewMenu = null)} />
+    {/if}
     <Timeline {buffer} />
     <Composer meta={m} />
   </section>

@@ -190,6 +190,59 @@ async fn upload_delete(app: State<'_, App>, ident: String) -> Result<(), String>
     app.uploads.delete(&ident).await
 }
 
+/// Whether previews are on in a buffer (its override, else the global mode).
+fn previews_on(settings: &Settings, profile: Option<&str>, buffer: &str) -> bool {
+    let over = profile.and_then(|p| settings.media_overrides.get(p)).and_then(|m| m.get(buffer)).copied();
+    over.unwrap_or(settings.prefs.media_previews != crate::settings::MediaMode::Off)
+}
+
+/// Fetch a preview the user asked for (or automatic mode did), for a link in `buffer`.
+#[tauri::command]
+async fn media_preview(
+    app: State<'_, App>,
+    media: State<'_, Arc<media::Media>>,
+    buffer: String,
+    kind: String,
+    src: String,
+) -> Result<media::Preview, String> {
+    let profile = app.core.status().profile_id;
+    let (max, own) = {
+        let s = app.settings.lock().unwrap();
+        if !previews_on(&s, profile.as_deref(), &buffer) {
+            return Err("previews are off here".into());
+        }
+        (u64::from(s.prefs.media_max_mb) * 1_000_000, up1::Server::new(&s.prefs.upload_up1_server, &s.prefs.upload_up1_api_key))
+    };
+    media.preview(&kind, &src, max, &own).await
+}
+
+/// The bytes of an audio/video preview, for a `blob:` URL (WebKitGTK plays no custom
+/// schemes). Raw response: an ArrayBuffer in the page.
+#[tauri::command]
+fn media_bytes(media: State<'_, Arc<media::Media>>, src: String) -> Result<tauri::ipc::Response, String> {
+    let (_, bytes) = media.bytes(&src).ok_or("preview no longer cached")?;
+    Ok(tauri::ipc::Response::new(bytes.to_vec()))
+}
+
+/// Previews on, off or as the global setting (`None`) in one buffer.
+#[tauri::command]
+fn set_media_override(app: State<'_, App>, profile_id: String, buffer: String, on: Option<bool>) -> Result<(), String> {
+    let mut settings = app.settings.lock().unwrap();
+    let map = settings.media_overrides.entry(profile_id.clone()).or_default();
+    match on {
+        Some(v) => {
+            map.insert(buffer, v);
+        }
+        None => {
+            map.remove(&buffer);
+        }
+    }
+    if map.is_empty() {
+        settings.media_overrides.remove(&profile_id);
+    }
+    settings.save().map_err(|e| e.to_string())
+}
+
 /// Start or stop watching `custom.css` to match the preference. The UI gets its contents as
 /// the `custom-css` event on every change.
 fn sync_css_watcher(handle: &AppHandle, slot: &Mutex<Option<custom_css::Watcher>>, on: bool) {
@@ -588,24 +641,45 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// The main window, created here rather than from the config so it gets a new-window
+/// handler: links that embedded players open (target=_blank, window.open) go to the system
+/// browser instead of nowhere. (No navigation filter: WebKitGTK reports the players' own
+/// frame navigations to it too, and the app's links never navigate the main frame.)
+fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
+    let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("main window in tauri.conf.json");
+    let opener = app.clone();
+    tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .on_new_window(move |url, _features| {
+            if matches!(url.scheme(), "http" | "https") {
+                let _ = opener.opener().open_url(url.as_str(), None::<&str>);
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()?;
+    Ok(())
+}
+
 pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
+    let media_cache = Arc::new(media::MediaCache::default());
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_dialog::init())
-        .manage(Arc::new(media::MediaCache::default()))
-        // Media held by Blether (previews, upload thumbnails), served from memory.
+        .manage(media_cache.clone())
+        .manage(Arc::new(media::Media::new(media_cache, blether_net::Net::guarded())))
+        // Media held or proxied by Blether (previews, upload thumbnails).
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |ctx, request, responder| {
-            let cache = ctx.app_handle().state::<Arc<media::MediaCache>>().inner().clone();
+            let media = ctx.app_handle().state::<Arc<media::Media>>();
             let range = request.headers().get("range").and_then(|v| v.to_str().ok());
-            responder.respond(cache.respond(request.uri().path(), range));
+            responder.respond(media.respond(request.uri().path(), range));
         })
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
+            create_main_window(&handle)?;
             let settings = Settings::load();
             let shell = Arc::new(TauriShell {
                 app: handle.clone(),
@@ -672,6 +746,9 @@ pub fn run() {
             upload_start,
             upload_history,
             upload_delete,
+            media_preview,
+            media_bytes,
+            set_media_override,
             connect,
             disconnect,
             trust_certificate,

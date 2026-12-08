@@ -4,6 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use blether_net::{Net, reqwest};
+use serde::Serialize;
 use tauri::http::{Response, StatusCode, header};
 
 /// Bytes kept in memory for previews.
@@ -127,6 +129,245 @@ pub fn serve(mime: &str, bytes: &[u8], range: Option<&str>) -> Response<Vec<u8>>
 pub fn key_for(s: &str) -> String {
     use sha2::Digest;
     hex::encode(sha2::Sha256::digest(s.as_bytes()))
+}
+
+// ---- previews (F11): fetched through the guarded client, only when the UI asks ----
+
+/// Text previews: files and lines shown, bytes fetched.
+const TEXT_FILES: usize = 3;
+const TEXT_LINES: usize = 200;
+const TEXT_BYTES: u64 = 2 * 1024 * 1024;
+
+/// A preview ready to show.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Preview {
+    /// `image`, `audio`, `video` or `text`.
+    pub kind: &'static str,
+    /// `blether-media:` URL (not for text).
+    pub src: Option<String>,
+    pub mime: String,
+    /// Size in bytes, when known.
+    pub bytes: Option<u64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// File name (Up1 uploads).
+    pub name: Option<String>,
+    /// Text previews.
+    pub files: Vec<TextFile>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct TextFile {
+    pub name: String,
+    pub text: String,
+    /// Lines were cut.
+    pub truncated: bool,
+}
+
+impl Preview {
+    fn media(kind: &'static str, src: String, mime: String, bytes: Option<u64>) -> Preview {
+        Preview { kind, src: Some(src), mime, bytes, width: None, height: None, name: None, files: Vec::new() }
+    }
+}
+
+/// The media proxy: fetches previews with the guarded client and serves them from memory.
+pub struct Media {
+    pub cache: Arc<MediaCache>,
+    net: Net,
+    trusted: Net,
+}
+
+fn mb(n: u64) -> String {
+    format!("{:.0} MB", n as f64 / 1_000_000.0)
+}
+
+/// SVG is text: recognise it by its start (after an optional BOM, XML declaration, comments).
+fn looks_like_svg(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
+    let t = head.trim_start_matches('\u{feff}').trim_start();
+    (t.starts_with("<svg") || t.starts_with("<?xml") || t.starts_with("<!--")) && head.contains("<svg")
+}
+
+/// The real type of some bytes. SVG first (infer calls it `text/xml`); Ogg Opus as the
+/// container type (`audio/ogg`) players expect.
+fn sniff(bytes: &[u8]) -> Option<String> {
+    if looks_like_svg(bytes) {
+        return Some("image/svg+xml".to_owned());
+    }
+    infer::get(bytes).map(|t| match t.mime_type() {
+        "audio/opus" => "audio/ogg".to_owned(),
+        m => m.to_owned(),
+    })
+}
+
+fn first_lines(text: &str) -> (String, bool) {
+    let mut lines = text.lines();
+    let shown: Vec<&str> = lines.by_ref().take(TEXT_LINES).collect();
+    (shown.join("\n"), lines.next().is_some())
+}
+
+impl Media {
+    pub fn new(cache: Arc<MediaCache>, net: Net) -> Media {
+        Media { cache, net, trusted: Net::trusted() }
+    }
+
+    /// GET a URL; fails when the body is larger than `max` (Content-Length or streamed).
+    async fn fetch(&self, net: &Net, url: &str, max: u64) -> Result<Vec<u8>, String> {
+        let too_big = || format!("larger than {} (the preview limit)", mb(max));
+        let mut resp = net.get(url).map_err(|e| e.to_string())?.send().await.map_err(|e| describe(&e))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(format!("{} answered {status}", host_of(url)));
+        }
+        if resp.content_length().is_some_and(|len| len > max) {
+            return Err(too_big());
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| describe(&e))? {
+            body.extend_from_slice(&chunk);
+            if body.len() as u64 > max {
+                return Err(too_big());
+            }
+        }
+        Ok(body)
+    }
+
+    /// Fetch a preview: `kind` is the UI's guess (`image`, `audio`, `video`, `text`, `up1`)
+    /// and `src` what to fetch. Up1 links of `own` (the configured server) skip the private
+    /// address block; share.riseup.net and the configured server are recognised.
+    pub async fn preview(&self, kind: &str, src: &str, max_bytes: u64, own: &up1::Server) -> Result<Preview, String> {
+        match kind {
+            "image" => self.image(src, max_bytes).await,
+            "audio" => self.stream("audio", src, max_bytes).await,
+            "video" => self.stream("video", src, max_bytes).await,
+            "text" => self.text(src).await,
+            "up1" => self.up1(src, max_bytes, own).await,
+            _ => Err(format!("unknown preview kind {kind}")),
+        }
+    }
+
+    async fn image(&self, url: &str, max: u64) -> Result<Preview, String> {
+        let body = self.fetch(&self.net, url, max).await?;
+        self.image_bytes(&key_for(url), body, None)
+    }
+
+    fn image_bytes(&self, key: &str, body: Vec<u8>, name: Option<String>) -> Result<Preview, String> {
+        let mime = sniff(&body).filter(|m| m.starts_with("image/")).ok_or("not an image")?;
+        let size = imagesize::blob_size(&body).ok();
+        let bytes = body.len() as u64;
+        self.cache.insert(key.to_owned(), Entry { mime: mime.clone(), bytes: Arc::new(body) });
+        Ok(Preview {
+            width: size.map(|s| s.width as u32),
+            height: size.map(|s| s.height as u32),
+            name,
+            ..Preview::media("image", url(key), mime, Some(bytes))
+        })
+    }
+
+    /// Audio/video: downloaded whole (within the preview limit) and handed to the page as
+    /// bytes ([`Media::bytes`]), which plays them from a `blob:` URL. WebKitGTK's media
+    /// player loads only http(s) and blob URLs, not custom schemes like `blether-media:`.
+    async fn stream(&self, kind: &'static str, url: &str, max: u64) -> Result<Preview, String> {
+        let body = self.fetch(&self.net, url, max).await?;
+        let mime = sniff(&body).ok_or("unknown file type")?;
+        let ok = match kind {
+            "audio" => mime.starts_with("audio/") || mime == "video/webm" || mime == "video/mp4",
+            _ => mime.starts_with("video/"),
+        };
+        if !ok {
+            return Err(format!("not {kind} ({mime})"));
+        }
+        let key = key_for(url);
+        let bytes = body.len() as u64;
+        self.cache.insert(key.clone(), Entry { mime: mime.clone(), bytes: Arc::new(body) });
+        let kind = if mime.starts_with("audio/") { "audio" } else { kind };
+        Ok(Preview::media(kind, self::url(&key), mime, Some(bytes)))
+    }
+
+    async fn text(&self, src: &str) -> Result<Preview, String> {
+        let mut files = Vec::new();
+        if let Some(id) = src.strip_prefix("gist:").filter(|id| id.chars().all(|c| c.is_ascii_hexdigit())) {
+            let body = self.fetch(&self.net, &format!("https://api.github.com/gists/{id}"), TEXT_BYTES).await?;
+            let json: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "unexpected answer from GitHub")?;
+            for (name, f) in json["files"].as_object().into_iter().flatten().take(TEXT_FILES) {
+                let (text, cut) = first_lines(f["content"].as_str().unwrap_or(""));
+                files.push(TextFile { name: name.clone(), text, truncated: cut || f["truncated"].as_bool() == Some(true) });
+            }
+        } else if let Some(id) = src.strip_prefix("pastebin:").filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric())) {
+            let body = self.fetch(&self.net, &format!("https://pastebin.com/raw/{id}"), TEXT_BYTES).await?;
+            let (text, truncated) = first_lines(&String::from_utf8_lossy(&body));
+            files.push(TextFile { name: format!("pastebin.com/{id}"), text, truncated });
+        } else {
+            return Err("unknown text source".into());
+        }
+        if files.is_empty() {
+            return Err("nothing to show".into());
+        }
+        Ok(Preview { kind: "text", src: None, mime: "text/plain".into(), bytes: None, width: None, height: None, name: None, files })
+    }
+
+    /// An Up1 link: download, decrypt here, show by type.
+    async fn up1(&self, link: &str, max: u64, own: &up1::Server) -> Result<Preview, String> {
+        let riseup = up1::Server::riseup();
+        let (server, net) = if let Some(seed) = own.seed_of(link) {
+            ((own, seed), &self.trusted)
+        } else if let Some(seed) = riseup.seed_of(link) {
+            ((&riseup, seed), &self.net)
+        } else {
+            return Err("not a link to a known Up1 server".into());
+        };
+        let (srv, seed) = server;
+        let ident = up1::ident_for(seed).map_err(|e| e.to_string())?;
+        let body = self.fetch(net, &format!("{}i/{ident}", srv.base), max + 64 * 1024).await.map_err(|e| {
+            if e.contains("404") { "expired or deleted".to_owned() } else { e }
+        })?;
+        let seed = seed.to_owned();
+        let file = tokio::task::spawn_blocking(move || up1::decrypt(&seed, &body)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        let key = key_for(link);
+        let mime = sniff(&file.data).unwrap_or_else(|| file.mime.clone());
+        let name = Some(file.name.clone()).filter(|n| !n.is_empty());
+        if mime.starts_with("image/") {
+            return self.image_bytes(&key, file.data, name);
+        }
+        if mime.starts_with("audio/") || mime.starts_with("video/") {
+            let kind = if mime.starts_with("audio/") { "audio" } else { "video" };
+            let bytes = file.data.len() as u64;
+            self.cache.insert(key.clone(), Entry { mime: mime.clone(), bytes: Arc::new(file.data) });
+            return Ok(Preview { name, ..Preview::media(kind, url(&key), mime, Some(bytes)) });
+        }
+        if file.mime.starts_with("text/") || std::str::from_utf8(&file.data).is_ok() {
+            let (text, truncated) = first_lines(&String::from_utf8_lossy(&file.data));
+            let name = name.unwrap_or_else(|| "text".into());
+            return Ok(Preview { kind: "text", src: None, mime: file.mime, bytes: Some(file.data.len() as u64), width: None, height: None, name: Some(name.clone()), files: vec![TextFile { name, text, truncated }] });
+        }
+        Err(format!("cannot preview {mime}"))
+    }
+
+    /// Answer a `blether-media:` request (images) from memory.
+    pub fn respond(&self, path: &str, range: Option<&str>) -> Response<Vec<u8>> {
+        self.cache.respond(path, range)
+    }
+
+    /// The bytes behind a `blether-media:` URL (audio and video, played from a `blob:`).
+    pub fn bytes(&self, src: &str) -> Option<(String, Arc<Vec<u8>>)> {
+        let key = src.strip_prefix(&format!("{SCHEME}://localhost/"))?;
+        self.cache.get(key).map(|e| (e.mime, e.bytes))
+    }
+}
+
+fn host_of(url: &str) -> String {
+    reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// A readable reason for a failed request (refusals of private addresses included).
+fn describe(e: &reqwest::Error) -> String {
+    let mut msg = e.to_string();
+    let mut src = std::error::Error::source(e);
+    while let Some(s) = src {
+        msg = s.to_string();
+        src = s.source();
+    }
+    if e.is_timeout() { "timed out".into() } else if e.is_redirect() { format!("redirect refused: {msg}") } else { msg }
 }
 
 #[cfg(test)]

@@ -342,6 +342,9 @@ export function dropPrefix(spans: Span[], prefix: string): Span[] {
 
 /** Bubbling DOM event fired by content that changes its size after being laid out (maths). */
 export const REFLOW = 'blether-reflow';
+/** Bubbling DOM event fired just before content changes its size (a preview opens or
+ * closes), so the timeline can keep the reading position. */
+export const ANCHOR = 'blether-anchor';
 
 /** A piece of text; `colour` is set when the piece is a CSS colour value (gets a swatch). */
 export interface TextPiece {
