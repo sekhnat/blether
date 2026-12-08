@@ -100,9 +100,17 @@ function displayEnv() {
 export async function startApp(env) {
   lastEnv = env;
   if (!driver) {
-    driver = spawn('tauri-driver', ['--port', '4444'], {
+    // BLETHER_E2E_BUS=private: the app gets its own session bus, so a Blether already running
+    // on this desktop (single instance, by bus name) does not take over the launch. Only for
+    // suites that do not test notifications or the tray.
+    const [cmd, args] =
+      process.env.BLETHER_E2E_BUS === 'private'
+        ? ['dbus-run-session', ['--', 'tauri-driver', '--port', '4444']]
+        : ['tauri-driver', ['--port', '4444']];
+    driver = spawn(cmd, args, {
       env: { ...process.env, ...displayEnv(), ...env },
       stdio: ['ignore', 'ignore', 'inherit'],
+      detached: true,
     });
     await until('tauri-driver', () => fetch(`${DRIVER}/status`).then((r) => r.ok), 10000);
   }
@@ -139,7 +147,14 @@ const RECORDER = `
 export async function stopApp() {
   if (sid) await wd('DELETE', `/session/${sid}`).catch(() => {});
   sid = null;
-  driver?.kill();
+  // The whole group: with a private bus, tauri-driver runs under dbus-run-session.
+  if (driver) {
+    try {
+      process.kill(-driver.pid, 'SIGTERM');
+    } catch {
+      driver.kill();
+    }
+  }
   driver = null;
   await sleep(500);
 }

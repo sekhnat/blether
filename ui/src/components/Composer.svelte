@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { applyCompletion, cpLen } from '../lib/format';
   import type { BufferMeta, Completion } from '../lib/types';
@@ -12,45 +12,48 @@
   let sending = $state(false);
   let error = $state<string | null>(null);
   let historyIndex = -1;
-  let lastInsertSeq = 0;
 
   /** Active completion cycle (Tab pressed repeatedly). */
   let cycle = $state<{ c: Completion; index: number; base: string; cursor: number } | null>(null);
-  let currentId: number | null = null;
 
+  // Each buffer keeps its own draft: loaded when the buffer is shown, saved when it is left
+  // (the composer is recreated per buffer, or reused: both go through this effect's cleanup).
   $effect(() => {
     const id = meta.id;
-    if (id === currentId) return;
-    if (currentId !== null) app.drafts.set(currentId, text);
-    currentId = id;
-    text = app.drafts.get(id) ?? '';
-    cycle = null;
-    historyIndex = -1;
-    error = null;
+    untrack(() => {
+      text = app.drafts.get(id) ?? '';
+      cycle = null;
+      historyIndex = -1;
+      error = null;
+    });
     tick().then(() => {
       autosize();
       ta?.focus();
     });
+    return () => app.setDraft(id, untrack(() => text));
   });
 
-  // Mentions requested from the timeline / nicklist.
+  // Mentions requested from the timeline / nicklist (and upload links), for this buffer only;
+  // the request is consumed so that no other composer repeats it.
   $effect(() => {
     const req = app.insertRequest;
-    if (!req || req.seq === lastInsertSeq) return;
-    lastInsertSeq = req.seq;
-    const pos = ta.selectionStart ?? text.length;
-    const before = text.slice(0, pos);
-    const insert = req.raw
-      ? `${before && !/\s$/.test(before) ? ' ' : ''}${req.text} `
-      : text.trim() === ''
-        ? `${req.text}: `
-        : `${req.text} `;
-    text = !req.raw && text.trim() === '' ? insert : text.slice(0, pos) + insert + text.slice(pos);
-    tick().then(() => {
-      const caret = !req.raw && text.trim() === insert.trim() ? text.length : pos + insert.length;
-      ta.focus();
-      ta.setSelectionRange(caret, caret);
-      autosize();
+    if (!req || req.bufferId !== meta.id) return;
+    untrack(() => {
+      app.insertRequest = null;
+      const pos = ta.selectionStart ?? text.length;
+      const before = text.slice(0, pos);
+      const insert = req.raw
+        ? `${before && !/\s$/.test(before) ? ' ' : ''}${req.text} `
+        : text.trim() === ''
+          ? `${req.text}: `
+          : `${req.text} `;
+      text = !req.raw && text.trim() === '' ? insert : text.slice(0, pos) + insert + text.slice(pos);
+      tick().then(() => {
+        const caret = !req.raw && text.trim() === insert.trim() ? text.length : pos + insert.length;
+        ta.focus();
+        ta.setSelectionRange(caret, caret);
+        autosize();
+      });
     });
   });
 

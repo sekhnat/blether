@@ -227,6 +227,65 @@ try {
     await until('badge cleared', () => js(`return !${sidebarItem('irc.ergo.#weechat')}.querySelector('.badge')`));
   });
 
+  /** Open a buffer from the sidebar and wait until it is shown. */
+  const openBuffer = async (name, title) => {
+    await js(`${sidebarItem(name)}.click()`);
+    await until(`${name} selected`, async () => (await bufferTitle())?.includes(title));
+    await sleep(150);
+  };
+  const expectComposer = async (where, want) => {
+    const got = await composerValue();
+    if (got !== want) throw new Error(`composer in ${where}: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+  };
+
+  await step('a draft stays in its own buffer, and is gone once sent', async () => {
+    const sent = `draft for weechat ${Date.now()}`;
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await clearComposer();
+    await type('.composer textarea', 'draft for blether');
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await expectComposer('#weechat', '');
+    await type('.composer textarea', sent);
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await expectComposer('#blether', 'draft for blether');
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await expectComposer('#weechat', sent);
+    await type('.composer textarea', KEY.enter);
+    await until('sent', async () => (await text('.timeline .message')).some((t) => t === sent));
+    await until('alice received it', () => ircLog('alice', '#weechat').includes(sent));
+    await openBuffer('core.weechat', 'weechat');
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await expectComposer('#weechat after sending', '');
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await clearComposer();
+  });
+
+  await step('a clicked nick goes into that buffer’s composer only, once', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await clearComposer();
+    await js(`[...document.querySelectorAll('.nicklist li button')].find(b => b.textContent.replace(/\\s+/g, '') === '@alice').click()`);
+    await until('mention', async () => (await composerValue()) === 'alice: ');
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await expectComposer('#weechat', '');
+    await openBuffer('core.weechat', 'weechat');
+    await expectComposer('core.weechat', '');
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await expectComposer('#blether', 'alice: ');
+    // A nick clicked in the #weechat timeline goes into #weechat only.
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await until('alice in the timeline', () => js(`return [...document.querySelectorAll('.timeline button.nick')].some(b => b.textContent.trim() === 'alice')`));
+    await js(`[...document.querySelectorAll('.timeline button.nick')].reverse().find(b => b.textContent.trim() === 'alice').click()`);
+    await until('timeline mention', async () => (await composerValue()) === 'alice: ');
+    await openBuffer('core.weechat', 'weechat');
+    await expectComposer('core.weechat', '');
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await expectComposer('#blether', 'alice: ');
+    await clearComposer();
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await clearComposer();
+    await openBuffer('irc.ergo.#blether', 'blether');
+  });
+
   await step('a long buffer opens at the bottom (or at the unread marker)', async () => {
     await js(`[...document.querySelectorAll('.sidebar .item')].find(b => b.title === 'core.weechat').click()`);
     await until('core buffer', async () => (await bufferTitle()) === 'weechat');

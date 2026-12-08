@@ -71,7 +71,7 @@ class AppState {
   /** Show the connection manager even while connected. */
   connectOpen = $state(false);
   /** Text to insert into the composer (consumed by it): a mention (`nick: `) or, raw, as is. */
-  insertRequest = $state<{ text: string; seq: number; raw?: boolean } | null>(null);
+  insertRequest = $state<{ bufferId: number; text: string; raw?: boolean } | null>(null);
   /** A file waiting for the upload sheet (lazy-loaded) or being uploaded. */
   upload = $state<{ file: Prepared; busy: boolean; error: string | null } | null>(null);
 
@@ -225,8 +225,16 @@ class AppState {
     return invoke<boolean>('load_more', { bufferId: id });
   }
 
+  /** Put text into the current buffer's composer (once: the composer consumes the request). */
   insert(text: string, raw = false) {
-    this.insertRequest = { text, seq: (this.insertRequest?.seq ?? 0) + 1, raw };
+    if (this.current === null) return;
+    this.insertRequest = { bufferId: this.current, text, raw };
+  }
+
+  /** Keep a buffer's unsent input (none when empty). */
+  setDraft(id: number, text: string) {
+    if (text.trim()) this.drafts.set(id, text);
+    else this.drafts.delete(id);
   }
 
   // ---- uploads (off unless an upload target is chosen) ----
