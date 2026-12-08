@@ -12,6 +12,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+use crate::host;
 use crate::{Error, Result};
 
 pub const DEFAULT_UNIT: &str = "blether-weechat";
@@ -24,14 +25,14 @@ pub struct Managed {
     pub unit: String,
 }
 
-/// Path of an executable in `PATH`.
-pub fn which(name: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH")?.to_str()?.split(':').map(|d| Path::new(d).join(name)).find(|p| p.is_file())
+/// Path of an executable in the host's `PATH` (see [`host::which`]).
+pub async fn which(name: &str) -> Option<PathBuf> {
+    host::which(name).await
 }
 
 /// Version of the installed `weechat-headless`, if any.
 pub async fn installed_version() -> Option<String> {
-    let out = Command::new("weechat-headless").arg("--version").output().await.ok()?;
+    let out = host::command("weechat-headless").arg("--version").stdin(Stdio::null()).output().await.ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
@@ -53,9 +54,10 @@ impl Managed {
         Self { dir: dir.into(), unit: unit.into() }
     }
 
-    /// `$XDG_DATA_HOME/blether/weechat` with unit `blether-weechat`.
+    /// `$XDG_DATA_HOME/blether/weechat` (the host's, also inside Flatpak) with unit
+    /// `blether-weechat`.
     pub fn default_location() -> Self {
-        Self::new(crate::data_home().join("blether").join("weechat"), DEFAULT_UNIT)
+        Self::new(crate::host_data_home().join("blether").join("weechat"), DEFAULT_UNIT)
     }
 
     pub fn socket_path(&self) -> PathBuf {
@@ -73,7 +75,7 @@ impl Managed {
         if password.is_empty() || password.chars().any(char::is_control) || password.trim() != password {
             return Err(Error::Failed("password must be non-empty, without control characters or surrounding spaces".into()));
         }
-        let exe = which("weechat-headless").ok_or(Error::NotInstalled("weechat-headless"))?;
+        let exe = which("weechat-headless").await.ok_or(Error::NotInstalled("weechat-headless"))?;
         std::fs::create_dir_all(&self.dir)?;
         #[cfg(unix)]
         {
@@ -88,7 +90,7 @@ impl Managed {
             "/relay addreplace unix.api ${weechat_runtime_dir}/relay-api.sock".to_owned(),
         ]
         .join(";");
-        let mut child = Command::new(exe)
+        let mut child = host::command(exe)
             .arg("--dir")
             .arg(&self.dir)
             .arg("-r")
@@ -96,10 +98,13 @@ impl Managed {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
+            .kill_on_drop(host::kill_on_drop())
             .spawn()?;
 
-        wait_for(|| fifo.exists(), Duration::from_secs(15), "WeeChat FIFO").await?;
+        if let Err(e) = wait_for(|| fifo.exists(), Duration::from_secs(15), "WeeChat FIFO").await {
+            host::stop(&mut child).await;
+            return Err(e);
+        }
         // `/secure set <name> <value>` takes the rest of the line verbatim.
         let commands = format!(
             "core.weechat */secure set relay {password}\n\
@@ -120,7 +125,7 @@ impl Managed {
                 }
             }
             Err(_) => {
-                let _ = child.kill().await;
+                host::stop(&mut child).await;
                 return Err(Error::Timeout("WeeChat did not quit after provisioning".into()));
             }
         }
@@ -151,36 +156,38 @@ impl Managed {
         )
     }
 
+    /// In the host's `$XDG_CONFIG_HOME`, also inside Flatpak.
     pub fn unit_path(&self) -> PathBuf {
-        crate::config_home().join("systemd/user").join(format!("{}.service", self.unit))
+        crate::host_config_home().join("systemd/user").join(format!("{}.service", self.unit))
     }
 
     /// Write the unit file and reload systemd.
     pub async fn install_unit(&self) -> Result<PathBuf> {
-        let exe = which("weechat-headless").ok_or(Error::NotInstalled("weechat-headless"))?;
+        let exe = which("weechat-headless").await.ok_or(Error::NotInstalled("weechat-headless"))?;
         let path = self.unit_path();
         std::fs::create_dir_all(path.parent().unwrap())?;
         std::fs::write(&path, self.unit_file(&exe))?;
-        run(Command::new("systemctl").args(["--user", "daemon-reload"])).await?;
+        run(host::command("systemctl").args(["--user", "daemon-reload"])).await?;
         Ok(path)
     }
 
     /// `systemctl --user enable --now` (start at login and now).
     pub async fn enable_now(&self) -> Result<()> {
-        run(Command::new("systemctl").args(["--user", "enable", "--now", &self.service()])).await.map(drop)
+        run(host::command("systemctl").args(["--user", "enable", "--now", &self.service()])).await.map(drop)
     }
 
     pub async fn start(&self) -> Result<()> {
-        run(Command::new("systemctl").args(["--user", "start", &self.service()])).await.map(drop)
+        run(host::command("systemctl").args(["--user", "start", &self.service()])).await.map(drop)
     }
 
     pub async fn stop(&self) -> Result<()> {
-        run(Command::new("systemctl").args(["--user", "stop", &self.service()])).await.map(drop)
+        run(host::command("systemctl").args(["--user", "stop", &self.service()])).await.map(drop)
     }
 
     pub async fn is_active(&self) -> bool {
-        Command::new("systemctl")
+        host::command("systemctl")
             .args(["--user", "is-active", "--quiet", &self.service()])
+            .stdin(Stdio::null())
             .status()
             .await
             .is_ok_and(|s| s.success())
@@ -188,8 +195,8 @@ impl Managed {
 
     /// Run as a transient unit (`systemd-run --user`), without installing anything.
     pub async fn start_transient(&self) -> Result<()> {
-        let exe = which("weechat-headless").ok_or(Error::NotInstalled("weechat-headless"))?;
-        run(Command::new("systemd-run")
+        let exe = which("weechat-headless").await.ok_or(Error::NotInstalled("weechat-headless"))?;
+        run(host::command("systemd-run")
             .args(["--user", "--collect", "--quiet", "--unit", &self.unit, "--"])
             .arg(exe)
             .arg("--dir")

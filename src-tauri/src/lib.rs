@@ -615,6 +615,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let menu = Menu::with_items(app, &[&show, &quit])?;
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("Blether")
+        // The desktop reads the icon from this file: inside Flatpak it must be in the part of
+        // the runtime directory that the host sees (elsewhere this is tray-icon's default).
+        .temp_dir_path(weechat_local::runtime_dir().join("tray-icon"))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
