@@ -99,22 +99,11 @@ Optional:
 ## Packages
 
 GitHub Actions ([`.github/workflows/packages.yml`](.github/workflows/packages.yml)) builds an
-AppImage, a `.deb` and a Flatpak for every push to `main` and every pull request. They are
+AppImage and a `.deb` for every push to `main` and every pull request. They are
 attached to the workflow run as artifacts. Pushing a tag `vX.Y.Z` that matches the version in
 `src-tauri/tauri.conf.json` also publishes them as a GitHub release.
 
 The AppImage and `.deb` are built on Ubuntu 22.04, so they run on that release and later.
-Install the Flatpak bundle with:
-
-```sh
-flatpak install --user Blether_<version>_x86_64.flatpak
-```
-
-The Flatpak uses the GNOME 51 runtime. SSH and "This computer" connections need the host's
-`ssh`, `weechat-headless` and systemd, so the Flatpak starts those programs on the host with
-`flatpak-spawn --host`. This requires the `org.freedesktop.Flatpak` permission, which lets the
-app run any program on the host. The managed WeeChat is kept in the host's
-`~/.local/share/blether/weechat`, shared with a non-Flatpak installation.
 
 ## Building and installing
 
@@ -206,7 +195,7 @@ cargo tauri dev
 | `crates/weechat-testkit` | Starts real WeeChat, `sshd`, nginx and Up1 instances for tests |
 | `src-tauri` | Tauri application: connection core, settings, keyring, notifications, tray, media, uploads |
 | `ui` | Svelte 5 and TypeScript interface |
-| `packaging` | Arch `PKGBUILD`, desktop entry, Flatpak manifest and AppStream metadata |
+| `packaging` | Arch `PKGBUILD` and desktop entry |
 | `docs/specs` | Feature specifications |
 
 ## Testing
@@ -250,10 +239,7 @@ Notes on the end-to-end tests:
   addresses listed in `BLETHER_MEDIA_ALLOW`, which is intended for tests.
 - `managed.e2e.mjs` does not run if a Blether setup already exists, and it removes everything it creates.
 
-The Flatpak is tested in CI only. `BLETHER_FLATPAK_APP=io.github.sekhnat.Blether cargo test -p
-weechat-local --test flatpak` starts WeeChat and `sshd` on the host, then runs SSH tunnels and a
-managed WeeChat from inside the installed Flatpak's sandbox. CI also starts each package once and
-checks the Flatpak's libraries.
+CI starts each package once after building it.
 
 Tests that contact third-party services are opt-in:
 

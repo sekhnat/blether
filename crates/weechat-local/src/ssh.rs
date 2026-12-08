@@ -10,9 +10,8 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
-use tokio::process::Child;
+use tokio::process::{Child, Command};
 
-use crate::host;
 use crate::{Error, Result};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +43,7 @@ pub struct TunnelConfig {
     pub options: Vec<String>,
 }
 
-/// A running tunnel; the `ssh` process is stopped when dropped.
+/// A running tunnel; the `ssh` process is killed when dropped.
 pub struct Tunnel {
     child: Child,
     pub local_socket: PathBuf,
@@ -52,12 +51,12 @@ pub struct Tunnel {
 
 impl Tunnel {
     pub async fn open(cfg: &TunnelConfig) -> Result<Tunnel> {
-        let ssh = host::which("ssh").await.ok_or(Error::NotInstalled("ssh"))?;
+        let ssh = crate::headless::which("ssh").ok_or(Error::NotInstalled("ssh"))?;
         if let Some(parent) = cfg.local_socket.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let _ = std::fs::remove_file(&cfg.local_socket);
-        let mut cmd = host::command(ssh);
+        let mut cmd = Command::new(ssh);
         cmd.arg("-N")
             .args(["-o", "BatchMode=yes"])
             .args(["-o", "ExitOnForwardFailure=yes"])
@@ -78,7 +77,7 @@ impl Tunnel {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .kill_on_drop(host::kill_on_drop());
+            .kill_on_drop(true);
         let mut child = cmd.spawn()?;
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
@@ -94,7 +93,7 @@ impl Tunnel {
                 return Err(Error::Failed(format!("ssh exited ({status}): {}", err.trim())));
             }
             if tokio::time::Instant::now() >= deadline {
-                host::stop(&mut child).await;
+                let _ = child.kill().await;
                 return Err(Error::Timeout(format!("ssh tunnel to {}", cfg.destination)));
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -118,7 +117,7 @@ impl Tunnel {
 
     pub async fn close(mut self) {
         if matches!(self.child.try_wait(), Ok(None)) {
-            host::stop(&mut self.child).await;
+            let _ = self.child.kill().await;
             let _ = std::fs::remove_file(&self.local_socket);
         }
     }
@@ -129,7 +128,7 @@ impl Drop for Tunnel {
         // Only clean up the socket if our ssh still owned it: after it exited, the path
         // may already belong to a replacement tunnel.
         if matches!(self.child.try_wait(), Ok(None)) {
-            host::start_stop(&mut self.child);
+            let _ = self.child.start_kill();
             let _ = std::fs::remove_file(&self.local_socket);
         }
     }
@@ -143,7 +142,7 @@ pub fn local_socket_for(id: &str) -> PathBuf {
 
 /// Can we log in to `destination` non-interactively?
 pub async fn can_connect(destination: &str) -> bool {
-    host::command("ssh")
+    Command::new("ssh")
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", destination, "true"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

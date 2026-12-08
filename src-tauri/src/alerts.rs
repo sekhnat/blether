@@ -110,7 +110,7 @@ pub fn inhibited() -> bool {
 }
 
 /// Play a sound with libcanberra's `canberra-gtk-play`, or PipeWire's `pw-play` if that is
-/// missing or fails (the host's, also inside Flatpak). Returns once a player started; it is reaped on a thread of its own.
+/// missing or fails. Returns once a player started; it is reaped on a thread of its own.
 pub fn play_local(sound: &Sound) -> io::Result<()> {
     let (canberra, file): (Vec<&str>, &str) = match sound {
         Sound::Theme => (vec!["-i", THEME_SOUND], THEME_SOUND_FILE),
@@ -119,10 +119,10 @@ pub fn play_local(sound: &Sound) -> io::Result<()> {
     let quiet = |c: &mut Command| {
         c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     };
-    let mut cmd = weechat_local::host::std_command("canberra-gtk-play");
+    let mut cmd = Command::new("canberra-gtk-play");
     cmd.args(&canberra);
     quiet(&mut cmd);
-    let mut pw = weechat_local::host::std_command("pw-play");
+    let mut pw = Command::new("pw-play");
     pw.arg(file);
     quiet(&mut pw);
     match cmd.spawn() {

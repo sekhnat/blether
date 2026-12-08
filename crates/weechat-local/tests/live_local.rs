@@ -144,7 +144,7 @@ async fn ssh_tunnel_refuses_unknown_host_key() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ssh_tunnel_reports_failures() {
-    if headless::which("ssh").await.is_none() {
+    if headless::which("ssh").is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();

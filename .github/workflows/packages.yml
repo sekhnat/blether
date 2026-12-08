@@ -1,6 +1,5 @@
 # Builds the Linux packages: AppImage and .deb (Ubuntu 22.04, so they run on older
-# systems too), then a Flatpak made from that .deb (in Flathub's build image). Each package is started once; the Flatpak
-# is also tested against real host programs (ssh, weechat-headless, systemd).
+# systems too). Each package is started once.
 #
 # Pushes to main and pull requests keep the packages as workflow artifacts. A tag vX.Y.Z
 # (which must match the version in src-tauri/tauri.conf.json) also publishes them as a
@@ -20,11 +19,6 @@ permissions:
 concurrency:
   group: packages-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  APP_ID: io.github.sekhnat.Blether
-  # flathub/shared-modules, for libayatana-appindicator (the tray icon) in the Flatpak.
-  SHARED_MODULES_COMMIT: 34add58f536223b780a3c9f077980cdaa51fc81f
 
 jobs:
   linux:
@@ -100,132 +94,10 @@ jobs:
           path: target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
-  flatpak-build:
-    name: Flatpak build
-    needs: linux
-    runs-on: ubuntu-24.04
-    # Flathub's own build image: current flatpak-builder, AppStream and the GNOME SDK.
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
-      options: --privileged
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: deb
-          path: dist
-
-      - name: Prepare the sources
-        id: prep
-        run: |
-          version=$(sed -n 's/^  "version": *"\(.*\)",$/\1/p' src-tauri/tauri.conf.json)
-          test -n "$version"
-          echo "bundle=Blether_${version}_x86_64.flatpak" >> "$GITHUB_OUTPUT"
-          cp dist/*.deb packaging/flatpak/blether.deb
-          git init -q packaging/flatpak/shared-modules
-          git -C packaging/flatpak/shared-modules fetch -q --depth 1 \
-            https://github.com/flathub/shared-modules "$SHARED_MODULES_COMMIT"
-          git -C packaging/flatpak/shared-modules checkout -q FETCH_HEAD
-
-      - name: Install the GNOME runtime and SDK afresh
-        # Updating the image's own copies fails on the container's overlay filesystem
-        # ("Invalid cross-device link", flatpak/flatpak-github-actions#267); a new install
-        # leaves flatpak-builder nothing to update.
-        run: |
-          runtime=$(sed -n "s/^runtime-version: *'\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "packaging/flatpak/$APP_ID.yml")
-          test -n "$runtime"
-          flatpak list --runtime --columns=installation,application,branch
-          flatpak uninstall -y --noninteractive "org.gnome.Sdk//$runtime" "org.gnome.Platform//$runtime" || true
-          flatpak install -y --noninteractive flathub "org.gnome.Platform//$runtime" "org.gnome.Sdk//$runtime"
-
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          manifest-path: packaging/flatpak/${{ env.APP_ID }}.yml
-          bundle: ${{ steps.prep.outputs.bundle }}
-          cache-key: flatpak-builder-${{ env.SHARED_MODULES_COMMIT }}-${{ hashFiles('packaging/flatpak/*.yml') }}
-          upload-artifact: false
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: flatpak
-          path: ${{ steps.prep.outputs.bundle }}
-          if-no-files-found: error
-
-  flatpak:
-    name: Flatpak
-    needs: flatpak-build
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: flatpak
-          path: dist
-
-      - name: Install Flatpak and the test programs
-        run: |
-          sudo mkdir -p /etc/apt/keyrings
-          # weechat-headless 4.4 or later (Ubuntu's is older), from weechat.org.
-          curl -fsSL https://weechat.org/dev/info/debian_repository_signing_key_asc/ \
-            | sudo tee /etc/apt/keyrings/weechat.asc > /dev/null
-          echo "deb [signed-by=/etc/apt/keyrings/weechat.asc] https://weechat.org/ubuntu noble main" \
-            | sudo tee /etc/apt/sources.list.d/weechat.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            flatpak dbus-user-session xvfb appstream desktop-file-utils \
-            weechat-headless openssh-client openssh-server
-          weechat-headless --version
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-
-      - name: Start a user session (systemd and a session bus, as on a desktop)
-        run: |
-          sudo loginctl enable-linger "$USER"
-          uid=$(id -u)
-          for _ in $(seq 100); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.2; done
-          test -S "/run/user/$uid/bus"
-          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
-          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" >> "$GITHUB_ENV"
-
-      - name: Check the desktop file and AppStream metadata
-        run: |
-          desktop-file-validate "packaging/flatpak/$APP_ID.desktop"
-          appstreamcli validate --no-net "packaging/flatpak/$APP_ID.metainfo.xml"
-
-      - name: Install
-        # The bundle names Flathub as its runtime repository: the GNOME runtime comes from there.
-        run: flatpak install --user -y --noninteractive --bundle dist/Blether_*.flatpak
-
-      - name: Check the libraries in the sandbox
-        run: |
-          flatpak run --command=sh "$APP_ID" -c '
-            if ldd /app/bin/blether | grep "not found"; then exit 1; fi
-            ls -l /app/lib/libayatana-appindicator3.so.1'
-
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: flatpak-tests
-
-      - name: Run host programs from the sandbox (SSH tunnels, managed WeeChat)
-        env:
-          BLETHER_FLATPAK_APP: ${{ env.APP_ID }}
-        run: cargo test -p weechat-local --test flatpak -- --nocapture
-
-      - name: Start the app
-        run: |
-          xvfb-run -a timeout 20 flatpak run --env=BLETHER_SECRETS=file "$APP_ID" > flatpak.log 2>&1 \
-            && status=0 || status=$?
-          cat flatpak.log
-          test "$status" -eq 124
-          if grep -q panicked flatpak.log; then exit 1; fi
-          # The tray icon is written where the desktop (outside the sandbox) can read it.
-          ls -l "$XDG_RUNTIME_DIR/app/$APP_ID/tray-icon/"
-          ls "$XDG_RUNTIME_DIR/app/$APP_ID/tray-icon/" | grep -q '\.png$'
-
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, flatpak-build, flatpak]
+    needs: linux
     runs-on: ubuntu-24.04
     permissions:
       contents: write

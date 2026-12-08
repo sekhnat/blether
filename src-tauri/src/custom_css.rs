@@ -127,16 +127,9 @@ impl Watcher {
 }
 
 /// Installed font families (`fc-list : family`), sorted, without duplicates. Empty if
-/// fontconfig's tools are missing. Inside Flatpak the sandbox's own `fc-list` sees the fonts
-/// the web view can use (the host's included); the host's is only a fallback.
+/// fontconfig's tools are missing.
 pub fn list_fonts() -> Vec<String> {
-    let Ok(out) = Command::new("fc-list")
-        .args([":", "family"])
-        .output()
-        .or_else(|_| weechat_local::host::std_command("fc-list").args([":", "family"]).output())
-    else {
-        return Vec::new();
-    };
+    let Ok(out) = Command::new("fc-list").args([":", "family"]).output() else { return Vec::new() };
     parse_families(&String::from_utf8_lossy(&out.stdout))
 }
 
