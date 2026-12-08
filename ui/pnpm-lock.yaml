@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/chakra-petch':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/jetbrains-mono':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@tauri-apps/api':
         specifier: ^2.13.0
         version: 2.13.0
@@ -44,6 +50,12 @@ importers:
         version: 4.1.12(vite@8.4.1)
 
 packages:
+
+  '@fontsource/chakra-petch@5.3.1':
+    resolution: {integrity: sha512-iaiiswPq+z+jp4eNJBheTqhEnU3ykOHTqHBVYqk/g1qOJBfWAFdzTR7d1iFGmL38ZEFdNIPw7PbYkADYdwb7UA==}
+
+  '@fontsource/jetbrains-mono@5.3.1':
+    resolution: {integrity: sha512-3OfoLKmS/+uhTMWUhJRlrzkw/1L0fFQ76nMa6KEa4XooF2vI1h8kFIf2G7LOt9GMiYnXWHBfFKwDjrpjqy/5bQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -599,6 +611,10 @@ packages:
     resolution: {integrity: sha512-msJxIvYDYcoNL+PJsu+7qmpDWsYmAxTY+2TNYXXF0hzBzBk0BMecOqDOG/EckUoKCuKwObfbugIl8QpqHDXeFA==}
 
 snapshots:
+
+  '@fontsource/chakra-petch@5.3.1': {}
+
+  '@fontsource/jetbrains-mono@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

@@ -168,11 +168,27 @@
           <div class="row" data-setting="theme">
             <span>Theme</span>
             <div class="seg">
-              {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as [v, label] (v)}
+              {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['cyber', 'Cyber']] as [v, label] (v)}
                 <button class:on={prefs.theme === v} onclick={() => (prefs.theme = v as Prefs['theme'])}>{label}</button>
               {/each}
             </div>
           </div>
+          {#if prefs.theme === 'cyber'}
+            <div class="row" data-setting="cyber_accent">
+              <span>Accent</span>
+              <div class="seg">
+                {#each [['acid', 'Acid'], ['ice', 'Ice'], ['blood', 'Blood']] as [v, label] (v)}
+                  <button class:on={prefs.cyber_accent === v} data-value={v} onclick={() => (prefs.cyber_accent = v as Prefs['cyber_accent'])}
+                    >{label}</button
+                  >
+                {/each}
+              </div>
+            </div>
+            <label class="row" data-setting="cyber_scanlines">
+              <span>Scanlines<small>A faint CRT line pattern over the window.</small></span>
+              <input type="checkbox" bind:checked={prefs.cyber_scanlines} />
+            </label>
+          {/if}
           <div class="row" data-setting="layout">
             <span>Message layout</span>
             <div class="seg">

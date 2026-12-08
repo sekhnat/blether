@@ -25,7 +25,15 @@
   const lines = $derived(buffer.lines);
   const visible = $derived(lines.slice(Math.max(0, lines.length - windowSize)));
   const rows = $derived(buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part }));
-  const compact = $derived(app.prefs.layout === 'compact');
+  // The Cyber theme always uses the IRC grid; its "Cozy" only spaces the rows out.
+  const compact = $derived(app.prefs.layout === 'compact' || app.cyber);
+  const cozyGrid = $derived(app.cyber && app.prefs.layout !== 'compact');
+  /** Cyber theme: lines after the unread marker, shown on it. */
+  const unreadCount = $derived.by(() => {
+    if (!app.cyber) return 0;
+    const i = rows.findIndex((r) => r.kind === 'unread');
+    return i < 0 ? 0 : rows.slice(i + 1).filter((r) => r.kind === 'line').length;
+  });
   const h24 = $derived(app.prefs.time_format_24h);
   /** Buffer context for message text: channel links (IRC), swatches, maths. */
   const ctx = $derived({ plugin: buffer.meta.plugin, server: buffer.meta.server });
@@ -197,6 +205,7 @@
 <div
   class="timeline"
   class:compact
+  class:cozy-grid={cozyGrid}
   role="log"
   aria-label="Messages"
   bind:this={el}
@@ -215,7 +224,7 @@
     {#if row.kind === 'day'}
       <div class="day"><span>{row.label}</span></div>
     {:else if row.kind === 'unread'}
-      <div class="unread-marker"><span>New</span></div>
+      <div class="unread-marker"><span>{app.cyber ? `▼ Unread · ${unreadCount}` : 'New'}</span></div>
     {:else if row.kind === 'events'}
       <div class="events" data-anchor={row.key}>
         <button class="events-toggle" onclick={() => (expanded[row.key] = !expanded[row.key])}>
@@ -238,7 +247,7 @@
       {@const msg = isMessage(l)}
       {@const action = l.tags.includes('irc_action')}
       {#if compact}
-        <div class="row c" class:hl={l.highlight} class:self={l.self_msg} data-anchor={row.key}>
+        <div class="row c" class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key}>
           <span class="time">{formatTime(l.date, h24)}</span>
           <button class="prefix" onclick={() => mention(l.nick)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
           <span class="message"><Spans spans={l.message} context={ctx} /><Embeds line={l} meta={buffer.meta} /></span>

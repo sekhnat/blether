@@ -9,6 +9,8 @@ const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_
 
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
+  cyber_accent: 'acid',
+  cyber_scanlines: true,
   layout: 'cozy',
   notifications: true,
   show_join_part: true,
@@ -235,6 +237,11 @@ class AppState {
   setDraft(id: number, text: string) {
     if (text.trim()) this.drafts.set(id, text);
     else this.drafts.delete(id);
+  }
+
+  /** The Cyber theme is on: its extra markup (top bar, hints, prompt) renders. */
+  get cyber(): boolean {
+    return this.prefs.theme === 'cyber';
   }
 
   // ---- uploads (off unless an upload target is chosen) ----

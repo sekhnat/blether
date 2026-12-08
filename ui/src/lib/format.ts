@@ -314,6 +314,11 @@ export function bufferIcon(m: BufferMeta): string {
 }
 
 /** Name shown for a channel without its prefix char doubled (e.g. "#rust" → "rust"). */
+/** A one-character mark for a buffer's kind (Cyber theme): # channel, @ private, ≡ server, ◆ other. */
+export function kindGlyph(kind: string): string {
+  return kind === 'channel' ? '#' : kind === 'private' ? '@' : kind === 'server' ? '≡' : '◆';
+}
+
 export function shortLabel(m: BufferMeta): string {
   if (m.kind === 'channel' && /^[#&+!]/.test(m.label)) return m.label.slice(1);
   return m.label;

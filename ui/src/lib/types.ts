@@ -172,7 +172,11 @@ export interface Profile {
 }
 
 export interface Prefs {
-  theme: 'system' | 'light' | 'dark';
+  theme: 'system' | 'light' | 'dark' | 'cyber';
+  /** Cyber theme: accent pair (Acid yellow, Ice cyan, Blood red). */
+  cyber_accent: 'acid' | 'ice' | 'blood';
+  /** Cyber theme: the scanline overlay. */
+  cyber_scanlines: boolean;
   layout: 'cozy' | 'compact';
   notifications: boolean;
   show_join_part: boolean;

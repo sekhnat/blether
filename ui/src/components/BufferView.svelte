@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
-  import { plain, shortLabel } from '../lib/format';
+  import { kindGlyph, plain, shortLabel } from '../lib/format';
   import { layout } from '../lib/layout.svelte';
   import type { BufferState } from '../lib/store';
   import Composer from './Composer.svelte';
@@ -48,6 +48,18 @@
       item('previews-off', 'Previews here: off', false),
     ];
   });
+  /** Cyber theme: the line above the title, e.g. "Channel // libera". */
+  const kindLabel = $derived(
+    m.kind === 'channel'
+      ? `Channel${m.server ? ` // ${m.server}` : ''}`
+      : m.kind === 'private'
+        ? `Private${m.server ? ` // ${m.server}` : ''}`
+        : m.kind === 'server'
+          ? 'Server'
+          : m.plugin === 'core'
+            ? 'Core'
+            : m.plugin,
+  );
   const memberCount = $derived(buffer.nicklist.nicks.filter((n) => n.visible).length);
 
   function toggleNicklist() {
@@ -74,9 +86,12 @@
         </button>
       {/if}
       <div class="title-block">
+        {#if app.cyber}<div class="kind" data-kind-label><span class="kind-mark"></span>{kindLabel}</div>{/if}
         <h1>
           <span class="name"
-            >{#if m.kind === 'channel'}<span class="glyph">#</span>{shortLabel(m)}{:else}{m.label}{/if}</span
+            >{#if app.cyber}<span class="glyph">{kindGlyph(m.kind)}</span>{shortLabel(m)}{:else if m.kind === 'channel'}<span class="glyph"
+                >#</span
+              >{shortLabel(m)}{:else}{m.label}{/if}</span
           >
           {#if m.modes}<span class="modes">{m.modes}</span>{/if}
         </h1>

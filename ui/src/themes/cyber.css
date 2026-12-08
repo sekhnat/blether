@@ -1,0 +1,1055 @@
+/* Cyber theme (Settings → Appearance → Theme → Cyber): sharp, chamfered, neon on near-black.
+   Everything here applies under :root[data-theme='cyber'] only; the markup it styles beyond the
+   shared class hooks (top bar, kind line, prompt, hints) renders only while the theme is on.
+   Accent pairs come from :root[data-accent] (acid, ice, blood). */
+
+/* Fonts, bundled (the content security policy blocks remote fonts). Chakra Petch is in no other
+   theme's stack. JetBrains Mono is bundled under its own name so that other themes keep using an
+   installed copy, or their fallbacks, exactly as before. */
+@import '@fontsource/chakra-petch/latin-400.css';
+@import '@fontsource/chakra-petch/latin-500.css';
+@import '@fontsource/chakra-petch/latin-600.css';
+@import '@fontsource/chakra-petch/latin-700.css';
+
+@font-face {
+  font-family: 'Blether Cyber Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Blether Cyber Mono';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Blether Cyber Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Blether Cyber Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2') format('woff2');
+}
+
+/* ---------- Variables ---------- */
+
+:root[data-theme='cyber'] {
+  color-scheme: dark;
+  --acc: #f3e600;
+  --acc2: #02d7f2;
+
+  --font-ui: 'Chakra Petch', system-ui, sans-serif;
+  --font-mono: 'Blether Cyber Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 0;
+  --radius-sm: 0;
+  --sidebar-w: 264px;
+  --nicklist-w: 232px;
+
+  --bg: #07080b;
+  --bg-elev: #0b0d12;
+  --bg-elev-2: #10131a;
+  --bg-hover: #12151c;
+  --bg-active: #1a1f29;
+  --bg-input: #10131a;
+  --border: #1e2430;
+  --border-strong: #2c3442;
+  --fg: #e8ecf2;
+  --fg-muted: #8b95a7;
+  --fg-faint: #566074;
+  --cy-dim: #3a4352;
+  --accent: var(--acc);
+  --accent-fg: #07080b;
+  --accent-soft: color-mix(in oklab, var(--acc) 10%, transparent);
+  --teal: #02d7f2;
+  --danger: #ff2a4f;
+  --warn: #ffb547;
+  --ok: #3dffa2;
+  --highlight-bg: rgba(255, 42, 79, 0.09);
+  --highlight-bar: #ff2a4f;
+  --shadow: 0 30px 80px rgba(0, 0, 0, 0.65);
+
+  /* WeeChat's basic colours, in neon: nicks keep the colour WeeChat gives them. */
+  --c-black: #566074;
+  --c-darkgray: #8b95a7;
+  --c-red: #ff5c8a;
+  --c-lightred: #ff2a4f;
+  --c-green: #7cffb2;
+  --c-lightgreen: #3dffa2;
+  --c-brown: #ff8a3d;
+  --c-yellow: #e6f25c;
+  --c-blue: #b18cff;
+  --c-lightblue: #5ce1ff;
+  --c-magenta: #ff4fd8;
+  --c-lightmagenta: #ff7ad9;
+  --c-cyan: #02d7f2;
+  --c-lightcyan: #5ce1ff;
+  --c-gray: #b6bfcc;
+  --c-white: #e8ecf2;
+  --x-mix: 78%;
+  --x-toward: #ffffff;
+
+  --r-chat_nick_self: var(--acc);
+  --r-chat_prefix_network: #ff4fd8;
+  --r-chat_read_marker: #ff2a4f;
+  --r-chat_channel: var(--acc2);
+}
+:root[data-theme='cyber'][data-accent='ice'] {
+  --acc: #02d7f2;
+  --acc2: #f3e600;
+}
+:root[data-theme='cyber'][data-accent='blood'] {
+  --acc: #ff2a4f;
+  --acc2: #02d7f2;
+}
+
+/* ---------- Globals ---------- */
+
+:root[data-theme='cyber'] body {
+  font-size: 14px;
+  font-size: calc(14px * var(--scale, 1));
+}
+:root[data-theme='cyber'] a {
+  color: var(--acc2);
+}
+:root[data-theme='cyber'] a:hover {
+  color: var(--acc);
+}
+:root[data-theme='cyber'] ::selection {
+  background: rgba(243, 230, 0, 0.28);
+}
+:root[data-theme='cyber'] ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+:root[data-theme='cyber'] ::-webkit-scrollbar-thumb,
+:root[data-theme='cyber'] ::-webkit-scrollbar-thumb:hover {
+  border: 0;
+  border-radius: 0;
+  background: #1e2430;
+}
+:root[data-theme='cyber'] ::-webkit-scrollbar-thumb:hover {
+  background: #2c3442;
+}
+:root[data-theme='cyber'] textarea::placeholder,
+:root[data-theme='cyber'] input::placeholder {
+  color: var(--fg-faint);
+}
+/* Square corners everywhere; the status dots and the spinner stay round. */
+:root[data-theme='cyber'] *:not(.dot):not(.spinner) {
+  border-radius: 0 !important;
+}
+
+/* Shared controls (also restyle the connect screen, settings and other dialogs). */
+:root[data-theme='cyber'] .btn {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.86em;
+}
+:root[data-theme='cyber'] .btn.primary {
+  color: #07080b;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+:root[data-theme='cyber'] .btn.primary:hover {
+  background: var(--acc);
+  filter: brightness(1.12);
+}
+:root[data-theme='cyber'] .input:focus {
+  box-shadow: none;
+  border-color: var(--acc);
+}
+:root[data-theme='cyber'] kbd {
+  background: none;
+  border: 1px solid #2c3442;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+}
+:root[data-theme='cyber'] .backdrop {
+  background: rgba(4, 5, 8, 0.74);
+  backdrop-filter: blur(3px);
+}
+:root[data-theme='cyber'] .dialog {
+  background: #0b0d12;
+  border-color: #2c3442;
+}
+:root[data-theme='cyber'] .seg button.on {
+  background: var(--acc);
+  color: #07080b;
+  font-weight: 600;
+  box-shadow: none;
+}
+:root[data-theme='cyber'] .menu {
+  background: #0b0d12;
+  border-color: #2c3442;
+}
+:root[data-theme='cyber'] h2,
+:root[data-theme='cyber'] h3 {
+  letter-spacing: 0.06em;
+}
+
+/* Badges (sidebar and switcher): parallelograms. */
+:root[data-theme='cyber'] .sidebar .badge,
+:root[data-theme='cyber'] .switcher .badge {
+  position: relative;
+  flex: none;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 7px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+  background: #1a1f29;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .sidebar .badge.priv,
+:root[data-theme='cyber'] .switcher .badge.priv {
+  background: var(--acc2);
+  color: #07080b;
+}
+:root[data-theme='cyber'] .sidebar .badge.hl,
+:root[data-theme='cyber'] .switcher .badge.hl {
+  background: #ff2a4f;
+  color: #07080b;
+}
+/* On an accent background (the active buffer, the selected result). */
+:root[data-theme='cyber'] .sidebar .item.active .badge,
+:root[data-theme='cyber'] .switcher button.sel .badge {
+  background: rgba(7, 8, 11, 0.18);
+  color: #07080b;
+}
+:root[data-theme='cyber'] .sidebar .item.active .badge.priv,
+:root[data-theme='cyber'] .switcher button.sel .badge.priv {
+  background: #07080b;
+  color: var(--acc);
+}
+:root[data-theme='cyber'] .sidebar .item.active .badge.hl,
+:root[data-theme='cyber'] .switcher button.sel .badge.hl {
+  background: #ff2a4f;
+  color: #07080b;
+}
+
+/* ---------- Shell ---------- */
+
+:root[data-theme='cyber'] .shell.drawer .sidebar {
+  width: min(280px, 86vw);
+}
+:root[data-theme='cyber'] .shell.drawer.open .sidebar {
+  box-shadow: 20px 0 60px rgba(0, 0, 0, 0.6);
+}
+:root[data-theme='cyber'] .shell .scrim,
+:root[data-theme='cyber'] .view .scrim {
+  background: rgba(4, 5, 8, 0.6);
+}
+:root[data-theme='cyber'] .shell main {
+  background: var(--bg);
+}
+
+/* ---------- Sidebar ---------- */
+
+:root[data-theme='cyber'] .sidebar {
+  background: #0b0d12;
+  border-right-color: #1e2430;
+}
+:root[data-theme='cyber'] .sidebar > .jump {
+  flex: none;
+  gap: 10px;
+  margin: 14px 12px 0;
+  height: 36px;
+  padding: 0 12px;
+  background: #10131a;
+  border: 1px solid #1e2430;
+  color: var(--fg-muted);
+  font-size: 13px;
+  text-align: left;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+:root[data-theme='cyber'] .sidebar > .jump:hover,
+:root[data-theme='cyber'] .sidebar > .jump:focus-within {
+  border-color: var(--cy-dim);
+  color: var(--fg);
+}
+:root[data-theme='cyber'] .sidebar > .jump kbd {
+  flex: none;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border: 1px solid #2c3442;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .sidebar > header {
+  gap: 8px;
+  padding: 12px 12px 10px;
+}
+:root[data-theme='cyber'] .sidebar .section-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .sidebar .rule,
+:root[data-theme='cyber'] .nicklist .rule,
+:root[data-theme='cyber'] .switcher .rule {
+  flex: 1;
+  height: 1px;
+  background: #1e2430;
+}
+:root[data-theme='cyber'] .sidebar > header .icon-btn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-muted);
+  border: 1px solid #1e2430;
+  background: none;
+}
+:root[data-theme='cyber'] .sidebar > header .icon-btn:hover {
+  color: var(--fg);
+  border-color: var(--cy-dim);
+  background: none;
+}
+:root[data-theme='cyber'] .sidebar > header .icon-btn.on {
+  color: var(--acc);
+  border-color: var(--acc);
+  background: none;
+}
+:root[data-theme='cyber'] .sidebar section + section {
+  margin-top: 14px;
+}
+:root[data-theme='cyber'] .sidebar .group-head {
+  gap: 4px;
+  height: 26px;
+  padding: 0 4px 0 0;
+}
+:root[data-theme='cyber'] .sidebar .chev {
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .sidebar .chev:hover {
+  color: var(--fg);
+}
+:root[data-theme='cyber'] .sidebar .group-title {
+  min-width: 0;
+  padding: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-theme='cyber'] .sidebar button.group-title:hover {
+  color: var(--fg);
+  background: none;
+}
+:root[data-theme='cyber'] .sidebar .group-title.active {
+  color: var(--acc);
+}
+:root[data-theme='cyber'] .sidebar .item {
+  position: relative;
+  gap: 10px;
+  height: 30px;
+  padding: 0 10px;
+  margin-bottom: 1px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  transition: none;
+}
+:root[data-theme='cyber'] .sidebar .item:hover {
+  background: #12151c;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .sidebar .item.unread {
+  color: var(--fg);
+  font-weight: 600;
+}
+:root[data-theme='cyber'] .sidebar .item.active,
+:root[data-theme='cyber'] .sidebar .item.active:hover {
+  background: var(--acc);
+  color: #07080b;
+  font-weight: 600;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+}
+:root[data-theme='cyber'] .sidebar .glyph {
+  width: 14px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cy-dim);
+}
+:root[data-theme='cyber'] .sidebar .glyph[data-kind='private'] {
+  color: var(--acc2);
+}
+:root[data-theme='cyber'] .sidebar .item.active .glyph {
+  color: #07080b;
+}
+:root[data-theme='cyber'] .sidebar .detail {
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .sidebar .pin-mark,
+:root[data-theme='cyber'] .sidebar .index {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--cy-dim);
+}
+:root[data-theme='cyber'] .sidebar .item.active .detail,
+:root[data-theme='cyber'] .sidebar .item.active .pin-mark,
+:root[data-theme='cyber'] .sidebar .item.active .index {
+  color: rgba(7, 8, 11, 0.55);
+}
+:root[data-theme='cyber'] .sidebar .empty {
+  margin: 28px 12px;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+
+/* ---------- Buffer header ---------- */
+
+:root[data-theme='cyber'] .main > header {
+  gap: 14px;
+  padding: 12px 16px 12px 22px;
+  min-height: 72px;
+  background: #090b0f;
+  border-bottom-color: #1e2430;
+}
+:root[data-theme='cyber'] .main > header .title-block {
+  gap: 3px;
+}
+:root[data-theme='cyber'] .main > header .kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  white-space: nowrap;
+  overflow: hidden;
+}
+:root[data-theme='cyber'] .main > header .kind-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--acc);
+}
+:root[data-theme='cyber'] .main > header h1 {
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+:root[data-theme='cyber'] .main > header h1 .glyph {
+  color: var(--acc);
+  margin-right: 2px;
+}
+:root[data-theme='cyber'] .main > header .modes {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--fg-muted);
+  border: 1px solid #2c3442;
+  padding: 1px 6px;
+}
+:root[data-theme='cyber'] .main > header .topic {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .main > header .icon-btn {
+  height: 34px;
+  min-width: 34px;
+  width: auto;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #1e2430;
+  color: var(--fg-muted);
+  background: transparent;
+}
+:root[data-theme='cyber'] .main > header .icon-btn:hover {
+  border-color: var(--cy-dim);
+  color: var(--fg);
+  background: transparent;
+}
+:root[data-theme='cyber'] .main > header .icon-btn.on {
+  border-color: var(--acc);
+  color: var(--acc);
+  background: color-mix(in oklab, var(--acc) 10%, transparent);
+}
+:root[data-theme='cyber'] .main > header .count {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+:root[data-theme='cyber'] .main > header .buffers {
+  margin-left: 0;
+}
+:root[data-theme='cyber'] .main > header .attention {
+  width: 7px;
+  height: 7px;
+  background: #ff2a4f;
+  box-shadow: none;
+}
+:root[data-theme='cyber'] .main > header .pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border: 1px solid currentColor;
+  background: none;
+}
+:root[data-theme='cyber'] .view .overlay {
+  width: min(260px, 80vw);
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- Timeline (always the IRC grid) ---------- */
+
+:root[data-theme='cyber'] .timeline {
+  --row-pad: 2px;
+  padding: 10px 0 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+}
+:root[data-theme='cyber'] .timeline.cozy-grid {
+  --row-pad: 6px;
+}
+:root[data-theme='cyber'] .timeline .history {
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .timeline .day {
+  position: static;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 14px 20px 8px;
+}
+:root[data-theme='cyber'] .timeline .day::before,
+:root[data-theme='cyber'] .timeline .day::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #1e2430;
+}
+:root[data-theme='cyber'] .timeline .day span {
+  flex: none;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .timeline .unread-marker {
+  gap: 10px;
+  margin: 0;
+  padding: 6px 20px;
+  color: #ff2a4f;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+}
+:root[data-theme='cyber'] .timeline .unread-marker::before {
+  display: none;
+}
+:root[data-theme='cyber'] .timeline .unread-marker span {
+  order: 0;
+}
+:root[data-theme='cyber'] .timeline .unread-marker::after {
+  order: 1;
+  background: #ff2a4f;
+  opacity: 0.55;
+}
+:root[data-theme='cyber'] .timeline .row {
+  padding: var(--row-pad) 20px;
+  line-height: 1.6;
+}
+:root[data-theme='cyber'] .timeline .row:hover {
+  background: #0c0f15;
+}
+:root[data-theme='cyber'] .timeline .row.hl {
+  background: rgba(255, 42, 79, 0.09);
+  box-shadow: inset 3px 0 0 #ff2a4f;
+}
+:root[data-theme='cyber'] .timeline .row.c,
+:root[data-theme='cyber'] .timeline.compact .row.system,
+:root[data-theme='cyber'] .timeline.compact .events-toggle {
+  grid-template-columns: 44px 124px minmax(0, 1fr);
+  gap: 0 14px;
+}
+:root[data-theme='cyber'] .timeline .time {
+  font-size: 11.5px;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .timeline .row.c .time,
+:root[data-theme='cyber'] .timeline .row.system .time {
+  padding-top: 1px;
+}
+:root[data-theme='cyber'] .timeline .row.c .prefix,
+:root[data-theme='cyber'] .timeline.compact .row.system .prefix {
+  display: block;
+  align-self: start;
+  min-width: 0;
+  padding-right: 0;
+  border-right: 0;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+:root[data-theme='cyber'] .timeline .row.c.self .prefix {
+  font-weight: 700;
+}
+/* A highlight: the nick becomes a red chip. */
+:root[data-theme='cyber'] .timeline .row.c.hl .prefix {
+  justify-self: end;
+  max-width: 100%;
+  padding: 0 5px;
+  background: #ff2a4f;
+  color: #07080b;
+  font-weight: 700;
+}
+:root[data-theme='cyber'] .timeline .row.c.hl .prefix * {
+  color: inherit !important;
+  background: none !important;
+}
+:root[data-theme='cyber'] .timeline .row.c .message {
+  color: #d6dce6;
+}
+:root[data-theme='cyber'] .timeline .row.c.act .message {
+  font-style: italic;
+  color: #b6bfcc;
+}
+:root[data-theme='cyber'] .timeline.compact .row.system {
+  font-size: 1em;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .timeline.compact .events-toggle {
+  padding: var(--row-pad) 20px;
+  font-size: 12px;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .timeline.compact .events-toggle:hover {
+  background: #0c0f15;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .timeline.compact .events-toggle .marker {
+  border-right: 0;
+  padding-right: 0;
+  color: var(--cy-dim);
+}
+:root[data-theme='cyber'] .timeline .events-toggle .more {
+  color: var(--acc);
+}
+:root[data-theme='cyber'] .timeline .swatch {
+  box-shadow: 0 0 8px currentColor;
+}
+:root[data-theme='cyber'] .jump-latest {
+  background: var(--acc);
+  color: #07080b;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  box-shadow: none;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+/* Media previews */
+:root[data-theme='cyber'] .timeline .embed:has(.head) {
+  margin: 8px 0 6px;
+  max-width: 540px;
+  background: #0b0d12;
+  border: 1px solid #1e2430;
+}
+:root[data-theme='cyber'] .timeline .embed .head {
+  margin: 0;
+  padding: 7px 8px 7px 12px;
+  border-bottom: 1px solid #1e2430;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .timeline .embed .head::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--acc2);
+}
+:root[data-theme='cyber'] .timeline .embed .head > span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-theme='cyber'] .timeline .embed .head ~ * {
+  margin: 8px 12px;
+}
+:root[data-theme='cyber'] .timeline .embed .hide,
+:root[data-theme='cyber'] .timeline .embed .chip {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--acc2);
+  background: none;
+  color: var(--acc2);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-style: normal;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+:root[data-theme='cyber'] .timeline .embed .hide:hover,
+:root[data-theme='cyber'] .timeline .embed .chip:hover {
+  background: var(--acc2);
+  color: #07080b;
+}
+:root[data-theme='cyber'] .timeline .embed pre {
+  margin: 0;
+  padding: 10px 12px;
+  background: #050608;
+  border-top: 1px solid #1e2430;
+  color: #ffb547;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* ---------- Composer ---------- */
+
+:root[data-theme='cyber'] .composer-wrap {
+  padding: 0 20px 14px;
+}
+:root[data-theme='cyber'] .composer-wrap .frame {
+  padding: 1px;
+  background: #2c3442;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+}
+:root[data-theme='cyber'] .composer-wrap .frame:focus-within {
+  background: color-mix(in oklab, var(--acc) 45%, #2c3442);
+}
+:root[data-theme='cyber'] .composer,
+:root[data-theme='cyber'] .composer:focus-within {
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border: 0;
+  background: #0b0d12;
+  box-shadow: none;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+}
+:root[data-theme='cyber'] .composer .me {
+  align-self: center;
+  flex: none;
+  max-width: 160px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--acc);
+}
+:root[data-theme='cyber'] .composer textarea {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.5;
+  padding: 7px 0;
+  max-height: 160px;
+  color: var(--fg);
+}
+:root[data-theme='cyber'] .composer .attach {
+  width: 36px;
+  height: 36px;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .composer .attach:hover {
+  color: var(--fg);
+  background: #12151c;
+}
+:root[data-theme='cyber'] .composer .send,
+:root[data-theme='cyber'] .composer .send:disabled {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 36px;
+  padding: 0 14px 0 16px;
+  background: var(--acc);
+  color: #07080b;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+:root[data-theme='cyber'] .composer .send:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+:root[data-theme='cyber'] .composer .send:not(:disabled):active {
+  transform: none;
+}
+:root[data-theme='cyber'] .composer-wrap .completions {
+  gap: 4px;
+  padding: 8px;
+  margin-bottom: 8px;
+  background: #0b0d12;
+  border: 1px solid #2c3442;
+  box-shadow: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+:root[data-theme='cyber'] .composer-wrap .completions span {
+  padding: 2px 8px;
+  color: var(--fg-muted);
+}
+:root[data-theme='cyber'] .composer-wrap .completions .sel {
+  background: var(--acc);
+  color: #07080b;
+  font-weight: 700;
+}
+:root[data-theme='cyber'] .composer-wrap .hints,
+:root[data-theme='cyber'] .switcher .cy-hints {
+  display: flex;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .composer-wrap .hints {
+  gap: 6px 18px;
+  padding: 8px 4px 0;
+}
+:root[data-theme='cyber'] .composer-wrap .hints b,
+:root[data-theme='cyber'] .switcher .cy-hints b {
+  font-weight: 400;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+/* ---------- Member list ---------- */
+
+:root[data-theme='cyber'] .nicklist {
+  background: #0b0d12;
+  border-left-color: #1e2430;
+}
+:root[data-theme='cyber'] .nicklist > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 14px 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .nicklist .total {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--acc);
+}
+:root[data-theme='cyber'] .nicklist .filter {
+  margin: 0 12px 8px;
+  height: 30px;
+  padding: 0 10px;
+  background: #10131a;
+  border: 1px solid #1e2430;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg);
+}
+:root[data-theme='cyber'] .nicklist .filter:focus {
+  border-color: var(--acc);
+}
+:root[data-theme='cyber'] .nicklist .scroll {
+  padding: 0 6px 14px;
+}
+:root[data-theme='cyber'] .nicklist h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 12px 8px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .nicklist h4 span {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--cy-dim);
+}
+:root[data-theme='cyber'] .nicklist li button {
+  gap: 4px;
+  padding: 3px 8px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+:root[data-theme='cyber'] .nicklist li button:hover {
+  background: #12151c;
+}
+:root[data-theme='cyber'] .nicklist .prefix {
+  width: 12px;
+  color: var(--fg-faint);
+}
+
+/* ---------- Quick switcher ---------- */
+
+:root[data-theme='cyber'] .dialog.switcher {
+  width: min(580px, calc(100vw - 32px));
+  background: #0b0d12;
+  border: 1px solid #2c3442;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65);
+}
+:root[data-theme='cyber'] .switcher .cy-bar {
+  height: 3px;
+  background: var(--acc);
+}
+:root[data-theme='cyber'] .switcher .cy-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .switcher .cy-title kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0;
+  padding: 1px 5px;
+  border: 1px solid #2c3442;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .switcher .search {
+  gap: 12px;
+  padding: 10px 16px 12px;
+  border-bottom-color: #1e2430;
+}
+:root[data-theme='cyber'] .switcher .prompt {
+  color: var(--acc);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+}
+:root[data-theme='cyber'] .switcher .search input {
+  min-width: 0;
+  height: 36px;
+  font-family: var(--font-ui);
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--fg);
+}
+:root[data-theme='cyber'] .switcher ul {
+  padding: 6px;
+  max-height: 46vh;
+}
+:root[data-theme='cyber'] .switcher li button {
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg);
+}
+:root[data-theme='cyber'] .switcher li button.sel {
+  background: var(--acc);
+  color: #07080b;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+:root[data-theme='cyber'] .switcher .glyph {
+  flex: none;
+  width: 16px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .switcher .label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-theme='cyber'] .switcher .where {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .switcher li button.sel .glyph {
+  color: #07080b;
+}
+:root[data-theme='cyber'] .switcher li button.sel .where {
+  color: rgba(7, 8, 11, 0.6);
+}
+:root[data-theme='cyber'] .switcher .empty {
+  margin: 18px;
+  padding: 0;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='cyber'] .switcher .cy-hints {
+  gap: 18px;
+  padding: 8px 14px;
+  border-top: 1px solid #1e2430;
+}

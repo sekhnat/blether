@@ -60,8 +60,12 @@ fn yes() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// `system`, `light` or `dark`.
+    /// `system`, `light`, `dark` or `cyber`.
     pub theme: String,
+    /// Cyber theme accent: `acid`, `ice` or `blood`.
+    pub cyber_accent: String,
+    /// Cyber theme: the scanline overlay.
+    pub cyber_scanlines: bool,
     /// `cozy` or `compact`.
     pub layout: String,
     pub notifications: bool,
@@ -175,6 +179,8 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: "system".into(),
+            cyber_accent: "acid".into(),
+            cyber_scanlines: true,
             layout: "cozy".into(),
             notifications: true,
             show_join_part: true,
@@ -373,6 +379,9 @@ mod tests {
         assert_eq!((p.upload_up1_server.as_str(), p.upload_up1_api_key.as_str()), (up1::RISEUP, up1::RISEUP_API_KEY));
         assert!(p.media_providers.is_empty() && p.media_nsfw_guard && !p.media_iframes_auto);
         assert!(s.media_overrides.is_empty());
+        // Cyber theme preferences.
+        assert_eq!(p.cyber_accent, "acid");
+        assert!(p.cyber_scanlines);
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {

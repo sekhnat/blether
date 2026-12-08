@@ -24,9 +24,13 @@
 
 <aside class="nicklist">
   <header>
-    <span>{total} {total === 1 ? 'member' : 'members'}</span>
+    {#if app.cyber}
+      <span>Members</span><span class="rule"></span><span class="total">{total}</span>
+    {:else}
+      <span>{total} {total === 1 ? 'member' : 'members'}</span>
+    {/if}
   </header>
-  {#if total > 12}
+  {#if total > 12 || app.cyber}
     <input class="filter" placeholder="Filter" bind:value={filter} />
   {/if}
   <div class="scroll">
@@ -44,7 +48,9 @@
                 ondblclick={() => query(n.name)}
                 title="Click to mention · double-click to open a private chat"
               >
-                <span class="prefix" style={n.prefix_color ? `color:${cssColor(n.prefix_color)}` : ''}>{n.prefix}</span>
+                <span class="prefix" style={n.prefix_color ? `color:${cssColor(n.prefix_color)}` : ''}
+                  >{app.cyber && !n.prefix.trim() ? '·' : n.prefix}</span
+                >
                 <span class="name" style={n.color ? `color:${cssColor(n.color)}` : ''}>{n.name}</span>
               </button>
             </li>

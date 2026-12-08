@@ -711,6 +711,35 @@ try {
     await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
   });
 
+  await step('Cyber theme: top bar, IRC grid, bundled fonts, accents and scanlines', async () => {
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Appearance');
+    await clickText('.dialog.settings [data-setting="theme"] .seg button', 'Cyber');
+    await until('cyber theme', () => js(`return document.documentElement.dataset.theme === 'cyber' && document.documentElement.dataset.accent === 'acid'`));
+    await click('.dialog.settings [data-setting="cyber_accent"] button[data-value="blood"]');
+    await until('blood accent', () => js(`return document.documentElement.dataset.accent === 'blood'`));
+    await until('accent saved', () => settings().prefs.cyber_accent === 'blood');
+    await closeSettings();
+    await until('top bar', () => js(`return !!document.querySelector('[data-topbar]') && !!document.querySelector('[data-scanlines]')`));
+    // Cozy in Cyber is the IRC grid too, with more space between rows.
+    await until('grid', () => js(`return !!document.querySelector('.timeline.compact.cozy-grid') && !document.querySelector('.timeline .avatar')`));
+    await until('fonts', () => js(`return document.fonts.check('12px "Chakra Petch"') && document.fonts.check('12px "Blether Cyber Mono"')`));
+    const font = await js(`return getComputedStyle(document.querySelector('.timeline .message')).fontFamily`);
+    if (!font.startsWith('"Blether Cyber Mono"') && !font.startsWith('Blether Cyber Mono')) throw new Error(`timeline font: ${font}`);
+    if (!(await js(`return !!document.querySelector('[data-composer-hints]') && !!document.querySelector('.main header [data-kind-label]')`)))
+      throw new Error('composer hints or kind line missing');
+    await sleep(300);
+    await shot('06c-cyber');
+    await setPref('cyber_scanlines', false, SETTINGS);
+    await until('no scanlines', () => js(`return !document.querySelector('[data-scanlines]')`));
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Appearance');
+    await clickText('.dialog.settings [data-setting="theme"] .seg button', 'System');
+    await until('system theme', () => js(`return !document.documentElement.dataset.theme && !document.documentElement.dataset.accent`));
+    await closeSettings();
+    await until('no top bar', () => js(`return !document.querySelector('[data-topbar]') && !document.querySelector('.timeline.compact')`));
+  });
+
   // ---- Layout: window sizes, long lists, drawer and member overlay ----
   const LAYOUT_CHANNELS = Array.from({ length: 45 }, (_, i) => `#layout${i}`);
   /** Where the main panels are, against the window. */

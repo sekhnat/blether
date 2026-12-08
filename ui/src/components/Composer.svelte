@@ -33,6 +33,18 @@
     return () => app.setDraft(id, untrack(() => text));
   });
 
+  // A theme, text size or font change (or a web font finishing loading) changes the line
+  // height: fit the box again, or it scrolls by a pixel or two.
+  $effect(() => {
+    void [app.prefs.theme, app.prefs.font_scale, app.prefs.monospace, app.prefs.font_family, app.prefs.mono_font_family];
+    tick().then(autosize);
+  });
+  $effect(() => {
+    const fonts = document.fonts;
+    fonts?.addEventListener('loadingdone', autosize);
+    return () => fonts?.removeEventListener('loadingdone', autosize);
+  });
+
   // Mentions requested from the timeline / nicklist (and upload links), for this buffer only;
   // the request is consumed so that no other composer repeats it.
   $effect(() => {
@@ -170,30 +182,43 @@
     </div>
   {/if}
   {#if error}<div class="error">{error}</div>{/if}
-  <div class="composer">
-    {#if meta.nick}<span class="me" title="Your nick">{meta.nick}</span>{/if}
-    <textarea
-      bind:this={ta}
-      bind:value={text}
-      rows="1"
-      {placeholder}
-      spellcheck="true"
-      oninput={() => {
-        autosize();
-        historyIndex = -1;
-      }}
-      onkeydown={onKey}
-      onpaste={onPaste}
-    ></textarea>
-    {#if app.uploadsOn}
-      <button class="attach" onclick={attach} title="Upload a file" data-attach>
-        <Icon name="paperclip" size={17} />
+  <div class="frame">
+    <div class="composer">
+      {#if meta.nick}<span class="me" title="Your nick">{meta.nick}{#if app.cyber}<span class="caret">&nbsp;›</span>{/if}</span>{/if}
+      <textarea
+        bind:this={ta}
+        bind:value={text}
+        rows="1"
+        {placeholder}
+        spellcheck="true"
+        oninput={() => {
+          autosize();
+          historyIndex = -1;
+        }}
+        onkeydown={onKey}
+        onpaste={onPaste}
+      ></textarea>
+      {#if app.uploadsOn}
+        <button class="attach" onclick={attach} title="Upload a file" data-attach>
+          <Icon name="paperclip" size={17} />
+        </button>
+      {/if}
+      <button class="send" onclick={send} disabled={!text.trim() || sending} title="Send (Enter)">
+        {#if app.cyber}<span class="send-label">Send</span><Icon name="arrowRight" size={15} stroke={2.2} />{:else}<Icon
+            name="send"
+            size={17}
+          />{/if}
       </button>
-    {/if}
-    <button class="send" onclick={send} disabled={!text.trim() || sending} title="Send (Enter)">
-      <Icon name="send" size={17} />
-    </button>
+    </div>
   </div>
+  {#if app.cyber}
+    <div class="hints" data-composer-hints>
+      <span><b>Tab</b> complete</span>
+      <span><b>Shift+Enter</b> newline</span>
+      <span><b>Alt+A</b> next activity</span>
+      <span><b>/me</b> action</span>
+    </div>
+  {/if}
 </div>
 
 <style>

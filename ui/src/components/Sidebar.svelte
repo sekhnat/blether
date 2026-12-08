@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
-  import { shortLabel, sidebarGroups, topMatch } from '../lib/format';
+  import { kindGlyph, shortLabel, sidebarGroups, topMatch } from '../lib/format';
   import type { BufferMeta } from '../lib/types';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
@@ -21,6 +21,8 @@
     }),
   );
   let collapsed = $state<Record<string, boolean>>({});
+  /** Cyber theme: each buffer's Alt+1–9 number. */
+  const navIndex = $derived(app.cyber ? new Map(app.navOrder().map((id, i) => [id, i + 1])) : null);
 
   function toggleUnreadOnly() {
     app.savePrefs({ ...app.prefs, sidebar_unread_only: !app.prefs.sidebar_unread_only });
@@ -109,15 +111,37 @@
   );
 </script>
 
-<aside class="sidebar">
-  <header>
-    <button class="profile" onclick={() => (app.connectOpen = true)} title="Connections">
-      <span class="dot {app.status.state}"></span>
-      <span class="meta">
-        <strong>{app.profile?.name ?? 'WeeChat'}</strong>
-        <small>{statusLabel}</small>
-      </span>
+{#snippet jump()}
+  {#if app.prefs.sidebar_filter_field}
+    <label class="jump filter">
+      <Icon name="search" size={15} />
+      <input type="search" placeholder="Filter buffers" aria-label="Filter buffers" bind:value={filter} onkeydown={onFilterKey} data-sidebar-filter />
+    </label>
+  {:else}
+    <button class="jump" onclick={() => (app.switcherOpen = true)}>
+      <Icon name="search" size={15} />
+      <span>Jump to…</span>
+      <kbd>Ctrl K</kbd>
     </button>
+  {/if}
+{/snippet}
+
+<aside class="sidebar">
+  <!-- Cyber: the connection lives in the top bar; the jump field comes first, then a "Buffers" rule. -->
+  {#if app.cyber}{@render jump()}{/if}
+  <header>
+    {#if app.cyber}
+      <span class="section-label">Buffers</span>
+      <span class="rule"></span>
+    {:else}
+      <button class="profile" onclick={() => (app.connectOpen = true)} title="Connections">
+        <span class="dot {app.status.state}"></span>
+        <span class="meta">
+          <strong>{app.profile?.name ?? 'WeeChat'}</strong>
+          <small>{statusLabel}</small>
+        </span>
+      </button>
+    {/if}
     {#if app.prefs.sidebar_unread_button}
       <button
         class="icon-btn"
@@ -127,16 +151,16 @@
         data-sidebar-unread
         onclick={toggleUnreadOnly}
       >
-        <Icon name="filter" size={16} />
+        <Icon name="filter" size={app.cyber ? 14 : 16} />
       </button>
     {/if}
     {#if menuItems.length}
       <button class="icon-btn" title="More" aria-haspopup="menu" aria-expanded={!!menu} data-sidebar-menu onclick={openMenu}>
-        <Icon name="more" size={18} stroke={2.6} />
+        <Icon name="more" size={app.cyber ? 16 : 18} stroke={2.6} />
       </button>
     {/if}
     <button class="icon-btn" title="Settings (Ctrl+,)" onclick={() => (app.settingsOpen = true)}>
-      <Icon name="settings" size={17} />
+      <Icon name="settings" size={app.cyber ? 14 : 17} />
     </button>
   </header>
   {#if menu}
@@ -161,18 +185,7 @@
     <ContextMenu items={itemMenuItems} x={itemMenu.x} y={itemMenu.y} label="Buffer" onClose={() => (itemMenu = null)} />
   {/if}
 
-  {#if app.prefs.sidebar_filter_field}
-    <label class="jump filter">
-      <Icon name="search" size={15} />
-      <input type="search" placeholder="Filter buffers" aria-label="Filter buffers" bind:value={filter} onkeydown={onFilterKey} data-sidebar-filter />
-    </label>
-  {:else}
-    <button class="jump" onclick={() => (app.switcherOpen = true)}>
-      <Icon name="search" size={15} />
-      <span>Jump to…</span>
-      <kbd>Ctrl K</kbd>
-    </button>
-  {/if}
+  {#if !app.cyber}{@render jump()}{/if}
 
   <nav>
     {#each groups as g (g.key)}
@@ -220,15 +233,21 @@
                   title={m.name}
                   data-buffer={m.name}
                 >
-                  <span class="glyph">
-                    {#if m.kind === 'channel'}<Icon name="hash" size={14} />{:else if m.kind === 'private'}<Icon
+                  <span class="glyph" data-kind={m.kind}>
+                    {#if app.cyber}{kindGlyph(m.kind)}{:else if m.kind === 'channel'}<Icon name="hash" size={14} />{:else if m.kind === 'private'}<Icon
                         name="at"
                         size={14}
                       />{:else if m.kind === 'server'}<Icon name="server" size={14} />{:else}<Icon name="dot" size={14} stroke={5} />{/if}
                   </span>
                   <span class="label">{shortLabel(m)}{#if it.detail}<small class="detail">{it.detail}</small>{/if}</span>
-                  {#if it.pinned && g.key !== 'pinned'}<span class="pin-mark" title="Pinned"><Icon name="pin" size={12} /></span>{/if}
-                  {#if b}<span class="badge {b.cls}">{b.n > 999 ? '999+' : b.n}</span>{/if}
+                  {#if it.pinned && g.key !== 'pinned'}<span class="pin-mark" title="Pinned"
+                      >{#if app.cyber}▲{:else}<Icon name="pin" size={12} />{/if}</span
+                    >{/if}
+                  {#if b}<span class="badge {b.cls}">{b.n > 999 ? '999+' : b.n}</span>
+                  {:else if navIndex}
+                    {@const n = navIndex.get(m.id) ?? 0}
+                    {#if n >= 1 && n <= 9}<span class="index" title="Alt+{n}">{String(n).padStart(2, '0')}</span>{/if}
+                  {/if}
                 </button>
               </li>
             {/each}

@@ -9,6 +9,7 @@
   import SettingsDialog from './components/SettingsDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Switcher from './components/Switcher.svelte';
+  import TopBar from './components/TopBar.svelte';
   import { app } from './lib/app.svelte';
   import { layout } from './lib/layout.svelte';
 
@@ -36,6 +37,8 @@
     }
     if (p.theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = p.theme;
+    if (p.theme === 'cyber') root.dataset.accent = p.cyber_accent;
+    else delete root.dataset.accent;
     root.style.setProperty('--scale', String(p.font_scale || 1));
     document.body.classList.toggle('mono', p.monospace);
   });
@@ -153,7 +156,8 @@
 {:else if !app.attached}
   <div class="boot"></div>
 {:else if showChat}
-  <div class="shell" class:drawer={!layout.sidebarInline} class:open={layout.sidebarOpen}>
+  {#if app.cyber}<TopBar />{/if}
+  <div class="shell" class:drawer={!layout.sidebarInline} class:open={layout.sidebarOpen} class:under-bar={app.cyber}>
     <Sidebar />
     {#if !layout.sidebarInline && layout.sidebarOpen}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -179,6 +183,7 @@
   {#await import('./components/UploadSheet.svelte') then sheet}<sheet.default />{/await}
 {/if}
 {#if dropping}<div class="drop-hint" data-drop-hint>Drop to upload</div>{/if}
+{#if app.cyber && app.prefs.cyber_scanlines}<div class="scanlines" aria-hidden="true" data-scanlines></div>{/if}
 {#if app.unpinAsk}
   {@const m = app.unpinAsk}
   <ConfirmDialog
@@ -203,6 +208,10 @@
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
     overflow: hidden;
+  }
+  /* Below the Cyber theme's top bar (TopBar.svelte, 34px). */
+  .shell.under-bar {
+    height: calc(100% - 34px);
   }
   main {
     min-width: 0;
@@ -257,6 +266,14 @@
     font-size: 1.3em;
     font-weight: 650;
     pointer-events: none;
+  }
+  /* Cyber theme: a faint CRT line pattern over everything, never in the way of the pointer. */
+  .scanlines {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0px, rgba(255, 255, 255, 0.022) 1px, transparent 1px, transparent 3px);
   }
   .fatal {
     padding: 40px;
