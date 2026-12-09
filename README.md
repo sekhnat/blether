@@ -13,6 +13,8 @@ requires WeeChat 4.4 or later.
 - [Features](#features)
 - [Themes](#themes)
 - [Requirements](#requirements)
+- [Installing](#installing)
+- [Updates](#updates)
 - [Packages](#packages)
 - [Building and installing](#building-and-installing)
 - [Setting up the relay](#setting-up-the-relay)
@@ -135,21 +137,65 @@ Optional:
 | A Secret Service provider | Storing passwords in the keyring. Without one, passwords are stored in a file readable only by the user. |
 | `libcanberra` or PipeWire tools | Notification sounds played by Blether itself |
 
+## Installing
+
+Every [release](https://github.com/sekhnat/blether/releases) has an AppImage, a `.deb` and
+`blether-x86_64.tar.gz`, for x86_64. They are built on Ubuntu 22.04, so they run on that
+release and later.
+
+**Install script.** On any distribution, without root, for the current user:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sekhnat/blether/main/scripts/install.sh | sh
+```
+
+It downloads the latest release, checks it against Blether's signing key if `minisign` is
+installed, and puts the program in `~/.local/lib/blether` (with `blether` in `~/.local/bin`), a
+menu entry in `~/.local/share/applications` and icons in `~/.local/share/icons`. If a library
+Blether needs is missing, it says which, and the command that installs it on this distribution,
+before installing anything. Options (after `sh -s --`, or running a downloaded
+[`scripts/install.sh`](scripts/install.sh)): `--channel main` installs the latest build of the
+`main` branch instead, `--prefix DIR` installs somewhere else, `--file blether-x86_64.tar.gz`
+installs a downloaded archive. Running it again reinstalls or updates. To remove it:
+
+```sh
+~/.local/lib/blether/uninstall.sh            # keeps settings and profiles
+~/.local/lib/blether/uninstall.sh --purge    # also removes them, and Blether's cache
+```
+
+**AppImage.** Download it, make it executable (`chmod +x Blether_*.AppImage`) and run it. It
+needs nothing installed except FUSE 2.
+
+**`.deb`.** `sudo apt install ./Blether_*_amd64.deb` on Debian, Ubuntu and their derivatives.
+
+## Updates
+
+The AppImage and an install made by the install script update themselves: soon after Blether
+starts, and every six hours, it looks for a newer version, checks its signature against the
+public key in `src-tauri/tauri.conf.json` and installs it. The new version starts with the next
+launch, or right away with "Restart now". The `.deb` and the Arch package are updated by the
+package manager instead.
+
+Settings → About shows the version and how Blether was installed, and has:
+
+- **Update automatically** (or `BLETHER_NO_UPDATE=1` for one run).
+- **Updates from:** **Releases**, the tagged releases (the default), or **Main**, a build of
+  every change pushed to `main`, as soon as it is built. Main builds are numbered after the
+  release they follow (`0.4.1-main.57` comes after 0.4.0), so going back to Releases moves on at
+  the next release. The install script's `--channel` sets the starting choice.
+- **Check now.**
+
 ## Packages
 
-GitHub Actions ([`.github/workflows/packages.yml`](.github/workflows/packages.yml)) builds an
-AppImage and a `.deb` for every push to `main` and every pull request. They are
-attached to the workflow run as artifacts. Pushing a tag `vX.Y.Z` that matches the version in
-`src-tauri/tauri.conf.json` also publishes them as a GitHub release.
-
-The AppImage and `.deb` are built on Ubuntu 22.04, so they run on that release and later.
-
-The AppImage updates itself: soon after it starts, and every six hours, it looks for a newer
-release on GitHub, checks its signature against the public key in `src-tauri/tauri.conf.json`
-and installs it over the AppImage file; the new version starts with the next launch, or right
-away with "Restart now". Settings → Connection → Update automatically (or `BLETHER_NO_UPDATE=1`)
-turns this off. Releases are signed in CI with the `TAURI_SIGNING_PRIVATE_KEY` secret. The
-`.deb` is updated by the package manager instead.
+GitHub Actions ([`.github/workflows/packages.yml`](.github/workflows/packages.yml)) builds the
+AppImage, the `.deb` and `blether-x86_64.tar.gz` ([`scripts/make-tarball.sh`](scripts/make-tarball.sh))
+for every push and pull request, starts each of them once, and installs and uninstalls the
+archive with the scripts. Pull requests keep them as workflow artifacts. Every push to `main`
+also publishes them to the [`latest-main`](https://github.com/sekhnat/blether/releases/tag/latest-main)
+prerelease, which installs following Main update from. Pushing a tag `vX.Y.Z` that matches the
+version in `src-tauri/tauri.conf.json` publishes them as a GitHub release. Both carry the
+`latest.json` the updater reads (`linux-x86_64` is the AppImage, `linux-x86_64-tarball` the
+archive), signed in CI with the `TAURI_SIGNING_PRIVATE_KEY` secret.
 
 ## Building and installing
 
@@ -212,7 +258,7 @@ Command-line options and environment variables:
 
 ## Privacy and network access
 
-Blether contacts only the WeeChat relays that you configure, unless media previews or uploads are used.
+Blether contacts only the WeeChat relays that you configure, unless media previews or uploads are used, or it looks for updates (below).
 
 - Media previews are fetched by the application, not by the web view, with no cookies and no
   referrer. Requests to private and loopback addresses are refused, including through redirects
@@ -223,6 +269,8 @@ Blether contacts only the WeeChat relays that you configure, unless media previe
 - A user style sheet cannot load remote images or fonts.
 - Uploaded files are encrypted with a key that is only in the link. The upload server does not
   receive the key.
+- The AppImage and an install made by the install script look for updates on github.com,
+  unless Settings → About → Update automatically is off.
 
 ## Development
 
@@ -271,6 +319,7 @@ scripts/dev-relay.sh stop
 
 node ui/e2e/connections.e2e.mjs   # authentication, TLS, TOTP, UNIX and SSH, proxy, notifications, tray
 node ui/e2e/managed.e2e.mjs       # "This computer" with the systemd user session
+node ui/e2e/update.e2e.mjs        # install script, self-update (and a refused tampered one), uninstall
 ```
 
 The README screenshots come from `ui/e2e/screenshots.mjs`. It stages a conversation over real IRC
@@ -296,6 +345,10 @@ Notes on the end-to-end tests:
 - Media tests serve files from loopback. The application allows loopback only for the exact
   addresses listed in `BLETHER_MEDIA_ALLOW`, which is intended for tests.
 - `managed.e2e.mjs` does not run if a Blether setup already exists, and it removes everything it creates.
+- `update.e2e.mjs` builds two versions signed with a throwaway key into `target/update-e2e`
+  (the first run takes a while), installs the older one into a temporary prefix and updates it
+  from a server on loopback (`BLETHER_UPDATE_URL`, which only tests use).
+  `BLETHER_UPDATE_APPIMAGE=1` also bundles both as AppImages and updates the older one.
 
 CI starts each package once after building it.
 

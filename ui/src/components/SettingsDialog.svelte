@@ -8,12 +8,52 @@
   import type { Prefs, Tuning, UploadRecord } from '../lib/types';
   import Icon from './Icon.svelte';
 
-  type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
+  type BoolKey = { [K in keyof Prefs]-?: Prefs[K] extends boolean ? K : never }[keyof Prefs];
   type Toggle = { key: BoolKey; label: string; help?: string };
 
-  const SECTIONS = ['Appearance', 'Theme', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard'] as const;
+  const SECTIONS = ['Appearance', 'Theme', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard', 'About'] as const;
   type Section = (typeof SECTIONS)[number];
   let prefs = $state<Prefs>({ ...app.prefs });
+
+  /** Self-update (src-tauri/src/updates.rs): how Blether was installed, and what it follows. */
+  type UpdateStatus = {
+    supported: boolean;
+    kind: 'appimage' | 'script' | 'package' | 'dev';
+    location: string | null;
+    version: string;
+    channel: 'releases' | 'main';
+    installed: string | null;
+  };
+  let update = $state<UpdateStatus | null>(null);
+  let checking = $state(false);
+  let checkResult = $state<{ text: string; error?: boolean } | null>(null);
+  invoke<UpdateStatus>('update_status')
+    .then((s) => (update = s))
+    .catch(() => {});
+  const channel = $derived(prefs.update_channel === 'main' || prefs.update_channel === 'releases' ? prefs.update_channel : (update?.channel ?? 'releases'));
+  const installedHow = $derived(
+    !update
+      ? ''
+      : update.kind === 'appimage'
+        ? `AppImage: ${update.location}`
+        : update.kind === 'script'
+          ? `Installed in ${update.location} by the install script`
+          : update.kind === 'package'
+            ? 'Installed with your package manager'
+            : 'A development build',
+  );
+  async function checkNow() {
+    checking = true;
+    checkResult = null;
+    try {
+      const v = await invoke<string | null>('update_check');
+      checkResult = { text: v ? `Blether ${v} is installed: restart to use it.` : 'Up to date.' };
+    } catch (e) {
+      checkResult = { text: String(e), error: true };
+    } finally {
+      checking = false;
+    }
+  }
   const sections = SECTIONS;
   // The Theme section is named after the current theme ("River settings" in Appearance opens it).
   const current = $derived(look(prefs.theme));
@@ -91,11 +131,6 @@
       },
       { key: 'connect_on_launch', label: 'Connect on launch', help: 'Connections that do not remember their password ask for it instead.' },
       { key: 'restore_last_buffer', label: 'Reopen last buffer' },
-      {
-        key: 'update_automatically',
-        label: 'Update automatically',
-        help: 'AppImage only: new releases are downloaded from GitHub, checked against Blether\'s signing key and installed. They take effect when Blether restarts.',
-      },
       {
         key: 'sync_read_state',
         label: 'Sync read state with WeeChat',
@@ -616,6 +651,41 @@
               <span>{#if soundError}<small class="error">{soundError}</small>{/if}</span>
               <button class="btn" data-play-sound onclick={playSound} disabled={prefs.sound === 'file' && !prefs.sound_file}>Play</button>
             </div>
+          {/if}
+        {/if}
+        {#if section === 'About'}
+          <div class="row" data-about-version>
+            <span>Blether {update?.version ?? ''}<small>{installedHow}</small></span>
+          </div>
+          {#if update?.supported}
+            <label class="row" data-setting="update_automatically">
+              <span
+                >Update automatically<small
+                  >New versions are downloaded from GitHub, checked against Blether's signing key and installed. They take effect when
+                  Blether restarts.</small
+                ></span
+              >
+              <input type="checkbox" bind:checked={prefs.update_automatically} />
+            </label>
+            <div class="row" data-setting="update_channel">
+              <span>Updates from<small>Releases: tested versions. Main: a build of every change as it lands; newer, less tested.</small></span>
+              <div class="seg">
+                <button class:on={channel === 'releases'} data-value="releases" onclick={() => (prefs.update_channel = 'releases')}>Releases</button>
+                <button class:on={channel === 'main'} data-value="main" onclick={() => (prefs.update_channel = 'main')}>Main</button>
+              </div>
+            </div>
+            <div class="row">
+              <span
+                >{#if checkResult}<small class:error={checkResult.error} data-update-result>{checkResult.text}</small>{:else if update.installed}<small
+                    data-update-result>Blether {update.installed} is installed: restart to use it.</small
+                  >{/if}</span
+              >
+              <button class="btn" data-update-check disabled={checking} onclick={checkNow}>{checking ? 'Checking…' : 'Check now'}</button>
+            </div>
+          {:else if update}
+            <p class="note" data-update-unsupported>
+              {update.kind === 'package' ? 'Installed with your package manager: update Blether there.' : 'A development build: it does not update itself.'}
+            </p>
           {/if}
         {/if}
         {#if section === 'Keyboard'}

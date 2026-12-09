@@ -105,8 +105,12 @@ pub struct Prefs {
     pub sync_read_state: bool,
     /// Connect to the last profile when Blether starts.
     pub connect_on_launch: bool,
-    /// AppImage: download and install new releases (see updates.rs).
+    /// AppImage and install-script installs: download and install updates (see updates.rs).
     pub update_automatically: bool,
+    /// What to update to: `releases` or `main`; unset: the channel chosen at install, else
+    /// releases. A string, so a value from a newer Blether does not make settings unreadable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_channel: Option<String>,
     /// Select the buffer viewed last time after connecting.
     pub restore_last_buffer: bool,
     pub mark_all_read_menu: bool,
@@ -297,6 +301,7 @@ impl Default for Prefs {
             sync_read_state: true,
             connect_on_launch: true,
             update_automatically: true,
+            update_channel: None,
             restore_last_buffer: true,
             mark_all_read_menu: true,
             mark_all_read_confirm: true,
@@ -542,6 +547,18 @@ mod tests {
 
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
+    }
+
+    #[test]
+    fn update_channel_is_any_string() {
+        // Not written until chosen, so older Blethers never see it.
+        assert!(!serde_json::to_string(&Prefs::default()).unwrap().contains("update_channel"));
+        // A value a newer Blether may write still loads (updates.rs treats it as releases).
+        let p: Prefs = serde_json::from_str(r#"{"update_channel":"nightly"}"#).unwrap();
+        assert_eq!(p.update_channel.as_deref(), Some("nightly"));
+        let main = Prefs { update_channel: Some("main".into()), ..Prefs::default() };
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&main).unwrap()).unwrap();
+        assert_eq!(back.update_channel.as_deref(), Some("main"));
     }
 
     #[test]

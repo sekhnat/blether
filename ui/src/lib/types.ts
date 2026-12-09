@@ -241,6 +241,8 @@ export interface Prefs {
   connect_on_launch: boolean;
   /** AppImage: download and install new releases; they take effect on restart. */
   update_automatically: boolean;
+  /** `releases` or `main`; unset: the channel chosen at install, else releases. */
+  update_channel?: string | null;
   restore_last_buffer: boolean;
   mark_all_read_menu: boolean;
   mark_all_read_confirm: boolean;

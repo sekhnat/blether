@@ -39,6 +39,8 @@ base64.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tauri-plugin-updater = "2"
+flate2 = "1"
+tar = "0.4"
 
 [dev-dependencies]
 httparse.workspace = true

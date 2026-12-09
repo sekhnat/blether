@@ -11,7 +11,11 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
  * The app under test: the release build from `cargo tauri build --no-bundle` (cargo test and
  * clippy rebuild target/debug without the embedded UI), or e.g. a packaged AppImage via BLETHER_APP.
  */
-export const APP = process.env.BLETHER_APP ?? join(ROOT, 'target/release/blether');
+export let APP = process.env.BLETHER_APP ?? join(ROOT, 'target/release/blether');
+/** Test another program from the next startApp on (e.g. an AppImage after a build). */
+export function setApp(path) {
+  APP = path;
+}
 const DRIVER = 'http://127.0.0.1:4444';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'; // W3C web element identifier
 export const KEY = { enter: '', tab: '', ctrl: '', escape: '', none: '' };

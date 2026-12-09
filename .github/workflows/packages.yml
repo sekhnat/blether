@@ -1,11 +1,15 @@
-# Builds the Linux packages: AppImage and .deb (Ubuntu 22.04, so they run on older
-# systems too). Each package is started once.
+# Builds the Linux packages: AppImage, .deb and blether-x86_64.tar.gz, the archive that
+# scripts/install.sh installs (Ubuntu 22.04, so they run on older systems too). Each is
+# started once; the tarball is also installed and uninstalled with the scripts.
 #
-# Pushes to main and pull requests keep the packages as workflow artifacts. A tag vX.Y.Z
-# (which must match the version in src-tauri/tauri.conf.json) also publishes them as a
-# GitHub release, with latest.json for the AppImage's self-update (src-tauri/src/updates.rs).
-# The AppImage is signed for that with the TAURI_SIGNING_PRIVATE_KEY secret, whose public key
-# is in tauri.conf.json (plugins.updater); without the secret it is built unsigned.
+# Pull requests keep the packages as workflow artifacts. A push to main also publishes them
+# to the rolling prerelease `latest-main` (version <next patch>-main.<run number>, see
+# scripts/main-version.sh), which installs following Main update from. A tag vX.Y.Z (which
+# must match the version in src-tauri/tauri.conf.json) publishes them as a GitHub release.
+# Both carry latest.json for self-update (src-tauri/src/updates.rs): `linux-x86_64` is the
+# AppImage, `linux-x86_64-tarball` the archive. Both are signed with the
+# TAURI_SIGNING_PRIVATE_KEY secret, whose public key is in tauri.conf.json (plugins.updater);
+# without the secret they are built unsigned, and nothing is published.
 name: Packages
 
 on:
@@ -67,13 +71,45 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            # Also the updater signature: target/release/bundle/appimage/*.AppImage.sig
-            cargo tauri build --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":true}}'
-          else
-            cargo tauri build --bundles deb,appimage
+          config='{"bundle":{"createUpdaterArtifacts":false}}'
+          # Also the updater signature: target/release/bundle/appimage/*.AppImage.sig
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then config='{"bundle":{"createUpdaterArtifacts":true}}'; fi
+          if [ "$MAIN" = true ]; then
+            version=$(scripts/main-version.sh "$GITHUB_RUN_NUMBER")
+            config=$(echo "$config" | jq -c --arg v "$version" '. + {version: $v}')
           fi
+          echo "version: $(echo "$config" | jq -r '.version // "from tauri.conf.json"')"
+          cargo tauri build --bundles deb,appimage --config "$config"
+          echo "BLETHER_VERSION=$(echo "$config" | jq -r --arg d "$(jq -r .version src-tauri/tauri.conf.json)" '.version // $d')" >> "$GITHUB_ENV"
+
+      - name: Pack and sign the tarball
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          scripts/make-tarball.sh target/release/blether target/release/bundle/tarball
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            cargo tauri signer sign target/release/bundle/tarball/blether-x86_64.tar.gz
+          fi
+          ls -l target/release/bundle/tarball
+
+      - name: Install, start and uninstall the tarball
+        run: |
+          sudo apt-get install -y --no-install-recommends desktop-file-utils
+          prefix=$(mktemp -d)
+          scripts/install.sh --file target/release/bundle/tarball/blether-x86_64.tar.gz --prefix "$prefix"
+          desktop-file-validate "$prefix/share/applications/blether.desktop"
+          test "$(readlink "$prefix/bin/blether")" = "$prefix/lib/blether/blether"
+          test "$(cat "$prefix/lib/blether/VERSION")" = "$BLETHER_VERSION"
+          BLETHER_SECRETS=file BLETHER_NO_UPDATE=1 dbus-run-session -- xvfb-run -a timeout 20 "$prefix/bin/blether" > tarball.log 2>&1 && status=0 || status=$?
+          cat tarball.log
+          test "$status" -eq 124
+          if grep -q panicked tarball.log; then exit 1; fi
+          "$prefix/lib/blether/uninstall.sh"
+          left=$(find "$prefix" -type f ! -name '*.cache')
+          if [ -n "$left" ]; then echo "::error::left behind: $left"; exit 1; fi
 
       - name: Start the AppImage
         run: |
@@ -98,6 +134,13 @@ jobs:
         with:
           name: deb
           path: target/release/bundle/deb/*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tarball
+          path: |
+            target/release/bundle/tarball/blether-x86_64.tar.gz
+            target/release/bundle/tarball/blether-x86_64.tar.gz.sig
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
@@ -127,16 +170,84 @@ jobs:
           ls -l dist
           # The AppImage's self-update reads latest.json from the latest release.
           appimage=$(cd dist && ls *.AppImage)
-          if [ ! -f "dist/$appimage.sig" ]; then
-            echo "::error::no updater signature: is the TAURI_SIGNING_PRIVATE_KEY secret set?"
-            exit 1
-          fi
+          for f in "$appimage" blether-x86_64.tar.gz; do
+            if [ ! -f "dist/$f.sig" ]; then
+              echo "::error::no updater signature for $f: is the TAURI_SIGNING_PRIVATE_KEY secret set?"
+              exit 1
+            fi
+          done
+          url="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME"
           jq -n \
             --arg version "${GITHUB_REF_NAME#v}" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg url "https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/$appimage" \
-            --arg signature "$(cat "dist/$appimage.sig")" \
-            '{version: $version, pub_date: $date, platforms: {"linux-x86_64": {url: $url, signature: $signature}}}' > dist/latest.json
+            --arg appimage "$url/$appimage" --arg appimage_sig "$(cat "dist/$appimage.sig")" \
+            --arg tarball "$url/blether-x86_64.tar.gz" --arg tarball_sig "$(cat dist/blether-x86_64.tar.gz.sig)" \
+            '{version: $version, pub_date: $date, platforms: {
+              "linux-x86_64": {url: $appimage, signature: $appimage_sig},
+              "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig}}}' > dist/latest.json
           cat dist/latest.json
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
             --title "Blether ${GITHUB_REF_NAME#v}"
+
+  main-build:
+    name: Publish latest-main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: linux
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    # One publish at a time, newest last: an older run never overwrites a newer build.
+    concurrency:
+      group: latest-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish to the latest-main prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: latest-main
+        run: |
+          ls -l dist
+          appimage=$(cd dist && ls *.AppImage)
+          for f in "$appimage" blether-x86_64.tar.gz; do
+            if [ ! -f "dist/$f.sig" ]; then
+              echo "::warning::no updater signature for $f (TAURI_SIGNING_PRIVATE_KEY not set): not published"
+              exit 0
+            fi
+          done
+          # Fixed names, so the URLs in latest.json stay the same from build to build.
+          mkdir out
+          cp "dist/$appimage" out/Blether_main_amd64.AppImage
+          cp "dist/$appimage.sig" out/Blether_main_amd64.AppImage.sig
+          cp dist/blether-x86_64.tar.gz dist/blether-x86_64.tar.gz.sig out/
+          version=$(tar -xzOf out/blether-x86_64.tar.gz blether/VERSION)
+          url="https://github.com/$GH_REPO/releases/download/$TAG"
+          jq -n \
+            --arg version "$version" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg notes "Built from $GITHUB_SHA" \
+            --arg appimage "$url/Blether_main_amd64.AppImage" --arg appimage_sig "$(cat out/Blether_main_amd64.AppImage.sig)" \
+            --arg tarball "$url/blether-x86_64.tar.gz" --arg tarball_sig "$(cat out/blether-x86_64.tar.gz.sig)" \
+            '{version: $version, notes: $notes, pub_date: $date, platforms: {
+              "linux-x86_64": {url: $appimage, signature: $appimage_sig},
+              "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig}}}' > out/latest.json
+          cat out/latest.json
+
+          notes="Built from every push to main: $version ($GITHUB_SHA). Not a tested release. Installs that follow Main (Settings → About → Updates from) update to it."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Move the tag to this commit.
+            gh api "repos/$GH_REPO/git/refs/tags/$TAG" -X PATCH -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit "$TAG" --prerelease --latest=false --title "Blether main ($version)" --notes "$notes"
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "Blether main ($version)" --notes "$notes"
+          fi
+          gh release upload "$TAG" out/* --clobber
+          # Anything else on it is from an older layout.
+          keep=$(cd out && ls)
+          gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r name; do
+            echo "$keep" | grep -qxF "$name" || gh release delete-asset "$TAG" "$name" --yes
+          done

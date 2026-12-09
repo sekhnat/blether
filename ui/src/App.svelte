@@ -26,7 +26,7 @@
     app.init().catch((e) => (initError = String(e)));
   });
 
-  // AppImage self-update (src-tauri/src/updates.rs): once a newer version is installed, offer
+  // Self-update (src-tauri/src/updates.rs): once a newer version is installed, offer
   // to restart into it.
   let updateReady = $state<string | null>(null);
   let updateError = $state<string | null>(null);

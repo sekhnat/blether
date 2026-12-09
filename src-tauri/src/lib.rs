@@ -495,6 +495,10 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Resul
     }
     // Settings save on every change (each step of a slider): only touch the tray and the
     // title when what they show changed.
+    let update_changed = {
+        let stored = &app.settings.lock().unwrap().prefs;
+        (stored.update_automatically, &stored.update_channel) != (prefs.update_automatically, &prefs.update_channel)
+    };
     let indicators = Indicators::from(&prefs);
     let indicators_changed = std::mem::replace(&mut *app.shell.indicators.lock().unwrap(), indicators) != indicators;
     sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
@@ -505,18 +509,43 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Resul
     if indicators_changed {
         app.core.refresh_unread();
     }
-    let mut settings = app.settings.lock().unwrap();
-    settings.prefs = prefs;
-    settings.save().map_err(|e| e.to_string())
+    let saved = {
+        let mut settings = app.settings.lock().unwrap();
+        settings.prefs = prefs;
+        settings.save().map_err(|e| e.to_string())
+    };
+    if update_changed {
+        updates::nudge(&handle);
+    }
+    saved
 }
 
-/// AppImage self-update (updates.rs): whether it applies, and a version waiting for a restart.
+/// Whether to update, and the `update_channel` preference: copied out of the settings, whose
+/// lock is never held while an update is checked or installed.
+fn update_prefs(handle: &AppHandle) -> (bool, Option<String>) {
+    let app = handle.state::<App>();
+    let settings = app.settings.lock().unwrap();
+    (settings.prefs.update_automatically, settings.prefs.update_channel.clone())
+}
+
+/// Self-update (updates.rs): how Blether was installed, its version and channel, and a
+/// version waiting for a restart.
 #[tauri::command]
-fn update_status(updates: State<'_, updates::Updates>) -> updates::Status {
-    updates.status()
+fn update_status(handle: AppHandle, updates: State<'_, updates::Updates>) -> updates::Status {
+    let (_, channel) = update_prefs(&handle);
+    updates.status(&handle, channel.as_deref())
 }
 
-/// Restarts into the update installed over the AppImage.
+/// Checks the channel now (Settings → About → Check now): the version installed, or none
+/// when up to date. Off the main thread: a check waits on the network.
+#[tauri::command]
+async fn update_check(handle: AppHandle) -> Result<Option<String>, String> {
+    let (_, pref) = update_prefs(&handle);
+    let updates = handle.state::<updates::Updates>();
+    updates.check(&handle, updates.channel(pref.as_deref())).await
+}
+
+/// Restarts into the installed update.
 #[tauri::command]
 fn update_restart(handle: AppHandle) -> Result<(), String> {
     updates::restart(&handle)
@@ -855,7 +884,7 @@ pub fn run() {
             let app_state = app.state::<App>();
             let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
             sync_css_watcher(&handle, &app_state.css_watcher, css_on);
-            updates::start(handle.clone(), |app| app.state::<App>().settings.lock().unwrap().prefs.update_automatically);
+            updates::start(handle.clone(), update_prefs);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -885,6 +914,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             attach,
             update_status,
+            update_check,
             update_restart,
             save_profile,
             delete_profile,
