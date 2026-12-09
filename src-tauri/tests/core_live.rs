@@ -66,6 +66,7 @@ fn unix_profile(wc: &tk::TestWeechat) -> Profile {
         target: Target::Unix { path: wc.socket.display().to_string() },
         has_totp_secret: false,
         remember_password: true,
+        has_ssh_secret: false,
     }
 }
 
@@ -224,6 +225,7 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
             options: sshd.client_options(),
         },
         has_totp_secret: false,
+        has_ssh_secret: false,
     };
     core.connect(&profile, Credentials::new(tk::PASSWORD)).await.unwrap();
     let connected_count = |evs: &[UiEvent]| {

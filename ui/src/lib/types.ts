@@ -143,10 +143,32 @@ export interface Status {
   weechat_version: string | null;
 }
 
+/** ssh asks for a password or key passphrase (answered with `answer_ssh_prompt`). */
+export interface SshPrompt {
+  id: number;
+  profile_id: string;
+  profile_name: string;
+  destination: string;
+  kind: 'password' | 'passphrase' | 'other';
+  /** The prompt as ssh wrote it. */
+  text: string;
+  /** The key file, for passphrases. */
+  key: string | null;
+  /** The previous (typed or saved) answer was not accepted. */
+  retry: boolean;
+  can_save: boolean;
+  /** Where a saved answer goes: the desktop keyring, or a plain file when there is none. */
+  storage: 'keyring' | 'file';
+}
+
 export type UiEvent =
   | { kind: 'status'; status: Status }
   | { kind: 'delta'; delta: Delta }
-  | { kind: 'latency'; ms: number };
+  | { kind: 'latency'; ms: number }
+  | { kind: 'ssh_prompt'; prompt: SshPrompt }
+  | { kind: 'ssh_prompt_done'; id: number }
+  | { kind: 'profile'; profile: Profile }
+  | { kind: 'close_ask' };
 
 export type Target =
   | { type: 'remote'; url: string; pinned_cert?: string | null }
@@ -169,6 +191,8 @@ export interface Profile {
   has_totp_secret: boolean;
   /** Keep the password in the keyring; otherwise it is asked for on connect. */
   remember_password: boolean;
+  /** An SSH password or key passphrase is saved in the keyring. */
+  has_ssh_secret?: boolean;
 }
 
 export interface Prefs {
@@ -193,6 +217,8 @@ export interface Prefs {
   show_join_part: boolean;
   show_nicklist: boolean;
   close_to_tray: boolean;
+  /** The user chose about close_to_tray (asked on first close): don't ask again. */
+  close_to_tray_asked: boolean;
   font_scale: number;
   monospace: boolean;
   time_format_24h: boolean;

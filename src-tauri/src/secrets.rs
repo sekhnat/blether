@@ -6,10 +6,14 @@ use std::path::PathBuf;
 
 const SERVICE: &str = "blether";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Password,
     TotpSecret,
+    /// Password for an SSH login (SSH profiles).
+    SshPassword,
+    /// Passphrase of the SSH key (SSH profiles).
+    SshPassphrase,
 }
 
 impl Kind {
@@ -17,6 +21,8 @@ impl Kind {
         match self {
             Kind::Password => "password",
             Kind::TotpSecret => "totp",
+            Kind::SshPassword => "ssh-password",
+            Kind::SshPassphrase => "ssh-passphrase",
         }
     }
 }
@@ -50,7 +56,7 @@ fn write_fallback(map: &BTreeMap<String, String>) -> std::io::Result<()> {
 }
 
 /// Where secrets end up; shown in the UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Backend {
     Keyring,
@@ -86,9 +92,18 @@ pub fn get(profile_id: &str, kind: Kind) -> Option<String> {
     read_fallback().get(&acct).cloned()
 }
 
+/// Where [`set`] would store a secret now: the keyring if it can be reached.
+pub fn probe() -> Backend {
+    match entry("probe:none").and_then(|e| e.get_password()) {
+        Ok(_) | Err(keyring::Error::NoEntry) => Backend::Keyring,
+        Err(_) => Backend::File,
+    }
+}
+
 pub fn delete(profile_id: &str) {
-    delete_kind(profile_id, Kind::Password);
-    delete_kind(profile_id, Kind::TotpSecret);
+    for kind in [Kind::Password, Kind::TotpSecret, Kind::SshPassword, Kind::SshPassphrase] {
+        delete_kind(profile_id, kind);
+    }
 }
 
 pub fn delete_kind(profile_id: &str, kind: Kind) {

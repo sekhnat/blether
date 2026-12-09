@@ -79,6 +79,7 @@ fn tunnel_config(sshd: &tk::TestSshd, remote: RemoteTarget, local: std::path::Pa
         remote,
         local_socket: local,
         options: sshd.client_options(),
+        askpass: None,
     }
 }
 
@@ -154,6 +155,7 @@ async fn ssh_tunnel_reports_failures() {
         remote: RemoteTarget::Tcp { host: "localhost".into(), port: 9000 },
         local_socket: dir.path().join("t.sock"),
         options: vec!["ConnectTimeout=3".into()],
+        askpass: None,
     };
     let err = Tunnel::open(&cfg).await.err().expect("must fail");
     assert!(err.to_string().contains("ssh exited"), "{err}");

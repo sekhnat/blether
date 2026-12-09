@@ -12,9 +12,9 @@ pub struct TestSshd {
     pub port: u16,
 }
 
-fn keygen(path: &Path) -> bool {
+fn keygen(path: &Path, passphrase: &str) -> bool {
     Command::new("ssh-keygen")
-        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+        .args(["-q", "-t", "ed25519", "-N", passphrase, "-f"])
         .arg(path)
         .stdin(Stdio::null())
         .status()
@@ -24,11 +24,17 @@ fn keygen(path: &Path) -> bool {
 impl TestSshd {
     /// Start sshd; `None` if OpenSSH (server and client) is not installed.
     pub fn start() -> Option<TestSshd> {
+        Self::start_with_passphrase("")
+    }
+
+    /// Like [`TestSshd::start`], with the client key encrypted by `passphrase` (empty: none),
+    /// so ssh has to ask for it.
+    pub fn start_with_passphrase(passphrase: &str) -> Option<TestSshd> {
         let sshd = ["/usr/bin/sshd", "/usr/sbin/sshd"].into_iter().find(|p| Path::new(p).exists())?;
         crate::which("ssh")?;
         let tmp = tempfile::Builder::new().prefix("blether-sshd-").tempdir().ok()?;
         let dir = tmp.path().to_path_buf();
-        if !keygen(&dir.join("host_key")) || !keygen(&dir.join("client_key")) {
+        if !keygen(&dir.join("host_key"), "") || !keygen(&dir.join("client_key"), passphrase) {
             return None;
         }
         std::fs::copy(dir.join("client_key.pub"), dir.join("authorized_keys")).ok()?;

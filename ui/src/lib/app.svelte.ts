@@ -3,7 +3,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { isPinned, isWeechatPinned } from './format';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, Delta, ManagedStatus, Prefs, Prepared, Profile, Settings, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, Delta, ManagedStatus, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null };
 
@@ -22,6 +22,7 @@ export const DEFAULT_PREFS: Prefs = {
   show_join_part: true,
   show_nicklist: true,
   close_to_tray: false,
+  close_to_tray_asked: false,
   font_scale: 1,
   monospace: false,
   time_format_24h: true,
@@ -72,6 +73,10 @@ class AppState {
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
   latency = $state<number | null>(null);
+  /** SSH password/passphrase questions waiting for the user, oldest first. */
+  sshPrompts = $state<SshPrompt[]>([]);
+  /** The window is being closed for the first time: ask about keeping it in the tray. */
+  closeAsk = $state(false);
   focused = $state(true);
   attached = $state(false);
 
@@ -140,7 +145,32 @@ class AppState {
       case 'delta':
         this.onDelta(e.delta);
         break;
+      case 'ssh_prompt':
+        if (!this.sshPrompts.some((p) => p.id === e.prompt.id)) this.sshPrompts = [...this.sshPrompts, e.prompt];
+        break;
+      case 'ssh_prompt_done':
+        this.sshPrompts = this.sshPrompts.filter((p) => p.id !== e.id);
+        break;
+      case 'close_ask':
+        this.closeAsk = true;
+        break;
+      case 'profile':
+        this.settings = { ...this.settings, profiles: this.settings.profiles.map((p) => (p.id === e.profile.id ? e.profile : p)) };
+        break;
     }
+  }
+
+  /** Answer the first-close question: keep running in the tray, quit, or (`null`) neither. */
+  async closeChoice(keep: boolean | null, remember: boolean) {
+    this.closeAsk = false;
+    const prefs = await invoke<Prefs>('close_choice', { keep, remember });
+    this.settings = { ...this.settings, prefs: { ...DEFAULT_PREFS, ...prefs } };
+  }
+
+  /** Answer an SSH prompt; `null` cancels it (and the connection attempt). */
+  async answerSshPrompt(id: number, secret: string | null, save: boolean) {
+    this.sshPrompts = this.sshPrompts.filter((p) => p.id !== id);
+    await invoke('answer_ssh_prompt', { id, secret, save });
   }
 
   private onDelta(d: Delta) {
@@ -409,8 +439,9 @@ class AppState {
     profile: { id?: string; name: string; target: Target; remember_password: boolean },
     password: string | null,
     totpSecret: string | null,
+    forgetSshSecret = false,
   ): Promise<Profile> {
-    const saved = await invoke<Profile>('save_profile', { profile, password, totpSecret });
+    const saved = await invoke<Profile>('save_profile', { profile, password, totpSecret, forgetSshSecret });
     const profiles = this.settings.profiles.filter((p) => p.id !== saved.id);
     this.settings = { ...this.settings, profiles: [...profiles, saved] };
     return saved;

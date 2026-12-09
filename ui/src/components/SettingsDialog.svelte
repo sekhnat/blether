@@ -52,7 +52,6 @@
       { key: 'sound_when_focused', label: 'Play the sound even when Blether is focused', help: 'Never for the buffer you are reading.' },
       { key: 'tray_badge', label: 'Unread badge on tray icon' },
       { key: 'title_unread_count', label: 'Unread count in window title' },
-      { key: 'close_to_tray', label: 'Keep running in the system tray when the window is closed' },
     ],
     Media: [
       { key: 'media_nsfw_guard', label: 'Never show automatically in messages mentioning NSFW' },
@@ -70,6 +69,11 @@
       { key: 'upload_history', label: 'Remember my uploads so I can delete them', help: 'Kept on this computer until they expire (12 hours).' },
     ],
     Connection: [
+      {
+        key: 'close_to_tray',
+        label: 'Keep running in the system tray when the window is closed',
+        help: 'You stay connected and get notifications. Click the tray icon to bring the window back; right-click it to quit.',
+      },
       { key: 'connect_on_launch', label: 'Connect on launch', help: 'Connections that do not remember their password ask for it instead.' },
       { key: 'restore_last_buffer', label: 'Reopen last buffer' },
       {

@@ -4,19 +4,24 @@
 //! pipeline (relay → model → UI events, notifications, read state) testable against a
 //! real WeeChat without a GUI.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use weechat_api::auth::Totp;
 use weechat_api::session::{FatalError, SessionUpdate};
 use weechat_api::{BufferId, Colors, Completion, Credentials, Endpoint, Event, Session, SessionConfig, TlsConfig};
 use weechat_local::headless::Managed;
+use weechat_local::ssh::askpass::AskpassServer;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
 use weechat_model::{Delta, Hotlist, LineView, Model};
 
 use crate::settings::{Prefs, Profile, SoundMode, Target};
+use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 
 /// Lines fetched per buffer on (re)connection.
 pub const INITIAL_LINES: i32 = -300;
@@ -80,6 +85,16 @@ pub enum UiEvent {
     Status { status: Status },
     Delta { delta: Delta },
     Latency { ms: u64 },
+    /// ssh asks for a password or passphrase: show a pop-up, answer with
+    /// [`Core::answer_ssh_prompt`].
+    SshPrompt { prompt: SshPrompt },
+    /// The prompt was answered or withdrawn: close its pop-up.
+    SshPromptDone { id: u64 },
+    /// A profile changed outside the connection form (e.g. an SSH secret was saved).
+    Profile { profile: Profile },
+    /// Window layer: the window is being closed for the first time; ask whether to keep
+    /// running in the tray (answered with the `close_choice` command).
+    CloseAsk,
 }
 
 /// What the window layer provides.
@@ -88,6 +103,8 @@ pub trait Shell: Send + Sync + 'static {
     /// A highlight or private message to tell the user about: a notification, a sound or both.
     fn alert(&self, alert: Alert);
     fn unread_changed(&self, total: Hotlist);
+    /// An SSH password or passphrase was saved for a profile, or the last one removed.
+    fn ssh_secret_saved(&self, _profile_id: &str, _saved: bool) {}
 }
 
 /// A notification sound.
@@ -143,7 +160,15 @@ pub struct Core {
     active: AsyncMutex<Option<Active>>,
     hotlist_kick: Arc<Notify>,
     last_sound: Mutex<Option<Instant>>,
+    /// SSH prompts waiting for the user.
+    ssh_prompts: Mutex<HashMap<u64, PendingPrompt>>,
+    next_prompt: AtomicU64,
+    /// Program ssh runs to ask for passwords (`SSH_ASKPASS`): this binary.
+    askpass_program: Mutex<Option<PathBuf>>,
 }
+
+/// A prompt shown to the user and where its answer goes (`None`: cancelled).
+type PendingPrompt = (SshPrompt, oneshot::Sender<Option<SshAnswer>>);
 
 /// Endpoint plus any SSH tunnel that must live as long as the connection.
 struct Resolved {
@@ -164,7 +189,63 @@ impl Core {
             active: AsyncMutex::new(None),
             hotlist_kick: Arc::new(Notify::new()),
             last_sound: Mutex::new(None),
+            ssh_prompts: Mutex::new(HashMap::new()),
+            next_prompt: AtomicU64::new(1),
+            askpass_program: Mutex::new(std::env::current_exe().ok()),
         })
+    }
+
+    /// Use `program` as ssh's askpass helper (it must call
+    /// `weechat_local::ssh::askpass::helper_main` when asked to); `None` disables prompts.
+    pub fn set_askpass_program(&self, program: Option<PathBuf>) {
+        *self.askpass_program.lock().unwrap() = program;
+    }
+
+    /// Show a prompt; the receiver gets the answer (`None`: cancelled by the user) or an
+    /// error when the prompt is withdrawn.
+    pub(crate) fn ask_ssh(&self, make: impl FnOnce(u64) -> SshPrompt) -> (u64, oneshot::Receiver<Option<SshAnswer>>) {
+        let id = self.next_prompt.fetch_add(1, Ordering::Relaxed);
+        let prompt = make(id);
+        let (tx, rx) = oneshot::channel();
+        self.ssh_prompts.lock().unwrap().insert(id, (prompt.clone(), tx));
+        self.shell.emit(UiEvent::SshPrompt { prompt });
+        (id, rx)
+    }
+
+    /// Prompts waiting for an answer, oldest first (for a UI that attaches late).
+    pub fn ssh_prompts(&self) -> Vec<SshPrompt> {
+        let mut v: Vec<SshPrompt> = self.ssh_prompts.lock().unwrap().values().map(|(p, _)| p.clone()).collect();
+        v.sort_by_key(|p| p.id);
+        v
+    }
+
+    /// The user's answer to a prompt; `None` cancels it (and the SSH connection attempt).
+    pub fn answer_ssh_prompt(&self, id: u64, answer: Option<SshAnswer>) {
+        let entry = self.ssh_prompts.lock().unwrap().remove(&id);
+        if let Some((_, tx)) = entry {
+            let _ = tx.send(answer);
+            self.shell.emit(UiEvent::SshPromptDone { id });
+        }
+    }
+
+    /// Close prompts without an answer (ssh is no longer waiting for them).
+    pub(crate) fn withdraw_ssh_prompts(&self, ids: &[u64]) {
+        for id in ids {
+            if self.ssh_prompts.lock().unwrap().remove(id).is_some() {
+                self.shell.emit(UiEvent::SshPromptDone { id: *id });
+            }
+        }
+    }
+
+    fn cancel_ssh_prompts(&self) {
+        let ids: Vec<u64> = self.ssh_prompts.lock().unwrap().keys().copied().collect();
+        for id in ids {
+            self.answer_ssh_prompt(id, None);
+        }
+    }
+
+    pub(crate) fn ssh_secret_saved(&self, profile_id: &str, saved: bool) {
+        self.shell.ssh_secret_saved(profile_id, saved);
     }
 
     pub fn set_prefs(&self, prefs: Prefs) {
@@ -270,6 +351,7 @@ impl Core {
                     remote,
                     local_socket: local_socket.clone(),
                     options: options.clone(),
+                    askpass: None,
                 };
                 Resolved { endpoint: Endpoint::Unix { path: local_socket }, tunnel: Some(cfg) }
             }
@@ -297,9 +379,26 @@ impl Core {
         };
 
         let mut tasks = Vec::new();
-        if let Some(tcfg) = resolved.tunnel {
-            let tunnel = Tunnel::open(&tcfg).await.map_err(|e| {
-                let message = e.to_string();
+        if let Some(mut tcfg) = resolved.tunnel {
+            let login = SshLogin::new(Arc::downgrade(self), profile);
+            let program = self.askpass_program.lock().unwrap().clone();
+            // Without a helper (or its socket), ssh runs in batch mode as before.
+            let server = program.and_then(|program| {
+                match AskpassServer::bind(&ssh::askpass_socket_for(&profile.id), login.handler()) {
+                    Ok(server) => {
+                        tcfg.askpass = Some(server.askpass(program));
+                        Some(server)
+                    }
+                    Err(e) => {
+                        tracing::warn!("SSH password prompts unavailable: {e}");
+                        None
+                    }
+                }
+            });
+            let opened = Tunnel::open(&tcfg).await;
+            login.end_run(opened.is_ok()).await;
+            let tunnel = opened.map_err(|e| {
+                let message = ssh_error(&login, e);
                 self.set_status(|s| {
                     s.state = ConnState::Failed;
                     s.problem = Some(Problem::Setup { message: message.clone() });
@@ -307,7 +406,7 @@ impl Core {
                 });
                 message
             })?;
-            tasks.push(tokio::spawn(supervise_tunnel(Arc::downgrade(self), tunnel, tcfg)));
+            tasks.push(tokio::spawn(supervise_tunnel(Arc::downgrade(self), tunnel, tcfg, login, server)));
         }
 
         let mut cfg = SessionConfig::new(resolved.endpoint, credentials);
@@ -321,6 +420,8 @@ impl Core {
     }
 
     pub async fn disconnect(&self) {
+        // A connection waiting for an SSH password holds the lock: let it fail first.
+        self.cancel_ssh_prompts();
         let old = self.active.lock().await.take();
         if old.is_some() {
             drop(old);
@@ -566,8 +667,30 @@ async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
     }
 }
 
+const SSH_CANCELLED: &str = "SSH login cancelled";
+
+/// What to tell the user when the tunnel did not open.
+fn ssh_error(login: &SshLogin, e: weechat_local::Error) -> String {
+    if login.cancelled() {
+        return SSH_CANCELLED.to_owned();
+    }
+    let message = e.to_string();
+    if message.contains("Host key verification failed") {
+        format!("{message}\nThe server's host key is not known yet: connect once with ssh in a terminal to check and accept it.")
+    } else {
+        message
+    }
+}
+
 /// Re-open the SSH tunnel whenever ssh exits (the session keeps retrying the socket).
-async fn supervise_tunnel(core: std::sync::Weak<Core>, mut tunnel: Tunnel, cfg: TunnelConfig) {
+/// `login` and `_askpass` answer ssh's prompts for as long as the connection lives.
+async fn supervise_tunnel(
+    core: std::sync::Weak<Core>,
+    mut tunnel: Tunnel,
+    cfg: TunnelConfig,
+    login: Arc<SshLogin>,
+    _askpass: Option<AskpassServer>,
+) {
     let mut backoff = Duration::from_secs(1);
     loop {
         let err = tunnel.wait_exit().await;
@@ -580,17 +703,26 @@ async fn supervise_tunnel(core: std::sync::Weak<Core>, mut tunnel: Tunnel, cfg: 
         }
         tunnel = loop {
             tokio::time::sleep(backoff).await;
-            match Tunnel::open(&cfg).await {
+            let opened = Tunnel::open(&cfg).await;
+            login.end_run(opened.is_ok()).await;
+            match opened {
                 Ok(t) => {
                     backoff = Duration::from_secs(1);
                     break t;
                 }
                 Err(e) => {
                     backoff = (backoff * 2).min(Duration::from_secs(60));
-                    match core.upgrade() {
-                        Some(c) => c.set_status(|s| s.message = Some(format!("SSH: {e}"))),
-                        None => return,
+                    let Some(c) = core.upgrade() else { return };
+                    if login.cancelled() {
+                        // Asking again every few seconds would be worse: give up.
+                        let id = login.profile_id.clone();
+                        tokio::spawn(async move {
+                            c.disconnect().await;
+                            c.fail(&id, Problem::Setup { message: SSH_CANCELLED.to_owned() });
+                        });
+                        return;
                     }
+                    c.set_status(|s| s.message = Some(format!("SSH: {}", ssh_error(&login, e))));
                 }
             }
         };

@@ -17,7 +17,8 @@ import {
   js,
   openSettings,
   passedCount,
-  readPng,
+  reportFailure,
+  sniPixmap,
   restartApp,
   selectBuffer,
   send,
@@ -99,7 +100,11 @@ function trayItem() {
       const owner = sh('busctl', ['--user', 'call', 'org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', 's', bus]);
       if (owner.trim().split(/\s+/)[1] === pid) {
         const prop = (name) => sh('busctl', ['--user', 'get-property', bus, path, 'org.kde.StatusNotifierItem', name]).trim();
-        return { bus, path, prop };
+        const json = (name) =>
+          JSON.parse(sh('busctl', ['--user', '--json=short', 'get-property', bus, path, 'org.kde.StatusNotifierItem', name])).data;
+        /** What the panel calls on a left click. */
+        const activate = () => sh('busctl', ['--user', 'call', bus, path, 'org.kde.StatusNotifierItem', 'Activate', 'ii', '0', '0']);
+        return { bus, path, prop, json, activate };
       }
     } catch {
       /* item of another app went away */
@@ -295,10 +300,9 @@ try {
     await until('soundme read', async () => (await badgeOf('core.soundme')) === null);
   });
 
-  // What the panel draws: <IconThemePath>/<IconName>.png, badge dot in the bottom-right corner.
-  const unq = (v) => v.replace(/^s "|"$/g, '');
+  // What the panel draws: the item's IconPixmap, badge dot in the bottom-right corner.
   const trayBadge = (tray) => {
-    const img = readPng(join(unq(tray.prop('IconThemePath')), `${unq(tray.prop('IconName'))}.png`));
+    const img = sniPixmap(tray.json('IconPixmap'));
     const r = Math.min(img.width, img.height) * 0.24;
     return img.px(Math.round(img.width - r), Math.round(img.height - r));
   };
@@ -576,9 +580,101 @@ try {
     await shot('16-ssh-connected');
   });
 
+  const SSH_PASSPHRASE = 'correct horse battery';
+  const E = await serveWeechat(['--ssh-passphrase', SSH_PASSPHRASE]);
+  servers.push(E);
+  const sshName = 'Encrypted SSH';
+  const sshPrompt = () => js(`return document.querySelector('[data-ssh-prompt]')?.dataset.sshPrompt ?? null`);
+  const profileButton = (label) =>
+    js(
+      `const li = [...document.querySelectorAll('.profiles li')].find(l => l.querySelector('strong').textContent === arguments[0]);
+       const b = [...li.querySelectorAll('button')].find(b => b.textContent.trim() === arguments[1] || b.title === arguments[1]);
+       if (!b) return false; b.click(); return true;`,
+      sshName,
+      label,
+    );
+
+  await step('SSH key passphrase is asked for in a pop-up; saving warns and stores it once it works', async () => {
+    await openNewConnection();
+    await chooseKind('Over SSH');
+    await type('input[placeholder="me@server or a Host from ~/.ssh/config"]', E.sshd.destination);
+    await type('input[placeholder="22"]', String(E.sshd.port));
+    await type('.grid2 input[placeholder="/run/user/1000/weechat/relay-api.sock"]', E.socket);
+    await type('input[placeholder="IdentityFile=~/.ssh/irc, ProxyJump=bastion"]', E.sshd.options.join(', '));
+    await type(passwordInput, E.password);
+    await type(`.form input[placeholder="${E.sshd.destination}"]`, sshName);
+    await click('.form button.primary');
+    await until('passphrase pop-up', async () => (await sshPrompt()) === 'passphrase');
+    await shot('17-ssh-passphrase');
+    await type('[data-ssh-prompt] input[type="password"]', 'wrong');
+    await click('[data-ssh-prompt] button.primary');
+    await until('asked again after a wrong passphrase', () => js(`return !!document.querySelector('[data-ssh-retry]')`));
+    if (await js(`return !!document.querySelector('[data-ssh-warning]')`)) throw new Error('warning shown before Save is ticked');
+    await click('[data-ssh-save]');
+    // BLETHER_SECRETS=file: the warning must say it goes to a plain file.
+    await until('save warning', () => js(`return !!document.querySelector('[data-ssh-warning] [data-ssh-file-storage]')`));
+    await shot('18-ssh-passphrase-save-warning');
+    await type('[data-ssh-prompt] input[type="password"]', SSH_PASSPHRASE);
+    await click('[data-ssh-prompt] button.primary');
+    await connectedTo(sshName);
+    if (await sshPrompt()) throw new Error('pop-up still open');
+    const p = settings().profiles.find((p) => p.name === sshName);
+    await until('has_ssh_secret saved', () => settings().profiles.find((x) => x.id === p.id)?.has_ssh_secret === true);
+    if (secrets()[`${p.id}:ssh-passphrase`] !== SSH_PASSPHRASE) throw new Error(`secrets ${JSON.stringify(Object.keys(secrets()))}`);
+  });
+
+  await step('a saved SSH passphrase connects without asking; Forget removes it', async () => {
+    await click('.sidebar .profile');
+    await until('connection manager', () => js(`return !!document.querySelector('.profiles')`));
+    await until('disconnect', () => profileButton('Disconnect'));
+    await until('connect', () => profileButton('Connect'));
+    await connectedTo(sshName);
+    if (await sshPrompt()) throw new Error('asked although the passphrase is saved');
+
+    await click('.sidebar .profile');
+    await until('edit', () => profileButton('Edit'));
+    await until('saved SSH login shown', () => js(`return !!document.querySelector('[data-ssh-saved]')`));
+    await click('[data-ssh-forget]');
+    await shot('19-ssh-forget');
+    await click('.form button.primary');
+    await until('asked again after Forget', async () => (await sshPrompt()) === 'passphrase');
+    const p = settings().profiles.find((p) => p.name === sshName);
+    if (p.has_ssh_secret || secrets()[`${p.id}:ssh-passphrase`]) throw new Error('not forgotten');
+    await click('[data-ssh-prompt] button.btn:not(.primary)');
+    await until('cancelled', async () => (await text('.problem .mono'))[0] === 'SSH login cancelled');
+    await sleep(2000);
+    if (await sshPrompt()) throw new Error('asked again after Cancel');
+  });
+
+  await step('closing asks once; "keep running" hides to the tray, a left click on it brings the window back', async () => {
+    const win = (cmd) => js(`return window.__TAURI_INTERNALS__.invoke('plugin:window|' + arguments[0], { label: 'main' })`, cmd);
+    const tray = await until('tray item on D-Bus', () => trayItem(), 10000);
+    // Left click activates (ItemIsMenu false); right click opens the exported menu.
+    if (tray.json('ItemIsMenu') !== false) throw new Error(`ItemIsMenu ${tray.prop('ItemIsMenu')}`);
+    if (!/^\/./.test(tray.json('Menu'))) throw new Error(`Menu ${tray.prop('Menu')}`);
+
+    await win('close');
+    await until('close dialog', () => js(`return !!document.querySelector('[data-close-ask]')`));
+    if (!(await win('is_visible'))) throw new Error('hidden before answering');
+    await shot('20-close-ask');
+    await click('[data-close-keep]');
+    await until('hidden to the tray', async () => (await win('is_visible')) === false);
+    const { prefs } = settings();
+    if (!prefs.close_to_tray || !prefs.close_to_tray_asked) throw new Error(`prefs ${prefs.close_to_tray} ${prefs.close_to_tray_asked}`);
+
+    tray.activate();
+    await until('shown by a left click', async () => (await win('is_visible')) === true);
+    await win('close');
+    await until('hidden again, without asking', async () => (await win('is_visible')) === false);
+    if (await js(`return !!document.querySelector('[data-close-ask]')`)) throw new Error('asked twice');
+    tray.activate();
+    await until('shown again', async () => (await win('is_visible')) === true);
+  });
+
   console.log(`\n${passedCount()} passed`);
   await stopApp();
 } catch (e) {
+  reportFailure(e);
   console.log(`\n${passedCount()} passed, 1 failed`);
   await stopApp();
   process.exitCode = 1;

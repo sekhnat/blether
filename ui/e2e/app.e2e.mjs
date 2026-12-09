@@ -21,6 +21,7 @@ import {
   composerValue,
   js,
   passedCount,
+  reportFailure,
   restartApp,
   rightClick,
   serveUp1,
@@ -477,15 +478,22 @@ try {
   await step('colour values get swatches; off, none (F10)', async () => {
     await click(`.sidebar .item[title="irc.ergo.#blether"]`);
     await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
-    dev('say', 'alice', '#blether', 'brand colours: #ff0000 and rgb(0, 128, 255), not #abc');
-    const swatches = () => js(`return [...document.querySelectorAll('.timeline .message .swatch')].map(s => getComputedStyle(s).backgroundColor)`);
+    // The dev relay keeps history across runs: look only at this run's line.
+    const marker = `swatch-${Date.now()}`;
+    dev('say', 'alice', '#blether', `brand colours: #ff0000 and rgb(0, 128, 255), not #abc ${marker}`);
+    const swatches = () =>
+      js(
+        `const m = [...document.querySelectorAll('.timeline .message')].find(m => m.textContent.includes(arguments[0]));
+         return m ? [...m.querySelectorAll('.swatch')].map(s => getComputedStyle(s).backgroundColor) : []`,
+        marker,
+      );
     await until('two swatches', async () => {
       const s = await swatches();
       return s.includes('rgb(255, 0, 0)') && s.includes('rgb(0, 128, 255)') && s.length === 2;
     });
     await shot('05i-swatches');
     await setPref('colour_swatches', false, SETTINGS);
-    await until('no swatches', async () => (await swatches()).length === 0);
+    await until('no swatches', () => js(`return !document.querySelector('.timeline .message .swatch')`));
     await setPref('colour_swatches', true, SETTINGS);
   });
 
@@ -913,6 +921,7 @@ try {
   await stopApp();
   await UP1?.stop();
 } catch (e) {
+  reportFailure(e);
   console.log(`\n${passedCount()} passed, 1 failed`);
   await stopApp();
   await UP1?.stop();

@@ -17,6 +17,7 @@
   let remoteSocket = $state('');
   let remotePort = $state('9000');
   let sshOptions = $state('');
+  let forgetSsh = $state(false);
   let password = $state('');
   let rememberPassword = $state(true);
   let askedPassword = $state('');
@@ -41,6 +42,7 @@
     name = url = path = destination = sshPort = remoteSocket = password = totpSecret = sshOptions = '';
     remotePort = '9000';
     rememberPassword = true;
+    forgetSsh = false;
     error = null;
   }
 
@@ -51,6 +53,7 @@
     name = p.name;
     password = totpSecret = '';
     rememberPassword = p.remember_password;
+    forgetSsh = false;
     const t = p.target;
     kind = t.type;
     if (t.type === 'remote') url = t.url;
@@ -117,6 +120,7 @@
           { id: editing?.id, name: name.trim() || defaultName(), target: target(), remember_password: rememberPassword },
           rememberPassword ? password || null : null,
           totpSecret.trim() || null,
+          forgetSsh,
         );
       }
       // A password that is not remembered is still used for this connection.
@@ -370,9 +374,21 @@
               <input class="input" placeholder="IdentityFile=~/.ssh/irc, ProxyJump=bastion" bind:value={sshOptions} />
             </label>
             <small class="hint">
-              Uses your ssh config, agent and keys (no password prompts). On the server:
-              <code>/relay add unix.api %h/relay-api.sock</code> or <code>/relay add api 9000</code>.
+              Uses your ssh config, agent and keys, and asks for a key passphrase or password when ssh needs one. On the
+              server: <code>/relay add unix.api %h/relay-api.sock</code> or <code>/relay add api 9000</code>.
             </small>
+            {#if editing?.has_ssh_secret}
+              <div class="ssh-saved" data-ssh-saved>
+                <Icon name="key" size={15} />
+                {#if forgetSsh}
+                  <span>The saved SSH password or passphrase will be removed when you save.</span>
+                  <button type="button" class="btn" onclick={() => (forgetSsh = false)}>Keep</button>
+                {:else}
+                  <span>An SSH password or passphrase is saved for this connection.</span>
+                  <button type="button" class="btn" onclick={() => (forgetSsh = true)} data-ssh-forget>Forget</button>
+                {/if}
+              </div>
+            {/if}
           {:else if kind === 'unix'}
             <label class="field">
               <span>Socket path</span>
@@ -632,6 +648,16 @@
   }
   .warn {
     color: var(--warn);
+  }
+  .ssh-saved {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--fg-muted);
+    font-size: 0.9em;
+  }
+  .ssh-saved span {
+    flex: 1;
   }
   .problem {
     border: 1px solid var(--border-strong);

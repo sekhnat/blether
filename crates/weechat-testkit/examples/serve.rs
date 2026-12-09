@@ -3,8 +3,10 @@
 //! reads control lines on stdin until EOF (which kills everything).
 //!
 //!   cargo run -p weechat-testkit --example serve -- [--tls] [--totp SECRET] [--sshd]
+//!       [--ssh-passphrase PASS]
 //!       [--proxy /weechat] [--script lines.py] [--command '/buffer add x']...
 //!
+//! `--ssh-passphrase PASS` (implies `--sshd`) encrypts the sshd's client key.
 //! `--proxy PATH` also starts a real nginx (podman) publishing the relay under PATH.
 //!
 //! stdin: `command <cmd>` · `input <buffer> <cmd>` · `restart` · `kill` — each answered by `ok`;
@@ -18,6 +20,7 @@ use weechat_testkit::{Builder, TestNginx, TestSshd};
 fn main() {
     let mut b = Builder::default();
     let mut want_sshd = false;
+    let mut ssh_passphrase = String::new();
     let mut proxy_path = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -27,12 +30,16 @@ fn main() {
             "--script" => b = b.script(&args.next().expect("--script NAME")),
             "--command" => b = b.command(args.next().expect("--command CMD")),
             "--sshd" => want_sshd = true,
+            "--ssh-passphrase" => {
+                want_sshd = true;
+                ssh_passphrase = args.next().expect("--ssh-passphrase PASS");
+            }
             "--proxy" => proxy_path = Some(args.next().expect("--proxy PATH")),
             other => panic!("unknown argument {other}"),
         }
     }
     let mut wc = b.start().expect("weechat-headless not available");
-    let sshd = if want_sshd { Some(TestSshd::start().expect("OpenSSH not available")) } else { None };
+    let sshd = if want_sshd { Some(TestSshd::start_with_passphrase(&ssh_passphrase).expect("OpenSSH not available")) } else { None };
     let proxy = proxy_path.as_deref().map(|p| (p, TestNginx::start(wc.port, p).expect("podman/nginx not available")));
     let info = json!({
         "url": wc.url(),

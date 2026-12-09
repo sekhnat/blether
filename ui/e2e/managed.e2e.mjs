@@ -13,6 +13,7 @@ import {
   clickText,
   js,
   passedCount,
+  reportFailure,
   selectBuffer,
   send,
   setShotsDir,
@@ -110,6 +111,7 @@ try {
 
   console.log(`\n${passedCount()} passed`);
 } catch (e) {
+  reportFailure(e);
   console.log(`\n${passedCount()} passed, 1 failed`);
   process.exitCode = 1;
 } finally {

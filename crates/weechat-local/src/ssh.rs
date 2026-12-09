@@ -2,11 +2,15 @@
 //!
 //! `ssh -N -L <local.sock>:<remote>` forwards a local UNIX socket to either a remote
 //! UNIX socket (e.g. `/run/user/1000/weechat/relay_socket`) or a remote `host:port`.
-//! `BatchMode=yes` is used because a GUI cannot answer interactive prompts: keys must
-//! come from an agent or unencrypted key files (as configured in `~/.ssh/config`).
+//! Without [`TunnelConfig::askpass`], `BatchMode=yes` is used: keys must come from an
+//! agent or unencrypted key files (as configured in `~/.ssh/config`). With it, ssh's
+//! password and passphrase prompts are passed to the app (see [`askpass`]).
+
+pub mod askpass;
 
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
@@ -31,7 +35,7 @@ impl RemoteTarget {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct TunnelConfig {
     /// SSH destination: a `Host` alias from `~/.ssh/config` or `user@host`.
     pub destination: String,
@@ -41,6 +45,8 @@ pub struct TunnelConfig {
     pub local_socket: PathBuf,
     /// Extra `-o` options.
     pub options: Vec<String>,
+    /// Answer password and passphrase prompts through the app; `None` keeps `BatchMode=yes`.
+    pub askpass: Option<askpass::Askpass>,
 }
 
 /// A running tunnel; the `ssh` process is killed when dropped.
@@ -57,9 +63,19 @@ impl Tunnel {
         }
         let _ = std::fs::remove_file(&cfg.local_socket);
         let mut cmd = Command::new(ssh);
-        cmd.arg("-N")
-            .args(["-o", "BatchMode=yes"])
-            .args(["-o", "ExitOnForwardFailure=yes"])
+        cmd.arg("-N");
+        match &cfg.askpass {
+            Some(a) => {
+                cmd.args(["-o", "BatchMode=no"])
+                    .env("SSH_ASKPASS", &a.program)
+                    .env("SSH_ASKPASS_REQUIRE", "force")
+                    .env(askpass::SOCKET_ENV, &a.socket);
+            }
+            None => {
+                cmd.args(["-o", "BatchMode=yes"]);
+            }
+        }
+        cmd.args(["-o", "ExitOnForwardFailure=yes"])
             .args(["-o", "ServerAliveInterval=30"])
             .args(["-o", "ServerAliveCountMax=3"])
             .args(["-o", "StreamLocalBindUnlink=yes"])
@@ -80,8 +96,13 @@ impl Tunnel {
             .kill_on_drop(true);
         let mut child = cmd.spawn()?;
 
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        const TIMEOUT: Duration = Duration::from_secs(30);
+        let mut deadline = tokio::time::Instant::now() + TIMEOUT;
         loop {
+            // Time spent typing a password does not count.
+            if cfg.askpass.as_ref().is_some_and(|a| a.pending.load(Ordering::SeqCst) > 0) {
+                deadline = tokio::time::Instant::now() + TIMEOUT;
+            }
             if cfg.local_socket.exists() {
                 return Ok(Tunnel { child, local_socket: cfg.local_socket.clone() });
             }
@@ -136,8 +157,16 @@ impl Drop for Tunnel {
 
 /// Local socket path for a tunnel identified by `id`.
 pub fn local_socket_for(id: &str) -> PathBuf {
-    let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    crate::runtime_dir().join("blether").join(format!("tunnel-{safe}.sock"))
+    crate::runtime_dir().join("blether").join(format!("tunnel-{}.sock", safe_name(id)))
+}
+
+/// Socket where the tunnel identified by `id` asks for passwords ([`askpass::AskpassServer`]).
+pub fn askpass_socket_for(id: &str) -> PathBuf {
+    crate::runtime_dir().join("blether").join(format!("askpass-{}.sock", safe_name(id)))
+}
+
+fn safe_name(id: &str) -> String {
+    id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect()
 }
 
 /// Can we log in to `destination` non-interactively?

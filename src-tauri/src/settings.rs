@@ -51,6 +51,9 @@ pub struct Profile {
     /// in memory only until disconnect or quit.
     #[serde(default = "yes")]
     pub remember_password: bool,
+    /// Whether an SSH password or key passphrase is saved in the keyring (SSH profiles).
+    #[serde(default)]
+    pub has_ssh_secret: bool,
 }
 
 fn yes() -> bool {
@@ -82,7 +85,10 @@ pub struct Prefs {
     pub notifications: bool,
     pub show_join_part: bool,
     pub show_nicklist: bool,
+    /// Closing the window keeps Blether running in the tray.
     pub close_to_tray: bool,
+    /// The user chose about `close_to_tray` (on first close, or in Settings): don't ask.
+    pub close_to_tray_asked: bool,
     pub font_scale: f32,
     pub monospace: bool,
     pub time_format_24h: bool,
@@ -205,6 +211,7 @@ impl Default for Prefs {
             show_join_part: true,
             show_nicklist: true,
             close_to_tray: false,
+            close_to_tray_asked: false,
             font_scale: 1.0,
             monospace: false,
             time_format_24h: true,
@@ -384,6 +391,9 @@ mod tests {
         assert!(!s.prefs.notifications);
         assert!(s.prefs.sync_read_state && s.prefs.connect_on_launch && s.prefs.restore_last_buffer);
         assert!(s.prefs.mark_all_read_menu && s.prefs.mark_all_read_confirm && s.prefs.tray_badge && s.prefs.title_unread_count);
+        // Close to tray was on already: kept, and never asked about (that check comes first).
+        assert!(s.prefs.close_to_tray && !s.prefs.close_to_tray_asked);
+        assert!(!s.profiles[0].has_ssh_secret);
         assert!(s.last_buffer.is_empty());
         // Phase 2 preferences.
         let p = &s.prefs;
@@ -426,6 +436,7 @@ mod tests {
             target: Target::Remote { url: "https://example.org/weechat".into(), pinned_cert: None },
             has_totp_secret: false,
             remember_password: false,
+            has_ssh_secret: false,
         });
         assert!(!s.migrate());
         assert_eq!(url(&s, "n"), "https://example.org/weechat");

@@ -7,10 +7,11 @@ pub mod media;
 pub mod upload;
 pub mod secrets;
 pub mod settings;
+pub mod ssh_login;
 mod tray_badge;
 mod updates;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -92,6 +93,24 @@ impl Shell for TauriShell {
             }
         }
     }
+
+    fn ssh_secret_saved(&self, profile_id: &str, saved: bool) {
+        let Some(app) = self.app.try_state::<App>() else { return };
+        let profile = {
+            let mut settings = app.settings.lock().unwrap();
+            let Some(p) = settings.profiles.iter_mut().find(|p| p.id == profile_id) else { return };
+            if p.has_ssh_secret == saved {
+                return;
+            }
+            p.has_ssh_secret = saved;
+            let p = p.clone();
+            if let Err(e) = settings.save() {
+                tracing::warn!("saving settings failed: {e}");
+            }
+            p
+        };
+        self.emit(UiEvent::Profile { profile });
+    }
 }
 
 struct App {
@@ -106,6 +125,8 @@ struct App {
     /// Watches `custom.css` while custom CSS is on.
     css_watcher: Mutex<Option<custom_css::Watcher>>,
     uploads: upload::Uploads,
+    /// The UI is asking whether closing should keep Blether in the tray.
+    asking_close: AtomicBool,
 }
 
 /// Uploads are on (the commands refuse otherwise).
@@ -328,6 +349,9 @@ fn attach(app: State<'_, App>, channel: Channel<UiEvent>) -> AttachInfo {
     let status = app.core.status();
     let _ = channel.send(UiEvent::Status { status: status.clone() });
     let _ = channel.send(UiEvent::Delta { delta: app.core.snapshot() });
+    for prompt in app.core.ssh_prompts() {
+        let _ = channel.send(UiEvent::SshPrompt { prompt });
+    }
     *app.shell.channel.lock().unwrap() = Some(channel);
     AttachInfo { status, settings: app.settings.lock().unwrap().clone() }
 }
@@ -351,6 +375,7 @@ fn save_profile(
     profile: ProfileInput,
     password: Option<String>,
     totp_secret: Option<String>,
+    forget_ssh_secret: Option<bool>,
 ) -> Result<Profile, String> {
     let mut settings = app.settings.lock().unwrap();
     let id = profile.id.unwrap_or_else(|| settings::random_token(9));
@@ -361,6 +386,7 @@ fn save_profile(
         target: profile.target,
         has_totp_secret: existing.as_ref().is_some_and(|e| e.has_totp_secret),
         remember_password: profile.remember_password,
+        has_ssh_secret: existing.as_ref().is_some_and(|e| e.has_ssh_secret),
     };
     // Keep a pinned certificate when the URL did not change.
     if let (Some(Profile { target: Target::Remote { url: old_url, pinned_cert: Some(pin) }, .. }), Target::Remote { url, pinned_cert }) =
@@ -388,6 +414,11 @@ fn save_profile(
         }
         None => {}
     }
+    if p.has_ssh_secret && (forget_ssh_secret == Some(true) || !matches!(p.target, Target::Ssh { .. })) {
+        secrets::delete_kind(&id, Kind::SshPassword);
+        secrets::delete_kind(&id, Kind::SshPassphrase);
+        p.has_ssh_secret = false;
+    }
     settings.upsert(p.clone());
     settings.save().map_err(|e| e.to_string())?;
     Ok(p)
@@ -404,8 +435,40 @@ fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
     settings.save().map_err(|e| e.to_string())
 }
 
+/// The answer to [`UiEvent::CloseAsk`]: keep running in the tray (hide) or quit; `remember`
+/// saves it as the `close_to_tray` setting. `None` (Esc) keeps the window open. Returns the
+/// preferences as saved.
 #[tauri::command]
-fn save_prefs(handle: AppHandle, app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
+fn close_choice(handle: AppHandle, app: State<'_, App>, keep: Option<bool>, remember: bool) -> Result<Prefs, String> {
+    app.asking_close.store(false, Ordering::SeqCst);
+    let prefs = {
+        let mut settings = app.settings.lock().unwrap();
+        if let (Some(keep), true) = (keep, remember) {
+            settings.prefs.close_to_tray = keep;
+            settings.prefs.close_to_tray_asked = true;
+            settings.save().map_err(|e| e.to_string())?;
+        }
+        settings.prefs.clone()
+    };
+    match keep {
+        Some(true) => {
+            if let Some(w) = handle.get_webview_window("main") {
+                let _ = w.hide();
+            }
+        }
+        Some(false) => handle.exit(0),
+        None => {}
+    }
+    Ok(prefs)
+}
+
+#[tauri::command]
+fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Result<(), String> {
+    {
+        let stored = &app.settings.lock().unwrap().prefs;
+        // A choice made in Settings, or one made earlier, means no need to ask on close.
+        prefs.close_to_tray_asked |= stored.close_to_tray_asked || prefs.close_to_tray != stored.close_to_tray;
+    }
     *app.shell.indicators.lock().unwrap() = Indicators::from(&prefs);
     sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
     if !prefs.upload_history {
@@ -500,6 +563,12 @@ async fn connect(
     };
     let password = resolve_password(&profile, password, &app.session_password);
     connect_profile(&app.core, &profile, password, totp_code).await
+}
+
+/// The user's answer to an SSH password or passphrase pop-up; no `secret` cancels it.
+#[tauri::command]
+fn answer_ssh_prompt(app: State<'_, App>, id: u64, secret: Option<String>, save: bool) {
+    app.core.answer_ssh_prompt(id, secret.map(|secret| ssh_login::SshAnswer { secret, save }));
 }
 
 #[tauri::command]
@@ -615,6 +684,7 @@ async fn managed_setup(app: State<'_, App>, autostart: bool) -> Result<Profile, 
         target: Target::Managed { dir: None },
         has_totp_secret: false,
         remember_password: true,
+        has_ssh_secret: false,
     };
     let mut settings = app.settings.lock().unwrap();
     settings.upsert(profile.clone());
@@ -622,11 +692,22 @@ async fn managed_setup(app: State<'_, App>, autostart: bool) -> Result<Profile, 
     Ok(profile)
 }
 
+/// A second launch shows this window instead. `BLETHER_INSTANCE` gives a separate instance
+/// name (tests run next to the user's own Blether).
+fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let builder = tauri_plugin_single_instance::Builder::new().callback(|app, _args, _cwd| show_main(app));
+    match std::env::var("BLETHER_INSTANCE").ok().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric())) {
+        Some(instance) => builder.dbus_id(format!("io.github.sekhnat.Blether.{instance}")).build(),
+        None => builder.build(),
+    }
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let show = MenuItem::with_id(app, "show", "Show Blether", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
     let mut builder = TrayIconBuilder::with_id("main")
+        .title("Blether")
         .tooltip("Blether")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -636,8 +717,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
+            // Left click (StatusNotifierItem Activate) toggles the window; right click is the menu.
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                show_main(tray.app_handle());
+                let app = tray.app_handle();
+                match app.get_webview_window("main") {
+                    Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => {
+                        let _ = w.hide();
+                    }
+                    _ => show_main(app),
+                }
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -682,7 +770,7 @@ pub fn run() {
 
     let media_cache = Arc::new(media::MediaCache::default());
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(single_instance())
         .plugin(tauri_plugin_dialog::init())
         .manage(media_cache.clone())
         .manage(Arc::new(media::Media::new(media_cache, blether_net::Net::guarded())))
@@ -732,6 +820,7 @@ pub fn run() {
                 save_generation: Arc::new(AtomicU64::new(0)),
                 css_watcher: Mutex::new(None),
                 uploads: upload::Uploads::new(settings::dir().join("uploads.json")),
+                asking_close: AtomicBool::new(false),
             });
             let app_state = app.state::<App>();
             let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
@@ -742,10 +831,23 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle().state::<App>();
-                let to_tray = app.settings.lock().unwrap().prefs.close_to_tray && app.shell.tray.lock().unwrap().is_some();
+                if app.shell.tray.lock().unwrap().is_none() {
+                    return;
+                }
+                let (to_tray, asked) = {
+                    let prefs = &app.settings.lock().unwrap().prefs;
+                    (prefs.close_to_tray, prefs.close_to_tray_asked)
+                };
                 if to_tray {
                     api.prevent_close();
                     let _ = window.hide();
+                } else if !asked
+                    && app.shell.channel.lock().unwrap().is_some()
+                    // Closing again while asked quits: a stuck UI never keeps the window open.
+                    && !app.asking_close.swap(true, Ordering::SeqCst)
+                {
+                    api.prevent_close();
+                    app.shell.emit(UiEvent::CloseAsk);
                 }
             }
         })
@@ -756,6 +858,7 @@ pub fn run() {
             save_profile,
             delete_profile,
             save_prefs,
+            close_choice,
             set_pins,
             test_sound,
             list_fonts,
@@ -772,6 +875,7 @@ pub fn run() {
             set_media_override,
             connect,
             disconnect,
+            answer_ssh_prompt,
             trust_certificate,
             send_input,
             complete,

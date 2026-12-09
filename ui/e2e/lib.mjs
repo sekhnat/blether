@@ -1,7 +1,6 @@
 // Shared WebDriver helpers for the e2e suites (tauri-driver + WebKitWebDriver), no dependencies.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
-import { inflateSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join, resolve } from 'node:path';
@@ -37,6 +36,7 @@ export async function step(name, fn) {
     console.log(`  ✓ ${name} (${Date.now() - t} ms)`);
   } catch (e) {
     console.log(`  ✗ ${name}\n    ${e.stack ?? e}`);
+    if (e && typeof e === 'object') e.reported = true;
     await shot(`failure-${name.replace(/\W+/g, '-').slice(0, 40)}`).catch(() => {});
     const log = await js('return window.__e2eLog ?? null').catch(() => null);
     if (log?.length) console.log(`    recent UI input (oldest first):\n      ${log.slice(-25).join('\n      ')}`);
@@ -44,6 +44,11 @@ export async function step(name, fn) {
   }
 }
 export const passedCount = () => passed;
+
+/** For a suite's top-level catch: the error, unless a failing step already printed it. */
+export function reportFailure(e) {
+  if (!e?.reported) console.log(`  ✗ ${e?.stack ?? e}`);
+}
 
 async function wd(method, path, body) {
   const res = await fetch(DRIVER + path, {
@@ -108,7 +113,9 @@ export async function startApp(env) {
         ? ['dbus-run-session', ['--', 'tauri-driver', '--port', '4444']]
         : ['tauri-driver', ['--port', '4444']];
     driver = spawn(cmd, args, {
-      env: { ...process.env, ...displayEnv(), ...env },
+      // BLETHER_INSTANCE: its own single-instance name, so a Blether already running on this
+      // desktop does not take over the launch.
+      env: { ...process.env, ...displayEnv(), BLETHER_INSTANCE: 'e2e', ...env },
       stdio: ['ignore', 'ignore', 'inherit'],
       detached: true,
     });
@@ -287,41 +294,20 @@ export function sh(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { stdio: 'pipe', ...opts }).toString();
 }
 
-/** Decode an 8-bit RGBA/RGB PNG (as written by the tray backend) to { width, height, px(x, y) }. */
-export function readPng(path) {
-  const buf = readFileSync(path);
-  let pos = 8;
-  let width = 0, height = 0, colorType = 0;
-  const idat = [];
-  while (pos < buf.length) {
-    const len = buf.readUInt32BE(pos);
-    const kind = buf.toString('ascii', pos + 4, pos + 8);
-    const data = buf.subarray(pos + 8, pos + 8 + len);
-    if (kind === 'IHDR') {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-      if (data[8] !== 8) throw new Error('only 8-bit PNGs');
-      colorType = data[9];
-    } else if (kind === 'IDAT') idat.push(data);
-    pos += 12 + len;
-  }
-  const bpp = colorType === 6 ? 4 : colorType === 2 ? 3 : (() => { throw new Error(`color type ${colorType}`); })();
-  const raw = inflateSync(Buffer.concat(idat));
-  const stride = width * bpp;
-  const out = Buffer.alloc(height * stride);
-  for (let y = 0; y < height; y++) {
-    const f = raw[y * (stride + 1)];
-    for (let x = 0; x < stride; x++) {
-      const v = raw[y * (stride + 1) + 1 + x];
-      const a = x >= bpp ? out[y * stride + x - bpp] : 0;
-      const b = y > 0 ? out[(y - 1) * stride + x] : 0;
-      const c = x >= bpp && y > 0 ? out[(y - 1) * stride + x - bpp] : 0;
-      const p = a + b - c;
-      const pr = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c) ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
-      out[y * stride + x] = (v + [0, a, b, (a + b) >> 1, pr][f]) & 0xff;
-    }
-  }
-  return { width, height, px: (x, y) => [...out.subarray(y * stride + x * bpp, y * stride + x * bpp + bpp)] };
+/**
+ * The largest image of a StatusNotifierItem `IconPixmap` (busctl JSON data: [[w, h, bytes]],
+ * ARGB32 in network byte order) as { width, height, px(x, y) → [r, g, b, a] }.
+ */
+export function sniPixmap(data) {
+  const [width, height, bytes] = [...data].sort((a, b) => b[0] * b[1] - a[0] * a[1])[0];
+  return {
+    width,
+    height,
+    px: (x, y) => {
+      const i = (y * width + x) * 4;
+      return [bytes[i + 1], bytes[i + 2], bytes[i + 3], bytes[i]];
+    },
+  };
 }
 
 /**
