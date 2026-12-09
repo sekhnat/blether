@@ -136,6 +136,23 @@ if [ -n "$missing" ]; then
   printf 'Installing anyway (--ignore-deps).\n' >&2
 fi
 
+# Tell the desktop about the menu entry and the icons: the desktop file database, an icon
+# cache if there is one (left stale, it would hide the new icon from GTK), and KDE's menu
+# database and icon loaders.
+refresh_desktop() {
+  if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$apps" 2>/dev/null || true; fi
+  touch "$icons" 2>/dev/null || true
+  if command -v gtk-update-icon-cache >/dev/null 2>&1 && { [ -f "$icons/index.theme" ] || [ -f "$icons/.icon-theme.cache" ]; }; then
+    gtk-update-icon-cache -f -q -t "$icons" >/dev/null 2>&1 || true
+  fi
+  for k in kbuildsycoca6 kbuildsycoca5; do
+    if command -v "$k" >/dev/null 2>&1; then "$k" >/dev/null 2>&1 || true; break; fi
+  done
+  if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-send >/dev/null 2>&1; then
+    dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
+  fi
+}
+
 # Replace each file by renaming a new copy over it: a running Blether keeps its old file.
 put() { # mode source destination
   cp "$2" "$3.new" && chmod "$1" "$3.new" && mv -f "$3.new" "$3"
@@ -161,6 +178,14 @@ else
   say "Not linking $link: a file of that name already exists."
 fi
 
+# Icons before the menu entry: a desktop that sees the entry at once (KDE does) looks up the
+# icon right then, and remembers it missing.
+for png in "$from"/icons/*.png; do
+  size=$(basename "$png" .png)
+  mkdir -p "$icons/$size/apps"
+  put 644 "$png" "$icons/$size/apps/blether.png"
+  echo "$icons/$size/apps/blether.png" >> "$manifest"
+done
 # Menu entry, starting the program by its full path (~/.local/bin is not always on the
 # desktop session's PATH).
 case $lib in
@@ -171,19 +196,9 @@ sed "s|@EXEC@|$exec_line|" "$from/blether.desktop" > "$apps/blether.desktop.new"
 mv -f "$apps/blether.desktop.new" "$apps/blether.desktop"
 echo "$apps/blether.desktop" >> "$manifest"
 
-for png in "$from"/icons/*.png; do
-  size=$(basename "$png" .png)
-  mkdir -p "$icons/$size/apps"
-  put 644 "$png" "$icons/$size/apps/blether.png"
-  echo "$icons/$size/apps/blether.png" >> "$manifest"
-done
 mv -f "$manifest" "$lib/manifest"
 
-if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$apps" 2>/dev/null || true; fi
-if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -f "$icons/index.theme" ]; then
-  gtk-update-icon-cache -q -t "$icons" 2>/dev/null || true
-fi
-touch "$icons" 2>/dev/null || true
+refresh_desktop
 
 say "Blether $version installed in $lib (updates: $channel)."
 case ":$PATH:" in

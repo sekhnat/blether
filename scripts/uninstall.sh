@@ -61,9 +61,16 @@ rm -rf "$lib"
 
 apps=$prefix/share/applications
 icons=$prefix/share/icons/hicolor
+# As install.sh does: the desktop file database, an icon cache, KDE's menu and icon loaders.
 if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$apps" ]; then update-desktop-database -q "$apps" 2>/dev/null || true; fi
-if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -f "$icons/index.theme" ]; then
-  gtk-update-icon-cache -q -t "$icons" 2>/dev/null || true
+if command -v gtk-update-icon-cache >/dev/null 2>&1 && { [ -f "$icons/index.theme" ] || [ -f "$icons/.icon-theme.cache" ]; }; then
+  gtk-update-icon-cache -f -q -t "$icons" >/dev/null 2>&1 || true
+fi
+for k in kbuildsycoca6 kbuildsycoca5; do
+  if command -v "$k" >/dev/null 2>&1; then "$k" >/dev/null 2>&1 || true; break; fi
+done
+if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-send >/dev/null 2>&1; then
+  dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
 fi
 echo "Blether removed from $prefix."
 
