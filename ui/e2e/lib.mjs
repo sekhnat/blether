@@ -76,7 +76,13 @@ function displayEnv() {
   if (process.env.BLETHER_E2E_DISPLAY === 'host') return {};
   const socket = `blether-e2e-${process.pid}`;
   if (!compositor) {
-    compositor = spawn('dbus-run-session', ['--', 'kwin_wayland', '--virtual', '--no-lockscreen', '--socket', socket, '--width', '1280', '--height', '860'], {
+    // BLETHER_E2E_SCALE=2: a HiDPI screen (the same logical size), for sharp screenshots.
+    // The virtual backend ignores --scale; the output's scale is set with kscreen-doctor below.
+    // BLETHER_E2E_SCREEN=WxH: the screen's logical size (default 1280x860).
+    const scale = Number(process.env.BLETHER_E2E_SCALE) || 1;
+    const [sw, sh] = (process.env.BLETHER_E2E_SCREEN ?? '1280x860').split('x').map(Number);
+    const size = ['--width', String(sw * scale), '--height', String(sh * scale)];
+    compositor = spawn('dbus-run-session', ['--', 'kwin_wayland', '--virtual', '--no-lockscreen', '--socket', socket, ...size], {
       stdio: 'ignore',
       detached: true,
     });
@@ -97,6 +103,8 @@ function displayEnv() {
       if (Date.now() > end) throw new Error('headless kwin_wayland did not start (set BLETHER_E2E_DISPLAY=host to use your display)');
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
+    if (scale !== 1)
+      execFileSync('kscreen-doctor', [`output.1.scale.${scale}`], { env: { ...process.env, WAYLAND_DISPLAY: socket }, stdio: 'ignore', timeout: 10000 });
   }
   return { WAYLAND_DISPLAY: socket, DISPLAY: '', GDK_BACKEND: 'wayland' };
 }

@@ -148,6 +148,20 @@
   border-right: 2px solid var(--ink);
   padding: 0 4px;
 }
+/* The profile name gets the room the icon buttons leave: a tighter header than the default. */
+:root[data-theme='riso'] .sidebar > header {
+  gap: 2px;
+  padding: 12px 4px 8px 6px;
+}
+:root[data-theme='riso'] .sidebar > header .profile {
+  gap: 8px;
+  padding: 6px;
+}
+:root[data-theme='riso'] .sidebar > header .profile small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 :root[data-theme='riso'] .sidebar > header .profile strong {
   font-weight: 900;
   font-size: 1.15em;

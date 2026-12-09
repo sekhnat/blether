@@ -6,9 +6,12 @@ WeeChat runs on a server or on the local machine and holds the IRC connections a
 connects to it through the WeeChat relay `api` protocol (HTTP and WebSocket with JSON), which
 requires WeeChat 4.4 or later.
 
+![Blether in the Constellation theme: buffers with activity along the top, the buffer list, a channel conversation and its members](docs/screenshots/constellation.webp)
+
 ## Contents
 
 - [Features](#features)
+- [Themes](#themes)
 - [Requirements](#requirements)
 - [Packages](#packages)
 - [Building and installing](#building-and-installing)
@@ -80,6 +83,26 @@ Both features are optional and can be turned off in Settings.
 | `Alt+↑` / `Alt+↓` | Previous or next buffer |
 | `Alt+A` | Next buffer with activity |
 | `Ctrl+,` | Settings |
+
+## Themes
+
+Settings → Appearance offers System, Light, Dark, Cyber and eight more looks. Each of the eight
+has four accent colours, and Blether remembers the accent chosen for each theme. Cyber and the
+eight looks bring their own fonts, so they look the same on any system.
+
+<p align="center"><img src="docs/screenshots/theme-picker.webp" width="640" alt="The theme picker in Settings → Appearance, in the Abyss theme"></p>
+
+| | | |
+|---|---|---|
+| ![River](docs/screenshots/river.webp) | ![Threads](docs/screenshots/threads.webp) | ![Riso](docs/screenshots/riso.webp) |
+| **River**: a white chat card on a soft ground, with unread bars | **Threads**: channel tiles and round avatars | **Riso**: halftone sidebar and print-style offset shadows |
+| ![Abyss](docs/screenshots/abyss.webp) | ![Ember](docs/screenshots/ember.webp) | ![Concrete](docs/screenshots/concrete.webp) |
+| **Abyss**: floating panels and a 24-hour activity gauge | **Ember**: warm and low in blue light, for reading late | **Concrete**: thick rules, a numbered buffer table and the buffer number in large type |
+| ![Console](docs/screenshots/console.webp) | ![Cyber](docs/screenshots/cyber.webp) | ![Light](docs/screenshots/light.webp) |
+| **Console**: monospace, with a status line and key hints | **Cyber**: yellow and cyan on black, with optional scanlines | **Light**: the plain light theme; Dark is its counterpart |
+
+The screenshots show a conversation staged on a local IRC server; see [Testing](#testing) to
+take them again.
 
 ## Requirements
 
@@ -234,6 +257,15 @@ scripts/dev-relay.sh stop
 
 node ui/e2e/connections.e2e.mjs   # authentication, TLS, TOTP, UNIX and SSH, proxy, notifications, tray
 node ui/e2e/managed.e2e.mjs       # "This computer" with the systemd user session
+```
+
+The README screenshots come from `ui/e2e/screenshots.mjs`. It stages a conversation over real IRC
+and captures every theme at twice the pixel density. Start it on a fresh relay, then convert the
+images it writes with `cwebp -q 90` into `docs/screenshots/`:
+
+```sh
+scripts/dev-relay.sh start
+BLETHER_E2E_SCALE=2 BLETHER_E2E_SCREEN=1280x900 node ui/e2e/screenshots.mjs /tmp/blether-shots
 ```
 
 Notes on the end-to-end tests:
