@@ -1,0 +1,340 @@
+/* River (Settings → Appearance → Theme → River): light and calm. The buffer list sits on a
+   cool grey ground, and the conversation is one white card beside it. Unread buffers show a
+   heat bar, member initials are chips, and the composer is outlined in the accent.
+   Accents by :root[data-accent]: blue, teal, orange, purple. */
+
+:root[data-theme='river'] {
+  color-scheme: light;
+  --font-ui: 'Blether Instrument Sans', system-ui, sans-serif;
+  --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 10px;
+  --radius-sm: 8px;
+  --sidebar-w: clamp(240px, 22vw, 312px);
+  --nicklist-w: clamp(200px, 18vw, 272px);
+
+  --bg: #ffffff;
+  --bg-elev: #eef1f4;
+  --bg-elev-2: #f6f8fa;
+  --bg-hover: #e3e8ed;
+  --bg-active: #dce5f8;
+  --bg-input: #ffffff;
+  --border: #e3e8ed;
+  --border-strong: #c9d1d9;
+  --fg: #16202a;
+  --fg-muted: #3e4c59;
+  --fg-faint: #5a6672;
+  --accent: #2f5bd3;
+  --accent-fg: #ffffff;
+  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+  --teal: #0f766e;
+  --danger: #b4321f;
+  --warn: #a14a0c;
+  --ok: #1f8a4c;
+  --highlight-bg: #fff3e8;
+  --highlight-bar: #b4510f;
+  --shadow: 0 16px 40px rgba(22, 32, 42, 0.14), 0 2px 6px rgba(22, 32, 42, 0.08);
+  --r-chat_nick_self: var(--accent);
+  --r-chat_read_marker: #b4510f;
+}
+:root[data-theme='river'][data-accent='teal'] {
+  --accent: #0f766e;
+}
+:root[data-theme='river'][data-accent='orange'] {
+  --accent: #ad4e0e;
+}
+:root[data-theme='river'][data-accent='purple'] {
+  --accent: #6b3fa0;
+}
+
+/* ---------- Shell: the conversation is a card on the grey ground ---------- */
+
+:root[data-theme='river'] body,
+:root[data-theme='river'] .shell {
+  background: var(--bg-elev);
+}
+:root[data-theme='river'] .shell main {
+  padding: 12px 12px 12px 0;
+  box-sizing: border-box;
+}
+:root[data-theme='river'] .view .main {
+  border-radius: 16px;
+  background: var(--bg);
+  box-shadow: 0 1px 3px rgba(22, 32, 42, 0.08);
+  overflow: hidden;
+}
+:root[data-theme='river'] .shell.drawer main {
+  padding: 8px;
+}
+:root[data-theme='river'] .view.with-nicklist {
+  column-gap: 0;
+}
+
+/* ---------- Sidebar ---------- */
+
+:root[data-theme='river'] .sidebar {
+  background: var(--bg-elev);
+  border-right: none;
+  padding: 0 6px;
+}
+:root[data-theme='river'] .sidebar > header .profile strong {
+  font-size: 1.1em;
+  font-weight: 700;
+}
+:root[data-theme='river'] .sidebar > .jump {
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid #d5dbe1;
+  background: #ffffff;
+  color: var(--fg-muted);
+}
+:root[data-theme='river'] .sidebar > .jump kbd {
+  border: none;
+  background: none;
+}
+:root[data-theme='river'] .sidebar .group-title {
+  font-size: 0.82em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+:root[data-theme='river'] .sidebar .group-title.active {
+  color: var(--accent);
+}
+:root[data-theme='river'] .sidebar .item {
+  height: 34px;
+  border-radius: 8px;
+  font-size: 1em;
+  color: var(--fg-muted);
+}
+:root[data-theme='river'] .sidebar .item:hover {
+  background: #e3e8ed;
+}
+:root[data-theme='river'] .sidebar .item.active {
+  background: #ffffff;
+  color: var(--fg);
+  box-shadow: 0 1px 2px rgba(22, 32, 42, 0.08);
+}
+:root[data-theme='river'] .sidebar .item.unread {
+  font-weight: 600;
+}
+:root[data-theme='river'] .sidebar .heat {
+  width: 32px;
+  background: #d5dbe1;
+}
+:root[data-theme='river'] .sidebar .badge {
+  border-radius: 999px;
+  background: #d5dbe1;
+  color: var(--fg);
+}
+:root[data-theme='river'] .sidebar .badge.priv {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+:root[data-theme='river'] .sidebar .badge.hl {
+  background: #b4510f;
+  color: #ffffff;
+}
+
+/* ---------- Buffer header ---------- */
+
+:root[data-theme='river'] .main > header {
+  min-height: 72px;
+  padding: 14px 20px 14px 28px;
+  background: transparent;
+  border-bottom-color: var(--border);
+}
+:root[data-theme='river'] .main > header h1 {
+  font-size: 1.55em;
+  font-weight: 700;
+}
+:root[data-theme='river'] .main > header .topic {
+  font-size: 0.93em;
+  color: var(--fg-muted);
+}
+:root[data-theme='river'] .main > header .actions .icon-btn {
+  height: 38px;
+  min-width: 38px;
+  border: 1px solid #d5dbe1;
+  border-radius: 10px;
+  justify-content: center;
+}
+
+/* ---------- Timeline ---------- */
+
+:root[data-theme='river'] .timeline .row {
+  padding-left: 28px;
+  padding-right: 28px;
+}
+:root[data-theme='river'] .timeline .message {
+  font-size: 1.07em;
+  line-height: 1.55;
+}
+:root[data-theme='river'] .timeline .row.hl {
+  margin: 2px 12px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 8px;
+  background: var(--highlight-bg);
+  box-shadow: none;
+}
+:root[data-theme='river'] .timeline .avatar {
+  border-radius: 50%;
+}
+:root[data-theme='river'] .timeline .day span {
+  background: #ffffff;
+  border-color: var(--border);
+  color: var(--fg-faint);
+  font-weight: 600;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+:root[data-theme='river'] .timeline .unread-marker {
+  margin: 10px 28px;
+  color: #b4510f;
+  font-size: 0.85em;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+:root[data-theme='river'] .timeline .unread-marker::before,
+:root[data-theme='river'] .timeline .unread-marker::after {
+  height: 2px;
+  background: #f0b48a;
+}
+:root[data-theme='river'] .timeline .unread-marker::before {
+  flex: 1;
+}
+:root[data-theme='river'] .timeline .unread-marker span {
+  order: 0;
+}
+:root[data-theme='river'] .timeline .embed {
+  border-radius: 12px;
+}
+
+/* ---------- Composer ---------- */
+
+:root[data-theme='river'] .composer-wrap {
+  padding: 4px 20px 16px;
+}
+:root[data-theme='river'] .composer {
+  padding: 6px 6px 6px 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 14px;
+  background: #ffffff;
+}
+:root[data-theme='river'] .composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+:root[data-theme='river'] .composer .me {
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 0.93em;
+  color: var(--accent);
+}
+:root[data-theme='river'] .composer textarea {
+  font-size: 1.07em;
+}
+:root[data-theme='river'] .composer .attach {
+  background: var(--bg-elev);
+  color: var(--fg-muted);
+}
+:root[data-theme='river'] .composer .send {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 10px;
+}
+:root[data-theme='river'] .composer-wrap .hints {
+  justify-content: space-between;
+  padding: 6px 8px 0;
+  color: var(--fg-faint);
+}
+:root[data-theme='river'] .composer-wrap .hints b {
+  font-weight: 500;
+  color: var(--fg-faint);
+}
+
+/* ---------- Member list: chips on the ground ---------- */
+
+:root[data-theme='river'] .nicklist {
+  background: var(--bg-elev);
+  border-left: none;
+}
+:root[data-theme='river'] .nicklist > header,
+:root[data-theme='river'] .nicklist h4 {
+  font-size: 0.82em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--fg-faint);
+}
+:root[data-theme='river'] .nicklist .filter {
+  border-radius: 10px;
+  border-color: #d5dbe1;
+  background: #ffffff;
+}
+:root[data-theme='river'] .nicklist ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 6px;
+}
+:root[data-theme='river'] .nicklist li {
+  min-width: 0;
+  max-width: 100%;
+}
+:root[data-theme='river'] .nicklist li button {
+  height: 30px;
+  padding: 0 10px 0 4px;
+  border-radius: 999px;
+  background: #ffffff;
+  align-items: center;
+}
+:root[data-theme='river'] .nicklist li button:hover {
+  background: var(--bg-active);
+}
+:root[data-theme='river'] .nicklist .prefix {
+  order: 2;
+  width: auto;
+  margin-left: 4px;
+  font-size: 0.85em;
+}
+:root[data-theme='river'] .nicklist .ava {
+  width: 22px;
+  height: 22px;
+  color: #ffffff;
+  background: var(--nc);
+}
+
+/* ---------- Dialogs, menus and the switcher ---------- */
+
+:root[data-theme='river'] .backdrop {
+  background: rgba(22, 32, 42, 0.32);
+}
+:root[data-theme='river'] .dialog {
+  border-radius: 16px;
+  border-color: var(--border);
+  background: #ffffff;
+}
+:root[data-theme='river'] .menu {
+  border-radius: 12px;
+  background: #ffffff;
+}
+:root[data-theme='river'] .btn {
+  height: 38px;
+  border-radius: 10px;
+  background: #ffffff;
+  border-color: #d5dbe1;
+}
+:root[data-theme='river'] .btn.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: transparent;
+}
+:root[data-theme='river'] .seg button.on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}

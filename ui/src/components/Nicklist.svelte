@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { app } from '../lib/app.svelte';
   import { layout } from '../lib/layout.svelte';
-  import { cssColor } from '../lib/colors';
+  import { cssColor, nickHue } from '../lib/colors';
   import { nickSections } from '../lib/format';
   import type { BufferState } from '../lib/store';
 
@@ -17,6 +17,10 @@
   );
   const total = $derived(buffer.nicklist.nicks.filter((n) => n.visible).length);
 
+  /** Themes with member initials (lib/looks.ts `nickAvatars`): the nick's colour, or a hue from it. */
+  const avaColor = (name: string, color: string | null) => cssColor(color) ?? `hsl(${nickHue(name)} 55% 50%)`;
+  const initial = (name: string) => name.replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?';
+
   function query(nick: string) {
     invoke('send_input', { bufferId: buffer.meta.id, text: `/query ${nick}` }).catch(() => {});
   }
@@ -24,7 +28,7 @@
 
 <aside class="nicklist">
   <header>
-    {#if app.cyber}
+    {#if app.look.nickHeader}
       <span>Members</span><span class="rule"></span><span class="total">{total}</span>
     {:else}
       <span>{total} {total === 1 ? 'member' : 'members'}</span>
@@ -51,6 +55,9 @@
                 <span class="prefix" style={n.prefix_color ? `color:${cssColor(n.prefix_color)}` : ''}
                   >{app.cyber && !n.prefix.trim() ? '·' : n.prefix}</span
                 >
+                {#if app.look.nickAvatars}<span class="ava" style:--nc={avaColor(n.name, n.color)} aria-hidden="true" data-nick-avatar
+                    >{initial(n.name)}</span
+                  >{/if}
                 <span class="name" style={n.color ? `color:${cssColor(n.color)}` : ''}>{n.name}</span>
               </button>
             </li>
@@ -135,6 +142,20 @@
     flex: none;
     font-weight: 700;
     text-align: center;
+  }
+  .ava {
+    flex: none;
+    align-self: center;
+    width: 20px;
+    height: 20px;
+    margin-right: 4px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 0.72em;
+    font-weight: 700;
+    color: var(--nc);
+    background: color-mix(in oklab, var(--nc) 20%, var(--bg));
   }
   .name {
     white-space: nowrap;

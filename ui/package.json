@@ -1,7 +1,7 @@
 {
   "name": "blether-ui",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,8 +10,20 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/archivo": "^5.3.1",
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "@fontsource/bricolage-grotesque": "^5.3.1",
     "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/figtree": "^5.3.1",
+    "@fontsource/fraunces": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/instrument-sans": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/inter-tight": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/sora": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "@fontsource/space-mono": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.5.0",

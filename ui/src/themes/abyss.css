@@ -1,0 +1,358 @@
+/* Abyss (Settings → Appearance → Theme → Abyss): bioluminescent, deep blue-black. Floating
+   panels with soft edges, glowing dots for buffers with something new, mentions ringed in a
+   warm glow, and a column of activity dots beside the messages (ActivityGauge.svelte).
+   Glow colours by :root[data-accent]: glow, violet, lime, coral. */
+
+:root[data-theme='abyss'] {
+  color-scheme: dark;
+  --font-ui: 'Blether Figtree', system-ui, sans-serif;
+  --font-display: 'Blether Sora', 'Blether Figtree', system-ui, sans-serif;
+  --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 12px;
+  --radius-sm: 10px;
+  --sidebar-w: clamp(220px, 20vw, 270px);
+  --nicklist-w: clamp(190px, 16vw, 230px);
+
+  --glow: #4ee6d8;
+  --glow-ink: #04201d;
+  --coral: #ff8f7a;
+
+  --bg: #060a12;
+  --panel: rgba(12, 19, 34, 0.85);
+  --bg-elev: #0c1322;
+  --bg-elev-2: #131c30;
+  --bg-hover: #131c30;
+  --bg-active: #14203a;
+  --bg-input: #0a1020;
+  --border: #18223a;
+  --border-strong: #22304d;
+  --fg: #cfd8e6;
+  --fg-muted: #aab5c8;
+  --fg-faint: #8995ab;
+  --accent: var(--glow);
+  --accent-fg: var(--glow-ink);
+  --accent-soft: color-mix(in oklab, var(--glow) 14%, transparent);
+  --teal: #4ee6d8;
+  --danger: var(--coral);
+  --warn: #ffc46b;
+  --ok: #b6f27a;
+  --highlight-bg: rgba(255, 143, 122, 0.08);
+  --highlight-bar: var(--coral);
+  --shadow: 0 0 0 1px rgba(78, 230, 216, 0.1), 0 30px 70px rgba(0, 0, 0, 0.65);
+  --c-blue: #7aa7ff;
+  --c-lightblue: #9dc1ff;
+  --c-cyan: #4ee6d8;
+  --c-lightcyan: #9df3ea;
+  --c-magenta: #c39bff;
+  --c-lightmagenta: #a98bff;
+  --c-green: #b6f27a;
+  --c-lightgreen: #9df3a0;
+  --r-chat_nick_self: var(--glow);
+  --r-chat_read_marker: var(--coral);
+}
+:root[data-theme='abyss'][data-accent='violet'] {
+  --glow: #a98bff;
+  --glow-ink: #160a33;
+}
+:root[data-theme='abyss'][data-accent='lime'] {
+  --glow: #b6f27a;
+  --glow-ink: #142605;
+}
+:root[data-theme='abyss'][data-accent='coral'] {
+  --glow: #ff8f7a;
+  --glow-ink: #2b0d07;
+}
+:root[data-theme='abyss'] a {
+  color: var(--glow);
+}
+:root[data-theme='abyss'] a:hover {
+  color: #ffffff;
+}
+:root[data-theme='abyss'] h1,
+:root[data-theme='abyss'] h2,
+:root[data-theme='abyss'] h3 {
+  font-family: var(--font-display);
+}
+
+/* ---------- Shell: floating panels on a lit deep ---------- */
+
+:root[data-theme='abyss'] body {
+  background: var(--bg);
+}
+:root[data-theme='abyss'] .shell {
+  gap: 10px;
+  padding: 10px;
+  box-sizing: border-box;
+  background: var(--bg) radial-gradient(900px 500px at 15% -10%, color-mix(in oklab, var(--glow) 10%, transparent), transparent 70%);
+}
+:root[data-theme='abyss'] .shell main {
+  background: transparent;
+}
+:root[data-theme='abyss'] .view {
+  gap: 10px;
+}
+:root[data-theme='abyss'] .sidebar,
+:root[data-theme='abyss'] .view .main,
+:root[data-theme='abyss'] .nicklist {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+}
+:root[data-theme='abyss'] .shell.drawer .sidebar {
+  background: var(--bg-elev);
+}
+
+/* ---------- Sidebar: glowing dots ---------- */
+
+:root[data-theme='abyss'] .sidebar {
+  padding: 0 4px;
+}
+:root[data-theme='abyss'] .sidebar .group-title {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--fg-faint);
+}
+:root[data-theme='abyss'] .sidebar .item {
+  height: 36px;
+  border-radius: 10px;
+  color: var(--fg-faint);
+}
+:root[data-theme='abyss'] .sidebar .item.unread {
+  color: var(--fg);
+  font-weight: 600;
+}
+:root[data-theme='abyss'] .sidebar .item.active {
+  background: var(--bg-active);
+  color: var(--fg);
+}
+/* The glyph becomes a dot: dim when quiet, glowing with something new, coral for you. */
+:root[data-theme='abyss'] .sidebar .glyph > * {
+  display: none;
+}
+:root[data-theme='abyss'] .sidebar .glyph {
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 2px;
+  border-radius: 50%;
+  background: #2a3550;
+}
+:root[data-theme='abyss'] .sidebar .item.unread .glyph {
+  background: var(--glow);
+  box-shadow: 0 0 10px var(--glow);
+}
+:root[data-theme='abyss'] .sidebar .item:has(.badge.hl) .glyph,
+:root[data-theme='abyss'] .sidebar .item:has(.badge.priv) .glyph {
+  background: var(--coral);
+  box-shadow: 0 0 10px var(--coral);
+}
+:root[data-theme='abyss'] .sidebar .item.active .glyph {
+  background: var(--glow);
+  box-shadow: 0 0 10px var(--glow);
+}
+:root[data-theme='abyss'] .sidebar .badge {
+  min-width: 0;
+  background: none;
+  color: #9df3ea;
+  font-size: 0.86em;
+}
+:root[data-theme='abyss'] .sidebar .badge.priv,
+:root[data-theme='abyss'] .sidebar .badge.hl {
+  background: none;
+  color: #ffb1a3;
+}
+:root[data-theme='abyss'] .sidebar > .jump {
+  border-radius: 12px;
+  background: var(--bg-input);
+  border-color: var(--border-strong);
+}
+
+/* ---------- Buffer header ---------- */
+
+:root[data-theme='abyss'] .main > header {
+  min-height: 68px;
+  padding: 14px 18px 14px 26px;
+  background: transparent;
+  border-bottom-color: var(--border);
+}
+:root[data-theme='abyss'] .main > header h1 {
+  font-size: 1.55em;
+  font-weight: 600;
+}
+:root[data-theme='abyss'] .main > header .actions .icon-btn {
+  height: 36px;
+  min-width: 36px;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--bg-elev-2);
+}
+
+/* ---------- Timeline: mentions glow ---------- */
+
+:root[data-theme='abyss'] .timeline .row {
+  padding-left: 26px;
+  padding-right: 22px;
+}
+:root[data-theme='abyss'] .timeline .message {
+  font-size: 1.07em;
+  line-height: 1.6;
+}
+:root[data-theme='abyss'] .timeline .avatar {
+  border-radius: 50%;
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+:root[data-theme='abyss'] .timeline .time {
+  font-family: var(--font-mono);
+}
+:root[data-theme='abyss'] .timeline .row.hl,
+:root[data-theme='abyss'] .timeline .row.hl:hover {
+  margin: 4px 14px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 12px;
+  background: rgba(255, 143, 122, 0.08);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 143, 122, 0.45),
+    0 0 22px rgba(255, 143, 122, 0.12);
+  color: #e6ecf5;
+}
+:root[data-theme='abyss'] .timeline .day span {
+  background: var(--bg-elev-2);
+  border-color: var(--border-strong);
+  color: var(--fg-faint);
+  box-shadow: none;
+}
+:root[data-theme='abyss'] .timeline .unread-marker {
+  color: var(--coral);
+}
+:root[data-theme='abyss'] .timeline .unread-marker::before,
+:root[data-theme='abyss'] .timeline .unread-marker::after {
+  background: color-mix(in oklab, var(--coral) 50%, transparent);
+  box-shadow: 0 0 8px var(--coral);
+}
+:root[data-theme='abyss'] .timeline .embed {
+  border-radius: 12px;
+}
+:root[data-theme='abyss'] .gauge {
+  border-left-color: var(--border);
+}
+:root[data-theme='abyss'] .gauge .dot.l1 {
+  background: #3d5a7a;
+}
+:root[data-theme='abyss'] .gauge .dot.l2 {
+  background: var(--glow);
+  box-shadow: 0 0 10px var(--glow);
+}
+
+/* ---------- Composer: a soft glow ---------- */
+
+:root[data-theme='abyss'] .composer-wrap {
+  padding: 6px 18px 16px;
+}
+:root[data-theme='abyss'] .composer {
+  min-height: 52px;
+  align-items: center;
+  padding: 6px 8px 6px 18px;
+  border-radius: 16px;
+  background: var(--bg-input);
+  border-color: var(--border-strong);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--glow) 8%, transparent),
+    0 0 24px color-mix(in oklab, var(--glow) 8%, transparent);
+}
+:root[data-theme='abyss'] .composer:focus-within {
+  border-color: color-mix(in oklab, var(--glow) 50%, var(--border-strong));
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--glow) 18%, transparent),
+    0 0 28px color-mix(in oklab, var(--glow) 14%, transparent);
+}
+:root[data-theme='abyss'] .composer .me {
+  background: var(--bg-elev-2);
+  border-color: var(--border-strong);
+}
+:root[data-theme='abyss'] .composer .attach {
+  border-radius: 12px;
+  background: var(--bg-elev-2);
+  color: var(--fg-muted);
+}
+:root[data-theme='abyss'] .composer .send {
+  width: auto;
+  padding: 0 18px;
+  border-radius: 12px;
+}
+
+/* ---------- Member list: ringed initials ---------- */
+
+:root[data-theme='abyss'] .nicklist > header,
+:root[data-theme='abyss'] .nicklist h4 {
+  text-transform: none;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  color: var(--fg-faint);
+}
+:root[data-theme='abyss'] .nicklist li button {
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 10px;
+}
+:root[data-theme='abyss'] .nicklist .prefix {
+  order: 3;
+  margin-left: auto;
+  color: var(--fg-faint);
+}
+:root[data-theme='abyss'] .nicklist .ava {
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--nc);
+}
+:root[data-theme='abyss'] .nicklist .filter {
+  border-radius: 10px;
+  background: var(--bg-input);
+}
+
+/* ---------- Dialogs, menus and the switcher ---------- */
+
+:root[data-theme='abyss'] .backdrop {
+  background: rgba(2, 4, 8, 0.7);
+}
+:root[data-theme='abyss'] .dialog {
+  background: #0c1322;
+  border-color: #22304d;
+  border-radius: 18px;
+}
+:root[data-theme='abyss'] .menu {
+  background: #0c1322;
+  border-color: #22304d;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+:root[data-theme='abyss'] .btn {
+  border-radius: 12px;
+  background: transparent;
+  border-color: #22304d;
+}
+:root[data-theme='abyss'] .btn.primary {
+  background: var(--glow);
+  color: var(--glow-ink);
+  border-color: transparent;
+  font-weight: 700;
+}
+:root[data-theme='abyss'] .seg {
+  border-radius: 12px;
+  border-color: #22304d;
+  background: transparent;
+}
+:root[data-theme='abyss'] .seg button {
+  border-radius: 10px;
+}
+:root[data-theme='abyss'] .seg button.on {
+  background: var(--glow);
+  color: var(--glow-ink);
+  font-weight: 600;
+}
+:root[data-theme='abyss'] .dialog.settings h2 {
+  text-shadow: 0 0 18px color-mix(in oklab, var(--glow) 35%, transparent);
+}

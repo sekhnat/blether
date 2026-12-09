@@ -1,5 +1,7 @@
 // Types mirroring the serde output of weechat-model and the app core (src-tauri/src/core.rs).
 
+import type { ThemeId } from './looks';
+
 export interface Span {
   text: string;
   /** WeeChat color name ("lightgreen"), terminal color number ("214") or option role ("@chat_nick"). */
@@ -196,7 +198,11 @@ export interface Profile {
 }
 
 export interface Prefs {
-  theme: 'system' | 'light' | 'dark' | 'cyber';
+  /** The look (lib/looks.ts): system, light, dark, cyber, river, constellation, console, threads,
+   *  riso, abyss, concrete or ember. */
+  theme: ThemeId;
+  /** Each look's chosen accent by theme (lib/looks.ts); absent = the look's first accent. */
+  theme_accents: Record<string, string>;
   /** Cyber theme: accent pair (Acid yellow, Ice cyan, Blood red). */
   cyber_accent: 'acid' | 'ice' | 'blood';
   /** Cyber theme: the scanline overlay. */

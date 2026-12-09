@@ -25,12 +25,14 @@
   const lines = $derived(buffer.lines);
   const visible = $derived(lines.slice(Math.max(0, lines.length - windowSize)));
   const rows = $derived(buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part }));
-  // The Cyber theme always uses the IRC grid; its "Cozy" only spaces the rows out.
-  const compact = $derived(app.prefs.layout === 'compact' || app.cyber);
-  const cozyGrid = $derived(app.cyber && app.prefs.layout !== 'compact');
-  /** Cyber theme: lines after the unread marker, shown on it. */
+  // Some themes (Cyber, Console, Concrete) always use the IRC grid; their "Cozy" only spaces
+  // the rows out.
+  const compact = $derived(app.prefs.layout === 'compact' || app.look.ircGrid);
+  const cozyGrid = $derived(app.look.ircGrid && app.prefs.layout !== 'compact');
+  /** Themes with an unread label: lines after the unread marker, shown on it. */
+  const unreadLabel = $derived(app.look.unreadLabel);
   const unreadCount = $derived.by(() => {
-    if (!app.cyber) return 0;
+    if (!unreadLabel) return 0;
     const i = rows.findIndex((r) => r.kind === 'unread');
     return i < 0 ? 0 : rows.slice(i + 1).filter((r) => r.kind === 'line').length;
   });
@@ -224,7 +226,7 @@
     {#if row.kind === 'day'}
       <div class="day"><span>{row.label}</span></div>
     {:else if row.kind === 'unread'}
-      <div class="unread-marker"><span>{app.cyber ? `▼ Unread · ${unreadCount}` : 'New'}</span></div>
+      <div class="unread-marker"><span>{unreadLabel ? unreadLabel(unreadCount) : 'New'}</span></div>
     {:else if row.kind === 'events'}
       <div class="events" data-anchor={row.key}>
         <button class="events-toggle" onclick={() => (expanded[row.key] = !expanded[row.key])}>

@@ -211,12 +211,9 @@
       </button>
     </div>
   </div>
-  {#if app.cyber}
+  {#if app.look.hints}
     <div class="hints" data-composer-hints>
-      <span><b>Tab</b> complete</span>
-      <span><b>Shift+Enter</b> newline</span>
-      <span><b>Alt+A</b> next activity</span>
-      <span><b>/me</b> action</span>
+      {#each app.look.hints as [key, label] (key)}<span><b>{key}</b> {label}</span>{/each}
     </div>
   {/if}
 </div>
@@ -324,6 +321,19 @@
   }
   .completions .more {
     color: var(--fg-faint);
+  }
+  /* Key hints (themes with lib/looks.ts `hints`). */
+  .hints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    padding: 6px 6px 0;
+    font-size: 0.78em;
+    color: var(--fg-faint);
+  }
+  .hints b {
+    font-weight: 600;
+    color: var(--fg-muted);
   }
   .error {
     color: var(--danger);

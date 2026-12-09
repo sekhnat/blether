@@ -1,0 +1,279 @@
+/* Threads (Settings → Appearance → Theme → Threads): light and conversational, on warm paper.
+   Round avatars, channels as small "#" tiles, a composer that floats as a card, and pill
+   controls. Accents by :root[data-accent]: teal, indigo, rust, violet. */
+
+:root[data-theme='threads'] {
+  color-scheme: light;
+  --font-ui: 'Blether Inter', system-ui, sans-serif;
+  --font-display: 'Blether Bricolage', 'Blether Inter', system-ui, sans-serif;
+  --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 12px;
+  --radius-sm: 10px;
+  --sidebar-w: clamp(230px, 20vw, 272px);
+  --nicklist-w: clamp(200px, 18vw, 260px);
+
+  --bg: #f7f6f2;
+  --bg-elev: #f7f6f2;
+  --bg-elev-2: #f1efe8;
+  --bg-hover: #eceae3;
+  --bg-active: #e6efea;
+  --bg-input: #ffffff;
+  --border: #e4e2da;
+  --border-strong: #d9d6cc;
+  --fg: #1b1d1c;
+  --fg-muted: #44473f;
+  --fg-faint: #5f625c;
+  --accent: #0f6b63;
+  --accent-fg: #ffffff;
+  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+  --teal: #0f6b63;
+  --danger: #b03a2e;
+  --warn: #a8551e;
+  --ok: #2f7a4a;
+  --highlight-bg: #fbf0e4;
+  --highlight-bar: #a8551e;
+  --shadow: 0 16px 40px rgba(27, 29, 28, 0.14), 0 2px 8px rgba(27, 29, 28, 0.06);
+  --r-chat_nick_self: var(--accent);
+}
+:root[data-theme='threads'][data-accent='indigo'] {
+  --accent: #3d55c4;
+  --bg-active: #e7eaf7;
+}
+:root[data-theme='threads'][data-accent='rust'] {
+  --accent: #a8551e;
+  --bg-active: #f4e8de;
+}
+:root[data-theme='threads'][data-accent='violet'] {
+  --accent: #6a4aa8;
+  --bg-active: #ece6f5;
+}
+:root[data-theme='threads'] a {
+  color: var(--accent);
+}
+:root[data-theme='threads'] h1,
+:root[data-theme='threads'] h2 {
+  font-family: var(--font-display);
+}
+
+/* ---------- Sidebar: channels as "#" tiles ---------- */
+
+:root[data-theme='threads'] .sidebar {
+  background: var(--bg);
+  border-right-color: var(--border);
+  padding: 0 4px;
+}
+:root[data-theme='threads'] .sidebar .group-title {
+  font-weight: 600;
+  color: var(--fg-faint);
+}
+:root[data-theme='threads'] .sidebar .item {
+  height: 38px;
+  gap: 10px;
+  border-radius: 10px;
+  font-size: 1em;
+  color: var(--fg);
+  font-weight: 400;
+}
+:root[data-theme='threads'] .sidebar .item.unread {
+  font-weight: 600;
+}
+:root[data-theme='threads'] .sidebar .item.active {
+  background: var(--bg-active);
+}
+:root[data-theme='threads'] .sidebar .glyph {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: #eceae3;
+  color: var(--fg);
+}
+:root[data-theme='threads'] .sidebar .item.active .glyph {
+  background: color-mix(in oklab, var(--accent) 22%, #ffffff);
+  color: var(--fg);
+}
+:root[data-theme='threads'] .sidebar .glyph[data-kind='private'] {
+  border-radius: 50%;
+}
+:root[data-theme='threads'] .sidebar .badge {
+  min-width: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 0.86em;
+}
+:root[data-theme='threads'] .sidebar .badge.priv {
+  background: none;
+  color: var(--accent);
+}
+:root[data-theme='threads'] .sidebar .badge.hl {
+  background: none;
+  color: #a8551e;
+}
+:root[data-theme='threads'] .sidebar > .jump,
+:root[data-theme='threads'] .sidebar > header .profile {
+  border-radius: 999px;
+}
+:root[data-theme='threads'] .sidebar > .jump {
+  background: #ffffff;
+  border-color: var(--border-strong);
+}
+
+/* ---------- Buffer header ---------- */
+
+:root[data-theme='threads'] .main > header {
+  min-height: 70px;
+  padding: 12px 20px 12px 28px;
+  background: var(--bg);
+}
+:root[data-theme='threads'] .main > header h1 {
+  font-size: 1.7em;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+:root[data-theme='threads'] .main > header .actions .icon-btn {
+  height: 36px;
+  min-width: 36px;
+  justify-content: center;
+  border-radius: 999px;
+}
+
+/* ---------- Timeline ---------- */
+
+:root[data-theme='threads'] .timeline .row {
+  padding-left: 28px;
+  padding-right: 28px;
+}
+:root[data-theme='threads'] .timeline .row.msg {
+  grid-template-columns: 48px 1fr;
+  padding-top: 14px;
+}
+:root[data-theme='threads'] .timeline .row.msg.continued {
+  padding-top: 2px;
+}
+:root[data-theme='threads'] .timeline .avatar {
+  /* Timeline gives the nick colour as the text colour: a solid circle in it, a white initial. */
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: currentColor !important;
+  -webkit-text-fill-color: #ffffff;
+}
+:root[data-theme='threads'] .timeline .message {
+  font-size: 1.07em;
+  line-height: 1.5;
+}
+:root[data-theme='threads'] .timeline .row.hl {
+  margin: 2px 16px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 12px;
+  box-shadow: none;
+}
+:root[data-theme='threads'] .timeline .day span {
+  background: var(--bg);
+  border: none;
+  box-shadow: none;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--fg-faint);
+}
+:root[data-theme='threads'] .timeline .embed {
+  border-radius: 14px;
+}
+
+/* ---------- Composer: a card ---------- */
+
+:root[data-theme='threads'] .composer-wrap {
+  padding: 4px 28px 20px;
+}
+:root[data-theme='threads'] .composer {
+  padding: 10px 10px 10px 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 8px rgba(27, 29, 28, 0.06);
+}
+:root[data-theme='threads'] .composer textarea {
+  font-size: 1.07em;
+}
+:root[data-theme='threads'] .composer .me {
+  border-radius: 999px;
+  background: var(--bg-elev-2);
+}
+:root[data-theme='threads'] .composer .send {
+  width: auto;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+}
+
+/* ---------- Member list ---------- */
+
+:root[data-theme='threads'] .nicklist {
+  background: #ffffff;
+  border-left-color: var(--border);
+}
+:root[data-theme='threads'] .nicklist > header {
+  font-family: var(--font-display);
+  font-size: 1.07em;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg);
+}
+:root[data-theme='threads'] .nicklist h4 {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  font-size: 0.86em;
+  color: var(--fg-faint);
+}
+:root[data-theme='threads'] .nicklist li button {
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 10px;
+}
+:root[data-theme='threads'] .nicklist .ava {
+  width: 24px;
+  height: 24px;
+  color: #ffffff;
+  background: var(--nc);
+}
+:root[data-theme='threads'] .nicklist .filter {
+  border-radius: 999px;
+  background: var(--bg);
+}
+
+/* ---------- Dialogs, menus and the switcher ---------- */
+
+:root[data-theme='threads'] .dialog {
+  border-radius: 18px;
+  background: #ffffff;
+}
+:root[data-theme='threads'] .menu {
+  border-radius: 14px;
+  background: #ffffff;
+}
+:root[data-theme='threads'] .btn {
+  border-radius: 999px;
+  background: #ffffff;
+  border-color: var(--border-strong);
+}
+:root[data-theme='threads'] .btn.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: transparent;
+}
+:root[data-theme='threads'] .seg {
+  border-radius: 10px;
+  background: #eceae3;
+  border: none;
+  padding: 3px;
+}
+:root[data-theme='threads'] .seg button {
+  border-radius: 8px;
+  font-weight: 600;
+}
+:root[data-theme='threads'] .seg button.on {
+  background: #ffffff;
+  color: var(--fg);
+}

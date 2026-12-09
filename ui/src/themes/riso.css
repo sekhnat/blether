@@ -1,0 +1,393 @@
+/* Riso (Settings → Appearance → Theme → Riso): a two-ink risograph print on cream paper.
+   Blue ink for type and rules, a spot colour for offset shadows, stamps and mentions, and a
+   halftone screen behind the buffer list. Square corners throughout.
+   Spot colours by :root[data-accent]: pink, orange, green, yellow. */
+
+:root[data-theme='riso'] {
+  color-scheme: light;
+  --font-ui: 'Blether Archivo', system-ui, sans-serif;
+  --font-mono: 'Blether Space Mono', 'Space Mono', ui-monospace, monospace;
+  --radius: 0;
+  --radius-sm: 0;
+  --sidebar-w: clamp(240px, 21vw, 284px);
+  --nicklist-w: clamp(180px, 16vw, 232px);
+
+  --ink: #16204a;
+  --blue: #1f3a93;
+  --spot: #ff4fa3;
+  --spot-soft: #ffd6ea;
+  --spot-ink: #8e1052;
+
+  --bg: #f2efe8;
+  --bg-elev: #e2e6f2;
+  --bg-elev-2: #fbfaf6;
+  --bg-hover: #e8e4da;
+  --bg-active: #d9dcea;
+  --bg-input: #fbfaf6;
+  --border: #16204a;
+  --border-strong: #16204a;
+  --fg: #16204a;
+  --fg-muted: #3b4676;
+  --fg-faint: #4a5480;
+  --accent: var(--blue);
+  --accent-fg: #f2efe8;
+  --accent-soft: color-mix(in oklab, var(--spot) 22%, transparent);
+  --teal: #1f3a93;
+  --danger: #b0186a;
+  --warn: #8e1052;
+  --ok: #1f6b3a;
+  --highlight-bg: var(--spot-soft);
+  --highlight-bar: var(--spot);
+  --shadow: 6px 6px 0 var(--ink);
+  --r-chat_nick_self: var(--blue);
+  --r-chat_read_marker: var(--spot);
+}
+:root[data-theme='riso'][data-accent='orange'] {
+  --spot: #ff7a30;
+  --spot-soft: #ffe0cc;
+  --spot-ink: #8a3a0b;
+}
+:root[data-theme='riso'][data-accent='green'] {
+  --spot: #00a95c;
+  --spot-soft: #cdefdc;
+  --spot-ink: #0b5a33;
+}
+:root[data-theme='riso'][data-accent='yellow'] {
+  --spot: #ffd21f;
+  --spot-soft: #fff1b3;
+  --spot-ink: #6b5400;
+}
+:root[data-theme='riso'] a {
+  color: var(--blue);
+}
+:root[data-theme='riso'] a:hover {
+  color: var(--spot-ink);
+}
+:root[data-theme='riso'] ::selection {
+  background: var(--spot-soft);
+}
+
+/* ---------- Shared controls ---------- */
+
+:root[data-theme='riso'] .btn {
+  border: 2px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 700;
+}
+:root[data-theme='riso'] .btn:hover {
+  background: var(--spot-soft);
+  border-color: var(--ink);
+}
+:root[data-theme='riso'] .btn.primary {
+  background: var(--blue);
+  color: #f2efe8;
+  border-color: var(--ink);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 800;
+}
+:root[data-theme='riso'] .btn.primary:hover {
+  background: var(--blue);
+  box-shadow: 3px 3px 0 var(--spot);
+}
+:root[data-theme='riso'] .icon-btn.on {
+  background: var(--spot-soft);
+  color: var(--ink);
+}
+:root[data-theme='riso'] .input {
+  border: 2px solid var(--ink);
+}
+:root[data-theme='riso'] .input:focus {
+  box-shadow: 3px 3px 0 var(--spot);
+}
+:root[data-theme='riso'] kbd {
+  border: 1.5px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+}
+:root[data-theme='riso'] .backdrop {
+  background: rgba(22, 32, 74, 0.28);
+  backdrop-filter: none;
+}
+:root[data-theme='riso'] .dialog {
+  border: 2px solid var(--ink);
+  background: var(--bg);
+  box-shadow: 8px 8px 0 var(--spot);
+}
+:root[data-theme='riso'] .menu {
+  border: 2px solid var(--ink);
+  background: var(--bg-elev-2);
+  box-shadow: 5px 5px 0 var(--spot);
+}
+:root[data-theme='riso'] .seg {
+  border: 2px solid var(--ink);
+  background: var(--bg);
+  padding: 0;
+}
+:root[data-theme='riso'] .seg button {
+  font-weight: 700;
+  color: var(--ink);
+}
+:root[data-theme='riso'] .seg button.on {
+  background: var(--blue);
+  color: #f2efe8;
+  box-shadow: none;
+}
+:root[data-theme='riso'] h3 {
+  font-family: var(--font-mono);
+  letter-spacing: 0.12em;
+}
+
+/* ---------- Sidebar: a halftone screen ---------- */
+
+:root[data-theme='riso'] .sidebar {
+  background-color: #e2e6f2;
+  background-image: radial-gradient(rgba(31, 58, 147, 0.16) 1.2px, transparent 1.3px);
+  background-size: 7px 7px;
+  border-right: 2px solid var(--ink);
+  padding: 0 4px;
+}
+:root[data-theme='riso'] .sidebar > header .profile strong {
+  font-weight: 900;
+  font-size: 1.15em;
+  letter-spacing: -0.02em;
+  color: var(--blue);
+}
+:root[data-theme='riso'] .sidebar > .jump {
+  border: 2px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+}
+:root[data-theme='riso'] .sidebar .group-title {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+:root[data-theme='riso'] .sidebar .group-title.active {
+  background: var(--spot-soft);
+}
+:root[data-theme='riso'] .sidebar .item {
+  height: 36px;
+  border: 2px solid transparent;
+  font-size: 1.05em;
+  font-weight: 400;
+  color: var(--ink);
+}
+:root[data-theme='riso'] .sidebar .item.unread {
+  font-weight: 700;
+}
+:root[data-theme='riso'] .sidebar .item:hover {
+  background: rgba(242, 239, 232, 0.8);
+}
+:root[data-theme='riso'] .sidebar .item.active,
+:root[data-theme='riso'] .sidebar .item.active:hover {
+  background: var(--blue);
+  color: #f2efe8;
+  border-color: var(--ink);
+  box-shadow: 4px 4px 0 var(--spot);
+}
+:root[data-theme='riso'] .sidebar .glyph,
+:root[data-theme='riso'] .sidebar .item.active .glyph {
+  color: inherit;
+  opacity: 0.7;
+}
+:root[data-theme='riso'] .sidebar .badge {
+  height: auto;
+  padding: 1px 7px;
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  background: var(--bg);
+  color: var(--ink);
+}
+:root[data-theme='riso'] .sidebar .badge.priv,
+:root[data-theme='riso'] .sidebar .badge.hl {
+  background: var(--spot);
+  color: var(--ink);
+}
+
+/* ---------- Buffer header: a printed title ---------- */
+
+:root[data-theme='riso'] .main > header {
+  min-height: 84px;
+  align-items: flex-end;
+  padding: 18px 20px 14px 32px;
+  background: var(--bg);
+  border-bottom: 2px solid var(--ink);
+}
+:root[data-theme='riso'] .main > header h1 {
+  font-size: 2.6em;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: var(--blue);
+  text-shadow: 4px 4px 0 var(--spot);
+}
+:root[data-theme='riso'] .main > header h1 .glyph {
+  color: var(--blue);
+}
+:root[data-theme='riso'] .main > header .modes {
+  font-size: 0.32em;
+  border: 1.5px solid var(--ink);
+  color: var(--ink);
+  text-shadow: none;
+}
+:root[data-theme='riso'] .main > header .topic {
+  margin-top: 6px;
+  color: var(--fg-muted);
+}
+:root[data-theme='riso'] .main > header .actions .icon-btn {
+  height: 38px;
+  min-width: 38px;
+  justify-content: center;
+  border: 2px solid var(--ink);
+  color: var(--ink);
+}
+
+/* ---------- Timeline ---------- */
+
+:root[data-theme='riso'] .timeline .row {
+  padding-left: 32px;
+  padding-right: 32px;
+}
+:root[data-theme='riso'] .timeline .message {
+  font-size: 1.1em;
+  line-height: 1.55;
+}
+:root[data-theme='riso'] .timeline .nick,
+:root[data-theme='riso'] .timeline .row.c .prefix {
+  font-weight: 800;
+}
+:root[data-theme='riso'] .timeline .avatar {
+  border: 2px solid var(--ink);
+  font-weight: 900;
+}
+:root[data-theme='riso'] .timeline .time {
+  font-family: var(--font-mono);
+  color: var(--fg-faint);
+}
+:root[data-theme='riso'] .timeline .row.hl,
+:root[data-theme='riso'] .timeline .row.hl:hover {
+  margin: 6px 20px 10px;
+  padding-left: 12px;
+  padding-right: 12px;
+  background: var(--spot-soft);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--blue);
+}
+:root[data-theme='riso'] .timeline .day span {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1.5px solid var(--ink);
+  box-shadow: none;
+}
+:root[data-theme='riso'] .timeline .unread-marker {
+  margin: 12px 32px;
+}
+:root[data-theme='riso'] .timeline .unread-marker::before,
+:root[data-theme='riso'] .timeline .unread-marker::after {
+  flex: 1;
+  height: 0;
+  background: none;
+  border-top: 2px dashed var(--spot);
+}
+:root[data-theme='riso'] .timeline .unread-marker span {
+  order: 0;
+  font-family: var(--font-mono);
+  font-size: 1.1em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 10px;
+  background: var(--spot);
+  color: var(--ink);
+  transform: rotate(-2deg);
+}
+:root[data-theme='riso'] .timeline .embed {
+  border: 2px solid var(--ink);
+  background-color: var(--bg);
+  background-image: radial-gradient(color-mix(in oklab, var(--spot) 35%, transparent) 1.2px, transparent 1.3px);
+  background-size: 6px 6px;
+}
+:root[data-theme='riso'] .jump-latest {
+  border: 2px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 3px 3px 0 var(--spot);
+}
+
+/* ---------- Composer: offset shadow in the spot colour ---------- */
+
+:root[data-theme='riso'] .composer-wrap {
+  padding: 6px 32px 24px;
+}
+:root[data-theme='riso'] .composer {
+  padding: 6px 6px 6px 16px;
+  border: 2px solid var(--ink);
+  background: var(--bg-elev-2);
+  box-shadow: 5px 5px 0 var(--spot);
+}
+:root[data-theme='riso'] .composer:focus-within {
+  border-color: var(--ink);
+  box-shadow: 6px 6px 0 var(--spot);
+}
+:root[data-theme='riso'] .composer .me {
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.93em;
+  color: var(--blue);
+}
+:root[data-theme='riso'] .composer textarea {
+  font-size: 1.1em;
+}
+:root[data-theme='riso'] .composer .send {
+  width: auto;
+  padding: 0 18px;
+  background: var(--blue);
+  color: #f2efe8;
+}
+:root[data-theme='riso'] .composer-wrap .completions {
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--spot);
+}
+
+/* ---------- Member list: mono caps headings ---------- */
+
+:root[data-theme='riso'] .nicklist {
+  background: var(--bg);
+  border-left: 2px solid var(--ink);
+}
+:root[data-theme='riso'] .nicklist > header,
+:root[data-theme='riso'] .nicklist h4 {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+}
+:root[data-theme='riso'] .nicklist .filter {
+  border: 2px solid var(--ink);
+  background: var(--bg-elev-2);
+}
+:root[data-theme='riso'] .nicklist li button {
+  font-size: 1.05em;
+  font-weight: 500;
+}
+:root[data-theme='riso'] .nicklist li button:hover {
+  background: var(--spot-soft);
+}
+
+/* ---------- Switcher ---------- */
+
+:root[data-theme='riso'] .switcher button.sel {
+  background: var(--blue);
+  color: #f2efe8;
+}

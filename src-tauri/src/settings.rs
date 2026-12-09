@@ -63,8 +63,11 @@ fn yes() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// `system`, `light`, `dark` or `cyber`.
+    /// `system`, `light`, `dark`, `cyber`, `river`, `constellation`, `console`, `threads`, `riso`,
+    /// `abyss`, `concrete` or `ember` (ui/src/lib/looks.ts).
     pub theme: String,
+    /// Each look's chosen accent, by theme (absent = the look's first accent).
+    pub theme_accents: BTreeMap<String, String>,
     /// Cyber theme accent: `acid`, `ice` or `blood`.
     pub cyber_accent: String,
     /// Cyber theme: the scanline overlay.
@@ -198,6 +201,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: "system".into(),
+            theme_accents: BTreeMap::new(),
             cyber_accent: "acid".into(),
             cyber_scanlines: true,
             cyber_text: BTreeMap::new(),
@@ -411,6 +415,7 @@ mod tests {
         assert!(s.media_overrides.is_empty());
         // Cyber theme preferences.
         assert_eq!(p.cyber_accent, "acid");
+        assert!(p.theme_accents.is_empty());
         assert!(p.cyber_scanlines);
         assert!(p.cyber_text.is_empty());
         assert_eq!((p.cyber_sidebar_w, p.cyber_nicklist_w, p.cyber_nick_col), (264, 232, 124));

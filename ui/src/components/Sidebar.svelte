@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { badge as badgeOf, heat } from '../lib/activity';
   import { app } from '../lib/app.svelte';
   import { kindGlyph, shortLabel, sidebarGroups, topMatch } from '../lib/format';
   import type { BufferMeta } from '../lib/types';
@@ -21,8 +22,11 @@
     }),
   );
   let collapsed = $state<Record<string, boolean>>({});
-  /** Cyber theme: each buffer's Alt+1–9 number. */
-  const navIndex = $derived(app.cyber ? new Map(app.navOrder().map((id, i) => [id, i + 1])) : null);
+  /** Buffer numbers (themes with lib/looks.ts `bufferNumbers`): Alt+1–9, or every buffer's. */
+  const numbers = $derived(app.look.bufferNumbers);
+  const navIndex = $derived(numbers ? new Map(app.navOrder().map((id, i) => [id, i + 1])) : null);
+  /** Heat bars (River): the busiest buffer's unread messages fill a bar. */
+  const heatMax = $derived(app.look.heat ? Math.max(0, ...app.metas.map((m) => unreadMessages(m))) : 0);
 
   function toggleUnreadOnly() {
     app.savePrefs({ ...app.prefs, sidebar_unread_only: !app.prefs.sidebar_unread_only });
@@ -65,12 +69,11 @@
     return app.store.buffers[m.id]?.hotlist.counts ?? [0, 0, 0, 0];
   }
 
-  function badge(m: BufferMeta): { n: number; cls: string } | null {
-    const [, msg, priv, hl] = counts(m);
-    if (hl) return { n: hl + priv + msg, cls: 'hl' };
-    if (priv) return { n: priv + msg, cls: 'priv' };
-    if (msg && (m.kind === 'channel' || m.kind === 'private')) return { n: msg, cls: 'msg' };
-    return null;
+  const badge = (m: BufferMeta) => badgeOf(m.kind, counts(m));
+
+  function unreadMessages(m: BufferMeta) {
+    const c = counts(m);
+    return c[1] + c[2] + c[3];
   }
 
   const unread = (m: BufferMeta) => {
@@ -187,6 +190,9 @@
 
   {#if !app.cyber}{@render jump()}{/if}
 
+  {#if app.look.bufferTable}
+    <div class="table-head" aria-hidden="true" data-buffer-table-head><span>No.</span><span>Buffer</span><span>New</span></div>
+  {/if}
   <nav>
     {#each groups as g (g.key)}
       <section data-group={g.key}>
@@ -233,18 +239,23 @@
                   title={m.name}
                   data-buffer={m.name}
                 >
+                  {#if numbers === 'all'}<span class="num">{String(navIndex?.get(m.id) ?? 0).padStart(2, '0')}</span>{/if}
                   <span class="glyph" data-kind={m.kind}>
                     {#if app.cyber}{kindGlyph(m.kind)}{:else if m.kind === 'channel'}<Icon name="hash" size={14} />{:else if m.kind === 'private'}<Icon
                         name="at"
                         size={14}
                       />{:else if m.kind === 'server'}<Icon name="server" size={14} />{:else}<Icon name="dot" size={14} stroke={5} />{/if}
                   </span>
+                  {#if heatMax}
+                    {@const h = heat(unreadMessages(m), heatMax)}
+                    <span class="heat" aria-hidden="true" data-heat><span style:width="{h}%"></span></span>
+                  {/if}
                   <span class="label">{shortLabel(m)}{#if it.detail}<small class="detail">{it.detail}</small>{/if}</span>
                   {#if it.pinned && g.key !== 'pinned'}<span class="pin-mark" title="Pinned"
                       >{#if app.cyber}▲{:else}<Icon name="pin" size={12} />{/if}</span
                     >{/if}
                   {#if b}<span class="badge {b.cls}">{b.n > 999 ? '999+' : b.n}</span>
-                  {:else if navIndex}
+                  {:else if navIndex && numbers === 'alt'}
                     {@const n = navIndex.get(m.id) ?? 0}
                     {#if n >= 1 && n <= 9}<span class="index" title="Alt+{n}">{String(n).padStart(2, '0')}</span>{/if}
                   {/if}
@@ -493,5 +504,42 @@
   .badge.hl {
     background: var(--danger);
     color: #fff;
+  }
+  /* Themes with every buffer numbered (Console, Concrete), heat bars (River), a table head
+     (Concrete): plain defaults here, each theme's style sheet gives the look. */
+  .num {
+    flex: none;
+    min-width: 2ch;
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    font-weight: 400;
+    color: var(--fg-faint);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .heat {
+    position: relative;
+    flex: none;
+    width: 28px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+    overflow: hidden;
+  }
+  .heat > span {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--accent);
+  }
+  .table-head {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    padding: 8px 12px;
+    font-family: var(--font-mono);
+    font-size: 0.75em;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
   }
 </style>

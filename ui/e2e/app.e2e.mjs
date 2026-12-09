@@ -700,7 +700,7 @@ try {
     await until('#blether', async () => (await bufferTitle())?.includes('blether'));
     await click('.sidebar header [title^="Settings"]');
     await until('settings', () => js(`return !!document.querySelector('.seg')`));
-    await clickText('.seg button', 'Light');
+    await clickText('[data-setting="theme"] .look', 'Light');
     await until('light theme', () => js(`return document.documentElement.dataset.theme === 'light'`));
     await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
     await sleep(300);
@@ -708,21 +708,21 @@ try {
     await click('.sidebar header [title^="Settings"]');
     await until('settings', () => js(`return !!document.querySelector('.seg')`));
     await clickText('.seg button', 'Classic IRC');
-    await clickText('.seg button', 'Dark');
+    await clickText('[data-setting="theme"] .look', 'Dark');
     await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
     await until('compact', () => js(`return !!document.querySelector('.timeline.compact')`));
     await sleep(300);
     await shot('06-compact-dark');
     await click('.sidebar header [title^="Settings"]');
     await clickText('.seg button', 'Cozy');
-    await clickText('.seg button', 'System');
+    await clickText('[data-setting="theme"] .look', 'System');
     await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
   });
 
   await step('Cyber theme: top bar, IRC grid, bundled fonts, accents and scanlines', async () => {
     await openSettings();
     await clickText('.dialog.settings nav button', 'Appearance');
-    await clickText('.dialog.settings [data-setting="theme"] .seg button', 'Cyber');
+    await clickText('.dialog.settings [data-setting="theme"] .look', 'Cyber');
     await until('cyber theme', () => js(`return document.documentElement.dataset.theme === 'cyber' && document.documentElement.dataset.accent === 'acid'`));
     // Cyber's own settings have their own section, listed only while Cyber is on.
     await click('.dialog.settings [data-setting="cyber_more"] button');
@@ -790,7 +790,7 @@ try {
 
     await openSettings();
     await clickText('.dialog.settings nav button', 'Appearance');
-    await clickText('.dialog.settings [data-setting="theme"] .seg button', 'System');
+    await clickText('.dialog.settings [data-setting="theme"] .look', 'System');
     await until('system theme', () => js(`return !document.documentElement.dataset.theme && !document.documentElement.dataset.accent`));
     if (await js(`return [...document.querySelectorAll('.dialog.settings nav button')].some((b) => b.textContent.trim() === 'Cyber')`))
       throw new Error('Cyber section listed outside Cyber');
@@ -798,6 +798,80 @@ try {
     await until('no top bar', () => js(`return !document.querySelector('[data-topbar]') && !document.querySelector('.timeline.compact')`));
     await until('title bar back', async () => (await decorated()) === true);
     if (await js(`return document.documentElement.style.getPropertyValue('--k-messages') !== ''`)) throw new Error('Cyber size variables left behind');
+  });
+
+  // The looks of lib/looks.ts: each one's root attributes, its own markup and its bundled fonts.
+  const LOOKS = [
+    { name: 'River', id: 'river', scheme: 'light', accent: 'blue', hooks: ['[data-heat]', '[data-nick-avatar]', '[data-composer-hints]'], fonts: ['Blether Instrument Sans'] },
+    { name: 'Constellation', id: 'constellation', scheme: 'dark', accent: 'amber', hooks: ['[data-pulse-bar]'], fonts: ['Blether Inter', 'Blether Space Grotesk'] },
+    { name: 'Console', id: 'console', scheme: 'dark', accent: 'orange', hooks: ['[data-status-line]', '.timeline.compact', '.sidebar .item .num', '[data-composer-hints]'], fonts: ['Blether Plex Mono'] },
+    { name: 'Threads', id: 'threads', scheme: 'light', accent: 'teal', hooks: ['[data-nick-avatar]'], fonts: ['Blether Inter', 'Blether Bricolage'] },
+    { name: 'Riso', id: 'riso', scheme: 'light', accent: 'pink', hooks: [], fonts: ['Blether Archivo', 'Blether Space Mono'] },
+    { name: 'Abyss', id: 'abyss', scheme: 'dark', accent: 'glow', hooks: ['[data-gauge]', '[data-nick-avatar]'], fonts: ['Blether Figtree', 'Blether Sora'] },
+    { name: 'Concrete', id: 'concrete', scheme: 'light', accent: 'signal', hooks: ['[data-number-block]', '[data-buffer-table-head]', '.timeline.compact', '.sidebar .item .num'], fonts: ['Blether Inter Tight'] },
+    { name: 'Ember', id: 'ember', scheme: 'dark', accent: 'ember', hooks: ['[data-faces]'], fonts: ['Blether Atkinson', 'Blether Fraunces'] },
+  ];
+  const ALL_HOOKS = [...new Set(LOOKS.flatMap((l) => l.hooks)), '[data-topbar]', '[data-scanlines]'];
+  /** Choose a theme card in Settings → Appearance. */
+  async function chooseLook(name) {
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Appearance');
+    if (!(await clickText('.dialog.settings [data-setting="theme"] .look', name))) throw new Error(`no theme card ${name}`);
+  }
+  const root = () => js(`const d = document.documentElement.dataset; return { theme: d.theme ?? null, scheme: d.scheme ?? null, accent: d.accent ?? null }`);
+  /** The root attributes are these (WebDriver may return the keys in any order). */
+  const rootIs = async (want) => {
+    const r = await root();
+    return r.theme === want.theme && r.scheme === want.scheme && r.accent === want.accent;
+  };
+
+  await step('the eight looks: attributes, their own markup, bundled fonts, and nothing left of the others', async () => {
+    // Something to show: unread lines and a mention elsewhere, recent speakers here.
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    await until('#blether', async () => (await bufferTitle())?.includes('blether'));
+    dev('say', 'alice', '#blether', 'looks: a line from alice for the faces');
+    dev('say', 'alice', '#weechat', 'looks: unread lines elsewhere');
+    dev('say', 'alice', '#weechat', 'blether: and a mention');
+    await until('activity elsewhere', () => js(`return !!${sidebarItem('irc.ergo.#weechat')}.querySelector('.badge.hl')`));
+    for (const l of LOOKS) {
+      await chooseLook(l.name);
+      await until(`${l.id} applied`, () => rootIs({ theme: l.id, scheme: l.scheme, accent: l.accent }));
+      if (await js(`return !!document.querySelector('.dialog.settings [data-setting="cyber_more"]')`)) throw new Error(`${l.id}: Cyber settings offered`);
+      await closeSettings();
+      for (const h of l.hooks) await until(`${l.id}: ${h}`, () => js(`return !!document.querySelector(arguments[0])`, h));
+      const stray = await js(`return arguments[0].filter((h) => document.querySelector(h))`, ALL_HOOKS.filter((h) => !l.hooks.includes(h)));
+      if (stray.length) throw new Error(`${l.id}: markup of another theme: ${stray.join(', ')}`);
+      for (const f of l.fonts)
+        await until(`${l.id}: font ${f}`, () =>
+          js(`return [...document.fonts].some((x) => x.family.replace(/["']/g, '') === arguments[0] && x.status === 'loaded')`, f),
+        );
+      // The shell fits the window under the theme's bar.
+      const g = await js(`const s = document.querySelector('.shell').getBoundingClientRect(), c = document.querySelector('.composer').getBoundingClientRect();
+        return { top: s.top, bottom: s.bottom, composer: c.bottom, h: innerHeight, page: document.scrollingElement.scrollTop }`);
+      if (Math.abs(g.bottom - g.h) > 1 || g.composer > g.h + 1 || g.page) throw new Error(`${l.id}: shell outside the window: ${JSON.stringify(g)}`);
+      await sleep(300);
+      await shot(`06e-${l.id}`);
+    }
+  });
+
+  await step('a look keeps the accent chosen for it', async () => {
+    await chooseLook('River');
+    await click('.dialog.settings [data-setting="accent"] button[data-value="teal"]');
+    await until('teal', async () => (await root()).accent === 'teal');
+    await until('accent saved', () => settings().prefs.theme_accents?.river === 'teal');
+    await clickText('.dialog.settings [data-setting="theme"] .look', 'Riso');
+    await until('riso, its own default', () => rootIs({ theme: 'riso', scheme: 'light', accent: 'pink' }));
+    await clickText('.dialog.settings [data-setting="theme"] .look', 'River');
+    await until('river, teal again', async () => (await root()).accent === 'teal');
+    await closeSettings();
+    await sleep(300);
+    await shot('06f-river-teal');
+    await chooseLook('System');
+    await until('system', () => rootIs({ theme: null, scheme: null, accent: null }));
+    await closeSettings();
+    const left = await js(`return arguments[0].filter((h) => document.querySelector(h))`, ALL_HOOKS.filter((h) => h !== '[data-composer-hints]'));
+    if (left.length) throw new Error(`left behind in System: ${left.join(', ')}`);
+    if (await js(`return !!document.querySelector('[data-composer-hints]')`)) throw new Error('composer hints left behind in System');
   });
 
   // ---- Layout: window sizes, long lists, drawer and member overlay ----

@@ -2,6 +2,7 @@
 
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { isPinned, isWeechatPinned } from './format';
+import { look, type Look } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
 import type { BufferMeta, Completion, Delta, ManagedStatus, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
@@ -9,6 +10,7 @@ const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_
 
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
+  theme_accents: {},
   cyber_accent: 'acid',
   cyber_scanlines: true,
   cyber_text: {},
@@ -276,9 +278,14 @@ class AppState {
     else this.drafts.delete(id);
   }
 
-  /** The Cyber theme is on: its extra markup (top bar, hints, prompt) renders. */
+  /** The Cyber theme is on: its own markup (kind line, glyphs, prompt) and sizes apply. */
   get cyber(): boolean {
     return this.prefs.theme === 'cyber';
+  }
+
+  /** The current look and what it adds (lib/looks.ts). */
+  get look(): Look {
+    return look(this.prefs.theme);
   }
 
   // ---- uploads (off unless an upload target is chosen) ----

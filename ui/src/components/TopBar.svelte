@@ -3,6 +3,7 @@
   // a frameless window also the window buttons, and the bar moves the window.
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { app } from '../lib/app.svelte';
+  import { clockText, transportOf } from '../lib/status';
   import Icon from './Icon.svelte';
 
   const frameless = $derived(app.prefs.cyber_frameless);
@@ -24,13 +25,7 @@
     }, 0),
   );
 
-  const transport = $derived.by(() => {
-    const t = app.profile?.target;
-    if (!t) return '';
-    if (t.type === 'remote') return /^(https|wss):/i.test(t.url) ? 'wss' : 'ws';
-    if (t.type === 'managed') return 'local';
-    return t.type;
-  });
+  const transport = $derived(transportOf(app.profile?.target));
 
   const detail = $derived(
     {
@@ -47,12 +42,7 @@
     const t = setInterval(() => (now = new Date()), 15_000);
     return () => clearInterval(t);
   });
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const clock = $derived.by(() => {
-    const h = now.getHours();
-    if (app.prefs.time_format_24h) return `${pad(h)}:${pad(now.getMinutes())}`;
-    return `${h % 12 || 12}:${pad(now.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
-  });
+  const clock = $derived(clockText(now, app.prefs.time_format_24h));
 </script>
 
 <div class="topbar" data-topbar data-tauri-drag-region={frameless ? '' : undefined}>

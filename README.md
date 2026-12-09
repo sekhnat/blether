@@ -66,7 +66,9 @@ Both features are optional and can be turned off in Settings.
 - Optional notification sound: the desktop sound theme or a custom file. Do-not-disturb is respected.
 - Tray icon with an unread and highlight badge, and an optional unread count in the window title.
 - Optionally keeps running in the tray when the window is closed.
-- Light, dark and system themes, cozy or compact layout, and configurable interface and message fonts.
+- Themes: System, Light and Dark, plus Cyber, River, Constellation, Console, Threads, Riso, Abyss,
+  Concrete and Ember, each with its own accent colours. Cozy or compact layout, and configurable
+  interface and message fonts.
 - A user style sheet that is reloaded on every change.
 
 ### Keyboard shortcuts

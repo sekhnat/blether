@@ -12,9 +12,12 @@
   import CloseAskDialog from './components/CloseAskDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Switcher from './components/Switcher.svelte';
+  import PulseBar from './components/PulseBar.svelte';
+  import StatusLine from './components/StatusLine.svelte';
   import TopBar from './components/TopBar.svelte';
   import { app } from './lib/app.svelte';
   import { cyberVars, factor } from './lib/cyberSizes';
+  import { accentOf } from './lib/looks';
   import { layout } from './lib/layout.svelte';
 
   let initError = $state<string | null>(null);
@@ -61,8 +64,14 @@
     }
     if (p.theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = p.theme;
-    if (p.theme === 'cyber') root.dataset.accent = p.cyber_accent;
+    // The accent: Cyber's own setting, or the look's chosen one (lib/looks.ts).
+    const accent = p.theme === 'cyber' ? p.cyber_accent : accentOf(p);
+    if (accent) root.dataset.accent = accent;
     else delete root.dataset.accent;
+    // What the look is drawn on (absent for System, which follows the OS).
+    const scheme = app.look.scheme;
+    if (p.theme !== 'system' && scheme) root.dataset.scheme = scheme;
+    else delete root.dataset.scheme;
     root.style.setProperty('--scale', String(p.font_scale || 1));
     document.body.classList.toggle('mono', p.monospace);
   });
@@ -211,8 +220,8 @@
 {:else if !app.attached}
   <div class="boot"></div>
 {:else if showChat}
-  {#if app.cyber}<TopBar />{/if}
-  <div class="shell" class:drawer={!layout.sidebarInline} class:open={layout.sidebarOpen} class:under-bar={app.cyber}>
+  {#if app.look.bar === 'cyber'}<TopBar />{:else if app.look.bar === 'status'}<StatusLine />{:else if app.look.bar === 'pulse'}<PulseBar />{/if}
+  <div class="shell" class:drawer={!layout.sidebarInline} class:open={layout.sidebarOpen} class:under-bar={!!app.look.bar}>
     <Sidebar />
     {#if !layout.sidebarInline && layout.sidebarOpen}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -276,9 +285,10 @@
     height: 100%;
     overflow: hidden;
   }
-  /* Below the Cyber theme's top bar (TopBar.svelte, 34px at 100%). */
+  /* Below a theme's bar: Cyber's top bar (TopBar.svelte, 34px at 100%), or the bar height the
+     theme sets as --bar-h (Console's status line, Constellation's pulse bar). */
   .shell.under-bar {
-    height: calc(100% - 34px * var(--k-topbar, 1));
+    height: calc(100% - var(--bar-h, 34px * var(--k-topbar, 1)));
   }
   main {
     min-width: 0;

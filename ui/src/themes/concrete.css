@@ -1,0 +1,520 @@
+/* Concrete (Settings → Appearance → Theme → Concrete): a bold grid on grey card stock. Heavy
+   black rules, the buffer list as a numbered table, the buffer's number big in a block of
+   signal colour, mentions filled with it, and a black input bar.
+   Signal colours by :root[data-accent]: signal, yellow, green, blue. */
+
+:root[data-theme='concrete'] {
+  color-scheme: light;
+  --font-ui: 'Blether Inter Tight', system-ui, sans-serif;
+  --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 0;
+  --radius-sm: 0;
+  --sidebar-w: clamp(250px, 22vw, 300px);
+  --nicklist-w: clamp(180px, 16vw, 220px);
+  --rule: 3px solid #111111;
+
+  --signal: #ff5a1f;
+
+  --bg: #e6e4df;
+  --bg-elev: #e6e4df;
+  --bg-elev-2: #faf9f6;
+  --bg-hover: #dcd9d2;
+  --bg-active: #faf9f6;
+  --bg-input: #faf9f6;
+  --border: #bdb8af;
+  --border-strong: #111111;
+  --fg: #111111;
+  --fg-muted: #3a3833;
+  --fg-faint: #4a4740;
+  /* The signal colour is for fills; text and rings in the accent stay ink. */
+  --accent: #111111;
+  --accent-fg: #faf9f6;
+  --accent-soft: color-mix(in oklab, var(--signal) 22%, transparent);
+  --teal: #0b6b52;
+  --danger: #b3261e;
+  --warn: #8a4b00;
+  --ok: #1d6b3a;
+  --highlight-bg: var(--signal);
+  --highlight-bar: #111111;
+  --shadow: 8px 8px 0 #111111;
+  --r-chat_nick_self: #111111;
+  --r-chat_read_marker: #111111;
+}
+:root[data-theme='concrete'][data-accent='yellow'] {
+  --signal: #ffd400;
+}
+:root[data-theme='concrete'][data-accent='green'] {
+  --signal: #3dd6a3;
+}
+:root[data-theme='concrete'][data-accent='blue'] {
+  --signal: #7fa7ff;
+}
+:root[data-theme='concrete'] a {
+  color: #111111;
+  text-decoration-thickness: 2px;
+}
+:root[data-theme='concrete'] a:hover {
+  color: #5a2a00;
+}
+:root[data-theme='concrete'] ::selection {
+  background: var(--signal);
+  color: #111111;
+}
+
+/* ---------- Shared controls ---------- */
+
+:root[data-theme='concrete'] .btn {
+  border: 2px solid #111111;
+  background: #faf9f6;
+  font-weight: 800;
+}
+:root[data-theme='concrete'] .btn:hover {
+  background: #ffffff;
+  border-color: #111111;
+}
+:root[data-theme='concrete'] .btn.primary {
+  background: var(--signal);
+  color: #111111;
+  border-color: #111111;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-weight: 900;
+}
+:root[data-theme='concrete'] .btn.primary:hover {
+  background: var(--signal);
+  filter: brightness(1.05);
+}
+:root[data-theme='concrete'] .icon-btn.on {
+  background: var(--signal);
+  color: #111111;
+}
+:root[data-theme='concrete'] .input {
+  border: 2px solid #111111;
+}
+:root[data-theme='concrete'] .input:focus {
+  border-color: #111111;
+  box-shadow: inset 0 -4px 0 var(--signal);
+}
+:root[data-theme='concrete'] kbd {
+  border-color: #111111;
+  background: transparent;
+  color: #111111;
+}
+:root[data-theme='concrete'] .backdrop {
+  background: rgba(17, 17, 17, 0.35);
+  backdrop-filter: none;
+}
+:root[data-theme='concrete'] .dialog {
+  border: var(--rule);
+  background: var(--bg);
+  box-shadow: 10px 10px 0 #111111;
+}
+:root[data-theme='concrete'] .menu {
+  border: 2px solid #111111;
+  background: #faf9f6;
+  box-shadow: 6px 6px 0 #111111;
+}
+:root[data-theme='concrete'] .seg {
+  border: 2px solid #111111;
+  background: transparent;
+  padding: 0;
+}
+:root[data-theme='concrete'] .seg button {
+  font-weight: 700;
+  color: #111111;
+}
+:root[data-theme='concrete'] .seg button.on {
+  background: #111111;
+  color: #faf9f6;
+  box-shadow: none;
+}
+:root[data-theme='concrete'] h3 {
+  font-family: var(--font-mono);
+  color: #111111;
+  letter-spacing: 0.08em;
+}
+:root[data-theme='concrete'] .switcher button.sel {
+  background: var(--signal);
+  color: #111111;
+}
+
+/* ---------- Sidebar: a numbered table ---------- */
+
+:root[data-theme='concrete'] .sidebar {
+  background: var(--bg);
+  border-right: var(--rule);
+}
+:root[data-theme='concrete'] .sidebar > header {
+  min-height: 72px;
+  box-sizing: border-box;
+  border-bottom: var(--rule);
+}
+:root[data-theme='concrete'] .sidebar > header .profile strong {
+  font-size: 1.3em;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+}
+:root[data-theme='concrete'] .sidebar > header .profile small {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+}
+:root[data-theme='concrete'] .sidebar > .jump {
+  margin: 10px 12px;
+  border: 2px solid #111111;
+  background: #faf9f6;
+  color: #111111;
+}
+:root[data-theme='concrete'] .sidebar .table-head {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  padding: 10px 20px;
+  border-top: 1px solid #111111;
+  border-bottom: 1px solid #111111;
+  color: #111111;
+}
+:root[data-theme='concrete'] .sidebar nav {
+  padding: 0;
+}
+:root[data-theme='concrete'] .sidebar section + section {
+  margin-top: 0;
+}
+:root[data-theme='concrete'] .sidebar .group-head {
+  padding: 10px 14px 4px;
+  border-bottom: 1px solid #111111;
+}
+:root[data-theme='concrete'] .sidebar .group-title {
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #111111;
+}
+:root[data-theme='concrete'] .sidebar ul {
+  margin: 0;
+  padding: 0;
+}
+:root[data-theme='concrete'] .sidebar .item {
+  height: 44px;
+  gap: 0;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.07em;
+  font-weight: 400;
+  color: #111111;
+}
+:root[data-theme='concrete'] .sidebar .item.unread {
+  font-weight: 700;
+}
+:root[data-theme='concrete'] .sidebar .item:hover {
+  background: var(--bg-hover);
+}
+:root[data-theme='concrete'] .sidebar .item.active,
+:root[data-theme='concrete'] .sidebar .item.active:hover {
+  background: #faf9f6;
+  box-shadow: inset 6px 0 0 var(--signal);
+}
+:root[data-theme='concrete'] .sidebar .num {
+  width: 44px;
+  text-align: left;
+  color: #111111;
+}
+:root[data-theme='concrete'] .sidebar .glyph {
+  display: none;
+}
+:root[data-theme='concrete'] .sidebar .badge {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  min-width: 0;
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  font-weight: 600;
+  background: #d3cfc7;
+  color: #111111;
+}
+:root[data-theme='concrete'] .sidebar .badge.priv,
+:root[data-theme='concrete'] .sidebar .badge.hl {
+  background: var(--signal);
+  color: #111111;
+}
+:root[data-theme='concrete'] .sidebar .badge.hl::before {
+  content: '@';
+}
+
+/* ---------- Buffer header: number block and counts ---------- */
+
+:root[data-theme='concrete'] .main > header {
+  min-height: 72px;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  background: var(--bg);
+  border-bottom: var(--rule);
+}
+:root[data-theme='concrete'] .main > header .number {
+  min-width: 120px;
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  background: var(--signal);
+  border-right: var(--rule);
+  font-size: 4.4em;
+  font-weight: 900;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+:root[data-theme='concrete'] .main > header .title-block {
+  justify-content: center;
+  padding: 12px 20px;
+}
+:root[data-theme='concrete'] .main > header h1 {
+  font-size: 2.4em;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+:root[data-theme='concrete'] .main > header .topic {
+  margin-top: 4px;
+  color: #3a3833;
+}
+:root[data-theme='concrete'] .main > header .stats {
+  gap: 0;
+  border-left: var(--rule);
+}
+:root[data-theme='concrete'] .main > header .stats span {
+  justify-content: center;
+  padding: 0 18px;
+  font-size: 1.9em;
+  font-weight: 800;
+}
+:root[data-theme='concrete'] .main > header .stats span + span {
+  border-left: 1px solid #111111;
+}
+:root[data-theme='concrete'] .main > header .stats small {
+  font-size: 0.4em;
+  color: #111111;
+}
+:root[data-theme='concrete'] .main > header .actions {
+  padding: 0 12px;
+  border-left: var(--rule);
+}
+:root[data-theme='concrete'] .main > header .buffers {
+  margin: 0 0 0 8px;
+  align-self: center;
+}
+:root[data-theme='concrete'] .main > header .actions .icon-btn {
+  color: #111111;
+}
+
+/* ---------- Timeline: ruled rows, mentions in signal ---------- */
+
+:root[data-theme='concrete'] .timeline {
+  padding-bottom: 0;
+}
+:root[data-theme='concrete'] .timeline .row.c {
+  grid-template-columns: 72px minmax(60px, 130px) minmax(0, 1fr);
+  padding: 10px 24px;
+  border-top: 1px solid #c9c5bd;
+}
+:root[data-theme='concrete'] .timeline.cozy-grid .row.c {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+:root[data-theme='concrete'] .timeline .row.c .prefix {
+  justify-content: flex-start;
+  text-align: left;
+  border-right: none;
+  font-weight: 800;
+}
+:root[data-theme='concrete'] .timeline .row.c .prefix * {
+  color: #111111 !important;
+}
+:root[data-theme='concrete'] .timeline .message {
+  font-size: 1.1em;
+  line-height: 1.5;
+}
+:root[data-theme='concrete'] .timeline .time {
+  font-family: var(--font-mono);
+  font-size: 0.93em;
+  color: #4a4740;
+}
+:root[data-theme='concrete'] .timeline .row.hl,
+:root[data-theme='concrete'] .timeline .row.hl:hover {
+  background: var(--signal);
+  box-shadow: none;
+}
+:root[data-theme='concrete'] .timeline .row.hl .time {
+  color: #111111;
+}
+:root[data-theme='concrete'] .timeline .row.hl .message * {
+  color: #111111;
+}
+:root[data-theme='concrete'] .timeline .row.system {
+  color: #4a4740;
+}
+:root[data-theme='concrete'] .timeline .day span {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  background: #111111;
+  color: #faf9f6;
+  border: none;
+  box-shadow: none;
+}
+:root[data-theme='concrete'] .timeline .unread-marker {
+  margin: 0;
+  padding: 4px 24px;
+  background: #111111;
+  color: var(--signal);
+  font-family: var(--font-mono);
+}
+:root[data-theme='concrete'] .timeline .unread-marker::before,
+:root[data-theme='concrete'] .timeline .unread-marker::after {
+  display: none;
+}
+:root[data-theme='concrete'] .timeline .embed {
+  border: 2px solid #111111;
+}
+:root[data-theme='concrete'] .jump-latest {
+  border: 2px solid #111111;
+  background: var(--signal);
+  color: #111111;
+}
+
+/* ---------- Composer: a black bar ---------- */
+
+:root[data-theme='concrete'] .composer-wrap {
+  padding: 0;
+  border-top: var(--rule);
+  background: #111111;
+}
+:root[data-theme='concrete'] .composer {
+  min-height: 64px;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  border: none;
+  background: #111111;
+  color: #f2f0eb;
+}
+:root[data-theme='concrete'] .composer:focus-within {
+  box-shadow: none;
+}
+:root[data-theme='concrete'] .composer .me {
+  align-self: center;
+  max-width: 180px;
+  padding: 0 14px 0 20px;
+  border: none;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 0.93em;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+:root[data-theme='concrete'] .composer .me::after {
+  content: '>';
+}
+:root[data-theme='concrete'] .composer textarea {
+  align-self: center;
+  padding: 10px 12px 10px 0;
+  font-size: 1.2em;
+  color: #f2f0eb;
+}
+:root[data-theme='concrete'] .composer textarea::placeholder {
+  color: #a8a49c;
+}
+:root[data-theme='concrete'] .composer .attach {
+  align-self: center;
+  margin-right: 8px;
+  color: #c9c5bd;
+}
+:root[data-theme='concrete'] .composer .attach:hover {
+  background: #2a2925;
+  color: #ffffff;
+}
+:root[data-theme='concrete'] .composer .send {
+  width: 120px;
+  height: auto;
+  background: var(--signal);
+  color: #111111;
+}
+:root[data-theme='concrete'] .composer .send:disabled {
+  background: #2a2925;
+  color: #a8a49c;
+}
+:root[data-theme='concrete'] .composer-wrap .completions {
+  margin: 0;
+  border: none;
+  border-bottom: 1px solid #3a3833;
+  background: #111111;
+  color: #f2f0eb;
+  box-shadow: none;
+}
+:root[data-theme='concrete'] .composer-wrap .completions span {
+  color: #c9c5bd;
+}
+:root[data-theme='concrete'] .composer-wrap .completions .sel {
+  background: var(--signal);
+  color: #111111;
+}
+:root[data-theme='concrete'] .composer-wrap .error {
+  padding: 8px 20px 0;
+  color: #ff9b8a;
+}
+
+/* ---------- Member list ---------- */
+
+:root[data-theme='concrete'] .nicklist {
+  background: var(--bg);
+  border-left: var(--rule);
+}
+:root[data-theme='concrete'] .nicklist > header {
+  min-height: 72px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-bottom: var(--rule);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #111111;
+}
+:root[data-theme='concrete'] .nicklist > header .rule {
+  flex: 1;
+}
+:root[data-theme='concrete'] .nicklist .filter {
+  margin: 10px 12px;
+  border: 2px solid #111111;
+}
+:root[data-theme='concrete'] .nicklist .scroll {
+  padding: 0;
+}
+:root[data-theme='concrete'] .nicklist h4 {
+  margin: 0;
+  padding: 10px 18px 4px;
+  font-family: var(--font-mono);
+  color: #111111;
+}
+:root[data-theme='concrete'] .nicklist li button {
+  height: 38px;
+  align-items: center;
+  padding: 0 18px;
+  border-bottom: 1px solid #c9c5bd;
+  font-size: 1.07em;
+}
+:root[data-theme='concrete'] .nicklist .prefix {
+  order: 2;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-weight: 400;
+  color: #111111 !important;
+}
+:root[data-theme='concrete'] .nicklist .name {
+  color: #111111 !important;
+}

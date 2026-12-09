@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "blether"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "blether-net",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "blether-net"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "reqwest",
  "rustls",
@@ -5194,7 +5194,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "up1"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -5524,7 +5524,7 @@ dependencies = [
 
 [[package]]
 name = "weechat-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5550,7 +5550,7 @@ dependencies = [
 
 [[package]]
 name = "weechat-local"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -5561,7 +5561,7 @@ dependencies = [
 
 [[package]]
 name = "weechat-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5572,7 +5572,7 @@ dependencies = [
 
 [[package]]
 name = "weechat-testkit"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "data-encoding",

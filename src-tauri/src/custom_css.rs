@@ -48,8 +48,11 @@ pub const TEMPLATE: &str = r#"/* Blether custom CSS
  * so a style sheet cannot track you; use fonts installed on this computer.
  *
  * Theme variables (set on :root; the dark theme also on :root[data-theme='dark'], the light
- * one on :root[data-theme='light'], the Cyber one on :root[data-theme='cyber'], where
- * --acc and --acc2 hold the accent pair chosen by :root[data-accent='acid' | 'ice' | 'blood']):
+ * one on :root[data-theme='light'], each other theme on :root[data-theme='<name>'] with
+ * <name> one of cyber, river, constellation, console, threads, riso, abyss, concrete or ember).
+ * :root[data-scheme='light' | 'dark'] says what a theme is drawn on (absent for System), and
+ * :root[data-accent='<id>'] the accent chosen for it, e.g. data-theme='river' data-accent='teal'.
+ * In Cyber, --acc and --acc2 hold the accent pair chosen by data-accent 'acid', 'ice' or 'blood'.
  *   --font-ui, --font-mono          interface and message fonts
  *   --bg, --bg-elev, --bg-elev-2, --bg-hover, --bg-active, --bg-input
  *   --border, --border-strong

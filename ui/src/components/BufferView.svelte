@@ -3,6 +3,8 @@
   import { kindGlyph, plain, shortLabel } from '../lib/format';
   import { layout } from '../lib/layout.svelte';
   import type { BufferState } from '../lib/store';
+  import { cssColor, nickHue } from '../lib/colors';
+  import ActivityGauge from './ActivityGauge.svelte';
   import Composer from './Composer.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
@@ -62,6 +64,28 @@
   );
   const memberCount = $derived(buffer.nicklist.nicks.filter((n) => n.visible).length);
 
+  /** Concrete: the buffer's number (as Alt+1–9 counts) and mentions of you in the last day. */
+  const number = $derived(app.look.numberBlock ? app.navOrder().indexOf(m.id) + 1 : 0);
+  const forYou = $derived.by(() => {
+    if (!app.look.numberBlock) return 0;
+    const since = Date.now() - 24 * 3600_000;
+    return buffer.lines.filter((l) => l.highlight && l.date >= since).length;
+  });
+
+  /** Ember: the last five people to speak, newest first. */
+  const faces = $derived.by(() => {
+    if (!app.look.faces) return [];
+    const out: { nick: string; color: string }[] = [];
+    for (let i = buffer.lines.length - 1; i >= 0 && out.length < 5; i--) {
+      const l = buffer.lines[i];
+      if (!l.nick || l.event || l.self_msg || out.some((f) => f.nick === l.nick)) continue;
+      const span = l.prefix.find((s) => s.text.includes(l.nick!)) ?? l.prefix.find((s) => s.fg);
+      out.push({ nick: l.nick, color: cssColor(span?.fg) ?? `hsl(${nickHue(l.nick)} 55% 60%)` });
+    }
+    return out;
+  });
+  const initial = (nick: string) => nick.replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?';
+
   function toggleNicklist() {
     if (layout.nicklistInline) app.savePrefs({ ...app.prefs, show_nicklist: !app.prefs.show_nicklist });
     else layout.nicklistOpen = !layout.nicklistOpen;
@@ -85,6 +109,9 @@
           {#if attentionElsewhere}<span class="attention" data-attention></span>{/if}
         </button>
       {/if}
+      {#if number}
+        <div class="number" title="Alt+{number <= 9 ? number : '…'}" data-number-block>{String(number).padStart(2, '0')}</div>
+      {/if}
       <div class="title-block">
         {#if app.cyber}<div class="kind" data-kind-label><span class="kind-mark"></span>{kindLabel}</div>{/if}
         <h1>
@@ -101,6 +128,17 @@
           </button>
         {/if}
       </div>
+      {#if number}
+        <div class="stats" data-number-stats>
+          <span><small>People</small>{memberCount}</span>
+          <span title="Mentions of you in the last 24 hours"><small>For you</small>{forYou}</span>
+        </div>
+      {/if}
+      {#if faces.length}
+        <div class="faces" aria-label="Recently here: {faces.map((f) => f.nick).join(', ')}" data-faces>
+          {#each faces as f (f.nick)}<span style:--nc={f.color} title={f.nick}>{initial(f.nick)}</span>{/each}
+        </div>
+      {/if}
       <div class="actions">
         {#if app.status.state === 'reconnecting'}
           <span class="pill warn">Reconnecting…</span>
@@ -146,7 +184,11 @@
     {#if previewMenu}
       <ContextMenu items={previewItems} x={previewMenu.x} y={previewMenu.y} label="Previews" onClose={() => (previewMenu = null)} />
     {/if}
-    <Timeline {buffer} />
+    {#if app.look.gauge}
+      <div class="with-gauge"><Timeline {buffer} /><ActivityGauge {buffer} /></div>
+    {:else}
+      <Timeline {buffer} />
+    {/if}
     <Composer meta={m} />
   </section>
   {#if showNicklist}
@@ -291,6 +333,61 @@
     font-weight: 650;
     padding: 3px 10px;
     border-radius: 999px;
+  }
+  /* Concrete: the number block and counts (themes/concrete.css gives the look). */
+  .number {
+    flex: none;
+    font-size: 1.6em;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats {
+    flex: none;
+    display: flex;
+    gap: 14px;
+  }
+  .stats span {
+    display: flex;
+    flex-direction: column;
+    font-weight: 800;
+    font-size: 1.1em;
+    line-height: 1.1;
+  }
+  .stats small {
+    font-family: var(--font-mono);
+    font-size: 0.58em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  /* Ember: recent speakers. */
+  .faces {
+    flex: none;
+    display: flex;
+    padding-left: 8px;
+  }
+  .faces span {
+    width: 26px;
+    height: 26px;
+    margin-left: -8px;
+    border-radius: 50%;
+    border: 2px solid var(--bg);
+    display: grid;
+    place-items: center;
+    font-size: 0.75em;
+    font-weight: 700;
+    background: var(--nc);
+    color: var(--bg);
+  }
+  /* Abyss: the timeline with its gauge beside it. */
+  .with-gauge {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .with-gauge > :global(.timeline) {
+    min-width: 0;
   }
   .pill.warn {
     color: var(--warn);

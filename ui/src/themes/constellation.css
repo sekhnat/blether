@@ -1,0 +1,257 @@
+/* Constellation (Settings → Appearance → Theme → Constellation): dark, with rounded panes on
+   a near-black ground. A pulse bar on top (PulseBar.svelte) shows the buffer you are in and
+   every buffer with something new; the open pane is ringed in the accent.
+   Accents by :root[data-accent]: amber, sky, lilac, mint. */
+
+:root[data-theme='constellation'] {
+  color-scheme: dark;
+  --font-ui: 'Blether Inter', system-ui, sans-serif;
+  --font-display: 'Blether Space Grotesk', 'Blether Inter', system-ui, sans-serif;
+  --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --bar-h: calc(58px * var(--scale, 1));
+  --sidebar-w: clamp(220px, 20vw, 268px);
+  --nicklist-w: clamp(190px, 16vw, 240px);
+
+  --bg: #0f1115;
+  --bg-elev: #161920;
+  --bg-elev-2: #1b1e25;
+  --bg-hover: #1f232b;
+  --bg-active: #2a2f39;
+  --bg-input: #1f232b;
+  --border: #23272f;
+  --border-strong: #343a45;
+  --fg: #e7e9ee;
+  --fg-muted: #c3c8d2;
+  --fg-faint: #9aa1ae;
+  --accent: #f2a33a;
+  --accent-fg: #0f1115;
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
+  --teal: #6fd49a;
+  --danger: #ff7a6b;
+  --warn: #f5c37a;
+  --ok: #6fd49a;
+  --highlight-bg: #2b2216;
+  --highlight-bar: #f5c37a;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --c-lightblue: #7cc8f0;
+  --r-chat_nick_self: var(--accent);
+}
+:root[data-theme='constellation'][data-accent='sky'] {
+  --accent: #7cc8f0;
+}
+:root[data-theme='constellation'][data-accent='lilac'] {
+  --accent: #b79cff;
+}
+:root[data-theme='constellation'][data-accent='mint'] {
+  --accent: #6fd49a;
+}
+:root[data-theme='constellation'] a {
+  color: #7cc8f0;
+}
+:root[data-theme='constellation'] a:hover {
+  color: #a9dcf6;
+}
+:root[data-theme='constellation'] h1,
+:root[data-theme='constellation'] h2,
+:root[data-theme='constellation'] h3 {
+  font-family: var(--font-display);
+}
+
+/* ---------- Shell: panes with gaps ---------- */
+
+:root[data-theme='constellation'] .shell {
+  gap: 10px;
+  padding: 10px;
+  box-sizing: border-box;
+  background: var(--bg);
+}
+:root[data-theme='constellation'] .shell.drawer {
+  padding: 8px;
+}
+:root[data-theme='constellation'] .view {
+  gap: 10px;
+}
+:root[data-theme='constellation'] .view .main,
+:root[data-theme='constellation'] .sidebar,
+:root[data-theme='constellation'] .nicklist {
+  background: var(--bg-elev);
+  border: 1px solid #262a33;
+  border-radius: 14px;
+  overflow: hidden;
+}
+:root[data-theme='constellation'] .view .main {
+  border: 1.5px solid var(--accent);
+}
+
+/* ---------- Pulse bar ---------- */
+
+:root[data-theme='constellation'] .pulse-bar .brand {
+  font-size: 1.3em;
+}
+
+/* ---------- Sidebar ---------- */
+
+:root[data-theme='constellation'] .sidebar .group-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--fg-faint);
+}
+:root[data-theme='constellation'] .sidebar .item {
+  height: 34px;
+  border-radius: 10px;
+  color: var(--fg-muted);
+}
+:root[data-theme='constellation'] .sidebar .item.active {
+  background: var(--bg-active);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+:root[data-theme='constellation'] .sidebar .badge {
+  border-radius: 999px;
+  background: #23272f;
+  color: var(--fg);
+}
+:root[data-theme='constellation'] .sidebar .badge.priv {
+  background: #7cc8f0;
+  color: #0f1115;
+}
+:root[data-theme='constellation'] .sidebar .badge.hl {
+  background: #f5c37a;
+  color: #0f1115;
+}
+:root[data-theme='constellation'] .sidebar > .jump {
+  border-radius: 10px;
+}
+
+/* ---------- Buffer header ---------- */
+
+:root[data-theme='constellation'] .main > header {
+  min-height: 62px;
+  padding: 12px 14px 12px 18px;
+  background: transparent;
+  border-bottom-color: var(--border);
+}
+:root[data-theme='constellation'] .main > header h1 {
+  font-size: 1.3em;
+  font-weight: 600;
+}
+:root[data-theme='constellation'] .main > header .actions .icon-btn {
+  height: 36px;
+  min-width: 36px;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--bg-hover);
+}
+
+/* ---------- Timeline: rounded-square avatars in the nick's colour ---------- */
+
+:root[data-theme='constellation'] .timeline .row {
+  padding-left: 18px;
+  padding-right: 18px;
+}
+:root[data-theme='constellation'] .timeline .row.msg {
+  padding-top: 12px;
+}
+:root[data-theme='constellation'] .timeline .row.msg.continued {
+  padding-top: 2px;
+}
+:root[data-theme='constellation'] .timeline .avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  /* A solid tile in the nick's colour (Timeline sets it as the text colour). */
+  background: currentColor !important;
+}
+:root[data-theme='constellation'] .timeline .avatar {
+  -webkit-text-fill-color: #0f1115;
+}
+:root[data-theme='constellation'] .timeline .message {
+  color: #dadde4;
+  line-height: 1.5;
+}
+:root[data-theme='constellation'] .timeline .row.hl {
+  margin: 2px 10px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 8px;
+  background: var(--highlight-bg);
+  box-shadow: none;
+}
+:root[data-theme='constellation'] .timeline .day span {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--fg-faint);
+}
+:root[data-theme='constellation'] .timeline .unread-marker {
+  color: #f5c37a;
+}
+:root[data-theme='constellation'] .timeline .unread-marker::before,
+:root[data-theme='constellation'] .timeline .unread-marker::after {
+  background: color-mix(in oklab, #f5c37a 50%, transparent);
+}
+:root[data-theme='constellation'] .timeline .embed {
+  border-radius: 10px;
+}
+
+/* ---------- Composer ---------- */
+
+:root[data-theme='constellation'] .composer-wrap {
+  padding: 4px 14px 14px;
+}
+:root[data-theme='constellation'] .composer {
+  border-radius: 12px;
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+:root[data-theme='constellation'] .composer .send {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 8px;
+}
+
+/* ---------- Member list ---------- */
+
+:root[data-theme='constellation'] .nicklist > header {
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-size: 0.9em;
+  color: var(--fg-muted);
+}
+:root[data-theme='constellation'] .nicklist h4 {
+  font-family: var(--font-display);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.82em;
+}
+:root[data-theme='constellation'] .nicklist .filter {
+  border-radius: 10px;
+  background: var(--bg-elev-2);
+}
+
+/* ---------- Dialogs, menus and the switcher ---------- */
+
+:root[data-theme='constellation'] .dialog,
+:root[data-theme='constellation'] .menu {
+  background: #161920;
+  border-color: #2e333d;
+  border-radius: 14px;
+}
+:root[data-theme='constellation'] .btn {
+  border-radius: 8px;
+  background: #1f232b;
+  border-color: #2e333d;
+}
+:root[data-theme='constellation'] .btn.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: transparent;
+}
+:root[data-theme='constellation'] .seg button.on {
+  background: var(--bg-active);
+  color: var(--accent);
+}

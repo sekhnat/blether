@@ -3,6 +3,7 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { app } from '../lib/app.svelte';
   import { CYBER_REGIONS, factor, SIZE_MAX, SIZE_MIN } from '../lib/cyberSizes';
+  import { accentOf, look, LOOKS } from '../lib/looks';
   import { PROVIDERS } from '../lib/embeds';
   import type { Prefs, UploadRecord } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -222,14 +223,52 @@
       <div class="body" data-section={section}>
         <h3>{section}</h3>
         {#if section === 'Appearance'}
-          <div class="row" data-setting="theme">
-            <span>Theme</span>
-            <div class="seg">
-              {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['cyber', 'Cyber']] as [v, label] (v)}
-                <button class:on={prefs.theme === v} onclick={() => setTheme(v as Prefs['theme'])}>{label}</button>
+          <div class="looks-block" data-setting="theme">
+            <span class="looks-label" id="theme-label">Theme</span>
+            <div class="looks" role="radiogroup" aria-labelledby="theme-label">
+              {#each LOOKS as l (l.id)}
+                <button
+                  class="look"
+                  class:on={prefs.theme === l.id}
+                  role="radio"
+                  aria-checked={prefs.theme === l.id}
+                  data-value={l.id}
+                  onclick={() => setTheme(l.id)}
+                >
+                  <span
+                    class="swatch"
+                    class:system={l.id === 'system'}
+                    style:--sw-bg={l.swatch.bg}
+                    style:--sw-accent={l.swatch.accent}
+                    style:--sw-fg={l.swatch.fg}
+                    aria-hidden="true"><span class="sw-dot"></span><span class="sw-bar"></span></span
+                  >
+                  <span class="look-name">{l.name}</span>
+                </button>
               {/each}
             </div>
           </div>
+          {@const current = look(prefs.theme)}
+          {#if current.accents.length}
+            {@const chosen = accentOf(prefs)}
+            <div class="row" data-setting="accent">
+              <span>Accent</span>
+              <div class="accents" role="radiogroup" aria-label="Accent">
+                {#each current.accents as a (a.id)}
+                  <button
+                    class="accent"
+                    class:on={chosen === a.id}
+                    role="radio"
+                    aria-checked={chosen === a.id}
+                    data-value={a.id}
+                    title={a.label}
+                    onclick={() => (prefs.theme_accents = { ...prefs.theme_accents, [current.id]: a.id })}
+                    ><span class="chip" style:background={a.color}></span>{a.label}</button
+                  >
+                {/each}
+              </div>
+            </div>
+          {/if}
           {#if prefs.theme === 'cyber'}
             <div class="row" data-setting="cyber_more">
               <span>Accent, sizes, layout and window frame<small>Cyber has its own section.</small></span>
@@ -582,6 +621,9 @@
       height: auto;
       overflow: visible;
     }
+    .looks {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
   h3 {
     margin: 14px 0 6px;
@@ -671,6 +713,103 @@
   }
   input[type='range'] {
     accent-color: var(--accent);
+  }
+  /* Theme cards (lib/looks.ts), as in the Appearance mockup: a swatch and the name. */
+  .looks-block {
+    padding: 10px 0 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .looks-label {
+    display: block;
+    padding-bottom: 10px;
+  }
+  .looks {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .look {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    text-align: left;
+    color: var(--fg);
+  }
+  .look:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+  }
+  .look.on {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .swatch {
+    height: 34px;
+    border-radius: 7px;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 5px;
+    box-sizing: border-box;
+    background: var(--sw-bg);
+    box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.25);
+  }
+  .swatch.system {
+    background: linear-gradient(135deg, #ffffff 50%, #14151b 50%);
+  }
+  .sw-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--sw-accent);
+    flex: none;
+  }
+  .sw-bar {
+    flex: 1;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--sw-fg);
+    opacity: 0.75;
+  }
+  .look-name {
+    font-size: 0.86em;
+    font-weight: 650;
+    padding: 0 2px;
+  }
+  .accents {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 0;
+  }
+  .accent {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.88em;
+    color: var(--fg-muted);
+  }
+  .accent:hover {
+    border-color: var(--border-strong);
+    color: var(--fg);
+  }
+  .accent.on {
+    border-color: var(--accent);
+    color: var(--fg);
+    font-weight: 650;
+  }
+  .chip {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.3);
   }
   .seg {
     display: inline-flex;
