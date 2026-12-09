@@ -1,3 +1,4 @@
+import type { LineView } from './types';
 import { describe, expect, it } from 'vitest';
 import { spanStyle, cssColor } from './colors';
 import session from './fixtures/session.json';
@@ -10,6 +11,7 @@ import {
   formatFingerprint,
   fuzzyScore,
   nickSections,
+  pace,
   plain,
   sidebarGroups,
   topMatch,
@@ -264,5 +266,38 @@ describe('text extras', () => {
     expect(linkedChannel(span, { linkChannels: true, plugin: 'core', server: null })).toBeNull();
     expect(linkedChannel(span, { linkChannels: true, plugin: 'irc', server: null })).toBeNull();
     expect(linkedChannel({ text: 'x' }, { linkChannels: true, plugin: 'irc', server: 'ergo' })).toBeNull();
+  });
+});
+
+describe('pace', () => {
+  const now = 1_800_000_000_000;
+  const line = (minsAgo: number, over: Partial<LineView> = {}): LineView => ({
+    id: minsAgo, y: 0, date: now - minsAgo * 60_000, displayed: true, highlight: false, notify_level: 1,
+    prefix: [], message: [], tags: [], nick: 'kofi', self_msg: false, event: false, ...over,
+  });
+
+  it('counts the messages of the last hour, own lines and actions included', () => {
+    const lines = [line(90), line(61), line(59), line(30, { self_msg: true }), line(1, { tags: ['irc_action'] })];
+    expect(pace(lines, now, false)).toEqual({ count: 3, more: false });
+  });
+
+  it('skips events and lines without a nick', () => {
+    const lines = [line(10, { event: true }), line(5, { nick: null }), line(2)];
+    expect(pace(lines, now, false).count).toBe(1);
+  });
+
+  it('counts a line exactly one hour old', () => {
+    expect(pace([line(60)], now, false).count).toBe(1);
+  });
+
+  it('says there may be more only when unloaded lines could fall inside the hour', () => {
+    const recent = [line(50), line(20)];
+    expect(pace(recent, now, true)).toEqual({ count: 2, more: true });
+    expect(pace(recent, now, false).more).toBe(false);
+    expect(pace([line(70), ...recent], now, true).more).toBe(false);
+  });
+
+  it('is 0 for an empty buffer', () => {
+    expect(pace([], now, true)).toEqual({ count: 0, more: false });
   });
 });

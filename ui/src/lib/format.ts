@@ -8,6 +8,23 @@ export function formatTime(ms: number, h24 = true): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: !h24 });
 }
 
+/**
+ * Messages in the hour before `now`: lines with a nick that are not join/part/quit events
+ * (own lines and actions count). `more`: older lines exist that are not loaded, and even the
+ * oldest loaded line is inside the hour, so the true count may be higher.
+ */
+export function pace(lines: LineView[], now: number, hasMore: boolean): { count: number; more: boolean } {
+  const since = now - 3600_000;
+  let count = 0;
+  let i = lines.length - 1;
+  for (; i >= 0; i--) {
+    const l = lines[i];
+    if (l.date < since) break;
+    if (!l.event && l.nick) count++;
+  }
+  return { count, more: hasMore && i < 0 && lines.length > 0 };
+}
+
 export function dayKey(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;

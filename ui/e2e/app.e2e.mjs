@@ -662,12 +662,23 @@ try {
     // Local lines (IRC bots are slowed by WeeChat's anti-flood).
     for (let i = 0; i < 60; i++) weechat('irc.ergo.#blether', `/print filler line ${i}`);
     await until('filler', async () => (await text('.timeline .message')).some((t) => t === 'filler line 59'));
+    // The view follows each new line to the bottom; let that settle, or a late follow undoes
+    // the scroll below before the timeline has seen it leave the bottom.
+    await until('settled at the bottom', async () => {
+      const at = () => js(`const t = document.querySelector('.timeline'); return [t.scrollTop, t.scrollHeight - t.scrollTop - t.clientHeight]`);
+      const [a] = await at();
+      await sleep(150);
+      const [b, below] = await at();
+      return a === b && below < 2;
+    });
     // Put the preview's line just above the view (not at the bottom).
     await js(`const t = document.querySelector('.timeline'), r = (${row});
       t.scrollTop += r.getBoundingClientRect().bottom - t.getBoundingClientRect().top + 30;`);
     await sleep(300);
-    if (await js(`const t = document.querySelector('.timeline'); return t.scrollHeight - t.scrollTop - t.clientHeight < 200`))
-      throw new Error('not scrolled up: the test needs more lines below the preview');
+    const geo = await js(`const t = document.querySelector('.timeline'), r = (${row});
+      return { below: t.scrollHeight - t.scrollTop - t.clientHeight, top: t.scrollTop, height: t.scrollHeight, client: t.clientHeight,
+        row: r && Math.round(r.getBoundingClientRect().top - t.getBoundingClientRect().top) }`);
+    if (geo.below < 200) throw new Error(`not scrolled up: the test needs more lines below the preview ${JSON.stringify(geo)}`);
     const probe = `const t = document.querySelector('.timeline'), top = t.getBoundingClientRect().top;
       const first = [...t.querySelectorAll('[data-anchor]')].find(n => n.getBoundingClientRect().top >= top);
       return { key: first.dataset.anchor, offset: first.getBoundingClientRect().top - top };`;
@@ -863,6 +874,17 @@ try {
       const g = await js(`const s = document.querySelector('.shell').getBoundingClientRect(), c = document.querySelector('.composer').getBoundingClientRect();
         return { top: s.top, bottom: s.bottom, composer: c.bottom, h: innerHeight, page: document.scrollingElement.scrollTop }`);
       if (Math.abs(g.bottom - g.h) > 1 || g.composer > g.h + 1 || g.page) throw new Error(`${l.id}: shell outside the window: ${JSON.stringify(g)}`);
+      if (l.id === 'concrete') {
+        // The red block: messages in the last hour, the buffer's number in its corner.
+        const block = () => js(`const b = document.querySelector('[data-number-block]');
+          return { pace: b.querySelector('[data-pace]').textContent.trim(), no: b.querySelector('[data-buffer-no]').textContent.trim(),
+            label: b.querySelector('small').textContent.trim(), num: ${sidebarItem('irc.ergo.#blether')}.querySelector('.num')?.textContent.trim() }`);
+        const before = await block();
+        if (!/^\d+\+?$/.test(before.pace) || before.label !== 'Last hour') throw new Error(`concrete: block reads ${JSON.stringify(before)}`);
+        if (before.no !== before.num) throw new Error(`concrete: corner number ${before.no}, buffer table ${before.num}`);
+        dev('say', 'alice', '#blether', 'looks: one more for the pace');
+        await until('pace counts the new line', async () => (await block()).pace === `${parseInt(before.pace) + 1}`);
+      }
       await sleep(300);
       // The profile name ("Dev relay") fits beside the sidebar's buttons at this window size.
       // WebKit reports no overflow in scrollWidth for text cut by text-overflow, so measure the text itself.

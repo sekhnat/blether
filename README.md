@@ -111,7 +111,7 @@ remembered per theme:
 | ![River](docs/screenshots/river.webp) | ![Threads](docs/screenshots/threads.webp) | ![Riso](docs/screenshots/riso.webp) |
 | **River**: a white chat card on a soft ground, with unread bars | **Threads**: channel tiles and round avatars | **Riso**: halftone sidebar and print-style offset shadows |
 | ![Abyss](docs/screenshots/abyss.webp) | ![Ember](docs/screenshots/ember.webp) | ![Concrete](docs/screenshots/concrete.webp) |
-| **Abyss**: floating panels and a 24-hour activity gauge | **Ember**: warm and low in blue light, for reading late | **Concrete**: thick rules, a numbered buffer table and the buffer number in large type |
+| **Abyss**: floating panels and a 24-hour activity gauge | **Ember**: warm and low in blue light, for reading late | **Concrete**: thick rules, a numbered buffer table and the messages of the last hour in large type |
 | ![Console](docs/screenshots/console.webp) | ![Cyber](docs/screenshots/cyber.webp) | ![Light](docs/screenshots/light.webp) |
 | **Console**: monospace, with a status line and key hints | **Cyber**: yellow and cyan on black, with optional scanlines | **Light**: the plain light theme; Dark is its counterpart |
 

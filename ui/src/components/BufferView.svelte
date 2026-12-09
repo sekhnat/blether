@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
-  import { kindGlyph, plain, shortLabel } from '../lib/format';
+  import { kindGlyph, pace, plain, shortLabel } from '../lib/format';
   import { layout } from '../lib/layout.svelte';
   import type { BufferState } from '../lib/store';
   import { cssColor, nickHue } from '../lib/colors';
@@ -66,6 +66,19 @@
 
   /** Concrete: the buffer's number (as Alt+1–9 counts) and mentions of you in the last day. */
   const number = $derived(app.look.numberBlock ? app.navOrder().indexOf(m.id) + 1 : 0);
+  /** Concrete: messages in the last hour, kept current by a tick while the block shows. */
+  let now = $state(Date.now());
+  $effect(() => {
+    if (!app.look.numberBlock) return;
+    now = Date.now();
+    const t = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(t);
+  });
+  const lastHour = $derived.by(() => {
+    if (!number) return '';
+    const p = pace(buffer.lines, now, buffer.hasMore);
+    return `${p.count}${p.more ? '+' : ''}`;
+  });
   const forYou = $derived.by(() => {
     if (!app.look.numberBlock) return 0;
     const since = Date.now() - 24 * 3600_000;
@@ -110,7 +123,11 @@
         </button>
       {/if}
       {#if number}
-        <div class="number" title="Alt+{number <= 9 ? number : '…'}" data-number-block>{String(number).padStart(2, '0')}</div>
+        <div class="number" title="{lastHour} messages in the last hour · Alt+{number <= 9 ? number : '…'}" data-number-block>
+          <span class="no" data-buffer-no>{String(number).padStart(2, '0')}</span>
+          <span class="pace" data-pace>{lastHour}</span>
+          <small>Last hour</small>
+        </div>
       {/if}
       <div class="title-block">
         {#if app.look.kindLine}<div class="kind" data-kind-label><span class="kind-mark"></span>{kindLabel}</div>{/if}
@@ -291,13 +308,13 @@
   /* A narrow header (a small window, or large header text) keeps the title: the extras go. */
   @container (max-width: 640px) {
     .stats,
-    .faces {
+    .faces,
+    .modes {
       display: none !important;
     }
   }
-  @container (max-width: 520px) {
-    .number,
-    .modes {
+  @container (max-width: 600px) {
+    .number {
       display: none !important;
     }
   }
@@ -376,9 +393,31 @@
   /* Concrete: the number block and counts (themes/concrete.css gives the look). */
   .number {
     flex: none;
+    position: relative;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    padding: 0 calc(8px * var(--k-header-title, 1));
+  }
+  .number .pace {
     font-size: calc(1.6em * var(--f-header-title, 1));
     font-weight: 900;
     font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .number small,
+  .number .no {
+    font-family: var(--font-mono);
+    font-size: 0.62em;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .number .no {
+    position: absolute;
+    top: calc(5px * var(--k-header-title, 1));
+    left: calc(7px * var(--k-header-title, 1));
+    opacity: 0.7;
   }
   .stats {
     flex: none;
