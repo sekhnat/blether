@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use tokio::sync::{mpsc, watch};
+use std::sync::Arc;
+
+use tokio::sync::{Notify, mpsc, watch};
 
 use crate::auth::{Credentials, HashAlgo};
 use crate::connection::{Connection, Incoming};
@@ -85,6 +87,7 @@ fn fatal(e: &Error) -> Option<FatalError> {
 pub struct Session {
     conn: watch::Receiver<Option<Connection>>,
     stop: watch::Sender<bool>,
+    retry: Arc<Notify>,
 }
 
 impl Session {
@@ -92,8 +95,9 @@ impl Session {
         let (conn_tx, conn_rx) = watch::channel(None);
         let (stop_tx, stop_rx) = watch::channel(false);
         let (up_tx, up_rx) = mpsc::unbounded_channel();
-        tokio::spawn(run(config, conn_tx, stop_rx, up_tx));
-        (Session { conn: conn_rx, stop: stop_tx }, up_rx)
+        let retry = Arc::new(Notify::new());
+        tokio::spawn(run(config, conn_tx, stop_rx, up_tx, retry.clone()));
+        (Session { conn: conn_rx, stop: stop_tx, retry }, up_rx)
     }
 
     /// The current live connection, if synced.
@@ -114,6 +118,12 @@ impl Session {
 
     pub fn stop(&self) {
         let _ = self.stop.send(true);
+    }
+
+    /// Waiting between two attempts: try again now (a "Reconnect now" button). Asked while
+    /// connected or connecting, the next wait is skipped.
+    pub fn retry_now(&self) {
+        self.retry.notify_one();
     }
 }
 
@@ -147,6 +157,7 @@ async fn run(
     conn_tx: watch::Sender<Option<Connection>>,
     mut stop: watch::Receiver<bool>,
     up: mpsc::UnboundedSender<SessionUpdate>,
+    retry: Arc<Notify>,
 ) {
     let mut attempt: u32 = 0;
     loop {
@@ -220,6 +231,7 @@ async fn run(
         let _ = up.send(SessionUpdate::Disconnected { error, fatal: None, retry_in: Some(delay) });
         tokio::select! {
             _ = tokio::time::sleep(delay) => {}
+            _ = retry.notified() => {}
             _ = stop.changed() => return,
         }
     }

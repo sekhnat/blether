@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use blether_lib::core::{Alert, ConnState, Core, Problem, Shell, Sound, UiEvent};
+use blether_lib::core::{Alert, ConnState, Core, DropReason, Problem, Shell, Sound, Status, UiEvent};
 use blether_lib::settings::{Prefs, Profile, SoundMode, Target};
 use weechat_api::{BufferId, Credentials};
 use weechat_model::{Delta, Hotlist};
@@ -113,6 +113,76 @@ async fn connects_syncs_and_streams_deltas() {
 
     core.disconnect().await;
     assert_eq!(core.status().state, ConnState::Idle);
+}
+
+/// Settings → Connection: versions as the relay reports them, and the loaded scripts.
+#[tokio::test(flavor = "multi_thread")]
+async fn connection_info_reports_versions_and_scripts() {
+    let Some(wc) = tk::Builder::default().script("lines.py").start() else { return };
+    let (core, _rec) = connected(&wc).await;
+    let info = core.connection_info().await.unwrap();
+    let v = wc.get("/api/version");
+    assert_eq!(info.weechat_version.as_deref(), v["weechat_version"].as_str());
+    assert_eq!(info.relay_api_version.as_deref(), v["relay_api_version"].as_str());
+    assert!(info.scripts.iter().any(|s| s.name.starts_with("tk_lines")), "{:?}", info.scripts);
+    core.disconnect().await;
+    assert!(core.connection_info().await.is_err());
+    assert_eq!(core.status().latency_ms, None);
+}
+
+fn statuses(evs: &[UiEvent]) -> impl Iterator<Item = &Status> {
+    evs.iter().filter_map(|e| match e {
+        UiEvent::Status { status } => Some(status),
+        _ => None,
+    })
+}
+
+/// Connected over TCP without TLS: `upgrade` is announced on plain connections only.
+async fn connected_plain(wc: &tk::TestWeechat) -> (Arc<Core>, Arc<Recorder>) {
+    let rec = Arc::new(Recorder::default());
+    let core = Core::new(rec.clone(), Prefs::default());
+    let profile = Profile { target: Target::Remote { url: wc.url(), pinned_cert: None }, ..unix_profile(wc) };
+    core.connect(&profile, Credentials::new(tk::PASSWORD)).await.unwrap();
+    rec.wait(|evs| statuses(evs).any(|s| s.state == ConnState::Connected).then_some(())).await;
+    (core, rec)
+}
+
+/// `/upgrade`: the status says WeeChat is restarting until Blether is connected again.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_says_when_weechat_restarts() {
+    let Some(wc) = tk::start() else { return };
+    let (core, rec) = connected_plain(&wc).await;
+    rec.events.lock().unwrap().clear();
+    wc.command("/upgrade");
+    let after = rec
+        .wait(|evs| {
+            let all: Vec<&Status> = statuses(evs).collect();
+            let i = all.iter().position(|s| s.reason == Some(DropReason::Restarting))?;
+            let j = all[i..].iter().position(|s| s.state == ConnState::Connected && s.reason.is_none())?;
+            Some(all[i..i + j].iter().map(|s| (*s).clone()).collect::<Vec<_>>())
+        })
+        .await;
+    assert_eq!(after[0].message.as_deref(), Some("WeeChat is restarting; Blether reconnects by itself"));
+    assert!(after.iter().all(|s| s.reason == Some(DropReason::Restarting)), "{after:#?}");
+    assert!(after.iter().any(|s| s.state == ConnState::Reconnecting), "{after:#?}");
+    core.disconnect().await;
+}
+
+/// `/quit`: the status says WeeChat was stopped while Blether keeps trying.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_says_when_weechat_stops() {
+    // Relay clients may not run /quit by default (relay.network.commands "*,!quit").
+    let Some(wc) = tk::Builder::default().command("/set relay.network.commands *").start() else { return };
+    let (core, rec) = connected_plain(&wc).await;
+    rec.events.lock().unwrap().clear();
+    wc.command("/quit");
+    let stopped = rec
+        .wait(|evs| statuses(evs).find(|s| s.state == ConnState::Reconnecting && s.reason == Some(DropReason::Stopped)).cloned())
+        .await;
+    let message = stopped.message.unwrap();
+    assert!(message.starts_with("WeeChat was stopped; Blether keeps trying every "), "{message}");
+    core.disconnect().await;
+    assert_eq!(core.status().reason, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

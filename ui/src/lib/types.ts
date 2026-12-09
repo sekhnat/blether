@@ -143,6 +143,26 @@ export interface Status {
   retry_in_ms: number | null;
   problem: Problem | null;
   weechat_version: string | null;
+  /** WeeChat announced the end of the connection: `/upgrade` (restarting) or `/quit` (stopped). */
+  reason?: 'restarting' | 'stopped' | null;
+  /** Round trip of the last keepalive ping, while connected. */
+  latency_ms?: number | null;
+}
+
+/** A script loaded in WeeChat. */
+export interface Script {
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  license: string;
+}
+
+/** Versions and scripts of the connected WeeChat (`connection_info`). */
+export interface ConnectionInfo {
+  weechat_version: string | null;
+  relay_api_version: string | null;
+  scripts: Script[];
 }
 
 /** ssh asks for a password or key passphrase (answered with `answer_ssh_prompt`). */
@@ -166,7 +186,6 @@ export interface SshPrompt {
 export type UiEvent =
   | { kind: 'status'; status: Status }
   | { kind: 'delta'; delta: Delta }
-  | { kind: 'latency'; ms: number }
   | { kind: 'ssh_prompt'; prompt: SshPrompt }
   | { kind: 'ssh_prompt_done'; id: number }
   | { kind: 'profile'; profile: Profile }

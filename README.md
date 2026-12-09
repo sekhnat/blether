@@ -39,6 +39,11 @@ either entered by hand or generated from a stored secret. Passwords are stored i
 keyring (Secret Service, such as KWallet or GNOME Keyring), or are not stored at all if
 "Remember password" is turned off for the profile.
 
+Settings → Connection shows the connected WeeChat's version, the relay API version, the round
+trip of the last keepalive ping and the scripts loaded in WeeChat. While Blether waits to
+reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) or is stopped
+(`/quit`), the status says so instead of showing only a countdown.
+
 ### Chat
 
 - Buffer list grouped by server, with unread, private-message and highlight counts.

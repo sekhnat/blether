@@ -341,11 +341,47 @@ try {
   await step('/upgrade typed in the composer keeps the session', async () => {
     await selectBuffer('core.weechat');
     await until('core selected', async () => (await bufferTitle()) === 'weechat');
+    // Every status the sidebar shows, however briefly (the restart takes a fraction of a second).
+    await js(`window.__statuses = new Set();
+      const el = document.querySelector('[data-status-text]');
+      window.__statusObserver = new MutationObserver(() => window.__statuses.add(el.textContent.trim()));
+      window.__statusObserver.observe(el, { childList: true, characterData: true, subtree: true });`);
     await send('/upgrade');
     await until('upgrade done', async () => (await text('.timeline .message')).some((t) => t.includes('Upgrade done')), 20000);
     await until('connected', async () => (await statusText()).startsWith('Connected'));
+    const statuses = await js(`window.__statusObserver.disconnect(); return [...window.__statuses]`);
+    if (!statuses.includes('WeeChat is restarting…')) throw new Error(`statuses during /upgrade: ${statuses} (G2)`);
     await P.ctl('command /buffer add after_upgrade');
     await until('live after upgrade', () => js(`return !!${sidebarItem('core.after_upgrade')}`));
+  });
+
+  await step('Settings shows this connection; latency appears after the first ping (G1)', async () => {
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Connection');
+    await until('connection info', async () => (await text('[data-info="weechat"]'))[0] === (await P.get('/api/version')).weechat_version);
+    await until('relay api version', async () => /^\d+\.\d+/.test((await text('[data-info="relay"]'))[0] ?? ''));
+    await until('scripts listed', async () => (await text('[data-scripts] summary'))[0]?.includes('loaded in WeeChat'));
+    await until('round trip shown', async () => /^\d+ ms$/.test((await text('[data-info="latency"]'))[0] ?? ''), 40000);
+    await shot('12b-connection-info');
+    await closeSettings();
+  });
+
+  await step('WeeChat stopped: the status says so; Reconnect now connects without waiting (G1, G2)', async () => {
+    // Relay clients may not run /quit by default (relay.network.commands "*,!quit").
+    await P.ctl('command /set relay.network.commands *');
+    await P.ctl('command /quit');
+    await until('stopped', async () => (await statusText()).startsWith('WeeChat stopped'), 15000);
+    // Failed attempts double the wait; let it grow past what the test allows below.
+    await until('long wait', async () => Number((await statusText()).match(/in (\d+)s/)?.[1] ?? 0) >= 8, 30000);
+    await P.ctl('restart');
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Connection');
+    await until('Reconnect now button', () => js(`return !!document.querySelector('[data-reconnect-now]')`));
+    const start = Date.now();
+    await click('[data-reconnect-now]');
+    await until('connected', async () => (await statusText()).startsWith('Connected'), 6000);
+    console.log(`    reconnected ${Date.now() - start} ms after Reconnect now`);
+    await closeSettings();
   });
 
   // ---- Glowing Bear parity, phase 1 (docs/specs/glowing-bear-parity.md) ----

@@ -1,11 +1,13 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
+  import { openUrl } from '@tauri-apps/plugin-opener';
   import { app } from '../lib/app.svelte';
   import { factor, REGIONS, SIZE_MAX, SIZE_MIN } from '../lib/sizes';
   import { accentOf, look, LOOKS, tuningOf } from '../lib/looks';
   import { PROVIDERS } from '../lib/embeds';
-  import type { Prefs, Tuning, UploadRecord } from '../lib/types';
+  import type { ConnectionInfo, Prefs, Tuning, UploadRecord } from '../lib/types';
+  import { statusText } from '../lib/status';
   import Icon from './Icon.svelte';
 
   type BoolKey = { [K in keyof Prefs]-?: Prefs[K] extends boolean ? K : never }[keyof Prefs];
@@ -215,6 +217,20 @@
     }
   }
   let soundError = $state<string | null>(null);
+
+  // The relay's versions and scripts, while connected and the Connection section shows.
+  let info = $state<ConnectionInfo | null>(null);
+  let infoError = $state<string | null>(null);
+  $effect(() => {
+    if (section !== 'Connection' || app.status.state !== 'connected') return;
+    void app.status.profile_id;
+    infoError = null;
+    app
+      .connectionInfo()
+      .then((i) => (info = i))
+      .catch((e) => (infoError = String(e)));
+  });
+  const README = 'https://github.com/sekhnat/blether#readme';
 
   // Recent uploads, when the Uploads section shows.
   let uploads = $state<UploadRecord[]>([]);
@@ -519,6 +535,45 @@
             </div>
           </div>
         {/if}
+        {#if section === 'Connection' && app.status.state !== 'idle'}
+          <section class="conn-info" data-connection-info>
+            <h4>This connection</h4>
+            <dl>
+              <dt>Connection</dt>
+              <dd data-info="profile">{app.profile?.name ?? '—'}</dd>
+              <dt>State</dt>
+              <dd data-info="state" title={app.status.message ?? undefined}>{statusText(app.status, { connected: 'Connected' })}</dd>
+              {#if app.status.state === 'connected'}
+                <dt>WeeChat</dt>
+                <dd data-info="weechat">{info?.weechat_version ?? app.status.weechat_version ?? '—'}</dd>
+                <dt>Relay API</dt>
+                <dd data-info="relay">{info?.relay_api_version ?? '—'}</dd>
+                <dt>Round trip</dt>
+                <dd data-info="latency">{app.latency !== null ? `${app.latency} ms` : '—'}</dd>
+              {/if}
+            </dl>
+            {#if app.status.state === 'reconnecting'}
+              <div class="row">
+                <span><small>{app.status.message ?? 'Blether tries again by itself.'}</small></span>
+                <button class="btn" data-reconnect-now onclick={() => app.retryNow()}>Reconnect now</button>
+              </div>
+            {/if}
+            {#if app.status.state === 'connected'}
+              {#if infoError}
+                <p class="note error">{infoError}</p>
+              {:else if info}
+                <details class="scripts" data-scripts>
+                  <summary>{info.scripts.length} {info.scripts.length === 1 ? 'script' : 'scripts'} loaded in WeeChat</summary>
+                  <ul>
+                    {#each info.scripts as sc (sc.name)}
+                      <li><b>{sc.name}</b> {sc.version}{#if sc.description}<small>{sc.description}</small>{/if}</li>
+                    {/each}
+                  </ul>
+                </details>
+              {/if}
+            {/if}
+          </section>
+        {/if}
         {#each TOGGLES[section] ?? [] as t (t.key)}
           <label class="row" data-setting={t.key}>
             <span>{t.label}{#if t.help}<small>{t.help}</small>{/if}</span>
@@ -656,6 +711,7 @@
         {#if section === 'About'}
           <div class="row" data-about-version>
             <span>Blether {update?.version ?? ''}<small>{installedHow}</small></span>
+            <button class="btn" data-about-readme onclick={() => openUrl(README).catch(() => {})}>Read me</button>
           </div>
           {#if update?.supported}
             <label class="row" data-setting="update_automatically">
@@ -997,6 +1053,47 @@
     border-radius: 7px;
     background: var(--bg-elev-2);
     color: var(--fg-muted);
+  }
+  .conn-info {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .conn-info h4 {
+    margin: 0 0 8px;
+    font-size: 0.85em;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--fg-faint);
+  }
+  .conn-info dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 14px;
+    margin: 0;
+  }
+  .conn-info dt {
+    color: var(--fg-muted);
+  }
+  .conn-info dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .scripts {
+    margin-top: 8px;
+  }
+  .scripts summary {
+    cursor: pointer;
+    color: var(--fg-muted);
+  }
+  .scripts ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+  }
+  .scripts small {
+    display: block;
+    color: var(--fg-faint);
   }
   .note {
     margin: 8px 0;

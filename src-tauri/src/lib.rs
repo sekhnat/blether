@@ -27,7 +27,7 @@ use weechat_local::headless::{self, Managed};
 use weechat_model::Hotlist;
 
 use crate::alerts::Alerter;
-use crate::core::{Alert, Core, Problem, Shell, Sound, Status, UiEvent};
+use crate::core::{Alert, ConnectionInfo, Core, Problem, Shell, Sound, Status, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{Prefs, Profile, Settings, Target};
 use crate::tray_badge::TrayState;
@@ -637,6 +637,19 @@ async fn disconnect(app: State<'_, App>) -> Result<(), String> {
     Ok(())
 }
 
+/// Versions and scripts of the connected WeeChat (Settings → Connection).
+#[tauri::command]
+async fn connection_info(app: State<'_, App>) -> Result<ConnectionInfo, String> {
+    app.core.connection_info().await
+}
+
+/// Reconnecting: try again now ("Reconnect now").
+#[tauri::command]
+async fn retry_now(app: State<'_, App>) -> Result<(), String> {
+    app.core.retry_now().await;
+    Ok(())
+}
+
 #[tauri::command]
 async fn mark_all_read(app: State<'_, App>) -> Result<(), String> {
     app.core.mark_all_read().await
@@ -936,6 +949,8 @@ pub fn run() {
             set_media_override,
             connect,
             disconnect,
+            connection_info,
+            retry_now,
             answer_ssh_prompt,
             trust_certificate,
             send_input,

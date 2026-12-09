@@ -366,6 +366,41 @@ async fn session_resyncs_after_weechat_restart() {
     session.stop();
 }
 
+/// "Reconnect now": a session waiting a long time between attempts tries again at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn retry_now_skips_the_wait_between_attempts() {
+    let Some(mut wc) = tk::start() else { return };
+    let mut cfg = SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds());
+    cfg.ping_interval = Duration::from_secs(1);
+    cfg.ping_timeout = Duration::from_secs(1);
+    let (session, mut up) = Session::start(cfg);
+    let mut seen = vec![];
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+
+    let mut wc = tokio::task::spawn_blocking(move || {
+        wc.kill();
+        wc
+    })
+    .await
+    .unwrap();
+    // Failed attempts double the wait: 1 s, 2 s, 4 s, 8 s…
+    session_until(&mut up, &mut seen, |u| {
+        matches!(u, SessionUpdate::Disconnected { retry_in: Some(d), .. } if *d >= Duration::from_secs(8))
+    })
+    .await;
+    let _wc = tokio::task::spawn_blocking(move || {
+        wc.restart();
+        wc
+    })
+    .await
+    .unwrap();
+    let asked = std::time::Instant::now();
+    session.retry_now();
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    assert!(asked.elapsed() < Duration::from_secs(5), "took {:?}", asked.elapsed());
+    session.stop();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn session_reports_fatal_auth_error() {
     let Some(wc) = tk::start() else { return };

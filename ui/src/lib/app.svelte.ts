@@ -4,9 +4,9 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { isPinned, isWeechatPinned } from './format';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, Delta, ManagedStatus, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, ManagedStatus, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
-const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null };
+const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
 
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
@@ -68,7 +68,6 @@ class AppState {
   current = $state<number | null>(null);
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
-  latency = $state<number | null>(null);
   /** SSH password/passphrase questions waiting for the user, oldest first. */
   sshPrompts = $state<SshPrompt[]>([]);
   /** The window is being closed for the first time: ask about keeping it in the tray. */
@@ -88,6 +87,11 @@ class AppState {
   private readMarkers = new Map<number, number>();
   drafts = new Map<number, string>();
   history = new Map<number, string[]>();
+
+  /** Round trip of the last keepalive ping (ms), while connected. */
+  get latency(): number | null {
+    return this.status.state === 'connected' ? (this.status.latency_ms ?? null) : null;
+  }
 
   get prefs(): Prefs {
     return this.settings.prefs;
@@ -133,10 +137,6 @@ class AppState {
     switch (e.kind) {
       case 'status':
         this.status = e.status;
-        if (e.status.state !== 'connected') this.latency = null;
-        break;
-      case 'latency':
-        this.latency = e.ms;
         break;
       case 'delta':
         this.onDelta(e.delta);
@@ -429,6 +429,16 @@ class AppState {
   async connect(profileId: string, opts: { totpCode?: string; password?: string } = {}) {
     this.connectOpen = false;
     await invoke('connect', { profileId, totpCode: opts.totpCode ?? null, password: opts.password ?? null });
+  }
+
+  /** Versions and scripts of the connected WeeChat. */
+  connectionInfo(): Promise<ConnectionInfo> {
+    return invoke<ConnectionInfo>('connection_info');
+  }
+
+  /** Reconnecting: try again now instead of waiting. */
+  async retryNow() {
+    await invoke('retry_now');
   }
 
   /** Mark every buffer read (and WeeChat's too, when read state is synced). */

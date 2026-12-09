@@ -3,7 +3,7 @@
   // frame also the window buttons, and the bar moves the window. Every theme without a bar of its
   // own (Console's status line, Constellation's pulse bar) draws this one in its style sheet.
   import { app } from '../lib/app.svelte';
-  import { clockText, transportOf } from '../lib/status';
+  import { clockText, statusText, transportOf } from '../lib/status';
   import WindowControls from './WindowControls.svelte';
 
   const frameless = $derived(app.tuned.frameless);
@@ -17,15 +17,7 @@
 
   const transport = $derived(transportOf(app.profile?.target));
 
-  const detail = $derived(
-    {
-      idle: 'offline',
-      connecting: 'connecting…',
-      connected: app.latency !== null ? `${transport} · ${app.latency} ms` : transport,
-      reconnecting: app.status.retry_in_ms ? `retry in ${Math.ceil(app.status.retry_in_ms / 1000)}s` : 'reconnecting…',
-      failed: 'failed',
-    }[app.status.state],
-  );
+  const detail = $derived(statusText(app.status, { short: true, connected: transport }));
 
   let now = $state(new Date());
   $effect(() => {
@@ -49,7 +41,7 @@
   <button class="conn" title="Connections" onclick={() => (app.connectOpen = true)}>
     <span class="dot {app.status.state}"></span>
     <span class="profile">{app.profile?.name ?? 'WeeChat'}</span>
-    <span class="detail">{detail}</span>
+    <span class="detail" title={app.status.message ?? undefined}>{detail}</span>
   </button>
   <span class="clock" data-tauri-drag-region={frameless ? '' : undefined}>{clock}</span>
   {#if frameless}<WindowControls />{/if}

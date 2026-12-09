@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use weechat_api::auth::Totp;
 use weechat_api::session::{FatalError, SessionUpdate};
-use weechat_api::{BufferId, Colors, Completion, Credentials, Endpoint, Event, Session, SessionConfig, TlsConfig};
+use weechat_api::{BufferId, Colors, Completion, Credentials, Endpoint, Event, Script, Session, SessionConfig, TlsConfig};
 use weechat_local::headless::Managed;
 use weechat_local::ssh::askpass::AskpassServer;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
@@ -76,6 +76,43 @@ pub struct Status {
     pub retry_in_ms: Option<u64>,
     pub problem: Option<Problem>,
     pub weechat_version: Option<String>,
+    /// Why the connection dropped, when WeeChat said so (`upgrade` / `quit` events).
+    pub reason: Option<DropReason>,
+    /// Round trip of the last keepalive ping; `None` until the first answer and whenever
+    /// the state is not `connected`.
+    pub latency_ms: Option<u64>,
+}
+
+/// WeeChat announced the end of the connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DropReason {
+    /// `/upgrade`: WeeChat restarts itself (announced on plain connections only).
+    Restarting,
+    /// `/quit`: WeeChat was stopped.
+    Stopped,
+}
+
+impl DropReason {
+    /// The status message; `retry_in` is the wait before the next attempt.
+    pub fn message(self, retry_in: Option<Duration>) -> String {
+        match (self, retry_in) {
+            (DropReason::Restarting, _) => "WeeChat is restarting; Blether reconnects by itself".to_owned(),
+            (DropReason::Stopped, Some(d)) => {
+                format!("WeeChat was stopped; Blether keeps trying every {} s", d.as_secs().max(1))
+            }
+            (DropReason::Stopped, None) => "WeeChat was stopped".to_owned(),
+        }
+    }
+}
+
+/// What Settings → Connection shows about the relay ([`Core::connection_info`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct ConnectionInfo {
+    pub weechat_version: Option<String>,
+    pub relay_api_version: Option<String>,
+    /// Scripts loaded in WeeChat.
+    pub scripts: Vec<Script>,
 }
 
 /// Events pushed to the UI.
@@ -84,7 +121,6 @@ pub struct Status {
 pub enum UiEvent {
     Status { status: Status },
     Delta { delta: Delta },
-    Latency { ms: u64 },
     /// ssh asks for a password or passphrase: show a pop-up, answer with
     /// [`Core::answer_ssh_prompt`].
     SshPrompt { prompt: SshPrompt },
@@ -165,6 +201,8 @@ pub struct Core {
     next_prompt: AtomicU64,
     /// Program ssh runs to ask for passwords (`SSH_ASKPASS`): this binary.
     askpass_program: Mutex<Option<PathBuf>>,
+    /// Scripts loaded in WeeChat, asked for once per connection.
+    scripts: AsyncMutex<Option<Vec<Script>>>,
 }
 
 /// A prompt shown to the user and where its answer goes (`None`: cancelled).
@@ -192,6 +230,7 @@ impl Core {
             ssh_prompts: Mutex::new(HashMap::new()),
             next_prompt: AtomicU64::new(1),
             askpass_program: Mutex::new(std::env::current_exe().ok()),
+            scripts: AsyncMutex::new(None),
         })
     }
 
@@ -451,6 +490,29 @@ impl Core {
         Ok(())
     }
 
+    /// Versions and loaded scripts of the connected WeeChat. Scripts are fetched the first
+    /// time and kept until the next (re)connection.
+    pub async fn connection_info(&self) -> Result<ConnectionInfo, String> {
+        let conn = self.connection().await?;
+        let version = self.model.lock().unwrap().version.clone();
+        let mut cached = self.scripts.lock().await;
+        if cached.is_none() {
+            *cached = Some(conn.scripts().await.map_err(|e| e.to_string())?);
+        }
+        Ok(ConnectionInfo {
+            weechat_version: version.as_ref().map(|v| v.weechat_version.clone()),
+            relay_api_version: version.map(|v| v.relay_api_version),
+            scripts: cached.clone().unwrap_or_default(),
+        })
+    }
+
+    /// Reconnecting: try again now instead of waiting for the next attempt.
+    pub async fn retry_now(&self) {
+        if let Some(a) = self.active.lock().await.as_ref() {
+            a.session.retry_now();
+        }
+    }
+
     pub async fn complete(&self, buffer_id: BufferId, text: &str, position: usize) -> Result<Completion, String> {
         let conn = self.connection().await?;
         conn.completion(buffer_id, text, Some(position)).await.map_err(|e| e.to_string())
@@ -590,12 +652,15 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
             SessionUpdate::Connecting { attempt } => core.set_status(|s| {
                 s.state = if attempt == 0 { ConnState::Connecting } else { ConnState::Reconnecting };
                 s.retry_in_ms = None;
+                s.latency_ms = None;
             }),
             SessionUpdate::Synced { version, buffers, hotlist } => {
+                *core.scripts.lock().await = None;
                 let delta = core.model.lock().unwrap().reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
                 core.emit_deltas(vec![delta]);
                 core.set_status(|s| {
                     s.state = ConnState::Connected;
+                    s.reason = None;
                     s.message = None;
                     s.problem = None;
                     s.retry_in_ms = None;
@@ -608,6 +673,17 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                 }
             }
             SessionUpdate::Event(ev) => {
+                let reason = match ev {
+                    Event::Upgrade => Some(DropReason::Restarting),
+                    Event::Quit => Some(DropReason::Stopped),
+                    _ => None,
+                };
+                if let Some(reason) = reason {
+                    core.set_status(|s| {
+                        s.reason = Some(reason);
+                        s.message = Some(reason.message(None));
+                    });
+                }
                 let deltas = core.model.lock().unwrap().apply(&ev);
                 let mut viewed_line = None;
                 for d in &deltas {
@@ -624,10 +700,21 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                     core.hotlist_kick.notify_one();
                 }
             }
-            SessionUpdate::Latency(d) => core.shell.emit(UiEvent::Latency { ms: d.as_millis() as u64 }),
+            SessionUpdate::Latency(d) => core.set_status(|s| {
+                if s.state == ConnState::Connected {
+                    s.latency_ms = Some(d.as_millis() as u64);
+                }
+            }),
             SessionUpdate::Disconnected { error, fatal, retry_in } => core.set_status(|s| {
                 s.state = if fatal.is_some() { ConnState::Failed } else { ConnState::Reconnecting };
-                s.message = error;
+                s.latency_ms = None;
+                if fatal.is_some() {
+                    s.reason = None;
+                }
+                s.message = match s.reason {
+                    Some(reason) => Some(reason.message(retry_in)),
+                    None => error,
+                };
                 s.problem = fatal.map(Problem::from);
                 s.retry_in_ms = retry_in.map(|d| d.as_millis() as u64);
             }),
@@ -740,7 +827,16 @@ pub fn credentials(profile: &Profile, password: String, totp_code: Option<String
 
 #[cfg(test)]
 mod tests {
-    use super::split_input;
+    use super::{ConnState, Status, split_input};
+
+    #[test]
+    fn status_carries_the_latency() {
+        let s = Status { state: ConnState::Connected, latency_ms: Some(42), ..Status::default() };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["latency_ms"], 42);
+        assert_eq!(v["state"], "connected");
+        assert!(serde_json::to_value(Status::default()).unwrap()["latency_ms"].is_null());
+    }
 
     #[test]
     fn split_multiline_input() {

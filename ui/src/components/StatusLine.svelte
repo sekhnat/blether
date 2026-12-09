@@ -4,7 +4,7 @@
   import { active } from '../lib/activity';
   import { app } from '../lib/app.svelte';
   import WindowControls from './WindowControls.svelte';
-  import { clockText, transportOf } from '../lib/status';
+  import { clockText, statusText, transportOf } from '../lib/status';
 
   const numbers = $derived(new Map(app.navOrder().map((id, i) => [id, i + 1])));
   const act = $derived(
@@ -19,15 +19,7 @@
       .filter(Boolean)
       .join(' · '),
   );
-  const stateText = $derived(
-    {
-      idle: 'offline',
-      connecting: 'connecting…',
-      connected: '',
-      reconnecting: app.status.retry_in_ms ? `retry in ${Math.ceil(app.status.retry_in_ms / 1000)}s` : 'reconnecting…',
-      failed: 'failed',
-    }[app.status.state],
-  );
+  const stateText = $derived(statusText(app.status, { short: true, connected: '' }));
 
   let now = $state(new Date());
   $effect(() => {
@@ -41,7 +33,7 @@
   <span class="brand" data-tauri-drag-region={app.tuned.frameless ? '' : undefined}>blether</span>
   <button class="where" title="Connections" onclick={() => (app.connectOpen = true)}>{where}</button>
   {#if stateText}
-    <span class="state {app.status.state}">{stateText}</span>
+    <span class="state {app.status.state}" title={app.status.message ?? undefined}>{stateText}</span>
   {:else if app.latency !== null}
     <span>lag <b>{app.latency}ms</b></span>
   {/if}

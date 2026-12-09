@@ -5,6 +5,10 @@
   import { app } from '../lib/app.svelte';
   import WindowControls from './WindowControls.svelte';
   import { shortLabel } from '../lib/format';
+  import { statusText } from '../lib/status';
+
+  /** The latency while connected, else the state (retry countdown, WeeChat restarting…). */
+  const pulseState = $derived(statusText(app.status, { short: true, connected: '' }) || (app.latency !== null ? `${app.latency} ms` : ''));
 
   const chips = $derived.by(() => {
     const counts = (id: number) => app.store.buffers[id]?.hotlist.counts ?? ([0, 0, 0, 0] as const);
@@ -28,7 +32,7 @@
   </nav>
   <button class="jump" onclick={() => (app.switcherOpen = true)}>Jump to…<kbd>Ctrl K</kbd></button>
   <button class="conn" title="Connections" onclick={() => (app.connectOpen = true)}>
-    <span class="state {app.status.state}"></span>{app.profile?.name ?? 'WeeChat'}{#if app.latency !== null}<small>{app.latency} ms</small>{/if}
+    <span class="state {app.status.state}"></span>{app.profile?.name ?? 'WeeChat'}{#if pulseState}<small title={app.status.message ?? undefined}>{pulseState}</small>{/if}
   </button>
   {#if app.tuned.frameless}<WindowControls />{/if}
 </div>

@@ -2,6 +2,7 @@
   import { badge as badgeOf, heat } from '../lib/activity';
   import { app } from '../lib/app.svelte';
   import { kindGlyph, shortLabel, sidebarGroups, topMatch } from '../lib/format';
+  import { statusText } from '../lib/status';
   import type { BufferMeta } from '../lib/types';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
@@ -103,15 +104,7 @@
     menu = { x: r.left, y: r.bottom + 4 };
   }
 
-  const statusLabel = $derived(
-    {
-      idle: 'Offline',
-      connecting: 'Connecting…',
-      connected: app.latency !== null ? `Connected · ${app.latency} ms` : 'Connected',
-      reconnecting: app.status.retry_in_ms ? `Reconnecting in ${Math.ceil(app.status.retry_in_ms / 1000)}s` : 'Reconnecting…',
-      failed: 'Connection failed',
-    }[app.status.state],
-  );
+  const statusLabel = $derived(statusText(app.status));
 </script>
 
 {#snippet jump()}
@@ -141,7 +134,7 @@
         <span class="dot {app.status.state}"></span>
         <span class="meta">
           <strong>{app.profile?.name ?? 'WeeChat'}</strong>
-          <small>{statusLabel}</small>
+          <small title={app.status.message ?? undefined} data-status-text>{statusLabel}</small>
         </span>
       </button>
     {/if}
