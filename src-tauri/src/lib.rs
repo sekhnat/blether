@@ -37,13 +37,14 @@ struct TauriShell {
     app: AppHandle,
     channel: Mutex<Option<Channel<UiEvent>>>,
     tray: Mutex<Option<TrayIcon>>,
-    tray_state: Mutex<TrayState>,
+    /// Badge shown on the tray icon; read and written on the main thread only.
+    tray_state: Arc<Mutex<TrayState>>,
     indicators: Mutex<Indicators>,
     alerter: Arc<Alerter>,
 }
 
 /// Which unread indicators are on (preferences `tray_badge`, `title_unread_count`).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Indicators {
     tray_badge: bool,
     title_count: bool,
@@ -75,23 +76,30 @@ impl Shell for TauriShell {
         if let Some(w) = self.app.get_webview_window("main") {
             let _ = w.set_title(&title);
         }
-        if let Some(tray) = self.tray.lock().unwrap().as_ref() {
-            let tip = match (on.tray_badge, total.counts[3] + total.counts[2], important) {
-                (false, ..) | (true, 0, 0) => "Blether".to_owned(),
-                (true, 0, n) => format!("Blether — {n} unread"),
-                (true, h, n) => format!("Blether — {n} unread, {h} for you"),
-            };
+        // Tray setters called off the main thread post to it and wait for the result, so no
+        // lock may be held across them: the main thread takes `tray` itself (close requests,
+        // `save_prefs` → `refresh_unread`), and waiting on it while holding one deadlocks the
+        // app. The update runs on the main thread instead, without waiting, in call order.
+        let Some(tray) = self.tray.lock().unwrap().clone() else { return };
+        let tip = match (on.tray_badge, total.counts[3] + total.counts[2], important) {
+            (false, ..) | (true, 0, 0) => "Blether".to_owned(),
+            (true, 0, n) => format!("Blether — {n} unread"),
+            (true, h, n) => format!("Blether — {n} unread, {h} for you"),
+        };
+        let state = if on.tray_badge { TrayState::from_counts(total.counts) } else { TrayState::Idle };
+        let last = self.tray_state.clone();
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || {
             let _ = tray.set_tooltip(Some(&tip));
-            let state = if on.tray_badge { TrayState::from_counts(total.counts) } else { TrayState::Idle };
-            let mut last = self.tray_state.lock().unwrap();
+            let mut last = last.lock().unwrap();
             if *last != state {
-                if let Some(icon) = self.app.default_window_icon() {
+                if let Some(icon) = app.default_window_icon() {
                     let rgba = tray_badge::with_badge(icon.rgba(), icon.width(), icon.height(), state);
                     let _ = tray.set_icon(Some(Image::new_owned(rgba, icon.width(), icon.height())));
                 }
                 *last = state;
             }
-        }
+        });
     }
 
     fn ssh_secret_saved(&self, profile_id: &str, saved: bool) {
@@ -369,17 +377,22 @@ fn yes() -> bool {
     true
 }
 
+/// Keyring calls (D-Bus) can wait for the user to unlock the wallet: these commands run off
+/// the main thread (`async`), and never hold the settings lock while they do.
 #[tauri::command]
-fn save_profile(
+async fn save_profile(
     app: State<'_, App>,
     profile: ProfileInput,
     password: Option<String>,
     totp_secret: Option<String>,
     forget_ssh_secret: Option<bool>,
 ) -> Result<Profile, String> {
-    let mut settings = app.settings.lock().unwrap();
-    let id = profile.id.unwrap_or_else(|| settings::random_token(9));
-    let existing = settings.profile(&id).cloned();
+    let (id, existing) = {
+        let settings = app.settings.lock().unwrap();
+        let id = profile.id.unwrap_or_else(|| settings::random_token(9));
+        let existing = settings.profile(&id).cloned();
+        (id, existing)
+    };
     let mut p = Profile {
         id: id.clone(),
         name: profile.name.trim().to_owned(),
@@ -419,20 +432,31 @@ fn save_profile(
         secrets::delete_kind(&id, Kind::SshPassphrase);
         p.has_ssh_secret = false;
     }
+    let mut settings = app.settings.lock().unwrap();
+    // An SSH secret saved meanwhile (a connection in progress) stays known.
+    if let Some(now) = settings.profile(&id)
+        && !matches!(forget_ssh_secret, Some(true))
+        && matches!(p.target, Target::Ssh { .. })
+    {
+        p.has_ssh_secret |= now.has_ssh_secret;
+    }
     settings.upsert(p.clone());
     settings.save().map_err(|e| e.to_string())?;
     Ok(p)
 }
 
 #[tauri::command]
-fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
-    let mut settings = app.settings.lock().unwrap();
-    settings.profiles.retain(|p| p.id != id);
-    if settings.last_profile.as_deref() == Some(&id) {
-        settings.last_profile = None;
+async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
+    {
+        let mut settings = app.settings.lock().unwrap();
+        settings.profiles.retain(|p| p.id != id);
+        if settings.last_profile.as_deref() == Some(&id) {
+            settings.last_profile = None;
+        }
+        settings.save().map_err(|e| e.to_string())?;
     }
     secrets::delete(&id);
-    settings.save().map_err(|e| e.to_string())
+    Ok(())
 }
 
 /// The answer to [`UiEvent::CloseAsk`]: keep running in the tray (hide) or quit; `remember`
@@ -469,12 +493,18 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Resul
         // A choice made in Settings, or one made earlier, means no need to ask on close.
         prefs.close_to_tray_asked |= stored.close_to_tray_asked || prefs.close_to_tray != stored.close_to_tray;
     }
-    *app.shell.indicators.lock().unwrap() = Indicators::from(&prefs);
+    // Settings save on every change (each step of a slider): only touch the tray and the
+    // title when what they show changed.
+    let indicators = Indicators::from(&prefs);
+    let indicators_changed = std::mem::replace(&mut *app.shell.indicators.lock().unwrap(), indicators) != indicators;
     sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
     if !prefs.upload_history {
         app.uploads.forget_all();
     }
     app.core.set_prefs(prefs.clone());
+    if indicators_changed {
+        app.core.refresh_unread();
+    }
     let mut settings = app.settings.lock().unwrap();
     settings.prefs = prefs;
     settings.save().map_err(|e| e.to_string())
@@ -791,7 +821,7 @@ pub fn run() {
                 app: handle.clone(),
                 channel: Mutex::new(None),
                 tray: Mutex::new(None),
-                tray_state: Mutex::new(TrayState::Idle),
+                tray_state: Arc::new(Mutex::new(TrayState::Idle)),
                 indicators: Mutex::new(Indicators::from(&settings.prefs)),
                 alerter: Arc::new(Alerter::default()),
             });
@@ -830,7 +860,8 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let app = window.app_handle().state::<App>();
+                // Closed while still starting up: nothing to ask, just close.
+                let Some(app) = window.app_handle().try_state::<App>() else { return };
                 if app.shell.tray.lock().unwrap().is_none() {
                     return;
                 }

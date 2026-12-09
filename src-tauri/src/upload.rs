@@ -128,8 +128,9 @@ impl Uploads {
         let server = up1::Server::new(&prefs.upload_up1_server, &prefs.upload_up1_api_key);
         let delkey = server.upload(self.net.client(), &enc).await.map_err(|e| e.to_string())?;
         *last = Some(Instant::now());
-        drop(last);
         let link = server.link(&enc.seed);
+        // Still holding `last`: uploads finishing together would otherwise each read the
+        // history and write it back without the other's record.
         if prefs.upload_history {
             let record = Record { ident: enc.ident.clone(), delkey, server: server.base.clone(), name, link: link.clone(), time: now_ms() };
             let mut all = self.history();
@@ -138,6 +139,7 @@ impl Uploads {
                 tracing::warn!("cannot save {}: {e}", self.history_path.display());
             }
         }
+        drop(last);
         self.cancel(cache, id);
         Ok(Uploaded { link, ident: enc.ident })
     }

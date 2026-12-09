@@ -364,8 +364,18 @@ fn path() -> PathBuf {
 
 impl Settings {
     pub fn load() -> Settings {
-        let Some(mut s) = std::fs::read(path()).ok().and_then(|b| serde_json::from_slice::<Settings>(&b).ok()) else {
-            return Settings { version: VERSION, ..Settings::default() };
+        let fresh = || Settings { version: VERSION, ..Settings::default() };
+        let Ok(bytes) = std::fs::read(path()) else { return fresh() };
+        let mut s = match serde_json::from_slice::<Settings>(&bytes) {
+            Ok(s) => s,
+            Err(e) => {
+                // Unreadable (damaged, or written by a newer version with a value this one does
+                // not know): keep it aside, or the next save would replace every profile.
+                let aside = path().with_extension(format!("json.unreadable-{}", std::process::id()));
+                let kept = std::fs::rename(path(), &aside);
+                tracing::warn!("cannot read {}: {e}; starting with default settings (kept as {}: {kept:?})", path().display(), aside.display());
+                return fresh();
+            }
         };
         let folded = s.prefs.fold_legacy_cyber();
         if s.migrate() || folded {

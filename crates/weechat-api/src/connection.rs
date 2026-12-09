@@ -168,15 +168,23 @@ impl Connection {
         self.out.send(Message::Text(frame.to_string().into())).map_err(|_| Error::Closed)?;
 
         let mut frames = Vec::with_capacity(receivers.len());
-        for (id, rx) in receivers {
-            match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
-                Ok(Ok(f)) => frames.push(f),
-                Ok(Err(_)) => return Err(Error::Closed),
-                Err(_) => {
-                    self.pending.lock().unwrap().remove(&id);
-                    return Err(Error::Timeout);
+        let mut receivers = receivers.into_iter();
+        while let Some((id, rx)) = receivers.next() {
+            let error = match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
+                Ok(Ok(f)) => {
+                    frames.push(f);
+                    continue;
                 }
+                Ok(Err(_)) => Error::Closed,
+                Err(_) => Error::Timeout,
+            };
+            // Nobody waits for the rest of the batch any more: forget it.
+            let mut pending = self.pending.lock().unwrap();
+            pending.remove(&id);
+            for (id, _) in receivers {
+                pending.remove(&id);
             }
+            return Err(error);
         }
         Ok(frames)
     }

@@ -256,7 +256,6 @@ impl Core {
             // Back to WeeChat's counts.
             self.hotlist_kick.notify_one();
         }
-        self.refresh_unread();
     }
 
     fn sync_read_state(&self) -> bool {
