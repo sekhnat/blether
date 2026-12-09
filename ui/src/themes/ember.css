@@ -10,7 +10,7 @@
   --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
   --radius: 14px;
   --radius-sm: 10px;
-  --sidebar-w: clamp(220px, 20vw, 268px);
+  --sidebar-w: clamp(248px, 22vw, 280px);
   --nicklist-w: clamp(190px, 16vw, 230px);
 
   --bg: #14100d;
@@ -87,6 +87,20 @@
   background: var(--bg-elev);
   border-right: none;
   padding: 0 6px;
+}
+/* The profile name gets the room the icon buttons leave: a tighter header than the default. */
+:root[data-theme='ember'] .sidebar > header {
+  gap: 2px;
+  padding: 12px 4px 8px 6px;
+}
+:root[data-theme='ember'] .sidebar > header .profile {
+  gap: 8px;
+  padding: 6px;
+}
+:root[data-theme='ember'] .sidebar > header .profile small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 :root[data-theme='ember'] .sidebar > header .profile strong {
   font-family: var(--font-display);

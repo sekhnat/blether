@@ -10,7 +10,7 @@
   --radius: 6px;
   --radius-sm: 4px;
   --bar-h: calc(32px * var(--scale, 1));
-  --sidebar-w: clamp(240px, 19vw, 268px);
+  --sidebar-w: clamp(260px, 21vw, 288px);
   --nicklist-w: clamp(170px, 14vw, 200px);
 
   --bg: #121110;
@@ -287,4 +287,19 @@
 :root[data-theme='console'] .seg button.on {
   background: var(--bg-active);
   color: var(--accent);
+}
+
+/* The profile name gets the room the icon buttons leave: a tighter header than the default. */
+:root[data-theme='console'] .sidebar > header {
+  gap: 2px;
+  padding: 12px 4px 8px 6px;
+}
+:root[data-theme='console'] .sidebar > header .profile {
+  gap: 8px;
+  padding: 6px;
+}
+:root[data-theme='console'] .sidebar > header .profile small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

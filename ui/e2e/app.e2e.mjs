@@ -833,6 +833,7 @@ try {
     dev('say', 'alice', '#weechat', 'looks: unread lines elsewhere');
     dev('say', 'alice', '#weechat', 'blether: and a mention');
     await until('activity elsewhere', () => js(`return !!${sidebarItem('irc.ergo.#weechat')}.querySelector('.badge.hl')`));
+    const truncated = [];
     for (const l of LOOKS) {
       await chooseLook(l.name);
       await until(`${l.id} applied`, () => rootIs({ theme: l.id, scheme: l.scheme, accent: l.accent }));
@@ -850,8 +851,18 @@ try {
         return { top: s.top, bottom: s.bottom, composer: c.bottom, h: innerHeight, page: document.scrollingElement.scrollTop }`);
       if (Math.abs(g.bottom - g.h) > 1 || g.composer > g.h + 1 || g.page) throw new Error(`${l.id}: shell outside the window: ${JSON.stringify(g)}`);
       await sleep(300);
+      // The profile name ("Dev relay") fits beside the sidebar's buttons at this window size.
+      // WebKit reports no overflow in scrollWidth for text cut by text-overflow, so measure the text itself.
+      const name = await js(`const n = document.querySelector('.sidebar > header .profile strong');
+        if (!n) return null;
+        const r = document.createRange(); r.selectNodeContents(n);
+        return { text: n.textContent, need: Math.ceil(r.getBoundingClientRect().width), has: n.getBoundingClientRect().width }`);
+      if (!name) throw new Error(`${l.id}: no profile name in the sidebar`);
+      console.log(`    ${l.id}: profile name needs ${name.need}px, has ${Math.round(name.has)}px`);
+      if (name.need > name.has + 0.5) truncated.push(`${l.id} (${Math.round(name.has)}px of ${name.need}px)`);
       await shot(`06e-${l.id}`);
     }
+    if (truncated.length) throw new Error(`profile name cut short in: ${truncated.join(', ')}`);
   });
 
   await step('a look keeps the accent chosen for it', async () => {
