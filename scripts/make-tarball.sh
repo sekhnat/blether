@@ -20,7 +20,7 @@ dir=$stage/blether
 mkdir -p "$dir/icons"
 install -m 755 "$binary" "$dir/blether"
 printf '%s\n' "$version" > "$dir/VERSION"
-sed 's|^Exec=.*|Exec=@EXEC@|' "$root/packaging/linux/blether.desktop" > "$dir/blether.desktop"
+sed 's|^Exec=blether|Exec=@EXEC@|' "$root/packaging/linux/blether.desktop" > "$dir/blether.desktop"
 install -m 644 "$root/src-tauri/icons/32x32.png" "$dir/icons/32x32.png"
 install -m 644 "$root/src-tauri/icons/128x128.png" "$dir/icons/128x128.png"
 install -m 644 "$root/src-tauri/icons/128x128@2x.png" "$dir/icons/256x256.png"

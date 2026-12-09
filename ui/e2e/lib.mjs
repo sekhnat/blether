@@ -18,7 +18,7 @@ export function setApp(path) {
 }
 const DRIVER = 'http://127.0.0.1:4444';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'; // W3C web element identifier
-export const KEY = { enter: '', tab: '', ctrl: '', escape: '', none: '' };
+export const KEY = { enter: '', tab: '', ctrl: '', escape: '', none: '' , up: '\uE013'};
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -76,7 +76,7 @@ const s = (p) => `/session/${sid}${p}`;
  * `BLETHER_E2E_DISPLAY=host` uses the user's display instead.
  */
 let compositor = null;
-function displayEnv() {
+export function displayEnv() {
   if (process.env.BLETHER_E2E_DISPLAY === 'host') return {};
   const socket = `blether-e2e-${process.pid}`;
   if (!compositor) {
@@ -113,6 +113,9 @@ function displayEnv() {
   return { WAYLAND_DISPLAY: socket, DISPLAY: '', GDK_BACKEND: 'wayland' };
 }
 
+/** `XDG_DATA_HOME` beside a test's own `XDG_CONFIG_HOME` (none for suites using the real one). */
+const dataHome = (env) => (env?.XDG_CONFIG_HOME && !env.XDG_DATA_HOME ? { XDG_DATA_HOME: `${env.XDG_CONFIG_HOME}-data` } : {});
+
 /** Start tauri-driver (if needed) and a new app session with the given environment. */
 export async function startApp(env) {
   lastEnv = env;
@@ -127,7 +130,8 @@ export async function startApp(env) {
     driver = spawn(cmd, args, {
       // BLETHER_INSTANCE: its own single-instance name, so a Blether already running on this
       // desktop does not take over the launch.
-      env: { ...process.env, ...displayEnv(), BLETHER_INSTANCE: 'e2e', ...env },
+      // A test's own config directory gets its own data directory too (drafts.json), next to it.
+      env: { ...process.env, ...displayEnv(), BLETHER_INSTANCE: 'e2e', ...dataHome(env), ...env },
       stdio: ['ignore', 'ignore', 'inherit'],
       detached: true,
     });

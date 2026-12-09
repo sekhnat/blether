@@ -1,0 +1,150 @@
+//! Unsent text and sent lines per buffer, kept across restarts (spec ergonomics-and-history
+//! G8): `drafts.json` in Blether's data directory, private to the user (0600, directory 0700).
+//!
+//! Per profile id, by buffer full name (stable across WeeChat restarts, unlike buffer ids).
+
+use std::collections::BTreeMap;
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+/// Sent lines kept per buffer.
+pub const HISTORY_MAX: usize = 200;
+
+/// What is kept for one buffer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    /// Text typed and not sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    /// Lines sent, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<String>,
+}
+
+impl Entry {
+    fn is_empty(&self) -> bool {
+        self.draft.as_deref().is_none_or(|d| d.trim().is_empty()) && self.history.is_empty()
+    }
+}
+
+/// Buffer full name → entry.
+pub type ProfileDrafts = BTreeMap<String, Entry>;
+
+/// `$XDG_DATA_HOME/blether/drafts.json`.
+pub fn path() -> PathBuf {
+    weechat_local::data_home().join("blether").join("drafts.json")
+}
+
+/// The file's contents in memory; every change is written at once.
+pub struct Drafts {
+    path: PathBuf,
+    all: Mutex<BTreeMap<String, ProfileDrafts>>,
+}
+
+impl Drafts {
+    /// Read the file (a missing or unreadable one counts as empty).
+    pub fn load(path: PathBuf) -> Drafts {
+        let all = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Drafts { path, all: Mutex::new(all) }
+    }
+
+    pub fn get(&self, profile_id: &str) -> ProfileDrafts {
+        self.all.lock().unwrap().get(profile_id).cloned().unwrap_or_default()
+    }
+
+    /// Replace a profile's entries (empty ones are dropped, histories cut to [`HISTORY_MAX`])
+    /// and write the file.
+    pub fn set(&self, profile_id: &str, entries: ProfileDrafts) -> io::Result<()> {
+        let json = {
+            let mut all = self.all.lock().unwrap();
+            let entries: ProfileDrafts = entries
+                .into_iter()
+                .map(|(name, mut e)| {
+                    if e.draft.as_deref().is_some_and(|d| d.trim().is_empty()) {
+                        e.draft = None;
+                    }
+                    let extra = e.history.len().saturating_sub(HISTORY_MAX);
+                    e.history.drain(..extra);
+                    (name, e)
+                })
+                .filter(|(_, e)| !e.is_empty())
+                .collect();
+            if entries.is_empty() {
+                all.remove(profile_id);
+            } else {
+                all.insert(profile_id.to_owned(), entries);
+            }
+            serde_json::to_vec_pretty(&*all)?
+        };
+        write_private(&self.path, &json)
+    }
+
+    /// Forget everything and remove the file.
+    pub fn delete(&self) -> io::Result<()> {
+        self.all.lock().unwrap().clear();
+        match std::fs::remove_file(&self.path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Write a file only the user can read (0600, its directory 0700), atomically.
+pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    std::fs::rename(tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    fn entry(draft: Option<&str>, history: &[&str]) -> Entry {
+        Entry { draft: draft.map(str::to_owned), history: history.iter().map(|s| (*s).to_owned()).collect() }
+    }
+
+    #[test]
+    fn round_trip_private_and_pruned() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("blether/drafts.json");
+        let d = Drafts::load(path.clone());
+        assert!(d.get("p").is_empty());
+
+        let mut e = ProfileDrafts::new();
+        e.insert("irc.libera.#a".into(), entry(Some("half a thought"), &["hi"]));
+        e.insert("irc.libera.#b".into(), entry(Some("   "), &[]));
+        let long: Vec<String> = (0..250).map(|i| i.to_string()).collect();
+        e.insert("irc.libera.#c".into(), Entry { draft: None, history: long });
+        d.set("p", e).unwrap();
+
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().unwrap()), 0o700);
+
+        let again = Drafts::load(path.clone()).get("p");
+        assert_eq!(again.len(), 2, "the empty entry is dropped");
+        assert_eq!(again["irc.libera.#a"], entry(Some("half a thought"), &["hi"]));
+        let c = &again["irc.libera.#c"].history;
+        assert_eq!((c.len(), c[0].as_str(), c[199].as_str()), (HISTORY_MAX, "50", "249"));
+
+        // Emptying a profile removes it; deleting removes the file.
+        d.set("p", ProfileDrafts::new()).unwrap();
+        assert!(Drafts::load(path.clone()).get("p").is_empty());
+        d.delete().unwrap();
+        assert!(!path.exists());
+        d.delete().unwrap();
+    }
+}

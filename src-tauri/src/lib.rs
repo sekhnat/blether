@@ -3,6 +3,8 @@
 mod alerts;
 pub mod core;
 mod custom_css;
+pub mod drafts;
+pub mod irc_link;
 pub mod media;
 pub mod upload;
 pub mod secrets;
@@ -64,9 +66,12 @@ impl Shell for TauriShell {
     }
 
     fn alert(&self, alert: Alert) {
-        // D-Bus calls and process spawning block: keep them off the core's tasks.
+        // D-Bus calls and process spawning block: keep them off the core's tasks. The thread
+        // also waits for the notification's buttons; it holds no lock meanwhile.
         let alerter = self.alerter.clone();
-        std::thread::spawn(move || alerter.alert(&alert));
+        let app = self.app.clone();
+        let buffer_id = alert.buffer_id;
+        std::thread::spawn(move || alerter.alert(&alert, |action| notification_action(&app, buffer_id, action)));
     }
 
     fn unread_changed(&self, total: Hotlist) {
@@ -121,6 +126,27 @@ impl Shell for TauriShell {
     }
 }
 
+/// The user chose an action in a notification (on the alert's thread).
+fn notification_action(app: &AppHandle, buffer_id: BufferId, action: alerts::Action) {
+    let Some(state) = app.try_state::<App>() else { return };
+    match action {
+        alerts::Action::Open => {
+            state.shell.emit(UiEvent::OpenBuffer { buffer_id });
+            show_main(app);
+        }
+        alerts::Action::MarkRead => {
+            // Done here, so it works with the window hidden in the tray.
+            let core = state.core.clone();
+            let shell = state.shell.clone();
+            tauri::async_runtime::spawn(async move {
+                core.mark_read(buffer_id).await;
+                core.reconcile_hotlist_soon();
+                shell.emit(UiEvent::MarkRead { buffer_id });
+            });
+        }
+    }
+}
+
 struct App {
     core: Arc<Core>,
     shell: Arc<TauriShell>,
@@ -135,6 +161,10 @@ struct App {
     uploads: upload::Uploads,
     /// The UI is asking whether closing should keep Blether in the tray.
     asking_close: AtomicBool,
+    /// Unsent text and sent lines per buffer (`drafts.json`).
+    drafts: Arc<drafts::Drafts>,
+    /// An `irc://` link Blether was started with, for the UI once it attaches.
+    pending_link: Mutex<Option<irc_link::IrcLink>>,
 }
 
 /// Uploads are on (the commands refuse otherwise).
@@ -350,6 +380,8 @@ async fn connect_profile(core: &Arc<Core>, profile: &Profile, password: Option<S
 struct AttachInfo {
     status: Status,
     settings: Settings,
+    /// An `irc://` link Blether was started with (given once).
+    irc_link: Option<irc_link::IrcLink>,
 }
 
 #[tauri::command]
@@ -361,7 +393,8 @@ fn attach(app: State<'_, App>, channel: Channel<UiEvent>) -> AttachInfo {
         let _ = channel.send(UiEvent::SshPrompt { prompt });
     }
     *app.shell.channel.lock().unwrap() = Some(channel);
-    AttachInfo { status, settings: app.settings.lock().unwrap().clone() }
+    let irc_link = app.pending_link.lock().unwrap().take();
+    AttachInfo { status, settings: app.settings.lock().unwrap().clone(), irc_link }
 }
 
 #[derive(Deserialize)]
@@ -594,6 +627,34 @@ fn test_sound(mode: crate::settings::SoundMode, file: Option<String>) -> Result<
     alerts::play_local(&sound).map_err(|e| format!("no sound player found (canberra-gtk-play, pw-play): {e}"))
 }
 
+/// Saved drafts and sent lines of a profile, by buffer full name (none while keeping them is
+/// off).
+#[tauri::command]
+fn drafts(app: State<'_, App>, profile_id: String) -> drafts::ProfileDrafts {
+    if !app.settings.lock().unwrap().prefs.keep_drafts {
+        return drafts::ProfileDrafts::new();
+    }
+    app.drafts.get(&profile_id)
+}
+
+/// Replace a profile's saved drafts and sent lines (nothing is written while keeping them is
+/// off). Off the main thread: it writes the file.
+#[tauri::command]
+async fn save_drafts(app: State<'_, App>, profile_id: String, entries: drafts::ProfileDrafts) -> Result<(), String> {
+    if !app.settings.lock().unwrap().prefs.keep_drafts {
+        return Ok(());
+    }
+    let d = app.drafts.clone();
+    tauri::async_runtime::spawn_blocking(move || d.set(&profile_id, entries)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// Delete `drafts.json` (Settings → Messages).
+#[tauri::command]
+async fn delete_drafts(app: State<'_, App>) -> Result<(), String> {
+    let d = app.drafts.clone();
+    tauri::async_runtime::spawn_blocking(move || d.delete()).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
 /// Replace the pinned buffers (full names) of a profile.
 #[tauri::command]
 fn set_pins(app: State<'_, App>, profile_id: String, names: Vec<String>) -> Result<(), String> {
@@ -764,10 +825,22 @@ async fn managed_setup(app: State<'_, App>, autostart: bool) -> Result<Profile, 
     Ok(profile)
 }
 
-/// A second launch shows this window instead. `BLETHER_INSTANCE` gives a separate instance
-/// name (tests run next to the user's own Blether).
+/// A second launch shows this window instead, and opens the `irc://` link it was given.
+/// `BLETHER_INSTANCE` gives a separate instance name (tests run next to the user's own Blether).
 fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
-    let builder = tauri_plugin_single_instance::Builder::new().callback(|app, _args, _cwd| show_main(app));
+    let builder = tauri_plugin_single_instance::Builder::new().callback(|app, args, _cwd| {
+        if let Some(link) = irc_link::link_in_args(args.iter().skip(1))
+            && let Some(state) = app.try_state::<App>()
+        {
+            // Not attached yet (starting up): kept for the UI, as at a cold start.
+            if state.shell.channel.lock().unwrap().is_some() {
+                state.shell.emit(UiEvent::IrcLink { link });
+            } else {
+                *state.pending_link.lock().unwrap() = Some(link);
+            }
+        }
+        show_main(app)
+    });
     match std::env::var("BLETHER_INSTANCE").ok().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric())) {
         Some(instance) => builder.dbus_id(format!("io.github.sekhnat.Blether.{instance}")).build(),
         None => builder.build(),
@@ -776,8 +849,9 @@ fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let show = MenuItem::with_id(app, "show", "Show Blether", true, None::<&str>)?;
+    let read = MenuItem::with_id(app, "mark-all-read", "Mark all as read", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &read, &quit])?;
     let mut builder = TrayIconBuilder::with_id("main")
         .title("Blether")
         .tooltip("Blether")
@@ -785,6 +859,17 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => show_main(app),
+            // On the main thread here: the work goes to the async runtime.
+            "mark-all-read" => {
+                if let Some(state) = app.try_state::<App>() {
+                    let core = state.core.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = core.mark_all_read().await {
+                            tracing::warn!("mark all as read: {e}");
+                        }
+                    });
+                }
+            }
             "quit" => app.exit(0),
             _ => {}
         })
@@ -893,6 +978,8 @@ pub fn run() {
                 css_watcher: Mutex::new(None),
                 uploads: upload::Uploads::new(settings::dir().join("uploads.json")),
                 asking_close: AtomicBool::new(false),
+                drafts: Arc::new(drafts::Drafts::load(drafts::path())),
+                pending_link: Mutex::new(irc_link::link_in_args(std::env::args().skip(1))),
             });
             let app_state = app.state::<App>();
             let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
@@ -934,6 +1021,9 @@ pub fn run() {
             save_prefs,
             close_choice,
             set_pins,
+            drafts,
+            save_drafts,
+            delete_drafts,
             test_sound,
             list_fonts,
             custom_css,

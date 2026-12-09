@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
-  import { kindGlyph, pace, plain, shortLabel } from '../lib/format';
+  import { keyLabel, kindGlyph, pace, plain, shortLabel } from '../lib/format';
   import { layout } from '../lib/layout.svelte';
   import type { BufferState } from '../lib/store';
   import { cssColor, nickHue } from '../lib/colors';
@@ -17,6 +17,8 @@
   let headerHeight = $state(56);
 
   const m = $derived(buffer.meta);
+  /** Keys of a free-content buffer that run a command there (fset, script…). */
+  const keys = $derived(app.prefs.show_buffer_keys ? (m.keys ?? []).filter((k) => k.command.startsWith('/')) : []);
   // Beside the chat when the window is wide enough (and the preference is on); otherwise an
   // overlay opened from the Members button.
   const showNicklist = $derived(
@@ -198,6 +200,13 @@
         {/if}
       </div>
     </header>
+    {#if keys.length}
+      <div class="keys" role="toolbar" aria-label="Keys of {m.label}" data-buffer-keys>
+        {#each keys as k (k.key)}
+          <button title={k.command} data-key={k.key} onclick={() => app.command(m.id, k.command).catch(() => {})}>{keyLabel(k.key)}</button>
+        {/each}
+      </div>
+    {/if}
     {#if previewMenu}
       <ContextMenu items={previewItems} x={previewMenu.x} y={previewMenu.y} label="Previews" onClose={() => (previewMenu = null)} />
     {/if}
@@ -218,6 +227,29 @@
 </div>
 
 <style>
+  .keys {
+    display: flex;
+    gap: 6px;
+    padding: 6px 16px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    border-bottom: 1px solid var(--border);
+    flex: none;
+  }
+  .keys button {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    font-family: var(--font-mono, monospace);
+    font-size: 0.8em;
+    color: var(--fg-muted);
+  }
+  .keys button:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
   /* The kind line (themes with lib/looks.ts `kindLine`); each theme styles it its own way. */
   .kind {
     display: flex;

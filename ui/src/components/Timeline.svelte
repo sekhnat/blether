@@ -202,6 +202,14 @@
   function mention(nick: string | null) {
     if (nick) app.insert(nick);
   }
+
+  function nickMenu(e: MouseEvent, l: LineView) {
+    if (l.nick) app.openMenu(e, 'Member', app.nickMenuItems(buffer.meta, l.nick, l.tags));
+  }
+
+  function lineMenu(e: MouseEvent, l: LineView) {
+    app.openMenu(e, 'Message', app.messageMenuItems(buffer.meta, l, window.getSelection()?.toString() ?? ''));
+  }
 </script>
 
 <div
@@ -249,22 +257,22 @@
       {@const msg = isMessage(l)}
       {@const action = l.tags.includes('irc_action')}
       {#if compact}
-        <div class="row c" class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key}>
+        <div class="row c" class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key} data-line-id={l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="time">{formatTime(l.date, h24)}</span>
-          <button class="prefix" onclick={() => mention(l.nick)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
+          <button class="prefix" onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
           <span class="message"><Spans spans={l.message} context={ctx} /><Embeds line={l} meta={buffer.meta} /></span>
         </div>
       {:else if msg && !action}
-        <div class="row msg" class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key}>
+        <div class="row msg" class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           {#if row.continued}
             <span class="gutter-time">{formatTime(l.date, h24)}</span>
           {:else}
-            <button class="avatar" style={avatarStyle(l)} onclick={() => mention(l.nick)}>{initial(l.nick)}</button>
+            <button class="avatar" style={avatarStyle(l)} onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)}>{initial(l.nick)}</button>
           {/if}
           <div class="body">
             {#if !row.continued}
               <div class="head">
-                <button class="nick" style={nickColor(l) ? `color:${nickColor(l)}` : ''} onclick={() => mention(l.nick)}>
+                <button class="nick" style={nickColor(l) ? `color:${nickColor(l)}` : ''} onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)}>
                   {l.nick}
                 </button>
                 <span class="time">{formatTime(l.date, h24)}</span>
@@ -275,17 +283,17 @@
           </div>
         </div>
       {:else if action}
-        <div class="row action" class:hl={l.highlight} data-anchor={row.key}>
+        <div class="row action" class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="gutter-time">{formatTime(l.date, h24)}</span>
           <div class="message">
             <span class="star">∗</span>
-            <button class="nick" style={nickColor(l) ? `color:${nickColor(l)}` : ''} onclick={() => mention(l.nick)}>{l.nick}</button>
+            <button class="nick" style={nickColor(l) ? `color:${nickColor(l)}` : ''} onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)}>{l.nick}</button>
             <Spans spans={dropPrefix(l.message, `${l.nick ?? ''} `)} context={ctx} />
             <Embeds line={l} meta={buffer.meta} />
           </div>
         </div>
       {:else}
-        <div class="row system" class:hl={l.highlight} data-anchor={row.key}>
+        <div class="row system" class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="time">{formatTime(l.date, h24)}</span>
           {#if plain(l.prefix).trim()}<span class="prefix"><Spans spans={l.prefix} /></span>{/if}
           <span class="message"><Spans spans={l.message} context={ctx} /></span>

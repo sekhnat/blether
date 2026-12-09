@@ -131,6 +131,12 @@ pub enum UiEvent {
     /// Window layer: the window is being closed for the first time; ask whether to keep
     /// running in the tray (answered with the `close_choice` command).
     CloseAsk,
+    /// A notification's "Open" (or a click on it): show this buffer.
+    OpenBuffer { buffer_id: BufferId },
+    /// A notification's "Mark read": the buffer was marked read.
+    MarkRead { buffer_id: BufferId },
+    /// An `irc://` link to open (Blether is the desktop's handler for them).
+    IrcLink { link: crate::irc_link::IrcLink },
 }
 
 /// What the window layer provides.

@@ -18,10 +18,11 @@
 
   // Each buffer keeps its own draft: loaded when the buffer is shown, saved when it is left
   // (the composer is recreated per buffer, or reused: both go through this effect's cleanup).
+  // Drafts are kept by buffer full name, which survives WeeChat restarts.
   $effect(() => {
-    const id = meta.id;
+    const name = meta.name;
     untrack(() => {
-      text = app.drafts.get(id) ?? '';
+      text = app.drafts.get(name) ?? '';
       cycle = null;
       historyIndex = -1;
       error = null;
@@ -30,8 +31,31 @@
       autosize();
       ta?.focus();
     });
-    return () => app.setDraft(id, untrack(() => text));
+    return () => {
+      clearTimeout(draftTimer);
+      app.setDraft(name, untrack(() => text));
+    };
   });
+
+  // Saved drafts arriving after the composer opened (startup): fill an empty one.
+  $effect(() => {
+    if (!app.draftsLoaded) return;
+    untrack(() => {
+      const saved = app.drafts.get(meta.name);
+      if (saved && !text) {
+        text = saved;
+        tick().then(autosize);
+      }
+    });
+  });
+
+  // While typing, the draft is kept too (so it survives quitting without leaving the buffer).
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  function keepDraft() {
+    clearTimeout(draftTimer);
+    const [name, value] = [meta.name, text];
+    draftTimer = setTimeout(() => app.setDraft(name, value), 500);
+  }
 
   // A theme, text size or font change (or a web font finishing loading) changes the line
   // height: fit the box again, or it scrolls by a pixel or two.
@@ -98,7 +122,7 @@
     try {
       await app.send(value);
       text = '';
-      app.drafts.delete(meta.id);
+      clearTimeout(draftTimer);
       historyIndex = -1;
       await tick();
       autosize();
@@ -134,7 +158,7 @@
   }
 
   function browseHistory(dir: -1 | 1): boolean {
-    const h = app.history.get(meta.id) ?? [];
+    const h = app.history.get(meta.name) ?? [];
     if (!h.length) return false;
     if (historyIndex === -1 && dir === 1) return false;
     if (historyIndex === -1) historyIndex = h.length;
@@ -167,6 +191,18 @@
     }
   }
 
+  /** WeeChat's own input line on this buffer (its terminal interface), when shown and not already here. */
+  const weechatInput = $derived(app.prefs.show_weechat_input && meta.input?.trim() && meta.input.trim() !== text.trim() ? meta.input : '');
+  function takeWeechatInput() {
+    const add = meta.input;
+    text = text.trim() ? `${text.replace(/\s+$/, '')} ${add}` : add;
+    tick().then(() => {
+      ta.focus();
+      ta.setSelectionRange(text.length, text.length);
+      autosize();
+    });
+  }
+
   const placeholder = $derived(
     meta.kind === 'channel' || meta.kind === 'private' ? `Message ${meta.label}` : `Command for ${meta.label}  (e.g. /help)`,
   );
@@ -182,6 +218,11 @@
     </div>
   {/if}
   {#if error}<div class="error">{error}</div>{/if}
+  {#if weechatInput}
+    <button class="weechat-input" data-weechat-input title="Copy into the message box" onclick={takeWeechatInput}>
+      <span>WeeChat input:</span> {weechatInput}
+    </button>
+  {/if}
   <div class="frame">
     <div class="composer">
       {#if meta.nick}<span class="me" title="Your nick">{meta.nick}{#if app.look.prompt}<span class="caret">&nbsp;{app.look.prompt}</span>{/if}</span>{/if}
@@ -194,6 +235,7 @@
         oninput={() => {
           autosize();
           historyIndex = -1;
+          keepDraft();
         }}
         onkeydown={onKey}
         onpaste={onPaste}
@@ -219,6 +261,27 @@
 </div>
 
 <style>
+  .weechat-input {
+    display: block;
+    width: 100%;
+    margin: 0 0 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.85em;
+    color: var(--fg-muted);
+    background: var(--bg-elev);
+    border: 1px dashed var(--border);
+  }
+  .weechat-input span {
+    color: var(--fg-faint);
+  }
+  .weechat-input:hover {
+    color: var(--fg);
+  }
   .composer-wrap {
     padding: 0 calc(16px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1));
     position: relative;

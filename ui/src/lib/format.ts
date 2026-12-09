@@ -1,6 +1,6 @@
 // Formatting and grouping helpers (pure; unit-tested).
 
-import type { BufferMeta, Completion, LineView, NickGroupView, NickView, Span } from './types';
+import type { BufferMeta, Completion, IrcLink, LineView, NickGroupView, NickView, Span } from './types';
 
 export const plain = (spans: Span[]): string => spans.map((s) => s.text).join('');
 
@@ -115,6 +115,8 @@ export interface SidebarOpts {
   groupByServer?: boolean;
   /** Fuzzy filter on label and full name. */
   filter?: string;
+  /** Buffers hidden in WeeChat get a "Hidden" group at the bottom. */
+  includeHidden?: boolean;
   current?: number | null;
   counts?: (id: number) => Counts | undefined;
 }
@@ -131,7 +133,8 @@ export const bufferScore = (filter: string, m: BufferMeta): number => Math.max(f
 /**
  * The sidebar's sections. Buffers keep WeeChat order (so merged buffers stay together);
  * IRC buffers are grouped under their server and the rest under "WeeChat", unless
- * `groupByServer` is off. Hidden buffers never appear.
+ * `groupByServer` is off. Buffers hidden in WeeChat appear only with `includeHidden`, in a
+ * group of their own at the bottom.
  */
 export function sidebarGroups(metas: BufferMeta[], opts: SidebarOpts = {}): SidebarGroup[] {
   const filter = opts.filter?.trim() ?? '';
@@ -178,6 +181,10 @@ export function sidebarGroups(metas: BufferMeta[], opts: SidebarOpts = {}): Side
     if (all.items.length) groups.push(all);
   }
   if (pinGroup.items.length) groups.unshift(pinGroup);
+  if (opts.includeHidden) {
+    const hidden = metas.filter((m) => m.hidden && (!filter || bufferScore(filter, m) >= 0));
+    if (hidden.length) groups.push({ key: 'hidden', title: 'Hidden', header: null, items: hidden.map(item) });
+  }
 
   // Name the server where two items of a mixed list would otherwise look the same.
   for (const g of groups) {
@@ -439,4 +446,64 @@ export function mathSegments(spans: Span[]): MathSegment[] {
 /** The channel a span links to, if channel links are on and the buffer is an IRC one. */
 export function linkedChannel(span: Span, ctx: { linkChannels: boolean; plugin: string | null; server: string | null }): string | null {
   return ctx.linkChannels && ctx.plugin === 'irc' && ctx.server && span.channel ? span.channel : null;
+}
+
+const KEY_NAMES: Record<string, string> = {
+  up: '↑',
+  down: '↓',
+  left: '←',
+  right: '→',
+  pgup: 'PgUp',
+  pgdn: 'PgDn',
+  home: 'Home',
+  end: 'End',
+  return: 'Enter',
+  tab: 'Tab',
+  backspace: 'Backspace',
+  delete: 'Del',
+  insert: 'Ins',
+  space: 'Space',
+};
+const MODIFIERS: [string, string][] = [
+  ['ctrl-', 'Ctrl'],
+  ['meta-', 'Alt'],
+  ['shift-', 'Shift'],
+];
+
+/** A WeeChat key name as a label: `meta-+` → `Alt++`, `ctrl-l` → `Ctrl+L`, `down` → `↓`,
+ *  `meta-w,meta-up` → `Alt+W Alt+↑`. */
+export function keyLabel(key: string): string {
+  // A comma separates the keys of a sequence, unless it is the key itself (`meta-,`).
+  const chords = key.split(/(?<=[^-]),/).filter(Boolean);
+  return chords
+    .map((chord) => {
+      const mods = new Set<string>();
+      let rest = chord;
+      for (let found = true; found; ) {
+        found = false;
+        for (const [prefix, label] of MODIFIERS) {
+          if (rest.startsWith(prefix) && rest.length > prefix.length) {
+            mods.add(label);
+            rest = rest.slice(prefix.length);
+            found = true;
+          }
+        }
+      }
+      const base = KEY_NAMES[rest] ?? (/^f\d+$/.test(rest) ? rest.toUpperCase() : rest.length === 1 && mods.size ? rest.toUpperCase() : rest);
+      return [...MODIFIERS.map(([, l]) => l).filter((l) => mods.has(l)), base].join('+');
+    })
+    .join(' ');
+}
+
+/** `irc://host:port/#a` as shown to the user. */
+export const linkLabel = (l: IrcLink) => `${l.tls ? 'ircs' : 'irc'}://${l.host.includes(':') ? `[${l.host}]` : l.host}${l.port ? `:${l.port}` : ''}/${l.channels.join(',')}`;
+
+/** Whether a link's host (and port) is this server's: its buffer title reads
+ *  `IRC: host/port (address)` while connected; else the server's name is part of the host. */
+export function serverMatches(m: BufferMeta, link: IrcLink): boolean {
+  const title = m.title.map((s) => s.text).join('');
+  const t = /^IRC:\s*(\S+?)\/(\d+)/.exec(title);
+  if (t) return t[1].toLowerCase() === link.host && (!link.port || Number(t[2]) === link.port);
+  const name = (m.server ?? '').toLowerCase();
+  return !!name && (link.host === name || link.host.split('.').includes(name));
 }

@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 
 use serde::Serialize;
 use weechat_api::event::BufferChange;
-use weechat_api::{Buffer, BufferId, BufferType, Event, HotlistEntry, Line, LineId, Nick, NickGroup, NickId, Version};
+use weechat_api::{Buffer, BufferId, BufferKey, BufferType, Event, HotlistEntry, Line, LineId, Nick, NickGroup, NickId, Version};
 
 pub use color::Span;
 
@@ -41,6 +41,11 @@ pub struct BufferMeta {
     pub input_multiline: bool,
     pub last_read_line_id: LineId,
     pub local_variables: std::collections::BTreeMap<String, String>,
+    /// Keys of the buffer (free-content buffers such as `fset`): what each key runs there.
+    pub keys: Vec<BufferKey>,
+    /// WeeChat's own input line on this buffer (its terminal interface), and the cursor in it.
+    pub input: String,
+    pub input_position: i32,
 }
 
 impl BufferMeta {
@@ -69,6 +74,9 @@ impl BufferMeta {
             input_multiline: b.input_multiline,
             last_read_line_id: b.last_read_line_id,
             local_variables: b.local_variables.clone(),
+            keys: b.keys.clone(),
+            input: b.input.clone(),
+            input_position: b.input_position,
         }
     }
 }

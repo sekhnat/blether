@@ -9,6 +9,7 @@
 use std::io;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use notify_rust::{Hint, Notification};
 
@@ -44,12 +45,36 @@ pub fn plan_sound(sound: bool, notify: bool, server_plays_sound: bool, inhibited
     }
 }
 
+/// What the user chose in a notification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// "Open" (also a click on the notification): show the buffer.
+    Open,
+    /// "Mark read".
+    MarkRead,
+}
+
+/// The action for an `ActionInvoked` key; `None` when the notification was closed.
+pub fn action_of(key: &str) -> Option<Action> {
+    match key {
+        "default" => Some(Action::Open),
+        "mark-read" => Some(Action::MarkRead),
+        _ => None,
+    }
+}
+
+/// Notifications waiting for an action at most (each waits on a thread of its own until the
+/// notification is closed, which some servers never report): further ones have no buttons.
+const MAX_WAITING: usize = 32;
+
 /// Shows alerts. Blocking (D-Bus calls): call it off the async runtime.
 #[derive(Default)]
 pub struct Alerter {
     /// The notification server's capabilities, asked once and forgotten when a call fails
     /// (the server may have been replaced).
     caps: Mutex<Option<Vec<String>>>,
+    /// Notifications waiting for an action.
+    waiting: AtomicUsize,
 }
 
 impl Alerter {
@@ -61,12 +86,20 @@ impl Alerter {
         caps.as_ref().is_some_and(|c| c.iter().any(|c| c == "sound"))
     }
 
-    pub fn alert(&self, alert: &Alert) {
+    /// Show the alert; `on_action` is called (on this thread, which waits for it) when the user
+    /// clicks the notification or one of its buttons.
+    pub fn alert(&self, alert: &Alert, on_action: impl FnOnce(Action)) {
         let server_sound = alert.notify && alert.sound.is_some() && self.server_plays_sound();
         let path = plan_sound(alert.sound.is_some(), alert.notify, server_sound, inhibited);
+        let mut shown = None;
         if alert.notify {
             let mut n = Notification::new();
             n.summary(&alert.title).body(&alert.body).auto_icon();
+            let actions = self.waiting.load(Ordering::Relaxed) < MAX_WAITING;
+            if actions {
+                // Desktops without actions (GNOME Shell) ignore them.
+                n.action("default", "Open").action("mark-read", "Mark read");
+            }
             if path == SoundPath::Hint {
                 match &alert.sound {
                     Some(Sound::Theme) => {
@@ -78,9 +111,13 @@ impl Alerter {
                     None => {}
                 }
             }
-            if let Err(e) = n.show() {
-                tracing::warn!("notification failed: {e}");
-                *self.caps.lock().unwrap() = None;
+            match n.show() {
+                Ok(handle) if actions => shown = Some(handle),
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!("notification failed: {e}");
+                    *self.caps.lock().unwrap() = None;
+                }
             }
         }
         if path == SoundPath::Local
@@ -88,6 +125,15 @@ impl Alerter {
             && let Err(e) = play_local(sound)
         {
             tracing::warn!("could not play the notification sound: {e}");
+        }
+        if let Some(handle) = shown {
+            self.waiting.fetch_add(1, Ordering::Relaxed);
+            handle.wait_for_action(|key| {
+                if let Some(action) = action_of(key) {
+                    on_action(action);
+                }
+            });
+            self.waiting.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }
@@ -148,6 +194,13 @@ pub fn play_local(sound: &Sound) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notification_actions() {
+        assert_eq!(action_of("default"), Some(Action::Open));
+        assert_eq!(action_of("mark-read"), Some(Action::MarkRead));
+        assert_eq!(action_of("__closed"), None);
+    }
 
     #[test]
     fn sound_goes_into_the_notification_only_when_the_server_plays_it() {

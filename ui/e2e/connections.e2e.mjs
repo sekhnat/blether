@@ -5,11 +5,14 @@
 //   cargo build -p weechat-testkit --example serve && cargo tauri build --no-bundle
 //   node ui/e2e/connections.e2e.mjs [screenshot-dir]
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   APP,
+  KEY,
+  clearComposer,
+  composerValue,
   bufferTitle,
   click,
   clickText,
@@ -45,6 +48,9 @@ setShotsDir(SHOTS);
 const config = mkdtempSync(join(tmpdir(), 'blether-e2e-config-'));
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 const SETTINGS = join(config, 'blether/settings.json');
+/** Drafts are data, not settings: in the data directory e2e/lib.mjs gives the app. */
+const DRAFTS = join(`${config}-data`, 'blether/drafts.json');
+const drafts = () => (existsSync(DRAFTS) ? JSON.parse(readFileSync(DRAFTS, 'utf8')) : {});
 const settings = () => JSON.parse(readFileSync(SETTINGS, 'utf8'));
 const secrets = () => (existsSync(join(config, 'blether/secrets.json')) ? JSON.parse(readFileSync(join(config, 'blether/secrets.json'), 'utf8')) : {});
 const badgeOf = (name) => js(`return ${sidebarItem(name)}?.querySelector('.badge')?.textContent.trim() ?? null`);
@@ -82,6 +88,45 @@ function watchNotifications() {
   monitors.push(p);
   return { output: () => out, stop: () => p.kill() };
 }
+
+/** Notifications sent on the session bus, with the id the server gave each (busctl monitor):
+ *  `list()` → [{ summary, body, actions, id }]. */
+function watchNotifyIds() {
+  const p = spawn('busctl', ['--user', 'monitor', 'org.freedesktop.Notifications', '--json=short'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const calls = new Map();
+  const shown = [];
+  let buf = '';
+  p.stdout.on('data', (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      let m;
+      try {
+        m = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (m.type === 'method_call' && m.member === 'Notify') {
+        const [, , , summary, body, actions] = m.payload.data;
+        calls.set(`${m.sender}/${m.cookie}`, { summary, body, actions, id: null });
+      } else if (m.type === 'method_return') {
+        const call = calls.get(`${m.destination}/${m.reply_cookie}`);
+        if (call) {
+          call.id = m.payload.data[0];
+          shown.push(call);
+        }
+      }
+    }
+  });
+  monitors.push(p);
+  return { list: () => shown, stop: () => p.kill() };
+}
+
+/** What the notification server sends when a notification's action is chosen. */
+const invokeAction = (id, action) =>
+  sh('gdbus', ['emit', '--session', '--object-path', '/org/freedesktop/Notifications', '--signal', 'org.freedesktop.Notifications.ActionInvoked', `uint32 ${id}`, `'${action}'`]);
 
 /** The app's StatusNotifierItem (tray icon) on D-Bus, found by process id. */
 function trayItem() {
@@ -259,6 +304,28 @@ try {
     mon.stop();
   });
 
+  await step('notifications offer Open and Mark read: Mark read clears the buffer, Open shows it (G7)', async () => {
+    const mon = watchNotifyIds();
+    await P.ctl('command /buffer add actme');
+    await until('actme listed', () => js(`return !!${sidebarItem('core.actme')}`));
+    await selectBuffer('core.weechat');
+    await until('core selected', async () => (await bufferTitle()) === 'weechat');
+    await sleep(500);
+    await P.ctl('command /tk_print core.actme notify_highlight,nick_carol carol mark me read');
+    const first = await until('notification', () => mon.list().find((n) => n.body.includes('mark me read')));
+    if (JSON.stringify(first.actions) !== JSON.stringify(['default', 'Open', 'mark-read', 'Mark read'])) throw new Error(`actions: ${first.actions}`);
+    await until('unread badge', () => badgeOf('core.actme'));
+    invokeAction(first.id, 'mark-read');
+    await until('marked read', async () => !(await badgeOf('core.actme')));
+    if ((await bufferTitle()) !== 'weechat') throw new Error('Mark read changed the buffer');
+
+    await P.ctl('command /tk_print core.actme notify_highlight,nick_carol carol open me');
+    const second = await until('second notification', () => mon.list().find((n) => n.body.includes('open me')));
+    invokeAction(second.id, 'default');
+    await until('opened', async () => (await bufferTitle()) === 'actme');
+    mon.stop();
+  });
+
   await step('notification sound: with the notification, or played here; none when off (F8)', async () => {
     // The e2e window has focus (viewing core.notifyme), so sound must be allowed while focused.
     await setPref('sound_when_focused', true, SETTINGS);
@@ -320,6 +387,35 @@ try {
     console.log(`    tray item ${tray.bus}${tray.path}; badge pixel after reading: ${badge()}`);
   });
 
+  await step('Settings shows this connection; latency appears after the first ping (G1)', async () => {
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Connection');
+    await until('connection info', async () => (await text('[data-info="weechat"]'))[0] === (await P.get('/api/version')).weechat_version);
+    await until('relay api version', async () => /^\d+\.\d+/.test((await text('[data-info="relay"]'))[0] ?? ''));
+    await until('scripts listed', async () => (await text('[data-scripts] summary'))[0]?.includes('loaded in WeeChat'));
+    await until('round trip shown', async () => /^\d+ ms$/.test((await text('[data-info="latency"]'))[0] ?? ''), 40000);
+    await shot('12b-connection-info');
+    await closeSettings();
+  });
+
+  await step('WeeChat stopped: the status says so; Reconnect now connects without waiting (G1, G2)', async () => {
+    // Relay clients may not run /quit (relay.network.commands "*,!quit"); SIGTERM runs it, as
+    // `systemctl stop` does (weechat.signal.sigterm "quit -yes").
+    await P.ctl('term');
+    await until('stopped', async () => (await statusText()).startsWith('WeeChat stopped'), 15000);
+    // Failed attempts double the wait; let it grow past what the test allows below.
+    await until('long wait', async () => Number((await statusText()).match(/in (\d+)s/)?.[1] ?? 0) >= 8, 30000);
+    await P.ctl('restart');
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Connection');
+    await until('Reconnect now button', () => js(`return !!document.querySelector('[data-reconnect-now]')`));
+    const start = Date.now();
+    await click('[data-reconnect-now]');
+    await until('connected', async () => (await statusText()).startsWith('Connected'), 6000);
+    console.log(`    reconnected ${Date.now() - start} ms after Reconnect now`);
+    await closeSettings();
+  });
+
   await step('reconnects and resyncs after WeeChat restarts', async () => {
     const seen = new Set();
     let polling = true;
@@ -353,35 +449,6 @@ try {
     if (!statuses.includes('WeeChat is restarting…')) throw new Error(`statuses during /upgrade: ${statuses} (G2)`);
     await P.ctl('command /buffer add after_upgrade');
     await until('live after upgrade', () => js(`return !!${sidebarItem('core.after_upgrade')}`));
-  });
-
-  await step('Settings shows this connection; latency appears after the first ping (G1)', async () => {
-    await openSettings();
-    await clickText('.dialog.settings nav button', 'Connection');
-    await until('connection info', async () => (await text('[data-info="weechat"]'))[0] === (await P.get('/api/version')).weechat_version);
-    await until('relay api version', async () => /^\d+\.\d+/.test((await text('[data-info="relay"]'))[0] ?? ''));
-    await until('scripts listed', async () => (await text('[data-scripts] summary'))[0]?.includes('loaded in WeeChat'));
-    await until('round trip shown', async () => /^\d+ ms$/.test((await text('[data-info="latency"]'))[0] ?? ''), 40000);
-    await shot('12b-connection-info');
-    await closeSettings();
-  });
-
-  await step('WeeChat stopped: the status says so; Reconnect now connects without waiting (G1, G2)', async () => {
-    // Relay clients may not run /quit by default (relay.network.commands "*,!quit").
-    await P.ctl('command /set relay.network.commands *');
-    await P.ctl('command /quit');
-    await until('stopped', async () => (await statusText()).startsWith('WeeChat stopped'), 15000);
-    // Failed attempts double the wait; let it grow past what the test allows below.
-    await until('long wait', async () => Number((await statusText()).match(/in (\d+)s/)?.[1] ?? 0) >= 8, 30000);
-    await P.ctl('restart');
-    await openSettings();
-    await clickText('.dialog.settings nav button', 'Connection');
-    await until('Reconnect now button', () => js(`return !!document.querySelector('[data-reconnect-now]')`));
-    const start = Date.now();
-    await click('[data-reconnect-now]');
-    await until('connected', async () => (await statusText()).startsWith('Connected'), 6000);
-    console.log(`    reconnected ${Date.now() - start} ms after Reconnect now`);
-    await closeSettings();
   });
 
   // ---- Glowing Bear parity, phase 1 (docs/specs/glowing-bear-parity.md) ----
@@ -466,6 +533,30 @@ try {
   });
 
   const profileName = new URL(P.url).host;
+
+  await step('unsent text and sent lines survive a restart, in a private drafts.json (G8)', async () => {
+    const entry = () => Object.values(drafts())[0]?.['core.after_upgrade'];
+    await selectBuffer('core.after_upgrade');
+    await until('after_upgrade selected', async () => (await bufferTitle()) === 'after_upgrade');
+    await clearComposer();
+    await type('.composer textarea', 'an unsent thought');
+    await until('draft saved', () => entry()?.draft === 'an unsent thought');
+    if ((statSync(DRAFTS).mode & 0o777) !== 0o600) throw new Error(`drafts.json mode ${(statSync(DRAFTS).mode & 0o777).toString(8)}`);
+    await restartApp();
+    await connectedTo(profileName);
+    await selectBuffer('core.after_upgrade');
+    await until('draft restored', async () => (await composerValue()) === 'an unsent thought');
+    await type('.composer textarea', KEY.enter);
+    await until('sent: draft gone, line kept', () => !entry()?.draft && entry()?.history?.includes('an unsent thought'));
+    // Up recalls the line sent before the restart too.
+    await restartApp();
+    await connectedTo(profileName);
+    await selectBuffer('core.after_upgrade');
+    await until('composer empty', async () => (await composerValue()) === '');
+    await type('.composer textarea', KEY.up);
+    await until('history recalled', async () => (await composerValue()) === 'an unsent thought');
+    await clearComposer();
+  });
 
   await step('reopens the last buffer after a restart; with the setting off, the default buffer (F4)', async () => {
     await selectBuffer('core.after_upgrade');

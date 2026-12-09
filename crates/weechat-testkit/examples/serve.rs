@@ -9,7 +9,8 @@
 //! `--ssh-passphrase PASS` (implies `--sshd`) encrypts the sshd's client key.
 //! `--proxy PATH` also starts a real nginx (podman) publishing the relay under PATH.
 //!
-//! stdin: `command <cmd>` · `input <buffer> <cmd>` · `restart` · `kill` — each answered by `ok`;
+//! stdin: `command <cmd>` · `input <buffer> <cmd>` · `restart` · `kill` · `term` (SIGTERM, so
+//! WeeChat quits as on `/quit`) — each answered by `ok`;
 //! `get <path>` (e.g. `get /api/hotlist`) — answered by `ok <json>`.
 
 use std::io::{BufRead, Write};
@@ -78,6 +79,10 @@ fn main() {
             }
             "restart" => wc.restart(),
             "kill" => wc.kill(),
+            // SIGTERM: WeeChat runs /quit (weechat.signal.sigterm), as on `systemctl stop`.
+            "term" => {
+                let _ = std::process::Command::new("kill").args(["-TERM", &wc.pid().to_string()]).status();
+            }
             "" => continue,
             other => panic!("unknown control command {other}"),
         }

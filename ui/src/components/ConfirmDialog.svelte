@@ -6,12 +6,28 @@
     title,
     message,
     confirmLabel = 'OK',
+    danger = false,
+    field,
     onConfirm,
     onCancel,
-  }: { title: string; message: string; confirmLabel?: string; onConfirm: () => void; onCancel: () => void } = $props();
+  }: {
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    /** The action is destructive: the confirm button is red. */
+    danger?: boolean;
+    /** An optional text to type (a kick reason), passed to `onConfirm`. */
+    field?: { label: string; value?: string; placeholder?: string };
+    onConfirm: (value?: string) => void;
+    onCancel: () => void;
+  } = $props();
 
   let ok: HTMLButtonElement;
-  onMount(() => ok.focus());
+  let input = $state<HTMLInputElement>();
+  // svelte-ignore state_referenced_locally
+  let value = $state(field?.value ?? '');
+  onMount(() => (input ?? ok).focus());
+  const confirm = () => onConfirm(field ? value : undefined);
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -28,9 +44,22 @@
   <div class="dialog confirm" role="alertdialog" aria-label={title} aria-describedby="confirm-message">
     <h2>{title}</h2>
     <p id="confirm-message">{message}</p>
+    {#if field}
+      <label class="field">
+        <span>{field.label}</span>
+        <input
+          class="text"
+          bind:this={input}
+          bind:value
+          placeholder={field.placeholder}
+          data-confirm-field
+          onkeydown={(e) => e.key === 'Enter' && confirm()}
+        />
+      </label>
+    {/if}
     <div class="actions">
       <button class="btn" onclick={onCancel}>Cancel</button>
-      <button class="btn primary" bind:this={ok} onclick={onConfirm}>{confirmLabel}</button>
+      <button class="btn primary" class:danger bind:this={ok} data-confirm-ok onclick={confirm}>{confirmLabel}</button>
     </div>
   </div>
 </div>
@@ -48,6 +77,29 @@
     margin: 0 0 16px;
     color: var(--fg-muted);
     line-height: 1.45;
+  }
+  .field {
+    display: grid;
+    gap: 6px;
+    margin: 0 0 16px;
+    color: var(--fg-muted);
+  }
+  .field input {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+    color: var(--fg);
+    outline: none;
+  }
+  .field input:focus {
+    border-color: var(--accent);
+  }
+  .btn.danger {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
   }
   .actions {
     display: flex;

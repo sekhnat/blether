@@ -52,7 +52,21 @@ reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) o
 - Joins, parts and quits collapsed into a single line.
 - Scrollback that loads older lines as you scroll.
 - Nick list grouped by channel mode.
-- Message input with WeeChat's own Tab completion, input history and a draft kept per buffer.
+- Right-click menus, all running WeeChat commands:
+  - **buffers:** pin, copy the name, clear the messages, close (leaving an IRC channel);
+  - **nicks** (in the member list, or a nick or avatar in a message): mention, message, whois,
+    op/deop, voice/devoice, kick or kick and ban with a reason, ignore, and show WeeChat's
+    ignore list;
+  - **messages:** copy the message, the selection or its link, and quote it in the input.
+
+  Leaving, clearing, kicking and ignoring ask first.
+- Buffers hidden in WeeChat (`/buffer hide`) can be hidden and unhidden from the buffer menu,
+  and optionally listed in a Hidden section; "Unhide all" is in the ⋯ menu.
+- WeeChat's tool buffers (`/fset`, `/script`…) show their keys as buttons that do what the key
+  does in WeeChat.
+- Optionally, what is typed in WeeChat's own interface shows under the message box, to copy here.
+- Message input with WeeChat's own Tab completion, input history and a draft kept per buffer;
+  drafts and the last 200 sent lines of each buffer are kept across restarts (can be turned off).
 - Optional channel links, colour swatches for hex colour codes, and rendering of LaTeX maths.
 - Read state can be kept in sync with WeeChat, or kept local to Blether.
 
@@ -72,14 +86,20 @@ Both features are optional and can be turned off in Settings.
 
 ### Desktop integration
 
-- Freedesktop notifications for highlights and private messages.
+- Freedesktop notifications for highlights and private messages, with **Open** (also a click on
+  the notification) and **Mark read** where the desktop shows notification buttons.
 - Optional notification sound: the desktop sound theme or a custom file. Do-not-disturb is respected.
-- Tray icon with an unread and highlight badge, and an optional unread count in the window title.
+- Tray icon with an unread and highlight badge, and an optional unread count in the window title;
+  its menu has **Mark all as read**.
 - Optionally keeps running in the tray when the window is closed.
 - Themes: System, Light and Dark, plus Cyber, River, Constellation, Console, Threads, Riso, Abyss,
   Concrete and Ember, each with its own accent colours. Cozy or compact layout, and configurable
   interface and message fonts.
 - A user style sheet that is reloaded on every change.
+- Opens `irc://` and `ircs://` links (`irc://irc.libera.chat/#weechat`): the channel is
+  selected if open, otherwise joined on the connected server with that address, or on a server
+  you choose. The package, the install script and the `.deb`/`.rpm` register Blether for these
+  links; an AppImage does so only when integrated into the menu (for example by AppImageLauncher).
 
 ### Keyboard shortcuts
 
@@ -254,6 +274,13 @@ Blether stores its files in `$XDG_CONFIG_HOME/blether/` (usually `~/.config/blet
 | `uploads.json` | Delete keys for uploads from the last 12 hours, if "Remember my uploads" is on |
 | `secrets.json` | Passwords, only when no keyring is used |
 
+Data that holds what was written is kept in `$XDG_DATA_HOME/blether/` (usually
+`~/.local/share/blether/`), readable only by you:
+
+| File | Contents |
+|---|---|
+| `drafts.json` | Unsent text and the last 200 sent lines per buffer, while "Keep unsent text and sent lines after a restart" is on (Settings → Messages, where **Delete saved drafts** removes it) |
+
 Command-line options and environment variables:
 
 | Option | Effect |
@@ -272,6 +299,8 @@ Blether contacts only the WeeChat relays that you configure, unless media previe
   automatically" is turned on. By default, previews in messages that mention NSFW are never
   expanded automatically.
 - A user style sheet cannot load remote images or fonts.
+- Unsent text and sent lines are stored on this computer only (`drafts.json`, above). Turning
+  the setting off stops writing it; deleting it is a separate button.
 - Uploaded files are encrypted with a key that is only in the link. The upload server does not
   receive the key.
 - The AppImage and an install made by the install script look for updates on github.com,

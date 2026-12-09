@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phase 1 (G1–G9) agreed and in progress; the decisions in §5 were accepted on 2026-12-10 |
+| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phases 2–5 not started. The decisions in §5 were accepted on 2026-12-10 |
 | Date | 2026-12-09 |
 | Baseline | Blether `ccb6c21` (0.4.0); Phase 1 starts from `be7d54c` (0.5.0), so line numbers below may have moved. Protocol facts were checked on 2026-12-09 against the WeeChat relay `api` specification (document version 4.10.5, `relay_api_version` 0.6); see Appendix B |
 | Predecessor | [`glowing-bear-parity.md`](glowing-bear-parity.md): F1–F12, all shipped. Its rules (§2) apply here too |
@@ -119,7 +119,7 @@ WeeChat already sends the following, and Blether already parses it; nothing surf
 **Behaviour:** the sidebar buffer menu, the nicklist and message rows get context menus (right-click; `ContextMenu.svelte`). Items depend on the buffer's plugin; IRC-only items appear in IRC buffers (`plugin == "irc"`).
 
 - **Buffer:** Pin/Unpin (today), **Leave and close** (`/buffer close <name>`; WeeChat sends PART for a joined channel; asks first), **Hide / Unhide** (G3), **Clear messages** (`/buffer clear <name>`; asks first), **Copy name**.
-- **Nick** (nicklist row, nick or avatar in a message): **Mention** (today's click), **Message** (`/query`, today's double-click), **Whois** (`/whois <nick>`; WeeChat shows the answer in the buffer where the command ran), **Op / Deop** (`/op`, `/deop`), **Voice / Devoice** (`/voice`, `/devoice`), **Kick…** (`/kick <nick> <reason>`, reason asked in a small dialog), **Kick and ban…** (`/kickban <nick> <reason>`), **Ignore…** (asks first; `/ignore addreplace <mask> <server>`, mask `user@host` from the line's `host_…` tag when known, else the nick: WeeChat matches an ignore against the nick or the host) and **Show ignores** (`/ignore list`, printed by WeeChat in the buffer). There is no "Stop ignoring": `/ignore del` takes only the ignore's number in that list, and the relay does not report the list; the confirmation says how to undo (`/ignore list`, then `/ignore del <number>`).
+- **Nick** (nicklist row, nick or avatar in a message): **Mention** (today's click), **Message** (`/query`, today's double-click), **Whois** (`/whois <nick>`; WeeChat shows the answer in the server buffer, which Blether then selects), **Op / Deop** (`/op`, `/deop`), **Voice / Devoice** (`/voice`, `/devoice`), **Kick…** (`/kick <nick> <reason>`, reason asked in a small dialog), **Kick and ban…** (`/kickban <nick> <reason>`), **Ignore…** (asks first; `/ignore addreplace <mask> <server>`, mask `user@host` from the line's `host_…` tag when known, else the nick: WeeChat matches an ignore against the nick or the host) and **Show ignores** (`/ignore list`, printed by WeeChat in the buffer). There is no "Stop ignoring": `/ignore del` takes only the ignore's number in that list, and the relay does not report the list; the confirmation says how to undo (`/ignore list`, then `/ignore del <number>`).
 - **Message row:** **Copy message** (plain text), **Copy link** (when the message has exactly one), **Quote** (puts `<nick>: <text>` in the composer, truncated to 400 characters).
 
 No settings: menus appear on right-click only.
@@ -367,4 +367,4 @@ Checked on 2026-12-09 against the relay `api` specification for WeeChat 4.10.5 (
 - `POST /api/input` answers 204 before running the command; effects are observed through events (`Connection::input`) (all command features).
 - Buffer ids are memory addresses (the specification's examples read `1709932823238637`), so two WeeChat instances can use the same id (G20).
 
-WeeChat behaviour relied on (to confirm in the live tests of each feature): `/buffer close` on a joined channel sends PART; `/whois` output appears in the buffer where the command ran; `weechat.history.max_buffer_lines_number` defaults to 4096; `${sec.data.…}` is evaluated in configuration options (G6, G15, G18).
+WeeChat behaviour relied on (to confirm in the live tests of each feature): `/buffer close` on a joined channel sends PART; `/whois` output appears in the server buffer (checked in G6's e2e); `weechat.history.max_buffer_lines_number` defaults to 4096; `${sec.data.…}` is evaluated in configuration options (G6, G15, G18).

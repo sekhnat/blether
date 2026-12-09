@@ -18,6 +18,9 @@ import {
   swatchSegments,
   mathSegments,
   linkedChannel,
+  keyLabel,
+  linkLabel,
+  serverMatches,
 } from './format';
 import { ATTR, type BufferMeta, type BufferSnapshot, type Completion } from './types';
 
@@ -94,6 +97,15 @@ describe('sidebarGroups', () => {
       ['libera', 2, [3, 4, 5]],
       ['oftc', 6, [7]],
     ]);
+  });
+
+  it('lists hidden buffers last, only when asked, and filters them too', () => {
+    const groups = sidebarGroups(metas, { includeHidden: true });
+    expect(shape(groups).at(-1)).toEqual(['Hidden', null, [8]]);
+    expect(shape(groups).slice(0, -1)).toEqual(shape(sidebarGroups(metas)));
+    expect(shape(sidebarGroups(metas, { includeHidden: true, unreadOnly: true })).at(-1)).toEqual(['Hidden', null, [8]]);
+    expect(shape(sidebarGroups(metas, { includeHidden: true, filter: 'rust' })).map((g) => g[0])).not.toContain('Hidden');
+    expect(shape(sidebarGroups(metas, { includeHidden: true, filter: 'debian' })).at(-1)).toEqual(['Hidden', null, [8]]);
   });
 
   it('respects or ignores WeeChat\'s pinned variable, and pins by name', () => {
@@ -299,5 +311,40 @@ describe('pace', () => {
 
   it('is 0 for an empty buffer', () => {
     expect(pace([], now, true)).toEqual({ count: 0, more: false });
+  });
+});
+
+describe('keyLabel', () => {
+  it('names WeeChat keys as people read them', () => {
+    expect(keyLabel('meta-+')).toBe('Alt++');
+    expect(keyLabel('meta--')).toBe('Alt+-');
+    expect(keyLabel('ctrl-l')).toBe('Ctrl+L');
+    expect(keyLabel('down')).toBe('↓');
+    expect(keyLabel('shift-down')).toBe('Shift+↓');
+    expect(keyLabel('meta-ctrl-x')).toBe('Ctrl+Alt+X');
+    expect(keyLabel('f5')).toBe('F5');
+    expect(keyLabel('meta-w,meta-up')).toBe('Alt+W Alt+↑');
+    expect(keyLabel('meta-,')).toBe('Alt+,');
+    expect(keyLabel('meta-space')).toBe('Alt+Space');
+    expect(keyLabel('x')).toBe('x');
+  });
+});
+
+describe('irc:// links', () => {
+  const srv = (server: string, title: string): BufferMeta => ({ ...rust.meta, plugin: 'irc', kind: 'server', server, title: [{ text: title }] });
+  const link = (host: string, port: number | null = null) => ({ tls: false, host, port, channels: ['#a'], nick: null });
+  it('match a server by the address in its title, else by name', () => {
+    const ergo = srv('ergo', 'IRC: 127.0.0.1/16667 (127.0.0.1)');
+    expect(serverMatches(ergo, link('127.0.0.1'))).toBe(true);
+    expect(serverMatches(ergo, link('127.0.0.1', 16667))).toBe(true);
+    expect(serverMatches(ergo, link('127.0.0.1', 6697))).toBe(false);
+    expect(serverMatches(ergo, link('irc.ergo.chat'))).toBe(false);
+    const libera = srv('libera', '');
+    expect(serverMatches(libera, link('irc.libera.chat'))).toBe(true);
+    expect(serverMatches(libera, link('libera'))).toBe(true);
+    expect(serverMatches(libera, link('irc.oftc.net'))).toBe(false);
+  });
+  it('label a link', () => {
+    expect(linkLabel({ tls: true, host: '::1', port: 6697, channels: ['#a', '#b'], nick: null })).toBe('ircs://[::1]:6697/#a,#b');
   });
 });

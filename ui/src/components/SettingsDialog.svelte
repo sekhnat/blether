@@ -92,9 +92,29 @@
       { key: 'sidebar_filter_field', label: 'Filter field in sidebar', help: 'Replaces the "Jump to…" button. Enter opens the top match, Esc clears it.' },
       { key: 'mark_all_read_menu', label: 'Show "Mark all as read"', help: 'In the ⋯ menu at the top of the sidebar.' },
       { key: 'mark_all_read_confirm', label: 'Ask before marking all as read' },
+      {
+        key: 'show_hidden_buffers',
+        label: 'Show hidden buffers',
+        help: 'Buffers hidden in WeeChat (/buffer hide) are listed in a Hidden section at the bottom. Hide and Unhide are in the buffer menu.',
+      },
     ],
     Messages: [
       { key: 'show_join_part', label: 'Show joins, parts and quits' },
+      {
+        key: 'show_buffer_keys',
+        label: 'Show the keys of WeeChat tool buffers',
+        help: 'Buffers such as /fset and /script have their own keys; they show as buttons under the header, and a click does what the key does in WeeChat.',
+      },
+      {
+        key: 'keep_drafts',
+        label: 'Keep unsent text and sent lines after a restart',
+        help: 'Saved per buffer in drafts.json in Blether\'s data folder (~/.local/share/blether), readable only by you. Turning this off stops saving; the file stays until deleted below.',
+      },
+      {
+        key: 'show_weechat_input',
+        label: "Show WeeChat's input line",
+        help: "When you also use WeeChat in a terminal: what is typed there shows under the message box, and a click copies it here. Blether never changes WeeChat's input.",
+      },
       { key: 'show_nicklist', label: 'Show member list' },
       { key: 'link_channels', label: 'Link channel names', help: 'In IRC buffers, #channel opens the channel, joining it if needed.' },
       { key: 'colour_swatches', label: 'Show colour swatches', help: 'A small square after colour values such as #ff8800 or rgb(0, 128, 255).' },
@@ -231,6 +251,12 @@
       .catch((e) => (infoError = String(e)));
   });
   const README = 'https://github.com/sekhnat/blether#readme';
+
+  let draftsDeleted = $state(false);
+  async function deleteDrafts() {
+    await app.deleteSavedDrafts();
+    draftsDeleted = true;
+  }
 
   // Recent uploads, when the Uploads section shows.
   let uploads = $state<UploadRecord[]>([]);
@@ -598,6 +624,12 @@
               <button class="btn" onclick={editCss}>Edit…</button>
             </div>
           {/if}
+        {/if}
+        {#if section === 'Messages'}
+          <div class="row" data-delete-drafts>
+            <span>Saved drafts<small>{draftsDeleted ? 'Deleted.' : 'Remove drafts.json now. What is typed in this session stays.'}</small></span>
+            <button class="btn" onclick={deleteDrafts}>Delete saved drafts</button>
+          </div>
         {/if}
         {#if section === 'Media'}
           <div class="row" data-setting="media_max_mb">

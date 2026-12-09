@@ -44,6 +44,11 @@ export interface BufferMeta {
   input_multiline: boolean;
   last_read_line_id: number;
   local_variables: Record<string, string>;
+  /** Keys of the buffer (free-content buffers such as fset): WeeChat key name → command. */
+  keys: { key: string; command: string }[];
+  /** WeeChat's own input line on this buffer, and the cursor in it. */
+  input: string;
+  input_position: number;
 }
 
 export interface LineView {
@@ -189,7 +194,19 @@ export type UiEvent =
   | { kind: 'ssh_prompt'; prompt: SshPrompt }
   | { kind: 'ssh_prompt_done'; id: number }
   | { kind: 'profile'; profile: Profile }
-  | { kind: 'close_ask' };
+  | { kind: 'close_ask' }
+  | { kind: 'open_buffer'; buffer_id: number }
+  | { kind: 'mark_read'; buffer_id: number }
+  | { kind: 'irc_link'; link: IrcLink };
+
+/** An `irc://` or `ircs://` link to open (src-tauri/src/irc_link.rs). */
+export interface IrcLink {
+  tls: boolean;
+  host: string;
+  port: number | null;
+  channels: string[];
+  nick: string | null;
+}
 
 export type Target =
   | { type: 'remote'; url: string; pinned_cert?: string | null }
@@ -283,6 +300,14 @@ export interface Prefs {
   link_channels: boolean;
   colour_swatches: boolean;
   math: boolean;
+  /** Buffers hidden in WeeChat are listed in a "Hidden" sidebar section. */
+  show_hidden_buffers: boolean;
+  /** Buttons for the keys of free-content buffers (fset, script…). */
+  show_buffer_keys: boolean;
+  /** A note under the composer with WeeChat's own input line. */
+  show_weechat_input: boolean;
+  /** Keep unsent text and sent lines per buffer across restarts (drafts.json). */
+  keep_drafts: boolean;
   upload_target: 'off' | 'up1';
   upload_confirm: boolean;
   upload_strip_metadata: boolean;

@@ -9,7 +9,7 @@
   let input: HTMLInputElement;
 
   const results = $derived.by(() => {
-    const scored = app.metas
+    const scored = (app.prefs.show_hidden_buffers ? app.allMetas : app.metas)
       .map((m) => {
         const c = app.store.buffers[m.id]?.hotlist.counts ?? [0, 0, 0, 0];
         const activity = c[3] * 1000 + c[2] * 100 + c[1];

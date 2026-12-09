@@ -171,11 +171,12 @@ async fn status_says_when_weechat_restarts() {
 /// `/quit`: the status says WeeChat was stopped while Blether keeps trying.
 #[tokio::test(flavor = "multi_thread")]
 async fn status_says_when_weechat_stops() {
-    // Relay clients may not run /quit by default (relay.network.commands "*,!quit").
-    let Some(wc) = tk::Builder::default().command("/set relay.network.commands *").start() else { return };
+    let Some(wc) = tk::start() else { return };
     let (core, rec) = connected_plain(&wc).await;
     rec.events.lock().unwrap().clear();
-    wc.command("/quit");
+    // Relay clients may not run /quit (relay.network.commands "*,!quit"); SIGTERM runs it, as
+    // `systemctl stop` does (weechat.signal.sigterm "quit -yes").
+    std::process::Command::new("kill").args(["-TERM", &wc.pid().to_string()]).status().unwrap();
     let stopped = rec
         .wait(|evs| statuses(evs).find(|s| s.state == ConnState::Reconnecting && s.reason == Some(DropReason::Stopped)).cloned())
         .await;
@@ -183,6 +184,55 @@ async fn status_says_when_weechat_stops() {
     assert!(message.starts_with("WeeChat was stopped; Blether keeps trying every "), "{message}");
     core.disconnect().await;
     assert_eq!(core.status().reason, None);
+}
+
+/// The buffer menu's commands act on the buffer they are sent to (G6).
+#[tokio::test(flavor = "multi_thread")]
+async fn buffer_menu_commands_act_on_their_buffer() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add menu1").start() else { return };
+    let (core, rec) = connected(&wc).await;
+    let id = rec.buffer_id("core.menu1").await;
+    wc.command("/tk_print core.menu1 notify_message,nick_zoe zoe hello");
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { buffer_id, .. } } if *buffer_id == id)).then_some(()))
+        .await;
+
+    core.send_input(id, "/buffer clear").await.unwrap();
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LinesCleared { buffer_id } } if *buffer_id == id)).then_some(()))
+        .await;
+    core.send_input(id, "/buffer close").await.unwrap();
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::BufferClosed { buffer_id } } if *buffer_id == id)).then_some(()))
+        .await;
+    assert!(core.buffer_name(id).is_none());
+}
+
+/// Free-content buffers carry their keys (G4); WeeChat's input line follows the buffer (G5).
+#[tokio::test(flavor = "multi_thread")]
+async fn buffer_keys_and_weechat_input_reach_the_ui() {
+    let Some(wc) = tk::Builder::default().command("/buffer add typing").start() else { return };
+    let (core, rec) = connected(&wc).await;
+    let core_id = rec.buffer_id("core.weechat").await;
+    core.send_input(core_id, "/fset weechat.look.buffer_time").await.unwrap();
+    let keys = rec
+        .wait(|evs| {
+            evs.iter().find_map(|e| match e {
+                UiEvent::Delta { delta: Delta::BufferOpened { buffer } } if buffer.meta.name == "fset.fset" => Some(buffer.meta.keys.clone()),
+                _ => None,
+            })
+        })
+        .await;
+    assert!(keys.iter().any(|k| k.key == "down" && k.command.starts_with("/fset")), "{keys:?}");
+
+    let id = rec.buffer_id("core.typing").await;
+    core.send_input(id, "/input insert hello").await.unwrap();
+    let meta = rec
+        .wait(|evs| {
+            evs.iter().rev().find_map(|e| match e {
+                UiEvent::Delta { delta: Delta::BufferUpdated { meta } } if meta.id == id && !meta.input.is_empty() => Some(meta.clone()),
+                _ => None,
+            })
+        })
+        .await;
+    assert_eq!((meta.input.as_str(), meta.input_position), ("hello", 5));
 }
 
 #[tokio::test(flavor = "multi_thread")]

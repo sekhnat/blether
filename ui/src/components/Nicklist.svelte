@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { invoke } from '@tauri-apps/api/core';
   import { app } from '../lib/app.svelte';
+  import { lastLineOf } from '../lib/menus';
   import { layout } from '../lib/layout.svelte';
   import { cssColor, nickHue } from '../lib/colors';
   import { nickSections } from '../lib/format';
@@ -22,7 +22,11 @@
   const initial = (name: string) => name.replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?';
 
   function query(nick: string) {
-    invoke('send_input', { bufferId: buffer.meta.id, text: `/query ${nick}` }).catch(() => {});
+    app.command(buffer.meta.id, `/query ${nick}`).catch(() => {});
+  }
+
+  function nickMenu(e: MouseEvent, nick: string) {
+    app.openMenu(e, 'Member', app.nickMenuItems(buffer.meta, nick, lastLineOf(nick, buffer.lines)?.tags));
   }
 </script>
 
@@ -50,7 +54,9 @@
                   layout.nicklistOpen = false;
                 }}
                 ondblclick={() => query(n.name)}
-                title="Click to mention · double-click to open a private chat"
+                oncontextmenu={(e) => nickMenu(e, n.name)}
+                data-nick={n.name}
+                title="Click to mention · double-click to open a private chat · right-click for more"
               >
                 <span class="prefix" style={n.prefix_color ? `color:${cssColor(n.prefix_color)}` : ''}
                   >{app.cyber && !n.prefix.trim() ? '·' : n.prefix}</span

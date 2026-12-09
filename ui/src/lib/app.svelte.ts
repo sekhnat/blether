@@ -1,10 +1,12 @@
 // Reactive application state (Svelte 5 runes) bridging the Tauri core and the UI.
 
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { isPinned, isWeechatPinned } from './format';
+import type { MenuEntry } from '../components/ContextMenu.svelte';
+import { isPinned, isWeechatPinned, linkLabel, plain, serverMatches } from './format';
+import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, ManagedStatus, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, ManagedStatus, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
 
@@ -46,6 +48,10 @@ export const DEFAULT_PREFS: Prefs = {
   link_channels: true,
   colour_swatches: true,
   math: false,
+  show_hidden_buffers: false,
+  show_buffer_keys: true,
+  show_weechat_input: false,
+  keep_drafts: true,
   upload_target: 'off',
   upload_confirm: true,
   upload_strip_metadata: true,
@@ -84,9 +90,20 @@ class AppState {
   /** A file waiting for the upload sheet (lazy-loaded) or being uploaded. */
   upload = $state<{ file: Prepared; busy: boolean; error: string | null } | null>(null);
 
+  /** The open context menu (one at a time; drawn by App.svelte). */
+  menu = $state<{ x: number; y: number; label: string; items: MenuEntry[] } | null>(null);
+  /** A question before a destructive action (drawn by App.svelte). */
+  ask = $state<Ask | null>(null);
+
   private readMarkers = new Map<number, number>();
-  drafts = new Map<number, string>();
-  history = new Map<number, string[]>();
+  /** Unsent text and sent lines of the current profile, by buffer full name (names survive
+   *  WeeChat restarts). Kept in drafts.json when `keep_drafts` is on. */
+  drafts = new Map<string, string>();
+  history = new Map<string, string[]>();
+  /** Bumped when saved drafts arrive, so an empty composer picks its draft up. */
+  draftsLoaded = $state(0);
+  private draftsProfile: string | null = null;
+  private draftsTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Round trip of the last keepalive ping (ms), while connected. */
   get latency(): number | null {
@@ -97,8 +114,14 @@ class AppState {
     return this.settings.prefs;
   }
 
+  /** Buffers in WeeChat order, without those hidden in WeeChat. */
   get metas(): BufferMeta[] {
-    return this.store.order.map((id) => this.store.buffers[id]?.meta).filter((m): m is BufferMeta => !!m && !m.hidden);
+    return this.allMetas.filter((m) => !m.hidden);
+  }
+
+  /** Every buffer in WeeChat order, hidden ones included. */
+  get allMetas(): BufferMeta[] {
+    return this.store.order.map((id) => this.store.buffers[id]?.meta).filter((m): m is BufferMeta => !!m);
   }
 
   get buffer(): BufferState | null {
@@ -116,9 +139,10 @@ class AppState {
   async init() {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
-    const info = await invoke<{ status: Status; settings: Settings }>('attach', { channel });
+    const info = await invoke<{ status: Status; settings: Settings; irc_link: IrcLink | null }>('attach', { channel });
     this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {} };
     this.attached = true;
+    if (info.irc_link) this.openIrcLink(info.irc_link);
     window.addEventListener('focus', () => this.setFocused(true));
     window.addEventListener('blur', () => this.setFocused(false));
     // Interaction proves the user is looking, even if the compositor did not report focus
@@ -137,6 +161,7 @@ class AppState {
     switch (e.kind) {
       case 'status':
         this.status = e.status;
+        if (e.status.profile_id && e.status.profile_id !== this.draftsProfile) this.loadDrafts(e.status.profile_id);
         break;
       case 'delta':
         this.onDelta(e.delta);
@@ -150,6 +175,21 @@ class AppState {
       case 'close_ask':
         this.closeAsk = true;
         break;
+      case 'irc_link':
+        this.openIrcLink(e.link);
+        break;
+      case 'open_buffer':
+        // From a notification: the window is shown by the backend.
+        if (this.store.buffers[e.buffer_id]) this.select(e.buffer_id);
+        break;
+      case 'mark_read': {
+        // From a notification: no "new" marker left there.
+        const lines = this.store.buffers[e.buffer_id]?.lines;
+        const last = lines?.[lines.length - 1];
+        if (last) this.readMarkers.set(e.buffer_id, last.id);
+        if (this.current === e.buffer_id) this.marker = null;
+        break;
+      }
       case 'profile':
         this.settings = { ...this.settings, profiles: this.settings.profiles.map((p) => (p.id === e.profile.id ? e.profile : p)) };
         break;
@@ -173,6 +213,11 @@ class AppState {
     // Buffer ids change when WeeChat restarts: remember the shown buffer by name.
     const shownName = d.type === 'reset' && this.current !== null ? this.store.buffers[this.current]?.meta.name : undefined;
     this.store = applyDelta(this.store, d);
+    if (d.type === 'reset' && this.pendingLink && d.buffers.length) {
+      const link = this.pendingLink;
+      this.pendingLink = null;
+      queueMicrotask(() => this.openIrcLink(link));
+    }
     if (d.type === 'reset') {
       if (this.current === null || !this.store.buffers[this.current]) {
         const byName = (name: string | undefined) => (name ? this.metas.find((m) => m.name === name) : undefined);
@@ -246,9 +291,14 @@ class AppState {
 
   async send(text: string) {
     if (this.current === null) return;
-    const h = this.history.get(this.current) ?? [];
-    if (h[h.length - 1] !== text) h.push(text);
-    this.history.set(this.current, h.slice(-200));
+    const name = this.store.buffers[this.current]?.meta.name;
+    if (name) {
+      const h = this.history.get(name) ?? [];
+      if (h[h.length - 1] !== text) h.push(text);
+      this.history.set(name, h.slice(-200));
+      this.drafts.delete(name);
+      this.persistDrafts();
+    }
     await invoke('send_input', { bufferId: this.current, text });
   }
 
@@ -260,16 +310,136 @@ class AppState {
     return invoke<boolean>('load_more', { bufferId: id });
   }
 
+  /** Run a WeeChat command (or send text) on a buffer. */
+  async command(bufferId: number, text: string) {
+    await invoke('send_input', { bufferId, text });
+  }
+
+  /** Open a context menu at the pointer. */
+  openMenu(e: MouseEvent, label: string, items: MenuEntry[]) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.menu = { x: e.clientX, y: e.clientY, label, items };
+  }
+
+  /** The nick menu (nicklist row, nick or avatar in a message). `tags`: of a line by the nick,
+   *  for its host (ignore mask). */
+  nickMenuItems(meta: BufferMeta, nick: string, tags: readonly string[] = []): MenuEntry[] {
+    return nickMenu(meta).map((a): MenuEntry => (a === '|' ? { separator: true } : this.nickItem(meta, nick, a, tags)));
+  }
+
+  private nickItem(meta: BufferMeta, nick: string, action: NickAction, tags: readonly string[]): MenuEntry {
+    const run = (opts: { reason?: string; mask?: string } = {}) => {
+      const cmd = ircCommand(action, nick, { ...opts, server: meta.server });
+      if (cmd) this.command(meta.id, cmd).catch(() => {});
+    };
+    const item = { id: `nick-${action}`, label: NICK_LABELS[action], danger: ASKS.has(action) };
+    if (action === 'mention') return { ...item, onSelect: () => (this.current === meta.id ? this.insert(nick) : undefined) };
+    if (action === 'whois') {
+      // WeeChat prints the answer in the server buffer: show it there.
+      return {
+        ...item,
+        onSelect: () => {
+          run();
+          const srv = this.metas.find((m) => m.plugin === 'irc' && m.kind === 'server' && m.server === meta.server);
+          if (srv) this.select(srv.id);
+        },
+      };
+    }
+    if (!ASKS.has(action)) return { ...item, onSelect: () => run() };
+    if (action === 'ignore') {
+      const mask = ignoreMask(nick, tags);
+      return {
+        ...item,
+        onSelect: () =>
+          (this.ask = {
+            title: `Ignore ${nick}?`,
+            message: `WeeChat will hide what ${mask} says${meta.server ? ` on ${meta.server}` : ''}. To undo it, run /ignore list, then /ignore del with the ignore's number.`,
+            confirmLabel: 'Ignore',
+            danger: true,
+            onConfirm: () => run({ mask }),
+          }),
+      };
+    }
+    const ban = action === 'kickban';
+    return {
+      ...item,
+      onSelect: () =>
+        (this.ask = {
+          title: ban ? `Kick and ban ${nick}?` : `Kick ${nick}?`,
+          message: ban ? `${nick} is removed from ${meta.label} and cannot join again until unbanned.` : `${nick} is removed from ${meta.label}.`,
+          confirmLabel: ban ? 'Kick and ban' : 'Kick',
+          danger: true,
+          field: { label: 'Reason (optional)', placeholder: 'Reason' },
+          onConfirm: (reason) => run({ reason }),
+        }),
+    };
+  }
+
+  /** The menu of a message row: copy it, its link, or quote it in the composer. */
+  messageMenuItems(meta: BufferMeta, line: LineView, selection = ''): MenuEntry[] {
+    const text = plain(line.message);
+    const link = onlyLink(line.message);
+    const copy = (t: string) => navigator.clipboard.writeText(t).catch(() => {});
+    const items: MenuEntry[] = [];
+    if (selection.trim()) items.push({ id: 'copy-selection', label: 'Copy selection', icon: 'copy', onSelect: () => copy(selection) });
+    items.push({ id: 'copy-message', label: 'Copy message', icon: 'copy', onSelect: () => copy(text) });
+    if (link) items.push({ id: 'copy-link', label: 'Copy link', icon: 'link', onSelect: () => copy(link) });
+    if (this.current === meta.id) items.push({ id: 'quote', label: 'Quote', icon: 'quote', onSelect: () => this.insert(quoteText(line.nick, text), true) });
+    return items;
+  }
+
   /** Put text into the current buffer's composer (once: the composer consumes the request). */
   insert(text: string, raw = false) {
     if (this.current === null) return;
     this.insertRequest = { bufferId: this.current, text, raw };
   }
 
-  /** Keep a buffer's unsent input (none when empty). */
-  setDraft(id: number, text: string) {
-    if (text.trim()) this.drafts.set(id, text);
-    else this.drafts.delete(id);
+  /** Keep a buffer's unsent input (none when empty), by its full name. */
+  setDraft(name: string, text: string) {
+    if ((this.drafts.get(name) ?? '') === (text.trim() ? text : '')) return;
+    if (text.trim()) this.drafts.set(name, text);
+    else this.drafts.delete(name);
+    this.persistDrafts();
+  }
+
+  /** Saved drafts and sent lines of a profile (after a restart, or switching profiles). */
+  private async loadDrafts(profileId: string) {
+    this.draftsProfile = profileId;
+    this.drafts.clear();
+    this.history.clear();
+    let stored: Record<string, { draft?: string; history?: string[] }> = {};
+    try {
+      stored = await invoke('drafts', { profileId });
+    } catch {
+      return;
+    }
+    if (this.draftsProfile !== profileId) return;
+    for (const [name, e] of Object.entries(stored)) {
+      if (e.draft && !this.drafts.has(name)) this.drafts.set(name, e.draft);
+      if (e.history?.length && !this.history.has(name)) this.history.set(name, e.history);
+    }
+    this.draftsLoaded++;
+  }
+
+  /** Write drafts and sent lines a second after the last change (drafts.json). */
+  private persistDrafts() {
+    const profileId = this.draftsProfile;
+    if (!profileId || !this.prefs.keep_drafts) return;
+    clearTimeout(this.draftsTimer);
+    this.draftsTimer = setTimeout(() => {
+      if (this.draftsProfile !== profileId) return;
+      const entries: Record<string, { draft?: string; history?: string[] }> = {};
+      for (const [name, draft] of this.drafts) entries[name] = { draft };
+      for (const [name, history] of this.history) entries[name] = { ...entries[name], history };
+      invoke('save_drafts', { profileId, entries }).catch(() => {});
+    }, 1000);
+  }
+
+  /** Remove drafts.json (what is typed in this session stays). */
+  async deleteSavedDrafts() {
+    clearTimeout(this.draftsTimer);
+    await invoke('delete_drafts');
   }
 
   /** The current theme's fine-tuning (sizes, widths, bar, frame, texture), defaults filled in. */
@@ -353,6 +523,45 @@ class AppState {
     if (!srv) return;
     this.pendingJoin = { name, until: Date.now() + 15_000 };
     await invoke('send_input', { bufferId: srv.id, text: `/join ${channel}` });
+  }
+
+  /** A link that arrived before the buffers did: opened after the next sync. */
+  private pendingLink: IrcLink | null = null;
+
+  /** Open an `irc://` link: its channel if open, else join it on the connected server with
+   *  that host; with no such server, ask which one. */
+  openIrcLink(link: IrcLink) {
+    if (!this.store.order.length) {
+      this.pendingLink = link;
+      return;
+    }
+    const servers = this.metas.filter((m) => m.plugin === 'irc' && m.kind === 'server' && m.server);
+    const match = servers.filter((m) => serverMatches(m, link));
+    if (match.length === 1) return this.joinLink(match[0], link);
+    if (!servers.length) {
+      this.ask = {
+        title: 'No IRC server',
+        message: `Blether was asked to open ${linkLabel(link)}, but WeeChat has no IRC server. Add one in WeeChat first (/server add).`,
+        confirmLabel: 'OK',
+        onConfirm: () => {},
+      };
+      return;
+    }
+    // None (or several) with that host: let the user choose.
+    const items: MenuEntry[] = (match.length ? match : servers).map((m) => ({
+      id: `link-server-${m.server}`,
+      label: `${link.channels.length ? `Join ${link.channels.join(', ')}` : 'Open'} on ${m.server}`,
+      icon: 'server',
+      onSelect: () => this.joinLink(m, link),
+    }));
+    this.menu = { x: window.innerWidth / 2 - 120, y: window.innerHeight / 3, label: `Open ${linkLabel(link)}`, items };
+  }
+
+  private async joinLink(server: BufferMeta, link: IrcLink) {
+    const [first, ...rest] = link.channels;
+    if (!first) return this.select(server.id);
+    for (const c of rest) await this.openChannel(server.server!, c);
+    await this.openChannel(server.server!, first);
   }
 
   // ---- media previews ----
@@ -491,6 +700,16 @@ class AppState {
     this.settings = { ...this.settings, profiles: [...profiles, p] };
     return p;
   }
+}
+
+/** A question before a destructive action (ConfirmDialog). */
+export interface Ask {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  field?: { label: string; value?: string; placeholder?: string };
+  onConfirm: (value?: string) => void;
 }
 
 export const app = new AppState();

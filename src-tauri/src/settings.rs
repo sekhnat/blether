@@ -151,6 +151,14 @@ pub struct Prefs {
     pub colour_swatches: bool,
     /// Render `$$…$$` and `\(…\)` with KaTeX.
     pub math: bool,
+    /// List buffers hidden in WeeChat in a "Hidden" sidebar section.
+    pub show_hidden_buffers: bool,
+    /// Buttons for the keys of free-content buffers (`fset`, `script`…).
+    pub show_buffer_keys: bool,
+    /// A note under the composer with WeeChat's own input line on the buffer.
+    pub show_weechat_input: bool,
+    /// Keep unsent text and sent lines per buffer in `drafts.json` (data directory).
+    pub keep_drafts: bool,
     /// Where pasted or dropped files are uploaded.
     pub upload_target: UploadTarget,
     /// Show the confirmation sheet before uploading.
@@ -323,6 +331,10 @@ impl Default for Prefs {
             link_channels: true,
             colour_swatches: true,
             math: false,
+            show_hidden_buffers: false,
+            show_buffer_keys: true,
+            show_weechat_input: false,
+            keep_drafts: true,
             upload_target: UploadTarget::Off,
             upload_confirm: true,
             upload_strip_metadata: true,
@@ -509,6 +521,8 @@ mod tests {
         assert!(p.theme_accents.is_empty());
         assert!(p.theme_tuning.is_empty());
         assert!(p.update_automatically);
+        // Ergonomics, phase 1.
+        assert!(!p.show_hidden_buffers && p.show_buffer_keys && !p.show_weechat_input && p.keep_drafts);
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {

@@ -5,12 +5,12 @@
   import { statusText } from '../lib/status';
   import type { BufferMeta } from '../lib/types';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
+  import ContextMenu, { SEPARATOR, type MenuEntry, type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
 
   let filter = $state('');
   const groups = $derived(
-    sidebarGroups(app.metas, {
+    sidebarGroups(app.allMetas, {
       unreadOnly: app.prefs.sidebar_unread_only,
       includeLow: app.prefs.sidebar_unread_includes_low,
       pins: app.pins,
@@ -18,6 +18,7 @@
       pinnedSection: app.prefs.pinned_section,
       groupByServer: app.prefs.sidebar_group_by_server,
       filter: app.prefs.sidebar_filter_field ? filter : '',
+      includeHidden: app.prefs.show_hidden_buffers,
       current: app.current,
       counts: (id) => app.store.buffers[id]?.hotlist.counts,
     }),
@@ -48,11 +49,54 @@
 
   // Context menu on a buffer (right-click, or a long press on touch screens).
   let itemMenu = $state<{ x: number; y: number; meta: BufferMeta } | null>(null);
-  const itemMenuItems = $derived.by((): MenuItem[] => {
+  const itemMenuItems = $derived.by((): MenuEntry[] => {
     if (!itemMenu) return [];
     const m = itemMenu.meta;
     const pinned = app.isPinned(m);
-    return [{ id: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => app.togglePin(m) }];
+    const run = (cmd: string) => app.command(m.id, cmd).catch(() => {});
+    const items: MenuEntry[] = [
+      { id: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => app.togglePin(m) },
+      m.hidden
+        ? { id: 'unhide', label: 'Unhide', icon: 'eye', onSelect: () => run('/buffer unhide') }
+        : { id: 'hide', label: 'Hide', icon: 'eyeOff', onSelect: () => run('/buffer hide') },
+      { id: 'copy-name', label: 'Copy name', icon: 'copy', onSelect: () => navigator.clipboard.writeText(m.name).catch(() => {}) },
+      SEPARATOR,
+      {
+        id: 'clear',
+        label: 'Clear messages',
+        icon: 'trash',
+        danger: true,
+        onSelect: () =>
+          (app.ask = {
+            title: `Clear ${m.label}?`,
+            message: 'WeeChat removes every message of this buffer, for every client. This cannot be undone.',
+            confirmLabel: 'Clear',
+            danger: true,
+            onConfirm: () => run('/buffer clear'),
+          }),
+      },
+    ];
+    // WeeChat's core buffer cannot be closed.
+    if (m.name !== 'core.weechat') {
+      const leave = m.plugin === 'irc' && m.kind === 'channel';
+      items.push({
+        id: 'close',
+        label: leave ? 'Leave and close' : 'Close',
+        icon: 'x',
+        danger: true,
+        onSelect: () =>
+          (app.ask = {
+            title: leave ? `Leave ${m.label}?` : `Close ${m.label}?`,
+            message: leave
+              ? `You leave the channel on ${m.server} and its buffer is closed in WeeChat.`
+              : 'The buffer is closed in WeeChat, for every client.',
+            confirmLabel: leave ? 'Leave' : 'Close',
+            danger: true,
+            onConfirm: () => run('/buffer close'),
+          }),
+      });
+    }
+    return items;
   });
   function onItemMenu(e: MouseEvent, meta: BufferMeta) {
     e.preventDefault();
@@ -94,6 +138,16 @@
         icon: 'checkAll',
         disabled: !app.connected,
         onSelect: () => (app.prefs.mark_all_read_confirm ? (confirmMarkAll = true) : app.markAllRead()),
+      });
+    }
+    // Hidden buffers are not listed: offer a way to bring them back.
+    const hidden = !app.prefs.show_hidden_buffers ? app.allMetas.filter((m) => m.hidden) : [];
+    if (hidden.length) {
+      items.push({
+        id: 'unhide-all',
+        label: `Unhide all (${hidden.length} hidden)`,
+        icon: 'eye',
+        onSelect: () => app.command(hidden[0].id, '/buffer unhide -all').catch(() => {}),
       });
     }
     return items;
@@ -223,6 +277,7 @@
                   class:active={app.current === m.id}
                   class:unread={unread(m)}
                   class:pinned={it.pinned}
+                  class:hidden={m.hidden}
                   onclick={() => app.select(m.id)}
                   oncontextmenu={(e) => onItemMenu(e, m)}
                   onpointerdown={(e) => onPressStart(e, m)}
@@ -422,6 +477,10 @@
   .item:hover {
     background: var(--bg-hover);
     color: var(--fg);
+  }
+  .item.hidden {
+    opacity: 0.6;
+    font-style: italic;
   }
   .item.active {
     background: var(--bg-active);

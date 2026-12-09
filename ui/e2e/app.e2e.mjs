@@ -10,8 +10,10 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  APP,
   KEY,
   ROOT,
+  displayEnv,
   closeSettings,
   openSettings,
   bufferTitle,
@@ -302,6 +304,163 @@ try {
   await step('highlight elsewhere raises a highlight badge', async () => {
     dev('say', 'alice', '#blether', 'blether: are you there?');
     await until('hl badge', () => js(`return ${sidebarItem('irc.ergo.#blether')}.querySelector('.badge.hl')?.textContent`));
+  });
+
+  await step('nick, message and buffer menus: whois, op/deop, kick, quote, leave a channel (G6)', async () => {
+    /** Run a command in a buffer of one of the dev WeeChats (main, alice, bob). */
+    const fifo = (who, buffer, command) => writeFileSync(join(RUN, who, 'fifo'), `${buffer} *${command}\n`);
+    const member = (nick) => `.nicklist [data-nick=${JSON.stringify(nick)}]`;
+    const prefixOf = (nick) => js(`return document.querySelector(arguments[0])?.querySelector('.prefix')?.textContent.trim() ?? null`, member(nick));
+    const choose = async (css, item) => {
+      await rightClick(css);
+      await until(`menu item ${item}`, () => js(`return !!document.querySelector('[role=menu] [data-menu-item=${JSON.stringify(item)}]')`));
+      await click(`[role=menu] [data-menu-item=${JSON.stringify(item)}]`);
+    };
+    // Blether joins first, so it is the channel operator; bob follows.
+    weechat('irc.server.ergo', '/join #menus');
+    await until('#menus buffer', () => isShown('irc.ergo.#menus'));
+    await openBuffer('irc.ergo.#menus', 'menus');
+    fifo('bob', 'irc.server.ergo', '/join #menus');
+    await until('bob in the member list', () => js(`return !!document.querySelector(arguments[0])`, member('bob')));
+
+    await choose(member('bob'), 'nick-op');
+    await until('bob is op', async () => (await prefixOf('bob')) === '@');
+    await choose(member('bob'), 'nick-deop');
+    await until('bob is no longer op', async () => (await prefixOf('bob')) !== '@');
+
+    await choose(member('bob'), 'nick-whois');
+    const whois = async () => {
+      for (const buffer of ['irc.server.ergo', 'irc.ergo.#menus']) {
+        const lines = await relayGet(`/api/buffers/${encodeURIComponent(buffer)}/lines?lines=-40`);
+        if (lines.some((l) => l.tags?.includes('irc_318') && l.message.includes('bob'))) return buffer;
+      }
+      return null;
+    };
+    console.log(`    whois answer shown in ${await until('whois answer', whois)}`);
+    await until('server buffer selected', async () => (await bufferTitle()) !== 'menus' && (await js(`return document.querySelector('.sidebar .item.active, .sidebar .group-title.active')?.title`)) === 'irc.server.ergo');
+    await openBuffer('irc.ergo.#menus', 'menus');
+
+    // Quote a message from the row's menu.
+    fifo('bob', 'irc.ergo.#menus', 'quote me on this');
+    await until('bob says it', () => js(`return [...document.querySelectorAll('.timeline [data-line-id]')].some(r => r.textContent.includes('quote me on this'))`));
+    await clearComposer();
+    await js(`document.querySelectorAll('[data-e2e-row]').forEach(r => r.removeAttribute('data-e2e-row'));
+      [...document.querySelectorAll('.timeline [data-line-id]')].reverse().find(r => r.textContent.includes('quote me on this')).setAttribute('data-e2e-row', '')`);
+    await rightClick('[data-e2e-row] .message');
+    await until('message menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=quote]')`));
+    if (await js(`return !!document.querySelector('[role=menu] [data-menu-item^=nick-]')`)) throw new Error('nick items in the message menu');
+    await click('[role=menu] [data-menu-item=quote]');
+    await until('quoted', async () => (await composerValue()).trim() === 'bob: quote me on this');
+    await clearComposer();
+
+    // Kick, with a reason typed in the confirmation.
+    await choose(member('bob'), 'nick-kick');
+    await until('kick dialog', () => js(`return !!document.querySelector('[data-confirm-field]')`));
+    await type('[data-confirm-field]', 'menu test');
+    await click('[data-confirm-ok]');
+    await until('bob kicked', () => js(`return !document.querySelector(arguments[0])`, member('bob')));
+    await until('kick reason', () => js(`return [...document.querySelectorAll('.timeline .message')].some(m => m.textContent.includes('menu test'))`));
+
+    // Leave and close, from the buffer menu, after confirming.
+    await choose(`.sidebar .item[title="irc.ergo.#menus"]`, 'close');
+    await until('leave dialog', () => js(`return !!document.querySelector('[data-confirm-ok]')`));
+    await shot('05-leave-confirm');
+    await click('[data-confirm-ok]');
+    await until('#menus closed', async () => !(await isShown('irc.ergo.#menus')));
+    if ((await relayGet('/api/buffers')).some((b) => b.name === 'irc.ergo.#menus')) throw new Error('#menus still open in WeeChat');
+
+    // A message in the core buffer has the message menu too.
+    await openBuffer('core.weechat', 'weechat');
+    await js(`document.querySelectorAll('[data-e2e-row]').forEach(r => r.removeAttribute('data-e2e-row'));
+      [...document.querySelectorAll('.timeline [data-line-id]')].pop().setAttribute('data-e2e-row', '')`);
+    await rightClick('[data-e2e-row] .message');
+    await until('message menu in core', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=copy-message]')`));
+    await js(`document.querySelector('[role=menu]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await until('menu closed', () => js(`return !document.querySelector('[role=menu]')`));
+    await openBuffer('irc.ergo.#blether', 'blether');
+  });
+
+  await step('hidden buffers: Hide removes it, Unhide all brings it back; shown in a Hidden section when on (G3)', async () => {
+    const hiddenInWeechat = async () => (await relayGet('/api/buffers')).find((b) => b.name === 'core.hideme')?.hidden;
+    weechat('core.weechat', '/buffer add hideme');
+    await until('hideme listed', () => isShown('core.hideme'));
+    await rightClick(`.sidebar .item[title="core.hideme"]`);
+    await until('Hide item', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=hide]')`));
+    await click('[role=menu] [data-menu-item=hide]');
+    await until('hidden in WeeChat', async () => (await hiddenInWeechat()) === true);
+    await until('gone from the sidebar', async () => !(await isShown('core.hideme')));
+    await click('[data-sidebar-menu]');
+    await until('Unhide all', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=unhide-all]')`));
+    await click('[role=menu] [data-menu-item=unhide-all]');
+    await until('back in the sidebar', () => isShown('core.hideme'));
+
+    await setPref('show_hidden_buffers', true, SETTINGS);
+    weechat('core.hideme', '/buffer hide');
+    await until('in the Hidden section', () => inGroup('hidden', 'core.hideme'));
+    await shot('05-hidden-section');
+    await rightClick(`.sidebar .item[title="core.hideme"]`);
+    await until('Unhide item', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=unhide]')`));
+    await click('[role=menu] [data-menu-item=unhide]');
+    await until('unhidden', async () => (await hiddenInWeechat()) === false && !(await inGroup('hidden', 'core.hideme')));
+    await setPref('show_hidden_buffers', false, SETTINGS);
+    weechat('core.hideme', '/buffer close');
+  });
+
+  await step("keys of WeeChat's tool buffers are buttons; WeeChat's input line shows when asked (G4, G5)", async () => {
+    weechat('core.weechat', '/fset weechat.look.buffer');
+    await until('fset buffer', () => isShown('fset.fset'));
+    await openBuffer('fset.fset', 'fset');
+    await until('key buttons', () => js(`return !!document.querySelector('[data-buffer-keys] [data-key="down"]')`));
+    const labels = await text('[data-buffer-keys] button');
+    if (!labels.includes('↓')) throw new Error(`key labels: ${labels}`);
+    // fset's title counts the selected line: "1/10 | Filter: …".
+    const position = async () => (await text('.main header .topic'))[0]?.match(/^(\d+)\//)?.[1];
+    const before = await position();
+    // A script click: WebKitWebDriver counts the strip's overlay scrollbar as covering it.
+    await js(`document.querySelector('[data-buffer-keys] [data-key="down"]').click()`);
+    await until('selection moved', async () => before && Number(await position()) === Number(before) + 1);
+    await shot('05-fset-keys');
+    await setPref('show_buffer_keys', false, SETTINGS);
+    await until('no key buttons', () => js(`return !document.querySelector('[data-buffer-keys]')`));
+    await setPref('show_buffer_keys', true, SETTINGS);
+    weechat('fset.fset', '/buffer close');
+    await until('fset closed', async () => !(await isShown('fset.fset')));
+
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await clearComposer();
+    weechat('irc.ergo.#blether', '/input insert typed in the terminal');
+    await sleep(500);
+    if (await js(`return !!document.querySelector('[data-weechat-input]')`)) throw new Error("WeeChat's input shown while off");
+    await setPref('show_weechat_input', true, SETTINGS);
+    await until('input note', async () => (await text('[data-weechat-input]'))[0]?.includes('typed in the terminal'));
+    await click('[data-weechat-input]');
+    await until('copied into the composer', async () => (await composerValue()) === 'typed in the terminal');
+    await until('note gone once the same', () => js(`return !document.querySelector('[data-weechat-input]')`));
+    weechat('irc.ergo.#blether', '/input delete_line');
+    await clearComposer();
+    await setPref('show_weechat_input', false, SETTINGS);
+  });
+
+  await step('an irc:// link given to a second launch joins and selects the channel (G9)', async () => {
+    await openBuffer('core.weechat', 'weechat');
+    // As the desktop runs it for a clicked link: the running Blether gets the link.
+    execFileSync(APP, ['irc://127.0.0.1:16667/%23linked'], {
+      env: { ...process.env, ...displayEnv(), BLETHER_INSTANCE: 'e2e', ...ENV, XDG_DATA_HOME: `${config}-data` },
+      stdio: 'ignore',
+      timeout: 20000,
+    });
+    await until('#linked joined and selected', async () => (await bufferTitle())?.includes('linked'), 20000);
+    if (!(await isShown('irc.ergo.#linked'))) throw new Error('#linked not in the sidebar');
+    // An open channel is only selected.
+    await openBuffer('core.weechat', 'weechat');
+    execFileSync(APP, ['ircs://127.0.0.1/#linked'], {
+      env: { ...process.env, ...displayEnv(), BLETHER_INSTANCE: 'e2e', ...ENV, XDG_DATA_HOME: `${config}-data` },
+      stdio: 'ignore',
+      timeout: 20000,
+    });
+    await until('#linked selected again', async () => (await bufferTitle())?.includes('linked'));
+    weechat('irc.ergo.#linked', '/buffer close');
+    await until('#linked closed', async () => !(await isShown('irc.ergo.#linked')));
   });
 
   await step('pins a buffer from its context menu; the pin survives a restart; the header button unpins (F5)', async () => {

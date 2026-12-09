@@ -3,10 +3,15 @@
     label: string;
     icon?: string;
     disabled?: boolean;
+    /** Destructive (leave, kick, clear): shown in red. */
+    danger?: boolean;
     /** Stable hook for tests and custom CSS. */
     id?: string;
     onSelect: () => void;
   }
+  /** A line between groups of items. */
+  export const SEPARATOR = { separator: true } as const;
+  export type MenuEntry = MenuItem | typeof SEPARATOR;
 </script>
 
 <script lang="ts">
@@ -22,7 +27,12 @@
     y,
     label = 'Menu',
     onClose,
-  }: { items: MenuItem[]; x: number; y: number; label?: string; onClose: () => void } = $props();
+  }: { items: MenuEntry[]; x: number; y: number; label?: string; onClose: () => void } = $props();
+
+  /** Separators only between items: none first, last or twice in a row. */
+  const shown = $derived(
+    items.filter((it, i, all) => !('separator' in it) || (i > 0 && i < all.length - 1 && !('separator' in all[i + 1]) && !('separator' in all[i - 1]))),
+  );
 
   let el: HTMLDivElement;
   let pos = $state({ left: 0, top: 0 });
@@ -66,11 +76,15 @@
 </script>
 
 <div class="menu" role="menu" aria-label={label} tabindex="-1" bind:this={el} style:left="{pos.left}px" style:top="{pos.top}px" onkeydown={onKey}>
-  {#each items as item (item.label)}
-    <button role="menuitem" data-menu-item={item.id} disabled={item.disabled} onclick={() => choose(item)}>
-      {#if item.icon}<Icon name={item.icon} size={15} />{/if}
-      <span>{item.label}</span>
-    </button>
+  {#each shown as item, i (i)}
+    {#if 'separator' in item}
+      <hr />
+    {:else}
+      <button role="menuitem" class:danger={item.danger} data-menu-item={item.id} disabled={item.disabled} onclick={() => choose(item)}>
+        {#if item.icon}<Icon name={item.icon} size={15} />{/if}
+        <span>{item.label}</span>
+      </button>
+    {/if}
   {/each}
 </div>
 
@@ -103,5 +117,13 @@
   }
   button:disabled {
     color: var(--fg-faint);
+  }
+  button.danger:not(:disabled) {
+    color: var(--danger, #e5484d);
+  }
+  hr {
+    margin: 4px 6px;
+    border: 0;
+    border-top: 1px solid var(--border);
   }
 </style>

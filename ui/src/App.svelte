@@ -6,6 +6,7 @@
   import { onMount, untrack } from 'svelte';
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
+  import ContextMenu from './components/ContextMenu.svelte';
   import ConnectScreen from './components/ConnectScreen.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import SshPromptDialog from './components/SshPromptDialog.svelte';
@@ -274,6 +275,29 @@
       app.removeWeechatPin(id);
     }}
     onCancel={() => (app.unpinAsk = null)}
+  />
+{/if}
+{#if app.menu}
+  {@const menu = app.menu}
+  {#key menu}
+    <ContextMenu items={menu.items} x={menu.x} y={menu.y} label={menu.label} onClose={() => app.menu === menu && (app.menu = null)} />
+  {/key}
+{/if}
+{#if app.ask}
+  {@const ask = app.ask}
+  <ConfirmDialog
+    title={ask.title}
+    message={ask.message}
+    confirmLabel={ask.confirmLabel}
+    danger={ask.danger}
+    field={ask.field}
+    onConfirm={(value) => {
+      // Read before clearing: `ask` follows app.ask.
+      const run = ask.onConfirm;
+      app.ask = null;
+      run(value);
+    }}
+    onCancel={() => (app.ask = null)}
   />
 {/if}
 {#if app.closeAsk}<CloseAskDialog />{/if}
