@@ -786,7 +786,7 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let settings = Settings::load();
-            create_main_window(&handle, !(settings.prefs.theme == "cyber" && settings.prefs.cyber_frameless))?;
+            create_main_window(&handle, !settings.prefs.frameless())?;
             let shell = Arc::new(TauriShell {
                 app: handle.clone(),
                 channel: Mutex::new(None),

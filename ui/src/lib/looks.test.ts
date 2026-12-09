@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accentOf, look, LOOKS, type ThemeId } from './looks';
+import { accentOf, look, LOOKS, tuningOf, type ThemeId } from './looks';
 
 const IDS: ThemeId[] = ['system', 'light', 'dark', 'cyber', 'river', 'constellation', 'console', 'threads', 'riso', 'abyss', 'concrete', 'ember'];
 const NEW: ThemeId[] = ['river', 'constellation', 'console', 'threads', 'riso', 'abyss', 'concrete', 'ember'];
@@ -45,12 +45,54 @@ describe('looks', () => {
     expect(c.nickHeader).toBe(true);
   });
 
-  it('adds nothing to System, Light and Dark', () => {
+  it('adds nothing to System, Light and Dark but an optional plain top bar', () => {
     for (const id of ['system', 'light', 'dark']) {
       const l = look(id);
       expect([l.bar, l.ircGrid, l.bufferNumbers, l.unreadLabel, l.hints, l.nickHeader, l.nickAvatars, l.bufferTable, l.heat, l.gauge, l.numberBlock, l.faces]).toEqual(
-        [null, false, null, null, null, false, false, false, false, false, false, false],
+        ['top', false, null, null, null, false, false, false, false, false, false, false],
       );
+      expect([l.kindLine, l.prompt, l.switcherChrome]).toEqual([false, null, false]);
+      expect(l.defaults).toEqual({ sidebar_w: null, nicklist_w: null, nick_col: null, bar: false, texture: null });
     }
+  });
+
+  it('gives Cyber and the eight looks a bar, a texture, the kind line, a prompt and the quick switch chrome', () => {
+    for (const id of ['cyber', ...NEW]) {
+      const l = look(id);
+      expect(l.defaults.bar).toBe(true);
+      expect(l.defaults.texture).not.toBeNull();
+      expect(l.kindLine && l.switcherChrome).toBe(true);
+      expect(l.prompt).toMatch(/^\S$/);
+    }
+    expect(look('console').bar).toBe('status');
+    expect(look('constellation').bar).toBe('pulse');
+    expect(look('river').bar).toBe('top');
+  });
+
+  it("keeps Cyber's defaults: 264 / 232 px panels, a 124 px nick column, scanlines on", () => {
+    const t = tuningOf({ theme: 'cyber', theme_tuning: {} });
+    expect(t).toEqual({ text: {}, sidebar_w: 264, nicklist_w: 232, nick_col: 124, row_pad: null, texture: true, bar: true, frameless: false });
+  });
+
+  it("tunes each theme on its own: stored values over the theme's defaults", () => {
+    const theme_tuning = { river: { text: { messages: 1.5 }, sidebar_w: 300, texture: true, bar: false }, dark: { row_pad: 4 } };
+    expect(tuningOf({ theme: 'river', theme_tuning })).toEqual({
+      text: { messages: 1.5 },
+      sidebar_w: 300,
+      nicklist_w: null,
+      nick_col: null,
+      row_pad: null,
+      texture: true,
+      bar: false,
+      frameless: false,
+    });
+    expect(tuningOf({ theme: 'threads', theme_tuning }).text).toEqual({});
+    expect(tuningOf({ theme: 'dark', theme_tuning })).toMatchObject({ row_pad: 4, bar: false, texture: false });
+  });
+
+  it('shows the bar whenever the window frame is built in, and no texture where the look has none', () => {
+    expect(tuningOf({ theme: 'river', theme_tuning: { river: { bar: false, frameless: true } } })).toMatchObject({ bar: true, frameless: true });
+    expect(tuningOf({ theme: 'light', theme_tuning: { light: { frameless: true } } }).bar).toBe(true);
+    expect(tuningOf({ theme: 'light', theme_tuning: { light: { texture: true } } }).texture).toBe(false);
   });
 });

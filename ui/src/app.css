@@ -6,8 +6,8 @@
   --font-mono: 'JetBrains Mono', 'Hack', 'Noto Sans Mono', ui-monospace, monospace;
   --radius: 10px;
   --radius-sm: 6px;
-  --sidebar-w: clamp(210px, 22vw, 280px);
-  --nicklist-w: clamp(180px, 17vw, 240px);
+  --sidebar-w-base: clamp(210px, 22vw, 280px);
+  --nicklist-w-base: clamp(180px, 17vw, 240px);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light dark;
   font-family: var(--font-ui);
@@ -226,7 +226,12 @@ body,
 body.mono .message,
 body.mono .composer textarea {
   font-family: var(--font-mono);
-  font-size: 0.95em;
+}
+body.mono .message {
+  font-size: calc(0.95em * var(--f-messages-text, 1));
+}
+body.mono .composer textarea {
+  font-size: calc(0.95em * var(--f-composer-input, 1));
 }
 
 button {
@@ -335,12 +340,13 @@ a {
   cursor: default;
 }
 
+/* Sized with the region it is in (--k-btn, set per region below; dialogs zoom as a whole). */
 .icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: calc(30px * var(--k-btn, 1));
+  height: calc(30px * var(--k-btn, 1));
+  border-radius: calc(8px * var(--k-btn, 1));
   color: var(--fg-muted);
   transition: background 120ms, color 120ms;
 }
@@ -424,4 +430,172 @@ kbd {
     opacity: 0;
     transform: translateY(-6px) scale(0.985);
   }
+}
+
+/* ---------- Sizes (Settings → the theme's section; lib/sizes.ts) ----------
+   --k-<region>[-<part>] multiplies px lengths (it includes Text size), --f-<region>[-<part>]
+   multiplies em font sizes (the rest is inherited). Components and theme style sheets size every
+   length with them; here: each region's own text size, and the icons drawn in it. */
+.sidebar {
+  font-size: calc(1em * var(--f-sidebar, 1));
+  --k-icon: var(--k-sidebar, 1);
+  --k-btn: var(--k-sidebar, 1);
+}
+.sidebar > .jump {
+  --k-icon: var(--k-sidebar-jump, 1);
+}
+.sidebar .group-head {
+  --k-icon: var(--k-sidebar-labels, 1);
+}
+.main > header {
+  font-size: calc(1em * var(--f-header, 1));
+  --k-icon: var(--k-header-buttons, 1);
+  --k-btn: var(--k-header-buttons, 1);
+}
+.timeline {
+  font-size: calc(1em * var(--f-messages, 1));
+}
+.timeline,
+.jump-latest {
+  --k-icon: var(--k-messages, 1);
+}
+.composer-wrap {
+  font-size: calc(1em * var(--f-composer, 1));
+  --k-icon: var(--k-composer, 1);
+}
+.composer .send {
+  --k-icon: var(--k-composer-send, 1);
+}
+.nicklist {
+  font-size: calc(1em * var(--f-members, 1));
+  --k-icon: var(--k-members, 1);
+  --k-btn: var(--k-members, 1);
+}
+.dialog,
+.screen {
+  --k-icon: 1;
+  --k-btn: 1;
+}
+.dialog.switcher {
+  width: min(calc(560px * var(--k-switcher, 1)), calc(100vw - 32px));
+  font-size: calc(1em * var(--f-switcher, 1));
+  --k-icon: var(--k-switcher, 1);
+}
+.topbar,
+.status-line,
+.pulse-bar {
+  font-size: calc(1em * var(--f-topbar, 1));
+  --k-icon: var(--k-topbar, 1);
+}
+/* Each part's own text size where nothing else sets one (a theme or component that sizes a part
+   multiplies by its factor itself; these lose to any such rule). A part inside another part's
+   element divides that one's factor out again, so it is applied once. */
+:where(.sidebar) .jump,
+:where(.sidebar) .filter {
+  font-size: calc(1em * var(--f-sidebar-jump, 1));
+}
+:where(.sidebar) .group-title,
+:where(.sidebar) .section-label,
+:where(.sidebar) .table-head {
+  font-size: calc(1em * var(--f-sidebar-labels, 1));
+}
+:where(.sidebar) .item {
+  font-size: calc(1em * var(--f-sidebar-names, 1));
+}
+:where(.sidebar .item) .glyph,
+:where(.sidebar .item) .num,
+:where(.sidebar .item) .index,
+:where(.sidebar .item) .pin-mark,
+:where(.sidebar .item) .heat {
+  font-size: calc(1em * var(--f-sidebar-marks, 1) / var(--f-sidebar-names, 1));
+}
+:where(.sidebar .item) .badge {
+  font-size: calc(1em * var(--f-sidebar-badges, 1) / var(--f-sidebar-names, 1));
+}
+:where(.main > header) .topic {
+  font-size: calc(1em * var(--f-header-topic, 1));
+}
+:where(.main > header) .actions,
+:where(.main > header) .attention,
+:where(.main > header) .faces {
+  font-size: calc(1em * var(--f-header-buttons, 1));
+}
+:where(.timeline) .message {
+  font-size: calc(1em * var(--f-messages-text, 1));
+}
+:where(.timeline) .prefix,
+:where(.timeline) .nick {
+  font-size: calc(1em * var(--f-messages-nick, 1));
+}
+:where(.timeline .message) .nick {
+  font-size: calc(1em * var(--f-messages-nick, 1) / var(--f-messages-text, 1));
+}
+:where(.timeline .message) .embed {
+  font-size: calc(1em * var(--f-messages-media, 1) / var(--f-messages-text, 1));
+}
+:where(.composer) textarea {
+  font-size: calc(1em * var(--f-composer-input, 1));
+}
+:where(.composer) .send {
+  font-size: calc(1em * var(--f-composer-send, 1));
+}
+:where(.composer-wrap) .completions {
+  font-size: calc(1em * var(--f-composer-completion, 1));
+}
+:where(.composer-wrap) .hints {
+  font-size: calc(1em * var(--f-composer-hints, 1));
+}
+:where(.nicklist) > header {
+  font-size: calc(1em * var(--f-members-header, 1));
+}
+:where(.nicklist) h4 {
+  font-size: calc(1em * var(--f-members-sections, 1));
+}
+:where(.nicklist) li {
+  font-size: calc(1em * var(--f-members-nicks, 1));
+}
+:where(.switcher) .search {
+  font-size: calc(1em * var(--f-switcher-input, 1));
+}
+:where(.switcher) ul {
+  font-size: calc(1em * var(--f-switcher-results, 1));
+}
+:where(.topbar, .status-line, .pulse-bar) .brand {
+  font-size: calc(1em * var(--f-topbar-brand, 1));
+}
+:where(.topbar, .status-line, .pulse-bar) .mentions,
+:where(.topbar, .status-line, .pulse-bar) .conn,
+:where(.topbar, .status-line, .pulse-bar) .where,
+:where(.topbar, .status-line, .pulse-bar) .act,
+:where(.topbar, .status-line, .pulse-bar) nav {
+  font-size: calc(1em * var(--f-topbar-status, 1));
+}
+:where(.topbar, .status-line, .pulse-bar) .clock {
+  font-size: calc(1em * var(--f-topbar-clock, 1));
+}
+
+svg.icon {
+  width: calc(var(--icon) * var(--k-icon, 1));
+  height: calc(var(--icon) * var(--k-icon, 1));
+}
+
+/* Row spacing chosen in Settings: the same space above and below every message. */
+:root[data-row-pad] .timeline .row,
+:root[data-row-pad] .timeline .events-toggle {
+  padding-top: var(--row-pad-user) !important;
+  padding-bottom: var(--row-pad-user) !important;
+}
+
+/* Settings, the connect screen, confirmations and the upload sheet zoom as a whole (their sizes
+   are their own); still never wider or taller than the window. */
+:root[data-dialog-zoom] .dialog:not(.switcher),
+:root[data-dialog-zoom] .screen > .card {
+  zoom: var(--dialog-zoom, 1);
+}
+:root[data-dialog-zoom] .dialog:not(.switcher) {
+  max-width: calc((100vw - 32px) / var(--dialog-zoom, 1));
+  max-height: calc((88vh - 16px) / var(--dialog-zoom, 1));
+}
+:root[data-dialog-zoom] .dialog.settings .body {
+  height: max(200px, calc(min(70vh, 88vh - 72px) / var(--dialog-zoom, 1)));
 }

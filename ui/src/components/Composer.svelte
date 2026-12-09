@@ -184,7 +184,7 @@
   {#if error}<div class="error">{error}</div>{/if}
   <div class="frame">
     <div class="composer">
-      {#if meta.nick}<span class="me" title="Your nick">{meta.nick}{#if app.cyber}<span class="caret">&nbsp;›</span>{/if}</span>{/if}
+      {#if meta.nick}<span class="me" title="Your nick">{meta.nick}{#if app.look.prompt}<span class="caret">&nbsp;{app.look.prompt}</span>{/if}</span>{/if}
       <textarea
         bind:this={ta}
         bind:value={text}
@@ -220,15 +220,15 @@
 
 <style>
   .composer-wrap {
-    padding: 0 16px 14px;
+    padding: 0 calc(16px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1));
     position: relative;
   }
   .composer {
     display: flex;
     align-items: flex-end;
-    gap: 8px;
-    padding: 6px 6px 6px 12px;
-    border-radius: 14px;
+    gap: calc(8px * var(--k-composer, 1));
+    padding: calc(6px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(12px * var(--k-composer, 1));
+    border-radius: calc(14px * var(--k-composer, 1));
     border: 1px solid var(--border);
     background: var(--bg-input);
     transition: border-color 120ms, box-shadow 120ms;
@@ -236,9 +236,9 @@
   .attach {
     display: grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    width: calc(34px * var(--k-composer, 1));
+    height: calc(34px * var(--k-composer, 1));
+    border-radius: calc(10px * var(--k-composer, 1));
     color: var(--fg-faint);
     flex: none;
   }
@@ -252,14 +252,14 @@
   }
   .me {
     align-self: center;
-    font-size: 0.8em;
+    font-size: calc(0.8em * var(--f-composer-prompt, 1));
     font-weight: 650;
     color: var(--fg-muted);
     background: var(--bg-elev-2);
     border: 1px solid var(--border);
-    padding: 2px 8px;
-    border-radius: 999px;
-    max-width: 140px;
+    padding: calc(2px * var(--k-composer-prompt, 1)) calc(8px * var(--k-composer-prompt, 1));
+    border-radius: calc(999px * var(--k-composer-prompt, 1));
+    max-width: calc(140px * var(--k-composer-prompt, 1));
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -271,9 +271,9 @@
     outline: none;
     background: transparent;
     line-height: 1.45;
-    padding: 6px 0;
-    max-height: 220px;
-    min-height: 22px;
+    padding: calc(6px * var(--k-composer-input, 1)) 0;
+    max-height: calc(220px * var(--k-composer-input, 1));
+    min-height: calc(22px * var(--k-composer-input, 1));
   }
   textarea::placeholder {
     color: var(--fg-faint);
@@ -281,9 +281,9 @@
   .send {
     display: grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    width: calc(34px * var(--k-composer-send, 1));
+    height: calc(34px * var(--k-composer-send, 1));
+    border-radius: calc(10px * var(--k-composer-send, 1));
     background: var(--accent);
     color: var(--accent-fg);
     transition: opacity 120ms, transform 80ms;
@@ -299,20 +299,20 @@
   .completions {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    padding: 8px;
-    margin-bottom: 6px;
-    border-radius: 10px;
+    gap: calc(4px * var(--k-composer-completion, 1));
+    padding: calc(8px * var(--k-composer-completion, 1));
+    margin-bottom: calc(6px * var(--k-composer-completion, 1));
+    border-radius: calc(10px * var(--k-composer-completion, 1));
     background: var(--bg-elev);
     border: 1px solid var(--border);
     box-shadow: var(--shadow);
-    font-size: 0.88em;
-    max-height: 120px;
+    font-size: calc(0.88em * var(--f-composer-completion, 1));
+    max-height: calc(120px * var(--k-composer-completion, 1));
     overflow: auto;
   }
   .completions span {
-    padding: 2px 8px;
-    border-radius: 6px;
+    padding: calc(2px * var(--k-composer-completion, 1)) calc(8px * var(--k-composer-completion, 1));
+    border-radius: calc(6px * var(--k-composer-completion, 1));
     color: var(--fg-muted);
   }
   .completions .sel {
@@ -326,9 +326,9 @@
   .hints {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 18px;
-    padding: 6px 6px 0;
-    font-size: 0.78em;
+    gap: calc(4px * var(--k-composer-hints, 1)) calc(18px * var(--k-composer-hints, 1));
+    padding: calc(6px * var(--k-composer-hints, 1)) calc(6px * var(--k-composer-hints, 1)) 0;
+    font-size: calc(0.78em * var(--f-composer-hints, 1));
     color: var(--fg-faint);
   }
   .hints b {
@@ -338,6 +338,6 @@
   .error {
     color: var(--danger);
     font-size: 0.85em;
-    padding: 0 4px 6px;
+    padding: 0 calc(4px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1));
   }
 </style>

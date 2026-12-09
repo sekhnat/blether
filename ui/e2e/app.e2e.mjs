@@ -654,9 +654,10 @@ try {
     await until('previews back', () => js(`return !!document.querySelector('.timeline .embed')`));
   });
 
-  await step('opening a preview above the view keeps the reading position (F11)', async () => {
-    dev('say', 'alice', '#blether', `scrolled away ${MEDIA.url}/a.jpg`);
-    const row = lastRowWith('scrolled away');
+  /** A preview opened just above the view leaves the first line in view where it was. */
+  async function keepsReadingPosition(tag) {
+    dev('say', 'alice', '#blether', `${tag} ${MEDIA.url}/a.jpg`);
+    const row = lastRowWith(tag);
     await until('chip', () => js(`return !!(${row})?.querySelector('[data-embed-show]')`));
     // Local lines (IRC bots are slowed by WeeChat's anti-flood).
     for (let i = 0; i < 60; i++) weechat('irc.ergo.#blether', `/print filler line ${i}`);
@@ -681,7 +682,9 @@ try {
     if (Math.abs(after.offset - before.offset) > 2)
       throw new Error(`reading position moved: ${JSON.stringify(before)} → ${JSON.stringify(after)}; ${JSON.stringify(await js('return window.__dbg'))}`);
     await js(`const t = document.querySelector('.timeline'); t.scrollTop = t.scrollHeight;`);
-  });
+  }
+
+  await step('opening a preview above the view keeps the reading position (F11)', () => keepsReadingPosition('scrolled away'));
 
   await step('an Up1 link (as from share.riseup.net) previews decrypted by Blether (F11)', async () => {
     if (!UPLOADED.kept) throw new Error('no upload from the F12 step');
@@ -724,14 +727,16 @@ try {
     await clickText('.dialog.settings nav button', 'Appearance');
     await clickText('.dialog.settings [data-setting="theme"] .look', 'Cyber');
     await until('cyber theme', () => js(`return document.documentElement.dataset.theme === 'cyber' && document.documentElement.dataset.accent === 'acid'`));
-    // Cyber's own settings have their own section, listed only while Cyber is on.
-    await click('.dialog.settings [data-setting="cyber_more"] button');
-    await until('Cyber section', () => js(`return document.querySelector('.dialog.settings .body').dataset.section === 'Cyber'`));
+    // Each theme's own settings are in the section named after it.
+    await click('.dialog.settings [data-setting="theme_more"] button');
+    await until('Cyber section', () =>
+      js(`return document.querySelector('.dialog.settings .body').dataset.section === 'Theme' && document.querySelector('.dialog.settings .body h3').textContent === 'Cyber'`),
+    );
     await click('.dialog.settings [data-setting="cyber_accent"] button[data-value="blood"]');
     await until('blood accent', () => js(`return document.documentElement.dataset.accent === 'blood'`));
     await until('accent saved', () => settings().prefs.cyber_accent === 'blood');
     await closeSettings();
-    await until('top bar', () => js(`return !!document.querySelector('[data-topbar]') && !!document.querySelector('[data-scanlines]')`));
+    await until('top bar', () => js(`return !!document.querySelector('[data-topbar]') && !!document.querySelector('[data-texture]')`));
     // Cozy in Cyber is the IRC grid too, with more space between rows.
     await until('grid', () => js(`return !!document.querySelector('.timeline.compact.cozy-grid') && !document.querySelector('.timeline .avatar')`));
     await until('fonts', () => js(`return document.fonts.check('12px "Chakra Petch"') && document.fonts.check('12px "Blether Cyber Mono"')`));
@@ -741,22 +746,23 @@ try {
       throw new Error('composer hints or kind line missing');
     await sleep(300);
     await shot('06c-cyber');
-    await setPref('cyber_scanlines', false, SETTINGS);
-    await until('no scanlines', () => js(`return !document.querySelector('[data-scanlines]')`));
+    await setPref('texture', false);
+    await until('no scanlines', () => js(`return !document.querySelector('[data-texture]')`));
+    await until('saved for Cyber', () => settings().prefs.theme_tuning?.cyber?.texture === false);
   });
 
   await step('Cyber sizes: per region and part, panel widths, row spacing, built-in window buttons', async () => {
     const range = (selector, value) =>
       js(`const i = document.querySelector(arguments[0]); i.value = String(arguments[1]); i.dispatchEvent(new Event('input', {bubbles: true}));`, selector, value);
     await openSettings();
-    await clickText('.dialog.settings nav button', 'Cyber');
+    await click('.dialog.settings nav [data-section-link="Theme"]');
     await range('.dialog.settings [data-size-key="messages"] input', 2);
     await range('.dialog.settings [data-size-key="messages.nick"] input', 1.5);
-    await range('.dialog.settings [data-setting="cyber_sidebar_w"] input', 300);
-    await range('.dialog.settings [data-setting="cyber_row_pad"] input', 10);
+    await range('.dialog.settings [data-setting="sidebar_w"] input', 300);
+    await range('.dialog.settings [data-setting="row_pad"] input', 10);
     await until('sizes saved', () => {
-      const p = settings().prefs;
-      return p.cyber_text.messages === 2 && p.cyber_text['messages.nick'] === 1.5 && p.cyber_sidebar_w === 300 && p.cyber_row_pad === 10;
+      const t = settings().prefs.theme_tuning?.cyber ?? {};
+      return t.text?.messages === 2 && t.text?.['messages.nick'] === 1.5 && t.sidebar_w === 300 && t.row_pad === 10;
     });
     await closeSettings();
     const scale = settings().prefs.font_scale;
@@ -776,42 +782,46 @@ try {
     // Built in window frame: no system title bar, the buttons in the top bar.
     const decorated = () => js(`return window.__TAURI_INTERNALS__.invoke('plugin:window|is_decorated', { label: 'main' })`);
     await openSettings();
-    await clickText('.dialog.settings nav button', 'Cyber');
-    await click('.dialog.settings [data-setting="cyber_frameless"] button[data-value="built-in"]');
+    await click('.dialog.settings nav [data-section-link="Theme"]');
+    await click('.dialog.settings [data-setting="frameless"] button[data-value="built-in"]');
     await click('.dialog.settings [data-reset-sizes]');
-    await click('.dialog.settings [data-setting="cyber_row_pad"] .reset');
-    await click('.dialog.settings [data-setting="cyber_sidebar_w"] .reset');
+    await click('.dialog.settings [data-setting="row_pad"] .reset');
+    await click('.dialog.settings [data-setting="sidebar_w"] .reset');
     await closeSettings();
-    await until('window buttons', async () => (await js(`return !!document.querySelector('[data-window-controls]')`)) && (await decorated()) === false);
+    await until('window buttons', async () => (await js(`return !!document.querySelector('[data-topbar] [data-window-controls]')`)) && (await decorated()) === false);
     await until('sizes reset', () => {
-      const p = settings().prefs;
-      return !Object.keys(p.cyber_text).length && p.cyber_row_pad === null && p.cyber_sidebar_w === 264 && p.cyber_frameless;
+      const t = settings().prefs.theme_tuning?.cyber ?? {};
+      return !Object.keys(t.text ?? {}).length && t.row_pad == null && t.sidebar_w == null && t.frameless === true;
+    }).catch((e) => {
+      throw new Error(`${e.message}: ${JSON.stringify(settings().prefs.theme_tuning)}`);
     });
 
     await openSettings();
     await clickText('.dialog.settings nav button', 'Appearance');
     await clickText('.dialog.settings [data-setting="theme"] .look', 'System');
     await until('system theme', () => js(`return !document.documentElement.dataset.theme && !document.documentElement.dataset.accent`));
-    if (await js(`return [...document.querySelectorAll('.dialog.settings nav button')].some((b) => b.textContent.trim() === 'Cyber')`))
-      throw new Error('Cyber section listed outside Cyber');
+    if (!(await js(`return document.querySelector('.dialog.settings nav [data-section-link="Theme"]').textContent.trim() === 'System'`)))
+      throw new Error('the theme section is not named after System');
     await closeSettings();
     await until('no top bar', () => js(`return !document.querySelector('[data-topbar]') && !document.querySelector('.timeline.compact')`));
+    // The built-in frame was Cyber's: System has the system title bar.
     await until('title bar back', async () => (await decorated()) === true);
-    if (await js(`return document.documentElement.style.getPropertyValue('--k-messages') !== ''`)) throw new Error('Cyber size variables left behind');
+    const k = await js(`return document.documentElement.style.getPropertyValue('--k-messages')`);
+    if (Number(k) !== settings().prefs.font_scale) throw new Error(`Cyber's sizes left behind: --k-messages ${k}`);
   });
 
   // The looks of lib/looks.ts: each one's root attributes, its own markup and its bundled fonts.
   const LOOKS = [
-    { name: 'River', id: 'river', scheme: 'light', accent: 'blue', hooks: ['[data-heat]', '[data-nick-avatar]', '[data-composer-hints]'], fonts: ['Blether Instrument Sans'] },
+    { name: 'River', id: 'river', scheme: 'light', accent: 'blue', hooks: ['[data-topbar]', '[data-heat]', '[data-nick-avatar]', '[data-composer-hints]'], fonts: ['Blether Instrument Sans'] },
     { name: 'Constellation', id: 'constellation', scheme: 'dark', accent: 'amber', hooks: ['[data-pulse-bar]'], fonts: ['Blether Inter', 'Blether Space Grotesk'] },
     { name: 'Console', id: 'console', scheme: 'dark', accent: 'orange', hooks: ['[data-status-line]', '.timeline.compact', '.sidebar .item .num', '[data-composer-hints]'], fonts: ['Blether Plex Mono'] },
-    { name: 'Threads', id: 'threads', scheme: 'light', accent: 'teal', hooks: ['[data-nick-avatar]'], fonts: ['Blether Inter', 'Blether Bricolage'] },
-    { name: 'Riso', id: 'riso', scheme: 'light', accent: 'pink', hooks: [], fonts: ['Blether Archivo', 'Blether Space Mono'] },
-    { name: 'Abyss', id: 'abyss', scheme: 'dark', accent: 'glow', hooks: ['[data-gauge]', '[data-nick-avatar]'], fonts: ['Blether Figtree', 'Blether Sora'] },
-    { name: 'Concrete', id: 'concrete', scheme: 'light', accent: 'signal', hooks: ['[data-number-block]', '[data-buffer-table-head]', '.timeline.compact', '.sidebar .item .num'], fonts: ['Blether Inter Tight'] },
-    { name: 'Ember', id: 'ember', scheme: 'dark', accent: 'ember', hooks: ['[data-faces]'], fonts: ['Blether Atkinson', 'Blether Fraunces'] },
+    { name: 'Threads', id: 'threads', scheme: 'light', accent: 'teal', hooks: ['[data-topbar]', '[data-nick-avatar]'], fonts: ['Blether Inter', 'Blether Bricolage'] },
+    { name: 'Riso', id: 'riso', scheme: 'light', accent: 'pink', hooks: ['[data-topbar]'], fonts: ['Blether Archivo', 'Blether Space Mono'] },
+    { name: 'Abyss', id: 'abyss', scheme: 'dark', accent: 'glow', hooks: ['[data-topbar]', '[data-gauge]', '[data-nick-avatar]'], fonts: ['Blether Figtree', 'Blether Sora'] },
+    { name: 'Concrete', id: 'concrete', scheme: 'light', accent: 'signal', hooks: ['[data-topbar]', '[data-number-block]', '[data-buffer-table-head]', '.timeline.compact', '.sidebar .item .num'], fonts: ['Blether Inter Tight'] },
+    { name: 'Ember', id: 'ember', scheme: 'dark', accent: 'ember', hooks: ['[data-topbar]', '[data-faces]'], fonts: ['Blether Atkinson', 'Blether Fraunces'] },
   ];
-  const ALL_HOOKS = [...new Set(LOOKS.flatMap((l) => l.hooks)), '[data-topbar]', '[data-scanlines]'];
+  const ALL_HOOKS = [...new Set(LOOKS.flatMap((l) => l.hooks)), '[data-texture]'];
   /** Choose a theme card in Settings → Appearance. */
   async function chooseLook(name) {
     await openSettings();
@@ -837,8 +847,11 @@ try {
     for (const l of LOOKS) {
       await chooseLook(l.name);
       await until(`${l.id} applied`, () => rootIs({ theme: l.id, scheme: l.scheme, accent: l.accent }));
-      if (await js(`return !!document.querySelector('.dialog.settings [data-setting="cyber_more"]')`)) throw new Error(`${l.id}: Cyber settings offered`);
+      const more = await js(`return document.querySelector('.dialog.settings [data-setting="theme_more"] button')?.textContent.trim()`);
+      if (more !== `${l.name} settings`) throw new Error(`${l.id}: theme settings button reads ${more}`);
       await closeSettings();
+      // Every look has the kind line above the title.
+      await until(`${l.id}: kind line`, () => js(`return !!document.querySelector('.main header [data-kind-label]')`));
       for (const h of l.hooks) await until(`${l.id}: ${h}`, () => js(`return !!document.querySelector(arguments[0])`, h));
       const stray = await js(`return arguments[0].filter((h) => document.querySelector(h))`, ALL_HOOKS.filter((h) => !l.hooks.includes(h)));
       if (stray.length) throw new Error(`${l.id}: markup of another theme: ${stray.join(', ')}`);
@@ -867,9 +880,11 @@ try {
 
   await step('a look keeps the accent chosen for it', async () => {
     await chooseLook('River');
+    await click('.dialog.settings nav [data-section-link="Theme"]');
     await click('.dialog.settings [data-setting="accent"] button[data-value="teal"]');
     await until('teal', async () => (await root()).accent === 'teal');
     await until('accent saved', () => settings().prefs.theme_accents?.river === 'teal');
+    await click('.dialog.settings nav [data-section-link="Appearance"]');
     await clickText('.dialog.settings [data-setting="theme"] .look', 'Riso');
     await until('riso, its own default', () => rootIs({ theme: 'riso', scheme: 'light', accent: 'pink' }));
     await clickText('.dialog.settings [data-setting="theme"] .look', 'River');
@@ -880,9 +895,136 @@ try {
     await chooseLook('System');
     await until('system', () => rootIs({ theme: null, scheme: null, accent: null }));
     await closeSettings();
-    const left = await js(`return arguments[0].filter((h) => document.querySelector(h))`, ALL_HOOKS.filter((h) => h !== '[data-composer-hints]'));
+    const left = await js(`return arguments[0].filter((h) => document.querySelector(h))`, [...ALL_HOOKS.filter((h) => h !== '[data-composer-hints]'), '[data-kind-label]']);
     if (left.length) throw new Error(`left behind in System: ${left.join(', ')}`);
     if (await js(`return !!document.querySelector('[data-composer-hints]')`)) throw new Error('composer hints left behind in System');
+  });
+
+  await step('every theme has its own sizes, widths, bar, frame and texture, as Cyber does', async () => {
+    const range = (selector, value) =>
+      js(`const i = document.querySelector(arguments[0]); i.value = String(arguments[1]); i.dispatchEvent(new Event('input', {bubbles: true}));`, selector, value);
+    const theme = async (name) => {
+      await chooseLook(name);
+      await click('.dialog.settings nav [data-section-link="Theme"]');
+      await until(`${name} section`, () => js(`return document.querySelector('.dialog.settings .body h3').textContent === arguments[0]`, name));
+    };
+    // Font sizes in px of a few parts, and the buffer list's width.
+    const measure = () =>
+      js(`const fs = (s) => { const e = document.querySelector(s); return e ? parseFloat(getComputedStyle(e).fontSize) : null; };
+        return { name: fs('.sidebar .item .label'), badge: fs('.sidebar .item .badge'), glyph: fs('.sidebar .item .glyph') ?? fs('.sidebar .item .num'),
+          text: fs('.timeline .message'), nick: fs('.timeline .head .nick') ?? fs('.timeline .row.c .prefix'), time: fs('.timeline .time'),
+          title: fs('.main > header h1'), composer: fs('.composer textarea'), sidebar: document.querySelector('.sidebar').getBoundingClientRect().width };`);
+    const near = (a, b) => Math.abs(a - b) <= Math.max(0.6, b * 0.02);
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    await until('#blether', async () => (await bufferTitle())?.includes('blether'));
+    dev('say', 'alice', '#weechat', 'sizes: an unread line for a badge');
+    for (const name of ['River', 'Console', 'Dark']) {
+      await chooseLook(name);
+      await closeSettings();
+      await until(`${name}: a badge`, () => js(`return !!document.querySelector('.sidebar .item .badge')`));
+      await sleep(200);
+      const before = await measure();
+      // A region grows as a whole; one part grows alone, never twice over (badges sit in a name row).
+      await theme(name);
+      await range('.dialog.settings [data-size-key="sidebar"] input', 1.5);
+      await range('.dialog.settings [data-size-key="messages.text"] input', 2);
+      await range('.dialog.settings [data-size-key="sidebar.badges"] input', 2);
+      await range('.dialog.settings [data-size-key="sidebar.names"] input', 1.2);
+      await range('.dialog.settings [data-size-key="header.title"] input', 1.25);
+      const id = name.toLowerCase();
+      await until(`${name}: sizes saved`, () => {
+        const t = settings().prefs.theme_tuning?.[id]?.text ?? {};
+        return t.sidebar === 1.5 && t['messages.text'] === 2 && t['sidebar.badges'] === 2 && t['sidebar.names'] === 1.2 && t['header.title'] === 1.25;
+      });
+      await closeSettings();
+      await sleep(300);
+      const after = await measure();
+      const want = { name: 1.8, badge: 3, glyph: 1.5, text: 2, nick: 1, time: 1, title: 1.25, composer: 1 };
+      const wrong = Object.entries(want).filter(([k, f]) => before[k] != null && !near(after[k], before[k] * f));
+      if (wrong.length) throw new Error(`${name}: ${wrong.map(([k, f]) => `${k} ${before[k]} → ${after[k]}, want ×${f}`).join('; ')}`);
+      if (!(after.sidebar > before.sidebar * 1.3)) throw new Error(`${name}: the buffer list did not grow: ${before.sidebar} → ${after.sidebar}`);
+      await shot(`06g-${id}-sizes`);
+      // A width of its own, then back to the theme's default with everything else.
+      await theme(name);
+      await range('.dialog.settings [data-setting="sidebar_w"] input', 220);
+      await until(`${name}: width saved`, () => settings().prefs.theme_tuning?.[id]?.sidebar_w === 220);
+      await until(`${name}: 220 px × 150%`, () => js(`return Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - 330 * arguments[0]) < 1.5`, settings().prefs.font_scale));
+      await click('.dialog.settings [data-reset-sizes]');
+      await click('.dialog.settings [data-setting="sidebar_w"] .reset');
+      await until(`${name}: reset`, () => !settings().prefs.theme_tuning?.[id]);
+      await closeSettings();
+      await sleep(300);
+      const reset = await measure();
+      const off = Object.keys(want).filter((k) => before[k] != null && !near(reset[k], before[k]));
+      if (off.length || !near(reset.sidebar, before.sidebar)) throw new Error(`${name}: not back after reset: ${JSON.stringify({ before, reset })}`);
+    }
+
+    // Each theme keeps its own: River's sizes stay River's.
+    await theme('River');
+    await range('.dialog.settings [data-size-key="messages"] input', 1.5);
+    await until('river messages saved', () => settings().prefs.theme_tuning?.river?.text?.messages === 1.5);
+    await chooseLook('Dark');
+    await closeSettings();
+    const k = await js(`return Number(document.documentElement.style.getPropertyValue('--f-messages'))`);
+    if (k !== 1) throw new Error(`River's messages size leaked into Dark: --f-messages ${k}`);
+    if (settings().prefs.theme_tuning?.river?.text?.messages !== 1.5) throw new Error('River lost its size');
+    // The reading position holds with Messages at 150% too.
+    await theme('Dark');
+    await range('.dialog.settings [data-size-key="messages"] input', 1.5);
+    await closeSettings();
+    await setMediaMode('click');
+    await keepsReadingPosition('scaled away');
+    await theme('Dark');
+    await click('.dialog.settings [data-reset-sizes]');
+
+    // A built-in frame in a theme with no bar: the bar comes with it, the window buttons in it.
+    const decorated = () => js(`return window.__TAURI_INTERNALS__.invoke('plugin:window|is_decorated', { label: 'main' })`);
+    if (await js(`return !!document.querySelector('[data-topbar]')`)) throw new Error('Dark has a bar by default');
+    await click('.dialog.settings [data-setting="frameless"] button[data-value="built-in"]');
+    await until('bar row forced on', () => js(`const i = document.querySelector('.dialog.settings [data-setting="bar"] input'); return i.checked && i.disabled`));
+    await closeSettings();
+    await until('Dark: window buttons in its bar', async () => (await js(`return !!document.querySelector('[data-topbar] [data-window-controls]')`)) && (await decorated()) === false);
+    await shot('06h-dark-frameless');
+    await theme('Dark');
+    await click('.dialog.settings [data-setting="frameless"] button[data-value="system"]');
+    await closeSettings();
+    await until('Dark: title bar back, no bar', async () => (await decorated()) === true && !(await js(`return !!document.querySelector('[data-topbar]')`)));
+    if (settings().prefs.theme_tuning?.dark) throw new Error(`Dark keeps tuning: ${JSON.stringify(settings().prefs.theme_tuning.dark)}`);
+
+    // A look's texture, out of the pointer's way; System, Light and Dark have none to offer.
+    if (await js(`return !!document.querySelector('.dialog.settings [data-setting="texture"]')`)) throw new Error('Dark offers a texture');
+    await theme('Riso');
+    await click('.dialog.settings [data-setting="texture"] input');
+    await closeSettings();
+    await until('texture', () => js(`const t = document.querySelector('[data-texture]'); return !!t && getComputedStyle(t).pointerEvents === 'none' && getComputedStyle(t).backgroundImage !== 'none'`));
+    await sleep(300);
+    await shot('06i-riso-texture');
+    // Clicks go through it.
+    await js(`${sidebarItem('irc.ergo.#weechat')}.click()`);
+    await until('#weechat through the texture', async () => (await bufferTitle())?.includes('#weechat'));
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    // The kind line, the prompt and the quick switch's title and hints.
+    await until('Riso: kind line and prompt', () => js(`return !!document.querySelector('[data-kind-label]') && document.querySelector('.composer .me .caret')?.textContent.trim() === '→'`));
+    await click('.sidebar > .jump');
+    await until('Riso: quick switch chrome', () => js(`return !!document.querySelector('[data-switcher-title]') && !!document.querySelector('[data-switcher-hints]') && document.querySelector('.switcher .prompt')?.textContent === '→'`));
+    await js(`document.querySelector('.backdrop').click()`);
+    await theme('Riso');
+    await click('.dialog.settings [data-setting="bar"] input');
+    await closeSettings();
+    await until('Riso without its bar', () => js(`return !document.querySelector('[data-topbar]') && Math.round(document.querySelector('.shell').getBoundingClientRect().top) === 0`));
+    await until('Riso tuning saved', () => {
+      const t = settings().prefs.theme_tuning?.riso;
+      return t?.texture === true && t?.bar === false;
+    });
+    await chooseLook('System');
+    await closeSettings();
+    await until('System: none of it', () =>
+      js(`return !document.querySelector('[data-texture]') && !document.querySelector('[data-topbar]') && !document.querySelector('[data-kind-label]') && !document.querySelector('.composer .me .caret')`),
+    );
+    await click('.sidebar > .jump');
+    await until('System quick switch', () => js(`return !!document.querySelector('.dialog.switcher')`));
+    if (await js(`return !!document.querySelector('[data-switcher-title]') || !!document.querySelector('.switcher .prompt')`)) throw new Error('System quick switch has the looks\' chrome');
+    await js(`document.querySelector('.backdrop').click()`);
   });
 
   // ---- Layout: window sizes, long lists, drawer and member overlay ----

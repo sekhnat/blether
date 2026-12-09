@@ -356,10 +356,10 @@ export async function closeSettings() {
  */
 export async function setPref(key, on, settingsFile) {
   await openSettings();
-  const sections = await text('.dialog.settings nav button');
+  const sections = await js(`return [...document.querySelectorAll('.dialog.settings nav [data-section-link]')].map((b) => b.dataset.sectionLink)`);
   let found = false;
   for (const section of sections) {
-    await clickText('.dialog.settings nav button', section);
+    await click(`.dialog.settings nav [data-section-link="${section}"]`);
     if (await until(`section ${section}`, () => js(`return document.querySelector('.dialog.settings .body').dataset.section === arguments[0]`, section)).then(() =>
       js(`return !!document.querySelector('.dialog.settings [data-setting="${key}"] input[type=checkbox]')`),
     )) {

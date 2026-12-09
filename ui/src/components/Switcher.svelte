@@ -53,19 +53,19 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (app.switcherOpen = false)}>
   <div class="dialog switcher" role="dialog" aria-label="Jump to buffer">
-    {#if app.cyber}
-      <div class="cy-bar"></div>
-      <div class="cy-title"><span>Quick switch</span><span class="rule"></span><kbd>Esc</kbd></div>
+    {#if app.cyber}<div class="cy-bar"></div>{/if}
+    {#if app.look.switcherChrome}
+      <div class="sw-title" data-switcher-title><span>Quick switch</span><span class="rule"></span><kbd>Esc</kbd></div>
     {/if}
     <div class="search">
-      {#if app.cyber}<span class="prompt">›</span>{:else}<Icon name="search" size={17} />{/if}
+      {#if app.look.prompt}<span class="prompt">{app.look.prompt}</span>{:else}<Icon name="search" size={17} />{/if}
       <input
         bind:this={input}
         bind:value={query}
         onkeydown={onKey}
-        placeholder={app.cyber ? 'Buffer name…' : 'Jump to a channel, query or buffer…'}
+        placeholder={app.look.switcherChrome ? 'Buffer name…' : 'Jump to a channel, query or buffer…'}
       />
-      {#if !app.cyber}<kbd>Esc</kbd>{/if}
+      {#if !app.look.switcherChrome}<kbd>Esc</kbd>{/if}
     </div>
     <ul>
       {#each results as r, i (r.m.id)}
@@ -79,21 +79,57 @@
           </button>
         </li>
       {:else}
-        <li class="empty">{app.cyber ? 'No match' : 'No matching buffers'}</li>
+        <li class="empty">{app.look.switcherChrome ? 'No match' : 'No matching buffers'}</li>
       {/each}
     </ul>
-    {#if app.cyber}
-      <div class="cy-hints"><span><b>↑↓</b> move</span><span><b>Enter</b> open</span><span><b>Alt+1–9</b> direct</span></div>
+    {#if app.look.switcherChrome}
+      <div class="sw-hints" data-switcher-hints><span><b>↑↓</b> move</span><span><b>Enter</b> open</span><span><b>Alt+1–9</b> direct</span></div>
     {/if}
   </div>
 </div>
 
 <style>
+  /* Quick switch title, prompt and key hints (themes with lib/looks.ts `switcherChrome`). */
+  .sw-title {
+    display: flex;
+    align-items: center;
+    gap: calc(10px * var(--k-switcher, 1));
+    padding: calc(12px * var(--k-switcher, 1)) calc(16px * var(--k-switcher, 1)) 0;
+    color: var(--fg-faint);
+    font-size: 0.75em;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .sw-title .rule {
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .prompt {
+    flex: none;
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-size: 1.1em;
+  }
+  .sw-hints {
+    display: flex;
+    gap: calc(16px * var(--k-switcher-hints, 1));
+    padding: calc(8px * var(--k-switcher-hints, 1)) calc(16px * var(--k-switcher-hints, 1));
+    border-top: 1px solid var(--border);
+    color: var(--fg-faint);
+    font-size: calc(0.78em * var(--f-switcher-hints, 1));
+  }
+  .sw-hints b {
+    color: var(--fg-muted);
+    font-weight: 650;
+  }
   .search {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 12px 14px;
+    gap: calc(10px * var(--k-switcher-input, 1));
+    padding: calc(12px * var(--k-switcher-input, 1)) calc(14px * var(--k-switcher-input, 1));
     border-bottom: 1px solid var(--border);
     color: var(--fg-faint);
   }
@@ -108,7 +144,7 @@
   ul {
     list-style: none;
     margin: 0;
-    padding: 6px;
+    padding: calc(6px * var(--k-switcher-results, 1));
     max-height: 50vh;
     overflow-y: auto;
   }
@@ -116,16 +152,16 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: 8px;
+    gap: calc(10px * var(--k-switcher-results, 1));
+    padding: calc(8px * var(--k-switcher-results, 1)) calc(10px * var(--k-switcher-results, 1));
+    border-radius: calc(8px * var(--k-switcher-results, 1));
     text-align: left;
   }
   li button.sel {
     background: var(--accent-soft);
   }
   .glyph {
-    width: 16px;
+    width: calc(16px * var(--k-switcher-results, 1));
     text-align: center;
     color: var(--fg-faint);
   }
@@ -138,10 +174,10 @@
     font-size: 0.85em;
   }
   .badge {
-    min-width: 20px;
-    height: 18px;
-    padding: 0 6px;
-    border-radius: 9px;
+    min-width: calc(20px * var(--k-switcher-results, 1));
+    height: calc(18px * var(--k-switcher-results, 1));
+    padding: 0 calc(6px * var(--k-switcher-results, 1));
+    border-radius: calc(9px * var(--k-switcher-results, 1));
     font-size: 0.72em;
     font-weight: 700;
     display: grid;
@@ -158,7 +194,7 @@
     color: #fff;
   }
   .empty {
-    padding: 18px;
+    padding: calc(18px * var(--k-switcher-results, 1));
     text-align: center;
     color: var(--fg-faint);
   }

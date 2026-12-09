@@ -9,8 +9,8 @@
   --font-mono: 'Blether Space Mono', 'Space Mono', ui-monospace, monospace;
   --radius: 0;
   --radius-sm: 0;
-  --sidebar-w: clamp(240px, 21vw, 284px);
-  --nicklist-w: clamp(180px, 16vw, 232px);
+  --sidebar-w-base: clamp(240px, 21vw, 284px);
+  --nicklist-w-base: clamp(180px, 16vw, 232px);
 
   --ink: #16204a;
   --blue: #1f3a93;
@@ -146,16 +146,16 @@
   background-image: radial-gradient(rgba(31, 58, 147, 0.16) 1.2px, transparent 1.3px);
   background-size: 7px 7px;
   border-right: 2px solid var(--ink);
-  padding: 0 4px;
+  padding: 0 calc(4px * var(--k-sidebar, 1));
 }
 /* The profile name gets the room the icon buttons leave: a tighter header than the default. */
 :root[data-theme='riso'] .sidebar > header {
-  gap: 2px;
-  padding: 12px 4px 8px 6px;
+  gap: calc(2px * var(--k-sidebar, 1));
+  padding: calc(12px * var(--k-sidebar, 1)) calc(4px * var(--k-sidebar, 1)) calc(8px * var(--k-sidebar, 1)) calc(6px * var(--k-sidebar, 1));
 }
 :root[data-theme='riso'] .sidebar > header .profile {
-  gap: 8px;
-  padding: 6px;
+  gap: calc(8px * var(--k-sidebar, 1));
+  padding: calc(6px * var(--k-sidebar, 1));
 }
 :root[data-theme='riso'] .sidebar > header .profile small {
   white-space: nowrap;
@@ -175,7 +175,7 @@
 }
 :root[data-theme='riso'] .sidebar .group-title {
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: calc(0.86em * var(--f-sidebar-labels, 1));
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -185,9 +185,9 @@
   background: var(--spot-soft);
 }
 :root[data-theme='riso'] .sidebar .item {
-  height: 36px;
+  height: calc(36px * var(--k-sidebar-names, 1));
   border: 2px solid transparent;
-  font-size: 1.05em;
+  font-size: calc(1.05em * var(--f-sidebar-names, 1));
   font-weight: 400;
   color: var(--ink);
 }
@@ -211,9 +211,9 @@
 }
 :root[data-theme='riso'] .sidebar .badge {
   height: auto;
-  padding: 1px 7px;
+  padding: 1px calc(7px * var(--k-sidebar-badges, 1));
   font-family: var(--font-mono);
-  font-size: 0.82em;
+  font-size: calc(0.82em * var(--f-sidebar-badges, 1) / var(--f-sidebar-names, 1));
   background: var(--bg);
   color: var(--ink);
 }
@@ -226,14 +226,14 @@
 /* ---------- Buffer header: a printed title ---------- */
 
 :root[data-theme='riso'] .main > header {
-  min-height: 84px;
+  min-height: calc(84px * var(--k-header, 1));
   align-items: flex-end;
-  padding: 18px 20px 14px 32px;
+  padding: calc(18px * var(--k-header, 1)) calc(20px * var(--k-header, 1)) calc(14px * var(--k-header, 1)) calc(32px * var(--k-header, 1));
   background: var(--bg);
   border-bottom: 2px solid var(--ink);
 }
 :root[data-theme='riso'] .main > header h1 {
-  font-size: 2.6em;
+  font-size: calc(2.6em * var(--f-header-title, 1));
   line-height: 1;
   font-weight: 900;
   letter-spacing: -0.03em;
@@ -250,12 +250,12 @@
   text-shadow: none;
 }
 :root[data-theme='riso'] .main > header .topic {
-  margin-top: 6px;
+  margin-top: calc(6px * var(--k-header-topic, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='riso'] .main > header .actions .icon-btn {
-  height: 38px;
-  min-width: 38px;
+  height: calc(38px * var(--k-header-buttons, 1));
+  min-width: calc(38px * var(--k-header-buttons, 1));
   justify-content: center;
   border: 2px solid var(--ink);
   color: var(--ink);
@@ -264,11 +264,11 @@
 /* ---------- Timeline ---------- */
 
 :root[data-theme='riso'] .timeline .row {
-  padding-left: 32px;
-  padding-right: 32px;
+  padding-left: calc(32px * var(--k-messages, 1));
+  padding-right: calc(32px * var(--k-messages, 1));
 }
 :root[data-theme='riso'] .timeline .message {
-  font-size: 1.1em;
+  font-size: calc(1.1em * var(--f-messages-text, 1));
   line-height: 1.55;
 }
 :root[data-theme='riso'] .timeline .nick,
@@ -285,9 +285,9 @@
 }
 :root[data-theme='riso'] .timeline .row.hl,
 :root[data-theme='riso'] .timeline .row.hl:hover {
-  margin: 6px 20px 10px;
-  padding-left: 12px;
-  padding-right: 12px;
+  margin: calc(6px * var(--k-messages, 1)) calc(20px * var(--k-messages, 1)) calc(10px * var(--k-messages, 1));
+  padding-left: calc(12px * var(--k-messages, 1));
+  padding-right: calc(12px * var(--k-messages, 1));
   background: var(--spot-soft);
   border: 2px solid var(--ink);
   box-shadow: 4px 4px 0 var(--blue);
@@ -303,7 +303,7 @@
   box-shadow: none;
 }
 :root[data-theme='riso'] .timeline .unread-marker {
-  margin: 12px 32px;
+  margin: calc(12px * var(--k-messages-markers, 1)) calc(32px * var(--k-messages-markers, 1));
 }
 :root[data-theme='riso'] .timeline .unread-marker::before,
 :root[data-theme='riso'] .timeline .unread-marker::after {
@@ -318,7 +318,7 @@
   font-size: 1.1em;
   font-weight: 700;
   letter-spacing: 0.04em;
-  padding: 3px 10px;
+  padding: calc(3px * var(--k-messages-markers, 1)) calc(10px * var(--k-messages-markers, 1));
   background: var(--spot);
   color: var(--ink);
   transform: rotate(-2deg);
@@ -339,10 +339,10 @@
 /* ---------- Composer: offset shadow in the spot colour ---------- */
 
 :root[data-theme='riso'] .composer-wrap {
-  padding: 6px 32px 24px;
+  padding: calc(6px * var(--k-composer, 1)) calc(32px * var(--k-composer, 1)) calc(24px * var(--k-composer, 1));
 }
 :root[data-theme='riso'] .composer {
-  padding: 6px 6px 6px 16px;
+  padding: calc(6px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(16px * var(--k-composer, 1));
   border: 2px solid var(--ink);
   background: var(--bg-elev-2);
   box-shadow: 5px 5px 0 var(--spot);
@@ -357,15 +357,15 @@
   padding: 0;
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 0.93em;
+  font-size: calc(0.93em * var(--f-composer-prompt, 1));
   color: var(--blue);
 }
 :root[data-theme='riso'] .composer textarea {
-  font-size: 1.1em;
+  font-size: calc(1.1em * var(--f-composer-input, 1));
 }
 :root[data-theme='riso'] .composer .send {
   width: auto;
-  padding: 0 18px;
+  padding: 0 calc(18px * var(--k-composer-send, 1));
   background: var(--blue);
   color: #f2efe8;
 }
@@ -380,7 +380,12 @@
   background: var(--bg);
   border-left: 2px solid var(--ink);
 }
-:root[data-theme='riso'] .nicklist > header,
+:root[data-theme='riso'] .nicklist > header {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+}
 :root[data-theme='riso'] .nicklist h4 {
   font-family: var(--font-mono);
   font-weight: 700;
@@ -404,4 +409,73 @@
 :root[data-theme='riso'] .switcher button.sel {
   background: var(--blue);
   color: #f2efe8;
+}
+
+/* ---------- Top bar, kind line and texture ---------- */
+:root[data-theme='riso'] .topbar {
+  background: var(--bg);
+  border-bottom: 2px solid var(--ink);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--k-topbar, 1));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+:root[data-theme='riso'] .topbar .logo {
+  border-radius: 0;
+  background: var(--spot);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+:root[data-theme='riso'] .topbar .name {
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-weight: 900;
+  font-size: calc(15px * var(--k-topbar-brand, 1));
+  letter-spacing: 0;
+  text-transform: none;
+}
+:root[data-theme='riso'] .topbar .sub,
+:root[data-theme='riso'] .topbar .detail,
+:root[data-theme='riso'] .topbar .clock {
+  color: var(--ink);
+  opacity: 0.75;
+}
+:root[data-theme='riso'] .topbar .mentions {
+  border: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: var(--spot);
+  color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+:root[data-theme='riso'] .topbar .blink {
+  border-radius: 0;
+  background: var(--ink);
+}
+:root[data-theme='riso'] .topbar .conn {
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  color: var(--ink);
+}
+:root[data-theme='riso'] .topbar .profile {
+  color: var(--ink);
+}
+:root[data-theme='riso'] .wc button {
+  border-radius: 0;
+  color: var(--ink);
+}
+:root[data-theme='riso'] .main > header .kind {
+  font-family: var(--font-mono);
+  color: var(--ink);
+  letter-spacing: 0.1em;
+}
+:root[data-theme='riso'] .main > header .kind-mark {
+  border-radius: 0;
+  background: var(--spot);
+}
+/* Texture: risograph grain and a misregistered halftone. */
+:root[data-theme='riso'] .texture {
+  background:
+    radial-gradient(color-mix(in oklab, var(--spot) 16%, transparent) 0.9px, transparent 1.3px) 1px 2px / 7px 7px,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.14 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 180px 180px;
+  mix-blend-mode: multiply;
 }

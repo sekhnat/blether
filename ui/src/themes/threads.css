@@ -9,8 +9,8 @@
   --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
   --radius: 12px;
   --radius-sm: 10px;
-  --sidebar-w: clamp(230px, 20vw, 272px);
-  --nicklist-w: clamp(200px, 18vw, 260px);
+  --sidebar-w-base: clamp(230px, 20vw, 272px);
+  --nicklist-w-base: clamp(200px, 18vw, 260px);
 
   --bg: #f7f6f2;
   --bg-elev: #f7f6f2;
@@ -60,17 +60,17 @@
 :root[data-theme='threads'] .sidebar {
   background: var(--bg);
   border-right-color: var(--border);
-  padding: 0 4px;
+  padding: 0 calc(4px * var(--k-sidebar, 1));
 }
 :root[data-theme='threads'] .sidebar .group-title {
   font-weight: 600;
   color: var(--fg-faint);
 }
 :root[data-theme='threads'] .sidebar .item {
-  height: 38px;
-  gap: 10px;
-  border-radius: 10px;
-  font-size: 1em;
+  height: calc(38px * var(--k-sidebar-names, 1));
+  gap: calc(10px * var(--k-sidebar-names, 1));
+  border-radius: calc(10px * var(--k-sidebar-names, 1));
+  font-size: calc(1em * var(--f-sidebar-names, 1));
   color: var(--fg);
   font-weight: 400;
 }
@@ -81,9 +81,9 @@
   background: var(--bg-active);
 }
 :root[data-theme='threads'] .sidebar .glyph {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  width: calc(24px * var(--k-sidebar-marks, 1));
+  height: calc(24px * var(--k-sidebar-marks, 1));
+  border-radius: calc(7px * var(--k-sidebar-marks, 1));
   background: #eceae3;
   color: var(--fg);
 }
@@ -98,7 +98,7 @@
   min-width: 0;
   background: none;
   color: var(--accent);
-  font-size: 0.86em;
+  font-size: calc(0.86em * var(--f-sidebar-badges, 1) / var(--f-sidebar-names, 1));
 }
 :root[data-theme='threads'] .sidebar .badge.priv {
   background: none;
@@ -108,9 +108,11 @@
   background: none;
   color: #a8551e;
 }
-:root[data-theme='threads'] .sidebar > .jump,
+:root[data-theme='threads'] .sidebar > .jump {
+  border-radius: calc(999px * var(--k-sidebar-jump, 1));
+}
 :root[data-theme='threads'] .sidebar > header .profile {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-sidebar, 1));
 }
 :root[data-theme='threads'] .sidebar > .jump {
   background: #ffffff;
@@ -120,52 +122,52 @@
 /* ---------- Buffer header ---------- */
 
 :root[data-theme='threads'] .main > header {
-  min-height: 70px;
-  padding: 12px 20px 12px 28px;
+  min-height: calc(70px * var(--k-header, 1));
+  padding: calc(12px * var(--k-header, 1)) calc(20px * var(--k-header, 1)) calc(12px * var(--k-header, 1)) calc(28px * var(--k-header, 1));
   background: var(--bg);
 }
 :root[data-theme='threads'] .main > header h1 {
-  font-size: 1.7em;
+  font-size: calc(1.7em * var(--f-header-title, 1));
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 :root[data-theme='threads'] .main > header .actions .icon-btn {
-  height: 36px;
-  min-width: 36px;
+  height: calc(36px * var(--k-header-buttons, 1));
+  min-width: calc(36px * var(--k-header-buttons, 1));
   justify-content: center;
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-header-buttons, 1));
 }
 
 /* ---------- Timeline ---------- */
 
 :root[data-theme='threads'] .timeline .row {
-  padding-left: 28px;
-  padding-right: 28px;
+  padding-left: calc(28px * var(--k-messages, 1));
+  padding-right: calc(28px * var(--k-messages, 1));
 }
 :root[data-theme='threads'] .timeline .row.msg {
-  grid-template-columns: 48px 1fr;
-  padding-top: 14px;
+  grid-template-columns: calc(48px * var(--k-messages, 1)) 1fr;
+  padding-top: calc(14px * var(--k-messages, 1));
 }
 :root[data-theme='threads'] .timeline .row.msg.continued {
-  padding-top: 2px;
+  padding-top: calc(2px * var(--k-messages, 1));
 }
 :root[data-theme='threads'] .timeline .avatar {
   /* Timeline gives the nick colour as the text colour: a solid circle in it, a white initial. */
   width: 36px;
-  height: 36px;
+  height: calc(36px * var(--k-messages-nick, 1));
   border-radius: 50%;
   background: currentColor !important;
   -webkit-text-fill-color: #ffffff;
 }
 :root[data-theme='threads'] .timeline .message {
-  font-size: 1.07em;
+  font-size: calc(1.07em * var(--f-messages-text, 1));
   line-height: 1.5;
 }
 :root[data-theme='threads'] .timeline .row.hl {
-  margin: 2px 16px;
-  padding-left: 12px;
-  padding-right: 12px;
-  border-radius: 12px;
+  margin: calc(2px * var(--k-messages, 1)) calc(16px * var(--k-messages, 1));
+  padding-left: calc(12px * var(--k-messages, 1));
+  padding-right: calc(12px * var(--k-messages, 1));
+  border-radius: calc(12px * var(--k-messages, 1));
   box-shadow: none;
 }
 :root[data-theme='threads'] .timeline .day span {
@@ -177,33 +179,33 @@
   color: var(--fg-faint);
 }
 :root[data-theme='threads'] .timeline .embed {
-  border-radius: 14px;
+  border-radius: calc(14px * var(--k-messages-media, 1));
 }
 
 /* ---------- Composer: a card ---------- */
 
 :root[data-theme='threads'] .composer-wrap {
-  padding: 4px 28px 20px;
+  padding: calc(4px * var(--k-composer, 1)) calc(28px * var(--k-composer, 1)) calc(20px * var(--k-composer, 1));
 }
 :root[data-theme='threads'] .composer {
-  padding: 10px 10px 10px 16px;
-  border-radius: 16px;
+  padding: calc(10px * var(--k-composer, 1)) calc(10px * var(--k-composer, 1)) calc(10px * var(--k-composer, 1)) calc(16px * var(--k-composer, 1));
+  border-radius: calc(16px * var(--k-composer, 1));
   background: #ffffff;
   border-color: var(--border-strong);
   box-shadow: 0 2px 8px rgba(27, 29, 28, 0.06);
 }
 :root[data-theme='threads'] .composer textarea {
-  font-size: 1.07em;
+  font-size: calc(1.07em * var(--f-composer-input, 1));
 }
 :root[data-theme='threads'] .composer .me {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-composer-prompt, 1));
   background: var(--bg-elev-2);
 }
 :root[data-theme='threads'] .composer .send {
   width: auto;
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 10px;
+  height: calc(40px * var(--k-composer-send, 1));
+  padding: 0 calc(18px * var(--k-composer-send, 1));
+  border-radius: calc(10px * var(--k-composer-send, 1));
 }
 
 /* ---------- Member list ---------- */
@@ -214,7 +216,7 @@
 }
 :root[data-theme='threads'] .nicklist > header {
   font-family: var(--font-display);
-  font-size: 1.07em;
+  font-size: calc(1.07em * var(--f-members-header, 1));
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
@@ -224,22 +226,22 @@
   text-transform: none;
   letter-spacing: 0;
   font-weight: 600;
-  font-size: 0.86em;
+  font-size: calc(0.86em * var(--f-members-sections, 1));
   color: var(--fg-faint);
 }
 :root[data-theme='threads'] .nicklist li button {
   align-items: center;
-  padding: 4px 8px;
-  border-radius: 10px;
+  padding: calc(4px * var(--k-members-nicks, 1)) calc(8px * var(--k-members-nicks, 1));
+  border-radius: calc(10px * var(--k-members-nicks, 1));
 }
 :root[data-theme='threads'] .nicklist .ava {
-  width: 24px;
-  height: 24px;
+  width: calc(24px * var(--k-members-nicks, 1));
+  height: calc(24px * var(--k-members-nicks, 1));
   color: #ffffff;
   background: var(--nc);
 }
 :root[data-theme='threads'] .nicklist .filter {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-members-header, 1));
   background: var(--bg);
 }
 
@@ -276,4 +278,28 @@
 :root[data-theme='threads'] .seg button.on {
   background: #ffffff;
   color: var(--fg);
+}
+
+/* ---------- Top bar and texture ---------- */
+:root[data-theme='threads'] .topbar {
+  background: #ffffff;
+}
+:root[data-theme='threads'] .topbar .name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: calc(14px * var(--k-topbar-brand, 1));
+}
+:root[data-theme='threads'] .topbar .logo {
+  border-radius: 50%;
+}
+:root[data-theme='threads'] .topbar .mentions {
+  background: var(--highlight-bg);
+  color: #7a3d14;
+}
+/* Texture: laid-paper lines, very faint. */
+:root[data-theme='threads'] .texture {
+  background:
+    repeating-linear-gradient(90deg, rgba(27, 29, 28, 0.022) 0px, rgba(27, 29, 28, 0.022) 1px, transparent 1px, transparent 7px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: auto, 180px 180px;
 }

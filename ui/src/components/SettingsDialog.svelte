@@ -2,20 +2,34 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { app } from '../lib/app.svelte';
-  import { CYBER_REGIONS, factor, SIZE_MAX, SIZE_MIN } from '../lib/cyberSizes';
-  import { accentOf, look, LOOKS } from '../lib/looks';
+  import { factor, REGIONS, SIZE_MAX, SIZE_MIN } from '../lib/sizes';
+  import { accentOf, look, LOOKS, tuningOf } from '../lib/looks';
   import { PROVIDERS } from '../lib/embeds';
-  import type { Prefs, UploadRecord } from '../lib/types';
+  import type { Prefs, Tuning, UploadRecord } from '../lib/types';
   import Icon from './Icon.svelte';
 
   type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
   type Toggle = { key: BoolKey; label: string; help?: string };
 
-  const SECTIONS = ['Appearance', 'Cyber', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard'] as const;
+  const SECTIONS = ['Appearance', 'Theme', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard'] as const;
   type Section = (typeof SECTIONS)[number];
   let prefs = $state<Prefs>({ ...app.prefs });
-  // The Cyber section is listed only while the Cyber theme is on.
-  const sections = $derived(SECTIONS.filter((s) => s !== 'Cyber' || prefs.theme === 'cyber'));
+  const sections = SECTIONS;
+  // The Theme section is named after the current theme ("River settings" in Appearance opens it).
+  const current = $derived(look(prefs.theme));
+  const tuned = $derived(tuningOf(prefs));
+  const TEXTURES: Record<string, string> = {
+    cyber: 'Scanlines: a faint CRT line pattern over the window.',
+    console: 'Fine amber CRT lines and a soft vignette.',
+    constellation: 'A sparse field of faint stars.',
+    river: 'A faint paper grain.',
+    threads: 'Laid-paper lines, very faint.',
+    riso: 'Risograph grain and halftone dots.',
+    abyss: 'A deep vignette with a soft glow.',
+    concrete: 'Aggregate speckle.',
+    ember: 'Warm film grain and a vignette.',
+  };
+  const sectionName = (s: Section) => (s === 'Theme' ? current.name : s);
 
   const TOGGLES: Partial<Record<Section, Toggle[]>> = {
     Appearance: [
@@ -95,19 +109,54 @@
     if (!sections.includes(section)) section = 'Appearance';
   });
 
-  // Cyber sizes (lib/cyberSizes.ts): factors by `region` or `region.part`, 100% stored as absent.
+  // The current theme's tuning (lib/looks.ts `tuningOf`): a change keeps only what differs from
+  // the theme's defaults, so a theme left alone has no entry.
+  function tune(patch: Tuning) {
+    const t: Tuning = { ...(prefs.theme_tuning[prefs.theme] ?? {}), ...patch };
+    for (const k of Object.keys(t) as (keyof Tuning)[]) {
+      const v = t[k];
+      if (v == null || (k === 'frameless' && !v) || (k === 'text' && !Object.keys(v as object).length)) delete t[k];
+    }
+    const all = { ...prefs.theme_tuning };
+    if (Object.keys(t).length) all[prefs.theme] = t;
+    else delete all[prefs.theme];
+    prefs.theme_tuning = all;
+  }
+
+  // Sizes (lib/sizes.ts): factors by `region` or `region.part`, 100% stored as absent.
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   function setSize(key: string, v: number) {
-    const t = { ...prefs.cyber_text };
+    const t = { ...tuned.text };
     v = Math.round(v * 100) / 100;
     if (v === 1) delete t[key];
     else t[key] = v;
-    prefs.cyber_text = t;
+    tune({ text: t });
   }
-  const rowPad = $derived(prefs.cyber_row_pad ?? (prefs.layout === 'compact' ? 2 : 6));
+  // Regions and parts this theme draws (no top bar while it is off, no prompt without one…).
+  const regions = $derived(
+    REGIONS.filter((r) => r.key !== 'topbar' || tuned.bar).map((r) => ({
+      ...r,
+      parts: r.parts.filter((p) => {
+        const key = `${r.key}.${p.key}`;
+        if (key === 'header.kind') return current.kindLine;
+        if (key === 'composer.prompt') return !!current.prompt;
+        if (key === 'composer.hints') return !!current.hints;
+        if (key === 'switcher.hints') return current.switcherChrome;
+        return true;
+      }),
+    })),
+  );
+  const rowPad = $derived(tuned.row_pad ?? (prefs.layout === 'compact' && !current.ircGrid ? 2 : 6));
+  /** A panel width at 100% of its region: the setting, the theme's default, or the width the
+   *  theme's style sheet gives it now. */
+  function widthOf(key: 'sidebar_w' | 'nicklist_w' | 'nick_col', selector: string, region: string, fallback: number): number {
+    const v = tuned[key];
+    if (v != null) return v;
+    const el = document.querySelector(selector);
+    const k = (prefs.font_scale || 1) * factor(tuned.text, region);
+    return el ? Math.round(el.getBoundingClientRect().width / k) : fallback;
+  }
   function setTheme(v: Prefs['theme']) {
-    // Leaving Cyber: bring the wider text size range back into the other themes' range.
-    if (prefs.theme === 'cyber' && v !== 'cyber') prefs.font_scale = Math.min(1.3, Math.max(0.85, prefs.font_scale));
     prefs.theme = v;
   }
 
@@ -189,21 +238,24 @@
       min={SIZE_MIN}
       max={SIZE_MAX}
       step="0.05"
-      value={factor(prefs, key)}
+      value={factor(tuned.text, key)}
       oninput={(e) => setSize(key, +e.currentTarget.value)}
       aria-label="{label} size"
     />
-    <span class="val">{pct(factor(prefs, key))}</span>
-    <button class="reset" title="Reset to 100%" aria-label="Reset {label} size" disabled={factor(prefs, key) === 1} onclick={() => setSize(key, 1)}>↺</button>
+    <span class="val">{pct(factor(tuned.text, key))}</span>
+    <button class="reset" title="Reset to 100%" aria-label="Reset {label} size" disabled={factor(tuned.text, key) === 1} onclick={() => setSize(key, 1)}
+      >↺</button
+    >
   </div>
 {/snippet}
 
-{#snippet pxRow(key: 'cyber_sidebar_w' | 'cyber_nicklist_w' | 'cyber_nick_col', label: string, min: number, max: number, def: number, help = '')}
+{#snippet pxRow(key: 'sidebar_w' | 'nicklist_w' | 'nick_col', label: string, min: number, max: number, value: number, help = '')}
+  {@const set = prefs.theme_tuning[prefs.theme]?.[key] != null}
   <div class="row size" data-setting={key}>
-    <span>{label}{#if help}<small>{help}</small>{/if}</span>
-    <input type="range" {min} {max} step="2" value={prefs[key]} oninput={(e) => (prefs[key] = +e.currentTarget.value)} aria-label={label} />
-    <span class="val">{prefs[key]}px</span>
-    <button class="reset" title="Reset to {def}px" aria-label="Reset {label}" disabled={prefs[key] === def} onclick={() => (prefs[key] = def)}>↺</button>
+    <span>{label}<small>{set ? help : `Theme default. ${help}`}</small></span>
+    <input type="range" {min} {max} step="2" {value} oninput={(e) => tune({ [key]: +e.currentTarget.value })} aria-label={label} />
+    <span class="val">{value}px</span>
+    <button class="reset" title="Back to the theme's default" aria-label="Reset {label}" disabled={!set} onclick={() => tune({ [key]: null })}>↺</button>
   </div>
 {/snippet}
 
@@ -217,11 +269,11 @@
     <div class="columns">
       <nav aria-label="Settings sections">
         {#each sections as s (s)}
-          <button class:on={section === s} aria-current={section === s ? 'page' : undefined} onclick={() => (section = s)}>{s}</button>
+          <button class:on={section === s} aria-current={section === s ? 'page' : undefined} data-section-link={s} onclick={() => (section = s)}>{sectionName(s)}</button>
         {/each}
       </nav>
       <div class="body" data-section={section}>
-        <h3>{section}</h3>
+        <h3>{sectionName(section)}</h3>
         {#if section === 'Appearance'}
           <div class="looks-block" data-setting="theme">
             <span class="looks-label" id="theme-label">Theme</span>
@@ -248,33 +300,7 @@
               {/each}
             </div>
           </div>
-          {@const current = look(prefs.theme)}
-          {#if current.accents.length}
-            {@const chosen = accentOf(prefs)}
-            <div class="row" data-setting="accent">
-              <span>Accent</span>
-              <div class="accents" role="radiogroup" aria-label="Accent">
-                {#each current.accents as a (a.id)}
-                  <button
-                    class="accent"
-                    class:on={chosen === a.id}
-                    role="radio"
-                    aria-checked={chosen === a.id}
-                    data-value={a.id}
-                    title={a.label}
-                    onclick={() => (prefs.theme_accents = { ...prefs.theme_accents, [current.id]: a.id })}
-                    ><span class="chip" style:background={a.color}></span>{a.label}</button
-                  >
-                {/each}
-              </div>
-            </div>
-          {/if}
-          {#if prefs.theme === 'cyber'}
-            <div class="row" data-setting="cyber_more">
-              <span>Accent, sizes, layout and window frame<small>Cyber has its own section.</small></span>
-              <button class="btn" onclick={() => (section = 'Cyber')}>Cyber settings</button>
-            </div>
-          {:else}
+          {#if prefs.theme !== 'cyber'}
             <div class="row" data-setting="layout">
               <span>Message layout</span>
               <div class="seg">
@@ -282,12 +308,11 @@
                 <button class:on={prefs.layout === 'compact'} onclick={() => (prefs.layout = 'compact')}>Classic IRC</button>
               </div>
             </div>
-            <div class="row" data-setting="font_scale">
-              <span>Text size</span>
-              <input type="range" min="0.85" max="1.3" step="0.05" bind:value={prefs.font_scale} />
-              <span class="val">{Math.round(prefs.font_scale * 100)}%</span>
-            </div>
           {/if}
+          <div class="row" data-setting="theme_more">
+            <span>{current.accents.length || current.id === 'cyber' ? 'Accent, sizes' : 'Text size'}, layout, bar and window frame<small>Each theme keeps its own.</small></span>
+            <button class="btn" onclick={() => (section = 'Theme')}>{current.name} settings</button>
+          </div>
           <div class="row" data-setting="font_family">
             <span>Interface font</span>
             <input
@@ -318,38 +343,74 @@
             {#each fonts as f (f)}<option value={f}></option>{/each}
           </datalist>
         {/if}
-        {#if section === 'Cyber'}
+        {#if section === 'Theme'}
           <p class="group">Look</p>
-          <div class="row" data-setting="cyber_accent">
-            <span>Accent</span>
-            <div class="seg">
-              {#each [['acid', 'Acid'], ['ice', 'Ice'], ['blood', 'Blood']] as [v, label] (v)}
-                <button class:on={prefs.cyber_accent === v} data-value={v} onclick={() => (prefs.cyber_accent = v as Prefs['cyber_accent'])}
-                  >{label}</button
-                >
-              {/each}
+          {#if current.id === 'cyber'}
+            <div class="row" data-setting="cyber_accent">
+              <span>Accent</span>
+              <div class="seg">
+                {#each [['acid', 'Acid'], ['ice', 'Ice'], ['blood', 'Blood']] as [v, label] (v)}
+                  <button class:on={prefs.cyber_accent === v} data-value={v} onclick={() => (prefs.cyber_accent = v as Prefs['cyber_accent'])}
+                    >{label}</button
+                  >
+                {/each}
+              </div>
             </div>
-          </div>
-          <label class="row" data-setting="cyber_scanlines">
-            <span>Scanlines<small>A faint CRT line pattern over the window.</small></span>
-            <input type="checkbox" bind:checked={prefs.cyber_scanlines} />
+          {:else if current.accents.length}
+            {@const chosen = accentOf(prefs)}
+            <div class="row" data-setting="accent">
+              <span>Accent</span>
+              <div class="accents" role="radiogroup" aria-label="Accent">
+                {#each current.accents as a (a.id)}
+                  <button
+                    class="accent"
+                    class:on={chosen === a.id}
+                    role="radio"
+                    aria-checked={chosen === a.id}
+                    data-value={a.id}
+                    title={a.label}
+                    onclick={() => (prefs.theme_accents = { ...prefs.theme_accents, [current.id]: a.id })}
+                    ><span class="chip" style:background={a.color}></span>{a.label}</button
+                  >
+                {/each}
+              </div>
+            </div>
+          {/if}
+          {#if current.defaults.texture !== null}
+            <label class="row" data-setting="texture">
+              <span>Texture<small>{TEXTURES[current.id] ?? 'A faint texture over the window.'}</small></span>
+              <input type="checkbox" checked={tuned.texture} onchange={(e) => tune({ texture: e.currentTarget.checked === current.defaults.texture ? null : e.currentTarget.checked })} />
+            </label>
+          {/if}
+          <label class="row" data-setting="bar">
+            <span
+              >Top bar<small
+                >{tuned.frameless ? 'Always on with the built-in window frame: the window buttons are in it.' : 'Mentions, the connection and a clock above the window.'}</small
+              ></span
+            >
+            <input
+              type="checkbox"
+              checked={tuned.bar}
+              disabled={tuned.frameless}
+              onchange={(e) => tune({ bar: e.currentTarget.checked === current.defaults.bar ? null : e.currentTarget.checked })}
+            />
           </label>
-          <div class="row" data-setting="cyber_frameless">
+          <div class="row" data-setting="frameless">
             <span>Window frame<small>Built in: minimize, maximize and close in the top bar, which also moves the window.</small></span>
             <div class="seg">
-              <button class:on={!prefs.cyber_frameless} data-value="system" onclick={() => (prefs.cyber_frameless = false)}>System</button>
-              <button class:on={prefs.cyber_frameless} data-value="built-in" onclick={() => (prefs.cyber_frameless = true)}>Built in</button>
+              <button class:on={!tuned.frameless} data-value="system" onclick={() => tune({ frameless: false })}>System</button>
+              <button class:on={tuned.frameless} data-value="built-in" onclick={() => tune({ frameless: true })}>Built in</button>
             </div>
           </div>
 
           <p class="group">Text size</p>
           <div class="row size" data-setting="font_scale">
-            <span>Everything</span>
+            <span>Everything<small>All themes.</small></span>
             <input type="range" min={SIZE_MIN} max={SIZE_MAX} step="0.05" bind:value={prefs.font_scale} aria-label="Text size" />
             <span class="val">{pct(prefs.font_scale)}</span>
             <button class="reset" title="Reset to 100%" aria-label="Reset text size" disabled={prefs.font_scale === 1} onclick={() => (prefs.font_scale = 1)}>↺</button>
           </div>
-          {#each CYBER_REGIONS as r (r.key)}
+          {#each regions as r (r.key)}
             {@render sizeRow(r.key, r.label, false)}
             {#if r.parts.length}
               <details class="fine" data-size-region={r.key}>
@@ -361,23 +422,34 @@
             {/if}
           {/each}
           <div class="actions">
-            <button class="btn" data-reset-sizes disabled={!Object.keys(prefs.cyber_text).length && prefs.font_scale === 1}
+            <button
+              class="btn"
+              data-reset-sizes
+              disabled={!Object.keys(tuned.text).length && prefs.font_scale === 1}
               onclick={() => {
-                prefs.cyber_text = {};
+                tune({ text: {} });
                 prefs.font_scale = 1;
               }}>Reset all sizes</button
             >
           </div>
 
           <p class="group">Layout</p>
-          {@render pxRow('cyber_sidebar_w', 'Buffer list width', 180, 520, 264, 'At 100% buffer list size; it grows with that size.')}
-          {@render pxRow('cyber_nicklist_w', 'Member list width', 160, 480, 232, 'At 100% members size; it grows with that size.')}
-          {@render pxRow('cyber_nick_col', 'Nick column', 60, 300, 124, 'At 100% nick size; it grows with the nick size, up to about a third of the row.')}
-          <div class="row size" data-setting="cyber_row_pad">
-            <span>Row spacing<small>{prefs.cyber_row_pad == null ? `From the message layout (${prefs.layout === 'compact' ? 'Classic IRC' : 'Cozy'}).` : 'Space above and below each message.'}</small></span>
-            <input type="range" min="0" max="20" step="1" value={rowPad} oninput={(e) => (prefs.cyber_row_pad = +e.currentTarget.value)} aria-label="Row spacing" />
+          {@render pxRow('sidebar_w', 'Buffer list width', 160, 520, widthOf('sidebar_w', '.sidebar', 'sidebar', 264), 'At 100% buffer list size; it grows with that size.')}
+          {@render pxRow('nicklist_w', 'Member list width', 140, 480, widthOf('nicklist_w', '.nicklist', 'members', 232), 'At 100% members size; it grows with that size.')}
+          {#if current.ircGrid || prefs.layout === 'compact'}
+            {@render pxRow('nick_col', 'Nick column', 60, 300, tuned.nick_col ?? 124, 'At 100% nick size; it grows with the nick size, up to about a third of the row.')}
+          {/if}
+          <div class="row size" data-setting="row_pad">
+            <span
+              >Row spacing<small
+                >{tuned.row_pad == null ? `From the theme and message layout (${prefs.layout === 'compact' ? 'Classic IRC' : 'Cozy'}).` : 'Space above and below each message.'}</small
+              ></span
+            >
+            <input type="range" min="0" max="20" step="1" value={rowPad} oninput={(e) => tune({ row_pad: +e.currentTarget.value })} aria-label="Row spacing" />
             <span class="val">{rowPad}px</span>
-            <button class="reset" title="Follow the message layout" aria-label="Reset row spacing" disabled={prefs.cyber_row_pad == null} onclick={() => (prefs.cyber_row_pad = null)}>↺</button>
+            <button class="reset" title="Back to the theme's spacing" aria-label="Reset row spacing" disabled={tuned.row_pad == null} onclick={() => tune({ row_pad: null })}
+              >↺</button
+            >
           </div>
         {/if}
         {#if section === 'Media'}

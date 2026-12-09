@@ -16,7 +16,7 @@
   import StatusLine from './components/StatusLine.svelte';
   import TopBar from './components/TopBar.svelte';
   import { app } from './lib/app.svelte';
-  import { cyberVars, factor } from './lib/cyberSizes';
+  import { factor, sizeVars } from './lib/sizes';
   import { accentOf } from './lib/looks';
   import { layout } from './lib/layout.svelte';
 
@@ -76,31 +76,36 @@
     document.body.classList.toggle('mono', p.monospace);
   });
 
-  // Cyber sizes (lib/cyberSizes.ts): the size factors, panel widths, nick column and row
-  // padding as variables on <html>, removed again when another theme is chosen.
-  let cyberProps: string[] = [];
+  // Sizes (lib/sizes.ts), from the theme's own tuning: the size factors, panel widths, nick
+  // column, row spacing and dialog zoom as variables on <html>, replaced when the theme changes.
+  let sizeProps: string[] = [];
   $effect(() => {
     const p = app.prefs;
+    const t = app.tuned;
     const root = document.documentElement;
-    for (const name of cyberProps) root.style.removeProperty(name);
-    cyberProps = [];
-    if (p.theme !== 'cyber') return;
+    for (const name of sizeProps) root.style.removeProperty(name);
+    const nickCol = t.nick_col ?? 124;
     const vars: Record<string, string> = {
-      ...cyberVars(p),
+      ...sizeVars(t.text, p.font_scale),
       // Panels grow with their text too, but never take more than about half the window.
-      '--sidebar-w': `min(calc(${p.cyber_sidebar_w}px * var(--k-sidebar, 1)), 45vw)`,
-      '--nicklist-w': `min(calc(${p.cyber_nicklist_w}px * var(--k-members, 1)), 40vw)`,
-      '--cy-nick-col': `${Math.round(p.cyber_nick_col * (p.font_scale || 1) * factor(p, 'messages') * factor(p, 'messages.nick'))}px`,
+      '--sidebar-w': `min(calc(${t.sidebar_w != null ? `${t.sidebar_w}px` : 'var(--sidebar-w-base)'} * var(--k-sidebar, 1)), 45vw)`,
+      '--nicklist-w': `min(calc(${t.nicklist_w != null ? `${t.nicklist_w}px` : 'var(--nicklist-w-base)'} * var(--k-members, 1)), 40vw)`,
+      '--cy-nick-col': `${Math.round(nickCol * (p.font_scale || 1) * factor(t.text, 'messages') * factor(t.text, 'messages.nick'))}px`,
+      '--dialog-zoom': String(factor(t.text, 'dialogs')),
     };
-    vars['--cy-dialog-zoom'] = String(factor(p, 'dialogs'));
-    if (p.cyber_row_pad != null) vars['--cy-row-pad'] = `${p.cyber_row_pad}px`;
+    if (t.nick_col != null) vars['--nick-col-track'] = `min(${vars['--cy-nick-col']}, 35%)`;
+    if (t.row_pad != null) vars['--row-pad-user'] = `${t.row_pad}px`;
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
-    cyberProps = Object.keys(vars);
+    sizeProps = Object.keys(vars);
+    if (t.row_pad != null) root.dataset.rowPad = '';
+    else delete root.dataset.rowPad;
+    if (factor(t.text, 'dialogs') !== 1) root.dataset.dialogZoom = '';
+    else delete root.dataset.dialogZoom;
   });
 
-  // Cyber's built-in window buttons (TopBar.svelte) replace the system title bar.
+  // A built-in window frame (window buttons in the theme's bar) replaces the system title bar.
   $effect(() => {
-    const decorated = !(app.cyber && app.prefs.cyber_frameless);
+    const decorated = !app.tuned.frameless;
     if (!app.attached) return;
     getCurrentWindow()
       .setDecorations(decorated)
@@ -220,8 +225,10 @@
 {:else if !app.attached}
   <div class="boot"></div>
 {:else if showChat}
-  {#if app.look.bar === 'cyber'}<TopBar />{:else if app.look.bar === 'status'}<StatusLine />{:else if app.look.bar === 'pulse'}<PulseBar />{/if}
-  <div class="shell" class:drawer={!layout.sidebarInline} class:open={layout.sidebarOpen} class:under-bar={!!app.look.bar}>
+  {#if app.tuned.bar}
+    {#if app.look.bar === 'status'}<StatusLine />{:else if app.look.bar === 'pulse'}<PulseBar />{:else}<TopBar />{/if}
+  {/if}
+  <div class="shell" class:drawer={!layout.sidebarInline} class:open={layout.sidebarOpen} class:under-bar={app.tuned.bar}>
     <Sidebar />
     {#if !layout.sidebarInline && layout.sidebarOpen}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -254,7 +261,7 @@
     <button class="btn" onclick={() => (updateReady = null)}>Later</button>
   </div>
 {/if}
-{#if app.cyber && app.prefs.cyber_scanlines}<div class="scanlines" aria-hidden="true" data-scanlines></div>{/if}
+{#if app.tuned.texture}<div class="texture" aria-hidden="true" data-texture></div>{/if}
 {#if app.unpinAsk}
   {@const m = app.unpinAsk}
   <ConfirmDialog
@@ -285,7 +292,7 @@
     height: 100%;
     overflow: hidden;
   }
-  /* Below a theme's bar: Cyber's top bar (TopBar.svelte, 34px at 100%), or the bar height the
+  /* Below the theme's bar: the top bar (TopBar.svelte, 34px at 100%), or the bar height the
      theme sets as --bar-h (Console's status line, Constellation's pulse bar). */
   .shell.under-bar {
     height: calc(100% - var(--bar-h, 34px * var(--k-topbar, 1)));
@@ -366,13 +373,13 @@
     font-weight: 650;
     pointer-events: none;
   }
-  /* Cyber theme: a faint CRT line pattern over everything, never in the way of the pointer. */
-  .scanlines {
+  /* The theme's texture over everything (each theme's style sheet draws its own under
+     :root[data-theme=…] .texture), never in the way of the pointer. */
+  .texture {
     position: fixed;
     inset: 0;
     z-index: 100;
     pointer-events: none;
-    background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0px, rgba(255, 255, 255, 0.022) 1px, transparent 1px, transparent 3px);
   }
   .fatal {
     padding: 40px;

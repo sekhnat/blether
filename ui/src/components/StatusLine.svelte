@@ -3,6 +3,7 @@
   // the buffers with activity by number (as Alt+1–9 counts), and a clock.
   import { active } from '../lib/activity';
   import { app } from '../lib/app.svelte';
+  import WindowControls from './WindowControls.svelte';
   import { clockText, transportOf } from '../lib/status';
 
   const numbers = $derived(new Map(app.navOrder().map((id, i) => [id, i + 1])));
@@ -36,8 +37,8 @@
   const clock = $derived(clockText(now, app.prefs.time_format_24h));
 </script>
 
-<div class="status-line" data-status-line>
-  <span class="brand">blether</span>
+<div class="status-line" data-status-line data-tauri-drag-region={app.tuned.frameless ? '' : undefined}>
+  <span class="brand" data-tauri-drag-region={app.tuned.frameless ? '' : undefined}>blether</span>
   <button class="where" title="Connections" onclick={() => (app.connectOpen = true)}>{where}</button>
   {#if stateText}
     <span class="state {app.status.state}">{stateText}</span>
@@ -49,21 +50,22 @@
         >{a.n}</button
       >{:else}<span class="none">–</span>{/each}
   </span>
-  <span class="clock">{clock}</span>
+  <span class="clock" data-tauri-drag-region={app.tuned.frameless ? '' : undefined}>{clock}</span>
+  {#if app.tuned.frameless}<WindowControls />{/if}
 </div>
 
 <style>
   .status-line {
-    height: var(--bar-h, 30px);
+    height: var(--bar-h, calc(30px * var(--k-topbar, 1)));
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 22px;
-    padding: 0 16px;
+    gap: calc(22px * var(--k-topbar, 1));
+    padding: 0 calc(16px * var(--k-topbar, 1));
     background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
     font-family: var(--font-mono);
-    font-size: 0.9em;
+    font-size: calc(0.9em * var(--f-topbar, 1));
     color: var(--fg-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -109,7 +111,7 @@
     color: var(--fg);
   }
   .none {
-    margin-left: 4px;
+    margin-left: calc(4px * var(--k-topbar-status, 1));
   }
   .clock {
     color: var(--fg);

@@ -90,6 +90,20 @@ Settings → Appearance offers System, Light, Dark, Cyber and eight more looks. 
 has four accent colours, and Blether remembers the accent chosen for each theme. Cyber and the
 eight looks bring their own fonts, so they look the same on any system.
 
+Each theme also has a settings section of its own (Settings → Appearance → "<theme> settings"),
+remembered per theme:
+
+- **Look:** the accent, a texture over the window (scanlines, paper grain, halftone, film
+  grain…), the top bar with mentions, the connection and a clock, and a built-in window frame
+  that puts minimize, maximize and close in that bar.
+- **Text size:** everything from 50% to 300%, then each region (top bar, buffer list, header,
+  messages, composer, members, quick switch, dialogs) and the parts within it, such as nicks,
+  timestamps or badges.
+- **Layout:** the width of the buffer and member lists, the nick column in IRC-style layouts,
+  and the spacing between rows.
+
+<p align="center"><img src="docs/screenshots/theme-settings.webp" width="640" alt="River's own section in Settings: accent, texture, top bar, window frame and text sizes"></p>
+
 <p align="center"><img src="docs/screenshots/theme-picker.webp" width="640" alt="The theme picker in Settings → Appearance, in the Abyss theme"></p>
 
 | | | |
@@ -267,6 +281,9 @@ images it writes with `cwebp -q 90` into `docs/screenshots/`:
 scripts/dev-relay.sh start
 BLETHER_E2E_SCALE=2 BLETHER_E2E_SCREEN=1280x900 node ui/e2e/screenshots.mjs /tmp/blether-shots
 ```
+
+`theme-picker.webp` and `theme-settings.webp` are the dialog cut out of `settings-themes-abyss.png`
+and, with `BLETHER_SHOTS_EXTRA=1`, `settings-theme-river.png` (`magick … -crop 1600x1380+480+170`).
 
 Notes on the end-to-end tests:
 

@@ -3,6 +3,7 @@
   // each buffer with unread lines (mentions first, then private messages, then the busiest).
   import { active } from '../lib/activity';
   import { app } from '../lib/app.svelte';
+  import WindowControls from './WindowControls.svelte';
   import { shortLabel } from '../lib/format';
 
   const chips = $derived.by(() => {
@@ -16,8 +17,8 @@
   });
 </script>
 
-<div class="pulse-bar" data-pulse-bar>
-  <span class="brand">blether</span>
+<div class="pulse-bar" data-pulse-bar data-tauri-drag-region={app.tuned.frameless ? '' : undefined}>
+  <span class="brand" data-tauri-drag-region={app.tuned.frameless ? '' : undefined}>blether</span>
   <nav aria-label="Activity">
     {#each chips as c (c.meta.id)}
       <button class="chip {c.kind}" aria-current={c.kind === 'open' ? 'true' : undefined} title={c.meta.name} onclick={() => app.select(c.meta.id)}>
@@ -29,32 +30,33 @@
   <button class="conn" title="Connections" onclick={() => (app.connectOpen = true)}>
     <span class="state {app.status.state}"></span>{app.profile?.name ?? 'WeeChat'}{#if app.latency !== null}<small>{app.latency} ms</small>{/if}
   </button>
+  {#if app.tuned.frameless}<WindowControls />{/if}
 </div>
 
 <style>
   .pulse-bar {
-    height: var(--bar-h, 56px);
+    height: var(--bar-h, calc(56px * var(--k-topbar, 1)));
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 0 14px;
+    gap: calc(14px * var(--k-topbar, 1));
+    padding: 0 calc(14px * var(--k-topbar, 1));
     border-bottom: 1px solid var(--border);
     background: var(--bg);
   }
   .brand {
     flex: none;
-    width: calc(var(--sidebar-w) - 28px);
+    width: calc(var(--sidebar-w) - calc(28px * var(--k-topbar-brand, 1)));
     font-family: var(--font-display, var(--font-ui));
     font-weight: 700;
-    font-size: 1.25em;
+    font-size: calc(1.25em * var(--f-topbar-brand, 1));
     letter-spacing: -0.01em;
   }
   nav {
     flex: 1;
     min-width: 0;
     display: flex;
-    gap: 8px;
+    gap: calc(8px * var(--k-topbar-status, 1));
     overflow: hidden;
     mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
   }
@@ -62,10 +64,10 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 12px;
-    border-radius: 999px;
+    gap: calc(8px * var(--k-topbar-status, 1));
+    height: calc(34px * var(--k-topbar-status, 1));
+    padding: 0 calc(12px * var(--k-topbar-status, 1));
+    border-radius: calc(999px * var(--k-topbar-status, 1));
     border: 1px solid var(--border-strong);
     background: var(--bg-elev);
     color: var(--fg);
@@ -79,8 +81,8 @@
     font-weight: 650;
   }
   .dot {
-    width: 8px;
-    height: 8px;
+    width: calc(8px * var(--k-topbar-status, 1));
+    height: calc(8px * var(--k-topbar-status, 1));
     border-radius: 50%;
     background: var(--fg-faint);
   }
@@ -99,21 +101,36 @@
   .chip.priv .dot {
     background: var(--c-lightblue);
   }
-  .jump,
-  .conn {
+  .jump {
     flex: none;
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 12px;
-    border-radius: 8px;
+    gap: calc(8px * var(--k-topbar, 1));
+    height: calc(34px * var(--k-topbar, 1));
+    padding: 0 calc(12px * var(--k-topbar, 1));
+    border-radius: calc(8px * var(--k-topbar, 1));
     border: 1px solid var(--border-strong);
     background: var(--bg-elev);
     color: var(--fg-muted);
     font-size: 0.92em;
   }
-  .jump:hover,
+  .conn {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: calc(8px * var(--k-topbar-status, 1));
+    height: calc(34px * var(--k-topbar-status, 1));
+    padding: 0 calc(12px * var(--k-topbar-status, 1));
+    border-radius: calc(8px * var(--k-topbar-status, 1));
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elev);
+    color: var(--fg-muted);
+    font-size: calc(0.92em * var(--f-topbar-status, 1));
+  }
+  .jump:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
+  }
   .conn:hover {
     color: var(--fg);
     background: var(--bg-hover);
@@ -122,8 +139,8 @@
     color: var(--fg-faint);
   }
   .state {
-    width: 7px;
-    height: 7px;
+    width: calc(7px * var(--k-topbar-status, 1));
+    height: calc(7px * var(--k-topbar-status, 1));
     border-radius: 50%;
     background: var(--fg-faint);
   }

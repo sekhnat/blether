@@ -287,16 +287,16 @@
   header {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 12px 10px 8px 12px;
+    gap: calc(6px * var(--k-sidebar, 1));
+    padding: calc(12px * var(--k-sidebar, 1)) calc(10px * var(--k-sidebar, 1)) calc(8px * var(--k-sidebar, 1)) calc(12px * var(--k-sidebar, 1));
   }
   .profile {
     flex: 1;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 6px 8px;
-    border-radius: 10px;
+    gap: calc(10px * var(--k-sidebar, 1));
+    padding: calc(6px * var(--k-sidebar, 1)) calc(8px * var(--k-sidebar, 1));
+    border-radius: calc(10px * var(--k-sidebar, 1));
     text-align: left;
     min-width: 0;
   }
@@ -319,8 +319,8 @@
     font-size: 0.8em;
   }
   .dot {
-    width: 9px;
-    height: 9px;
+    width: calc(9px * var(--k-sidebar, 1));
+    height: calc(9px * var(--k-sidebar, 1));
     border-radius: 50%;
     flex: none;
     background: var(--fg-faint);
@@ -346,15 +346,15 @@
   .jump {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 2px 12px 10px;
-    height: 32px;
-    padding: 0 10px;
-    border-radius: 8px;
+    gap: calc(8px * var(--k-sidebar-jump, 1));
+    margin: calc(2px * var(--k-sidebar-jump, 1)) calc(12px * var(--k-sidebar-jump, 1)) calc(10px * var(--k-sidebar-jump, 1));
+    height: calc(32px * var(--k-sidebar-jump, 1));
+    padding: 0 calc(10px * var(--k-sidebar-jump, 1));
+    border-radius: calc(8px * var(--k-sidebar-jump, 1));
     background: var(--bg-input);
     border: 1px solid var(--border);
     color: var(--fg-faint);
-    font-size: 0.92em;
+    font-size: calc(0.92em * var(--f-sidebar-jump, 1));
   }
   .jump span {
     flex: 1;
@@ -369,24 +369,24 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 8px 16px;
+    padding: 0 calc(8px * var(--k-sidebar, 1)) calc(16px * var(--k-sidebar, 1));
   }
   section + section {
-    margin-top: 10px;
+    margin-top: calc(10px * var(--k-sidebar, 1));
   }
   .group-head {
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 4px 4px 4px 0;
+    gap: calc(2px * var(--k-sidebar-labels, 1));
+    padding: calc(4px * var(--k-sidebar-labels, 1)) calc(4px * var(--k-sidebar-labels, 1)) calc(4px * var(--k-sidebar-labels, 1)) 0;
   }
   .chev {
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: calc(20px * var(--k-sidebar-labels, 1));
+    height: calc(20px * var(--k-sidebar-labels, 1));
     color: var(--fg-faint);
-    border-radius: 5px;
+    border-radius: calc(5px * var(--k-sidebar-labels, 1));
     transition: transform 140ms var(--ease);
   }
   .chev.closed {
@@ -395,13 +395,13 @@
   .group-title {
     flex: 1;
     text-align: left;
-    font-size: 0.75em;
+    font-size: calc(0.75em * var(--f-sidebar-labels, 1));
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--fg-faint);
-    padding: 3px 6px;
-    border-radius: 6px;
+    padding: calc(3px * var(--k-sidebar-labels, 1)) calc(6px * var(--k-sidebar-labels, 1));
+    border-radius: calc(6px * var(--k-sidebar-labels, 1));
   }
   button.group-title:hover {
     color: var(--fg-muted);
@@ -419,10 +419,10 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 30px;
-    padding: 0 8px 0 10px;
-    border-radius: 8px;
+    gap: calc(8px * var(--k-sidebar-names, 1));
+    height: calc(30px * var(--k-sidebar-names, 1));
+    padding: 0 calc(8px * var(--k-sidebar-names, 1)) 0 calc(10px * var(--k-sidebar-names, 1));
+    border-radius: calc(8px * var(--k-sidebar-names, 1));
     color: var(--fg-muted);
     transition: background 100ms, color 100ms;
   }
@@ -441,7 +441,7 @@
   .glyph {
     display: grid;
     place-items: center;
-    width: 16px;
+    width: calc(16px * var(--k-sidebar-marks, 1));
     color: var(--fg-faint);
     flex: none;
   }
@@ -456,7 +456,7 @@
     text-overflow: ellipsis;
   }
   .detail {
-    margin-left: 6px;
+    margin-left: calc(6px * var(--k-sidebar-names, 1));
     font-size: 0.8em;
     font-weight: 400;
     color: var(--fg-faint);
@@ -467,7 +467,7 @@
     flex: none;
   }
   .empty {
-    margin: 24px 12px;
+    margin: calc(24px * var(--k-sidebar, 1)) calc(12px * var(--k-sidebar, 1));
     text-align: center;
     color: var(--fg-faint);
     font-size: 0.92em;
@@ -486,11 +486,11 @@
   }
   .badge {
     flex: none;
-    min-width: 20px;
-    height: 18px;
-    padding: 0 6px;
-    border-radius: 9px;
-    font-size: 0.72em;
+    min-width: calc(20px * var(--k-sidebar-badges, 1));
+    height: calc(18px * var(--k-sidebar-badges, 1));
+    padding: 0 calc(6px * var(--k-sidebar-badges, 1));
+    border-radius: calc(9px * var(--k-sidebar-badges, 1));
+    font-size: calc(0.72em * var(--f-sidebar-badges, 1) / var(--f-sidebar-names, 1));
     font-weight: 700;
     display: grid;
     place-items: center;
@@ -511,7 +511,7 @@
     flex: none;
     min-width: 2ch;
     font-family: var(--font-mono);
-    font-size: 0.86em;
+    font-size: calc(0.86em * var(--f-sidebar-marks, 1) / var(--f-sidebar-names, 1));
     font-weight: 400;
     color: var(--fg-faint);
     text-align: right;
@@ -520,9 +520,9 @@
   .heat {
     position: relative;
     flex: none;
-    width: 28px;
-    height: 4px;
-    border-radius: 2px;
+    width: calc(28px * var(--k-sidebar-marks, 1));
+    height: calc(4px * var(--k-sidebar-marks, 1));
+    border-radius: calc(2px * var(--k-sidebar-marks, 1));
     background: var(--border-strong);
     overflow: hidden;
   }
@@ -533,10 +533,10 @@
   }
   .table-head {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    padding: 8px 12px;
+    grid-template-columns: calc(44px * var(--k-sidebar-labels, 1)) minmax(0, 1fr) auto;
+    padding: calc(8px * var(--k-sidebar-labels, 1)) calc(12px * var(--k-sidebar-labels, 1));
     font-family: var(--font-mono);
-    font-size: 0.75em;
+    font-size: calc(0.75em * var(--f-sidebar-labels, 1));
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;

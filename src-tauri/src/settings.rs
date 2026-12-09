@@ -70,19 +70,25 @@ pub struct Prefs {
     pub theme_accents: BTreeMap<String, String>,
     /// Cyber theme accent: `acid`, `ice` or `blood`.
     pub cyber_accent: String,
-    /// Cyber theme: the scanline overlay.
-    pub cyber_scanlines: bool,
-    /// Cyber theme: size factors by `region` or `region.part` (absent = 1).
-    pub cyber_text: BTreeMap<String, f32>,
-    /// Cyber theme: buffer list and member list widths, in px.
-    pub cyber_sidebar_w: u16,
-    pub cyber_nicklist_w: u16,
-    /// Cyber theme: nick column width in px, at 100% nick text.
-    pub cyber_nick_col: u16,
-    /// Cyber theme: message row padding in px (absent = from `layout`).
+    /// Each theme's sizes, layout, bar, frame and texture, by theme (absent = the theme's
+    /// defaults, ui/src/lib/looks.ts).
+    pub theme_tuning: BTreeMap<String, Tuning>,
+    /// Before 0.4 Cyber's tuning lived in these; read once into `theme_tuning["cyber"]`
+    /// ([`Prefs::fold_legacy_cyber`]) and never written again.
+    #[serde(skip_serializing)]
+    pub cyber_scanlines: Option<bool>,
+    #[serde(skip_serializing)]
+    pub cyber_text: Option<BTreeMap<String, f32>>,
+    #[serde(skip_serializing)]
+    pub cyber_sidebar_w: Option<u16>,
+    #[serde(skip_serializing)]
+    pub cyber_nicklist_w: Option<u16>,
+    #[serde(skip_serializing)]
+    pub cyber_nick_col: Option<u16>,
+    #[serde(skip_serializing)]
     pub cyber_row_pad: Option<u8>,
-    /// Cyber theme: window buttons in the top bar instead of the system title bar.
-    pub cyber_frameless: bool,
+    #[serde(skip_serializing)]
+    pub cyber_frameless: Option<bool>,
     /// `cozy` or `compact`.
     pub layout: String,
     pub notifications: bool,
@@ -177,6 +183,74 @@ pub enum UploadTarget {
     Up1,
 }
 
+/// One theme's fine-tuning (Settings → the theme's own section). `None` = the theme's default.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tuning {
+    /// Size factors by `region` or `region.part` (ui/src/lib/sizes.ts; absent = 1).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub text: BTreeMap<String, f32>,
+    /// Buffer list and member list widths in px, at 100% of their region.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sidebar_w: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nicklist_w: Option<u16>,
+    /// Nick column width in px at 100% nick text (IRC grid).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nick_col: Option<u16>,
+    /// Message row padding in px (`None` = from `layout`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_pad: Option<u8>,
+    /// The theme's texture overlay (Cyber: scanlines).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<bool>,
+    /// The bar above the window's content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bar: Option<bool>,
+    /// Window buttons in the bar instead of the system title bar.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub frameless: bool,
+}
+
+impl Prefs {
+    /// The current theme draws its own window buttons (no system title bar).
+    pub fn frameless(&self) -> bool {
+        self.theme_tuning.get(&self.theme).is_some_and(|t| t.frameless)
+    }
+
+    /// Moves the pre-0.4 `cyber_*` fields into `theme_tuning["cyber"]` (values equal to Cyber's
+    /// defaults become `None`); returns whether there was anything to move.
+    pub fn fold_legacy_cyber(&mut self) -> bool {
+        let text = self.cyber_text.take();
+        let (scan, side, nick_list, col, pad, frameless) = (
+            self.cyber_scanlines.take(),
+            self.cyber_sidebar_w.take(),
+            self.cyber_nicklist_w.take(),
+            self.cyber_nick_col.take(),
+            self.cyber_row_pad.take(),
+            self.cyber_frameless.take(),
+        );
+        let any = text.is_some() || scan.is_some() || side.is_some() || nick_list.is_some() || col.is_some() || pad.is_some() || frameless.is_some();
+        if !any || self.theme_tuning.contains_key("cyber") {
+            return any;
+        }
+        let t = Tuning {
+            text: text.unwrap_or_default(),
+            sidebar_w: side.filter(|&w| w != 264),
+            nicklist_w: nick_list.filter(|&w| w != 232),
+            nick_col: col.filter(|&w| w != 124),
+            row_pad: pad,
+            texture: scan.filter(|&on| !on),
+            bar: None,
+            frameless: frameless.unwrap_or(false),
+        };
+        if t != Tuning::default() {
+            self.theme_tuning.insert("cyber".into(), t);
+        }
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaMode {
@@ -203,13 +277,14 @@ impl Default for Prefs {
             theme: "system".into(),
             theme_accents: BTreeMap::new(),
             cyber_accent: "acid".into(),
-            cyber_scanlines: true,
-            cyber_text: BTreeMap::new(),
-            cyber_sidebar_w: 264,
-            cyber_nicklist_w: 232,
-            cyber_nick_col: 124,
+            theme_tuning: BTreeMap::new(),
+            cyber_scanlines: None,
+            cyber_text: None,
+            cyber_sidebar_w: None,
+            cyber_nicklist_w: None,
+            cyber_nick_col: None,
             cyber_row_pad: None,
-            cyber_frameless: false,
+            cyber_frameless: None,
             layout: "cozy".into(),
             notifications: true,
             show_join_part: true,
@@ -292,7 +367,8 @@ impl Settings {
         let Some(mut s) = std::fs::read(path()).ok().and_then(|b| serde_json::from_slice::<Settings>(&b).ok()) else {
             return Settings { version: VERSION, ..Settings::default() };
         };
-        if s.migrate() {
+        let folded = s.prefs.fold_legacy_cyber();
+        if s.migrate() || folded {
             let _ = s.save();
         }
         s
@@ -416,11 +492,7 @@ mod tests {
         // Cyber theme preferences.
         assert_eq!(p.cyber_accent, "acid");
         assert!(p.theme_accents.is_empty());
-        assert!(p.cyber_scanlines);
-        assert!(p.cyber_text.is_empty());
-        assert_eq!((p.cyber_sidebar_w, p.cyber_nicklist_w, p.cyber_nick_col), (264, 232, 124));
-        assert_eq!(p.cyber_row_pad, None);
-        assert!(!p.cyber_frameless);
+        assert!(p.theme_tuning.is_empty());
         assert!(p.update_automatically);
 
         assert!(s.migrate());
@@ -460,5 +532,35 @@ mod tests {
 
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
+    }
+
+    #[test]
+    fn cyber_tuning_from_0_3() {
+        // A 0.3 file: Cyber's tuning in the cyber_* fields, defaults written out too.
+        let mut p: Prefs = serde_json::from_str(
+            r#"{"theme":"cyber","cyber_accent":"ice","cyber_scanlines":false,"cyber_text":{"messages":1.5,"sidebar.names":0.75},
+                "cyber_sidebar_w":300,"cyber_nicklist_w":232,"cyber_nick_col":124,"cyber_row_pad":4,"cyber_frameless":true}"#,
+        )
+        .unwrap();
+        assert!(p.fold_legacy_cyber());
+        let t = &p.theme_tuning["cyber"];
+        assert_eq!(t.text, BTreeMap::from([("messages".into(), 1.5), ("sidebar.names".into(), 0.75)]));
+        assert_eq!((t.sidebar_w, t.nicklist_w, t.nick_col, t.row_pad), (Some(300), None, None, Some(4)));
+        assert_eq!((t.texture, t.bar, t.frameless), (Some(false), None, true));
+        assert_eq!(p.cyber_accent, "ice");
+        // Written back without the old fields, and read again unchanged.
+        let v = serde_json::to_value(&p).unwrap();
+        assert!(v.get("cyber_text").is_none() && v.get("cyber_frameless").is_none());
+        // Only what differs from the theme's defaults is written.
+        assert_eq!(v["theme_tuning"]["cyber"], serde_json::json!({"text":{"messages":1.5,"sidebar.names":0.75},"sidebar_w":300,"row_pad":4,"texture":false,"frameless":true}));
+        let mut again: Prefs = serde_json::from_value(v).unwrap();
+        assert!(!again.fold_legacy_cyber());
+        assert_eq!(again, p);
+
+        // Only Cyber's defaults: nothing to keep.
+        let mut d: Prefs =
+            serde_json::from_str(r#"{"cyber_scanlines":true,"cyber_text":{},"cyber_sidebar_w":264,"cyber_nicklist_w":232,"cyber_nick_col":124,"cyber_row_pad":null,"cyber_frameless":false}"#).unwrap();
+        assert!(d.fold_legacy_cyber());
+        assert!(d.theme_tuning.is_empty());
     }
 }

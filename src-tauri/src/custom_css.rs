@@ -60,9 +60,11 @@ pub const TEMPLATE: &str = r#"/* Blether custom CSS
  *   --accent, --accent-fg, --accent-soft
  *   --danger, --warn, --ok, --teal
  *   --highlight-bg, --highlight-bar  highlighted messages
- *   --sidebar-w, --nicklist-w        column widths
- *   --k-<region>, --k-<region>-<part>  Cyber only: size factors from Settings → Cyber
- *                                    (e.g. --k-messages-nick), already multiplied by Text size
+ *   --sidebar-w, --nicklist-w        column widths (a theme's own default: --sidebar-w-base,
+ *                                    --nicklist-w-base)
+ *   --k-<region>, --k-<region>-<part>  size factors from Settings → the theme → Text size
+ *                                    (e.g. --k-messages-nick), multiplied by Everything: for px
+ *   --f-<region>, --f-<region>-<part>  the same factors without Everything: for em
  *   --c-<name>                       WeeChat basic colours (--c-red, --c-lightblue, …)
  *   --t-<n>                          terminal colours 0–15
  *   --r-<option>                     WeeChat colour options (--r-chat_nick_self, …)
@@ -71,6 +73,10 @@ pub const TEMPLATE: &str = r#"/* Blether custom CSS
  *   .sidebar  .sidebar .item  .sidebar .badge  .sidebar section[data-group]
  *   .main header  .timeline  .timeline .row  .timeline .message  .timeline .row.hl
  *   .composer  .nicklist  .dialog
+ *   .topbar (or .status-line in Console, .pulse-bar in Constellation)  the bar along the top
+ *   .main header .kind  the line above the title ("Channel // libera"), in every theme but
+ *                       System, Light and Dark
+ *   .texture            the texture drawn over the window, while it is on
  */
 
 /* Example: a wider sidebar and a different accent colour.

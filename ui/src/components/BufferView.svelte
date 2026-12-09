@@ -50,7 +50,7 @@
       item('previews-off', 'Previews here: off', false),
     ];
   });
-  /** Cyber theme: the line above the title, e.g. "Channel // libera". */
+  /** The line above the title in themes that have one (lib/looks.ts `kindLine`), e.g. "Channel // libera". */
   const kindLabel = $derived(
     m.kind === 'channel'
       ? `Channel${m.server ? ` // ${m.server}` : ''}`
@@ -113,7 +113,7 @@
         <div class="number" title="Alt+{number <= 9 ? number : '…'}" data-number-block>{String(number).padStart(2, '0')}</div>
       {/if}
       <div class="title-block">
-        {#if app.cyber}<div class="kind" data-kind-label><span class="kind-mark"></span>{kindLabel}</div>{/if}
+        {#if app.look.kindLine}<div class="kind" data-kind-label><span class="kind-mark"></span>{kindLabel}</div>{/if}
         <h1>
           <span class="name"
             >{#if app.cyber}<span class="glyph">{kindGlyph(m.kind)}</span>{shortLabel(m)}{:else if m.kind === 'channel'}<span class="glyph"
@@ -201,6 +201,27 @@
 </div>
 
 <style>
+  /* The kind line (themes with lib/looks.ts `kindLine`); each theme styles it its own way. */
+  .kind {
+    display: flex;
+    align-items: center;
+    gap: calc(6px * var(--k-header-kind, 1));
+    margin-bottom: calc(2px * var(--k-header-kind, 1));
+    color: var(--fg-faint);
+    font-size: calc(0.75em * var(--f-header-kind, 1));
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .kind-mark {
+    flex: none;
+    width: calc(6px * var(--k-header-kind, 1));
+    height: calc(6px * var(--k-header-kind, 1));
+    border-radius: 50%;
+    background: var(--accent);
+  }
   .view {
     position: relative;
     display: grid;
@@ -241,10 +262,10 @@
   }
   .attention {
     position: absolute;
-    top: 5px;
-    right: 5px;
-    width: 8px;
-    height: 8px;
+    top: calc(5px * var(--k-header-buttons, 1));
+    right: calc(5px * var(--k-header-buttons, 1));
+    width: calc(8px * var(--k-header-buttons, 1));
+    height: calc(8px * var(--k-header-buttons, 1));
     border-radius: 50%;
     background: var(--danger);
     box-shadow: 0 0 0 2px var(--bg);
@@ -260,11 +281,25 @@
   header {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 14px 10px 18px;
+    gap: calc(12px * var(--k-header, 1));
+    padding: calc(10px * var(--k-header, 1)) calc(14px * var(--k-header, 1)) calc(10px * var(--k-header, 1)) calc(18px * var(--k-header, 1));
     border-bottom: 1px solid var(--border);
-    min-height: 56px;
+    min-height: calc(56px * var(--k-header, 1));
     background: color-mix(in oklab, var(--bg) 92%, transparent);
+    container-type: inline-size;
+  }
+  /* A narrow header (a small window, or large header text) keeps the title: the extras go. */
+  @container (max-width: 640px) {
+    .stats,
+    .faces {
+      display: none !important;
+    }
+  }
+  @container (max-width: 520px) {
+    .number,
+    .modes {
+      display: none !important;
+    }
   }
   .title-block {
     flex: 1;
@@ -275,11 +310,11 @@
   }
   h1 {
     margin: 0;
-    font-size: 1.07em;
+    font-size: calc(1.07em * var(--f-header-title, 1));
     font-weight: 700;
     display: flex;
     align-items: baseline;
-    gap: 6px;
+    gap: calc(6px * var(--k-header-title, 1));
     white-space: nowrap;
     min-width: 0;
   }
@@ -290,20 +325,24 @@
   }
   .glyph {
     color: var(--fg-faint);
-    margin-right: -3px;
+    margin-right: calc(-3px * var(--k-header-title, 1));
   }
+  /* Short of room, the modes give way before the name does. */
   .modes {
+    flex-shrink: 100;
+    min-width: 0;
+    overflow: hidden;
     font-size: 0.72em;
     font-weight: 600;
     color: var(--fg-faint);
     border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0 5px;
+    border-radius: calc(6px * var(--k-header-title, 1));
+    padding: 0 calc(5px * var(--k-header-title, 1));
   }
   .topic {
     text-align: left;
     color: var(--fg-muted);
-    font-size: 0.86em;
+    font-size: calc(0.86em * var(--f-header-topic, 1));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -316,12 +355,12 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: calc(6px * var(--k-header-buttons, 1));
   }
   .actions .icon-btn {
     width: auto;
-    padding: 0 8px;
-    gap: 5px;
+    padding: 0 calc(8px * var(--k-header-buttons, 1));
+    gap: calc(5px * var(--k-header-buttons, 1));
     display: inline-flex;
   }
   .count {
@@ -331,20 +370,20 @@
   .pill {
     font-size: 0.78em;
     font-weight: 650;
-    padding: 3px 10px;
-    border-radius: 999px;
+    padding: calc(3px * var(--k-header-buttons, 1)) calc(10px * var(--k-header-buttons, 1));
+    border-radius: calc(999px * var(--k-header-buttons, 1));
   }
   /* Concrete: the number block and counts (themes/concrete.css gives the look). */
   .number {
     flex: none;
-    font-size: 1.6em;
+    font-size: calc(1.6em * var(--f-header-title, 1));
     font-weight: 900;
     font-variant-numeric: tabular-nums;
   }
   .stats {
     flex: none;
     display: flex;
-    gap: 14px;
+    gap: calc(14px * var(--k-header-title, 1));
   }
   .stats span {
     display: flex;
@@ -365,12 +404,12 @@
   .faces {
     flex: none;
     display: flex;
-    padding-left: 8px;
+    padding-left: calc(8px * var(--k-header-buttons, 1));
   }
   .faces span {
-    width: 26px;
-    height: 26px;
-    margin-left: -8px;
+    width: calc(26px * var(--k-header-buttons, 1));
+    height: calc(26px * var(--k-header-buttons, 1));
+    margin-left: calc(-8px * var(--k-header-buttons, 1));
     border-radius: 50%;
     border: 2px solid var(--bg);
     display: grid;

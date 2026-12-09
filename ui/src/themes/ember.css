@@ -10,8 +10,8 @@
   --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
   --radius: 14px;
   --radius-sm: 10px;
-  --sidebar-w: clamp(248px, 22vw, 280px);
-  --nicklist-w: clamp(190px, 16vw, 230px);
+  --sidebar-w-base: clamp(248px, 22vw, 280px);
+  --nicklist-w-base: clamp(190px, 16vw, 230px);
 
   --bg: #14100d;
   --bg-elev: #1a1511;
@@ -86,16 +86,16 @@
 :root[data-theme='ember'] .sidebar {
   background: var(--bg-elev);
   border-right: none;
-  padding: 0 6px;
+  padding: 0 calc(6px * var(--k-sidebar, 1));
 }
 /* The profile name gets the room the icon buttons leave: a tighter header than the default. */
 :root[data-theme='ember'] .sidebar > header {
-  gap: 2px;
-  padding: 12px 4px 8px 6px;
+  gap: calc(2px * var(--k-sidebar, 1));
+  padding: calc(12px * var(--k-sidebar, 1)) calc(4px * var(--k-sidebar, 1)) calc(8px * var(--k-sidebar, 1)) calc(6px * var(--k-sidebar, 1));
 }
 :root[data-theme='ember'] .sidebar > header .profile {
-  gap: 8px;
-  padding: 6px;
+  gap: calc(8px * var(--k-sidebar, 1));
+  padding: calc(6px * var(--k-sidebar, 1));
 }
 :root[data-theme='ember'] .sidebar > header .profile small {
   white-space: nowrap;
@@ -111,17 +111,17 @@
 :root[data-theme='ember'] .sidebar .group-title {
   font-family: var(--font-display);
   font-style: italic;
-  font-size: 1em;
+  font-size: calc(1em * var(--f-sidebar-labels, 1));
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
   color: var(--fg-faint);
 }
 :root[data-theme='ember'] .sidebar .item {
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 1.07em;
+  height: calc(38px * var(--k-sidebar-names, 1));
+  padding: 0 calc(12px * var(--k-sidebar-names, 1));
+  border-radius: calc(999px * var(--k-sidebar-names, 1));
+  font-size: calc(1.07em * var(--f-sidebar-names, 1));
   font-weight: 400;
   color: var(--fg-faint);
 }
@@ -140,7 +140,7 @@
   min-width: 0;
   background: none;
   color: var(--accent);
-  font-size: 0.86em;
+  font-size: calc(0.86em * var(--f-sidebar-badges, 1) / var(--f-sidebar-names, 1));
 }
 :root[data-theme='ember'] .sidebar .badge.priv,
 :root[data-theme='ember'] .sidebar .badge.hl {
@@ -148,65 +148,67 @@
   color: #f4a38f;
 }
 :root[data-theme='ember'] .sidebar > .jump {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-sidebar-jump, 1));
   background: var(--bg-input);
 }
 
 /* ---------- Buffer header ---------- */
 
 :root[data-theme='ember'] .main > header {
-  min-height: 80px;
-  padding: 16px 24px 16px 40px;
+  min-height: calc(80px * var(--k-header, 1));
+  padding: calc(16px * var(--k-header, 1)) calc(24px * var(--k-header, 1)) calc(16px * var(--k-header, 1)) calc(40px * var(--k-header, 1));
   background: var(--bg);
   border-bottom-color: var(--border);
 }
 :root[data-theme='ember'] .main > header h1 {
-  font-size: 2.3em;
+  font-size: calc(2.3em * var(--f-header-title, 1));
   line-height: 1.1;
 }
 :root[data-theme='ember'] .main > header h1 .glyph {
   color: var(--fg-faint);
 }
 :root[data-theme='ember'] .main > header .topic {
-  margin-top: 4px;
+  margin-top: calc(4px * var(--k-header-topic, 1));
   color: var(--fg-faint);
 }
 :root[data-theme='ember'] .main > header .faces span {
-  width: 30px;
-  height: 30px;
+  width: calc(30px * var(--k-header-buttons, 1));
+  height: calc(30px * var(--k-header-buttons, 1));
   border-color: var(--bg);
   color: #14100d;
 }
 :root[data-theme='ember'] .main > header .actions .icon-btn {
-  height: 36px;
-  min-width: 36px;
+  height: calc(36px * var(--k-header-buttons, 1));
+  min-width: calc(36px * var(--k-header-buttons, 1));
   justify-content: center;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-header-buttons, 1));
 }
 
 /* ---------- Timeline: a centred column ---------- */
 
 :root[data-theme='ember'] .timeline > * {
   width: 100%;
-  max-width: 860px;
+  max-width: calc(860px * var(--k-messages, 1));
   margin-left: auto;
   margin-right: auto;
   box-sizing: border-box;
 }
 :root[data-theme='ember'] .timeline .row {
-  padding-left: 40px;
-  padding-right: 40px;
+  padding-left: calc(40px * var(--k-messages, 1));
+  padding-right: calc(40px * var(--k-messages, 1));
 }
 :root[data-theme='ember'] .timeline .row.msg {
   grid-template-columns: 1fr;
-  padding-top: 18px;
+  padding-top: calc(18px * var(--k-messages, 1));
 }
 :root[data-theme='ember'] .timeline .row.msg.continued {
-  padding-top: 4px;
+  padding-top: calc(4px * var(--k-messages, 1));
 }
 /* Names above the words, no avatars. */
-:root[data-theme='ember'] .timeline .row.msg .avatar,
+:root[data-theme='ember'] .timeline .row.msg .avatar {
+  display: none;
+}
 :root[data-theme='ember'] .timeline .row.msg .gutter-time {
   display: none;
 }
@@ -217,19 +219,19 @@
   display: none;
 }
 :root[data-theme='ember'] .timeline .message {
-  font-size: 1.2em;
+  font-size: calc(1.2em * var(--f-messages-text, 1));
   line-height: 1.6;
 }
 :root[data-theme='ember'] .timeline .nick {
-  font-size: 1.07em;
+  font-size: calc(1.07em * var(--f-messages-nick, 1));
   font-weight: 700;
 }
 :root[data-theme='ember'] .timeline .row.hl,
 :root[data-theme='ember'] .timeline .row.hl:hover {
-  max-width: 820px;
-  margin-top: 8px;
-  padding: 14px 18px;
-  border-radius: 16px;
+  max-width: calc(820px * var(--k-messages, 1));
+  margin-top: calc(8px * var(--k-messages, 1));
+  padding: calc(14px * var(--k-messages, 1)) calc(18px * var(--k-messages, 1));
+  border-radius: calc(16px * var(--k-messages, 1));
   background: var(--highlight-bg);
   box-shadow: none;
   color: #f3e6d6;
@@ -245,8 +247,8 @@
   color: var(--fg-faint);
 }
 :root[data-theme='ember'] .timeline .unread-marker {
-  margin: 12px auto;
-  padding: 0 40px;
+  margin: calc(12px * var(--k-messages-markers, 1)) auto;
+  padding: 0 calc(40px * var(--k-messages-markers, 1));
   color: #f4a38f;
 }
 :root[data-theme='ember'] .timeline .unread-marker::before,
@@ -254,32 +256,32 @@
   background: color-mix(in oklab, #f4a38f 45%, transparent);
 }
 :root[data-theme='ember'] .timeline .embed {
-  border-radius: 14px;
+  border-radius: calc(14px * var(--k-messages-media, 1));
 }
 :root[data-theme='ember'] .jump-latest {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-messages, 1));
 }
 
 /* ---------- Composer: a centred pill ---------- */
 
 :root[data-theme='ember'] .composer-wrap {
   width: 100%;
-  max-width: 780px;
+  max-width: calc(780px * var(--k-composer, 1));
   margin: 0 auto;
-  padding: 8px 24px 26px;
+  padding: calc(8px * var(--k-composer, 1)) calc(24px * var(--k-composer, 1)) calc(26px * var(--k-composer, 1));
   box-sizing: border-box;
 }
 :root[data-theme='ember'] .composer {
-  min-height: 56px;
+  min-height: calc(56px * var(--k-composer, 1));
   align-items: center;
-  padding: 6px 8px 6px 22px;
-  border-radius: 28px;
+  padding: calc(6px * var(--k-composer, 1)) calc(8px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(22px * var(--k-composer, 1));
+  border-radius: calc(28px * var(--k-composer, 1));
   background: var(--bg-input);
   border-color: var(--border-strong);
   box-shadow: 0 10px 40px rgba(240, 160, 75, 0.1);
 }
 :root[data-theme='ember'] .composer textarea {
-  font-size: 1.14em;
+  font-size: calc(1.14em * var(--f-composer-input, 1));
 }
 :root[data-theme='ember'] .composer .me {
   border: none;
@@ -288,16 +290,16 @@
   color: var(--fg-faint);
 }
 :root[data-theme='ember'] .composer .attach {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-composer, 1));
 }
 :root[data-theme='ember'] .composer .send {
   width: auto;
-  height: 42px;
-  padding: 0 20px;
-  border-radius: 999px;
+  height: calc(42px * var(--k-composer-send, 1));
+  padding: 0 calc(20px * var(--k-composer-send, 1));
+  border-radius: calc(999px * var(--k-composer-send, 1));
 }
 :root[data-theme='ember'] .composer-wrap .completions {
-  border-radius: 16px;
+  border-radius: calc(16px * var(--k-composer-completion, 1));
 }
 
 /* ---------- Member list ---------- */
@@ -306,23 +308,31 @@
   background: var(--bg-elev);
   border-left: none;
 }
-:root[data-theme='ember'] .nicklist > header,
+:root[data-theme='ember'] .nicklist > header {
+  font-family: var(--font-display);
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  font-size: calc(0.93em * var(--f-members-header, 1));
+  color: var(--fg-faint);
+}
 :root[data-theme='ember'] .nicklist h4 {
   font-family: var(--font-display);
   font-style: italic;
   text-transform: none;
   letter-spacing: 0;
   font-weight: 400;
-  font-size: 0.93em;
+  font-size: calc(0.93em * var(--f-members-sections, 1));
   color: var(--fg-faint);
 }
 :root[data-theme='ember'] .nicklist li button {
-  border-radius: 999px;
-  padding: 4px 10px;
+  border-radius: calc(999px * var(--k-members-nicks, 1));
+  padding: calc(4px * var(--k-members-nicks, 1)) calc(10px * var(--k-members-nicks, 1));
   font-size: 1em;
 }
 :root[data-theme='ember'] .nicklist .filter {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-members-header, 1));
 }
 
 /* ---------- Dialogs, menus and the switcher ---------- */
@@ -360,4 +370,36 @@
 :root[data-theme='ember'] .seg button.on {
   background: var(--bg-active);
   color: var(--accent);
+}
+
+/* ---------- Top bar, kind line and texture ---------- */
+:root[data-theme='ember'] .topbar .name {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 600;
+  font-size: calc(14.5px * var(--k-topbar-brand, 1));
+}
+:root[data-theme='ember'] .topbar .logo {
+  border-radius: 50%;
+}
+:root[data-theme='ember'] .topbar .mentions {
+  background: rgba(244, 163, 143, 0.14);
+  color: #f4a38f;
+}
+:root[data-theme='ember'] .topbar .blink {
+  background: #f4a38f;
+}
+:root[data-theme='ember'] .main > header .kind {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 500;
+  font-size: calc(0.86em * var(--f-header-kind, 1));
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* Texture: warm film grain and a vignette. */
+:root[data-theme='ember'] .texture {
+  background:
+    radial-gradient(ellipse at center, transparent 60%, rgba(10, 6, 3, 0.4) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 180px 180px;
 }

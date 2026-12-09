@@ -312,7 +312,7 @@
     overflow-x: hidden;
     display: flex;
     flex-direction: column;
-    padding: 0 0 10px;
+    padding: 0 0 calc(10px * var(--k-messages, 1));
     overflow-anchor: none;
     user-select: text;
   }
@@ -322,19 +322,19 @@
   .history {
     text-align: center;
     color: var(--fg-faint);
-    font-size: 0.82em;
-    padding: 18px 0 8px;
+    font-size: calc(0.82em * var(--f-messages-markers, 1));
+    padding: calc(18px * var(--k-messages-markers, 1)) 0 calc(8px * var(--k-messages-markers, 1));
   }
   .history.start {
-    padding-top: 28px;
+    padding-top: calc(28px * var(--k-messages-markers, 1));
   }
   .day {
     position: sticky;
-    top: 6px;
+    top: calc(6px * var(--k-messages-markers, 1));
     z-index: 2;
     display: flex;
     justify-content: center;
-    margin: 14px 0 6px;
+    margin: calc(14px * var(--k-messages-markers, 1)) 0 calc(6px * var(--k-messages-markers, 1));
     pointer-events: none;
   }
   .day span {
@@ -344,17 +344,17 @@
     color: var(--fg-muted);
     background: var(--bg-elev-2);
     border: 1px solid var(--border);
-    padding: 3px 10px;
-    border-radius: 999px;
+    padding: calc(3px * var(--k-messages-markers, 1)) calc(10px * var(--k-messages-markers, 1));
+    border-radius: calc(999px * var(--k-messages-markers, 1));
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
   }
   .unread-marker {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 8px 16px;
+    gap: calc(8px * var(--k-messages-markers, 1));
+    margin: calc(8px * var(--k-messages-markers, 1)) calc(16px * var(--k-messages-markers, 1));
     color: var(--danger);
-    font-size: 0.72em;
+    font-size: calc(0.72em * var(--f-messages-markers, 1));
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -375,7 +375,7 @@
 
   .row {
     position: relative;
-    padding: 1px 18px 1px 16px;
+    padding: 1px calc(18px * var(--k-messages, 1)) 1px calc(16px * var(--k-messages, 1));
     line-height: 1.5;
     word-wrap: break-word;
     overflow-wrap: anywhere;
@@ -389,7 +389,7 @@
   }
   .time {
     color: var(--fg-faint);
-    font-size: 0.78em;
+    font-size: calc(0.78em * var(--f-messages-time, 1));
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -408,29 +408,29 @@
   /* Cozy messages */
   .row.msg {
     display: grid;
-    grid-template-columns: 44px 1fr;
-    padding-top: 8px;
+    grid-template-columns: calc(44px * var(--k-messages, 1)) 1fr;
+    padding-top: calc(8px * var(--k-messages, 1));
   }
   .row.msg.continued {
     padding-top: 1px;
   }
   .avatar {
-    width: 34px;
-    height: 34px;
-    border-radius: 11px;
+    width: calc(34px * var(--k-messages-nick, 1));
+    height: calc(34px * var(--k-messages-nick, 1));
+    border-radius: calc(11px * var(--k-messages-nick, 1));
     display: grid;
     place-items: center;
     font-weight: 750;
-    font-size: 0.95em;
-    margin-top: 2px;
+    font-size: calc(0.95em * var(--f-messages-nick, 1));
+    margin-top: calc(2px * var(--k-messages-nick, 1));
   }
   .head {
     display: flex;
     align-items: baseline;
-    gap: 8px;
+    gap: calc(8px * var(--k-messages, 1));
   }
   .gutter-time {
-    font-size: 0.7em;
+    font-size: calc(0.7em * var(--f-messages-time, 1));
     color: var(--fg-faint);
     opacity: 0;
     padding-top: 0.35em;
@@ -441,20 +441,20 @@
   }
   .row.action {
     display: grid;
-    grid-template-columns: 44px 1fr;
+    grid-template-columns: calc(44px * var(--k-messages, 1)) 1fr;
     font-style: italic;
     color: var(--fg-muted);
   }
   .star {
     color: var(--fg-faint);
-    margin-right: 4px;
+    margin-right: calc(4px * var(--k-messages-text, 1));
   }
 
   /* System lines and events */
   .row.system {
     display: grid;
-    grid-template-columns: 44px auto 1fr;
-    gap: 0 8px;
+    grid-template-columns: calc(44px * var(--k-messages, 1)) auto 1fr;
+    gap: 0 calc(8px * var(--k-messages, 1));
     color: var(--fg-muted);
     font-size: 0.92em;
   }
@@ -468,14 +468,14 @@
   }
   .events-toggle {
     display: grid;
-    grid-template-columns: 44px 1fr;
+    grid-template-columns: calc(44px * var(--k-messages-events, 1)) 1fr;
     gap: 0;
     align-items: baseline;
     width: 100%;
-    padding: 2px 16px;
+    padding: calc(2px * var(--k-messages-events, 1)) calc(16px * var(--k-messages-events, 1));
     text-align: left;
     color: var(--fg-faint);
-    font-size: 0.86em;
+    font-size: calc(0.86em * var(--f-messages-events, 1));
   }
   .events-toggle:hover {
     background: color-mix(in oklab, var(--bg-hover) 55%, transparent);
@@ -487,7 +487,7 @@
   .events-toggle .more {
     color: var(--accent);
     font-size: 0.9em;
-    margin-left: 6px;
+    margin-left: calc(6px * var(--k-messages-events, 1));
     opacity: 0;
     transition: opacity 120ms;
   }
@@ -499,8 +499,8 @@
   /* Compact (classic IRC) layout */
   .row.c {
     display: grid;
-    grid-template-columns: 50px minmax(60px, 140px) 1fr;
-    gap: 0 10px;
+    grid-template-columns: calc(50px * var(--k-messages-time, 1)) var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(140px * var(--k-messages-nick, 1)))) 1fr;
+    gap: 0 calc(10px * var(--k-messages, 1));
     padding-top: 0;
     padding-bottom: 0;
   }
@@ -516,41 +516,41 @@
     overflow: hidden;
     text-overflow: ellipsis;
     border-right: 1px solid var(--border);
-    padding-right: 10px;
+    padding-right: calc(10px * var(--k-messages-nick, 1));
     font-weight: 600;
   }
   .timeline.compact .row.system {
-    grid-template-columns: 50px minmax(60px, 140px) 1fr;
-    gap: 0 10px;
+    grid-template-columns: calc(50px * var(--k-messages-time, 1)) var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(140px * var(--k-messages-nick, 1)))) 1fr;
+    gap: 0 calc(10px * var(--k-messages, 1));
     font-size: 1em;
   }
   .timeline.compact .row.system .prefix {
     text-align: right;
     border-right: 1px solid var(--border);
-    padding-right: 10px;
+    padding-right: calc(10px * var(--k-messages-nick, 1));
   }
   .timeline.compact .events-toggle {
-    grid-template-columns: 50px minmax(60px, 140px) 1fr;
-    gap: 0 10px;
-    font-size: 1em;
+    grid-template-columns: calc(50px * var(--k-messages-time, 1)) var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(140px * var(--k-messages-nick, 1)))) 1fr;
+    gap: 0 calc(10px * var(--k-messages-events, 1));
+    font-size: calc(1em * var(--f-messages-events, 1));
   }
   .timeline.compact .events-toggle .marker {
     display: block;
     text-align: right;
     border-right: 1px solid var(--border);
-    padding-right: 10px;
+    padding-right: calc(10px * var(--k-messages-events, 1));
   }
 
   .jump-latest {
     position: absolute;
-    right: 22px;
-    bottom: 86px;
+    right: calc(22px * var(--k-messages, 1));
+    bottom: calc(86px * var(--k-messages, 1));
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 12px;
-    border-radius: 999px;
+    gap: calc(6px * var(--k-messages, 1));
+    height: calc(32px * var(--k-messages, 1));
+    padding: 0 calc(12px * var(--k-messages, 1));
+    border-radius: calc(999px * var(--k-messages, 1));
     background: var(--accent);
     color: var(--accent-fg);
     font-size: 0.85em;
@@ -560,6 +560,6 @@
     animation: pop 140ms var(--ease);
   }
   .end {
-    height: 2px;
+    height: calc(2px * var(--k-messages, 1));
   }
 </style>

@@ -80,22 +80,22 @@
     overflow: hidden;
   }
   header {
-    padding: 14px 14px 8px;
-    font-size: 0.75em;
+    padding: calc(14px * var(--k-members-header, 1)) calc(14px * var(--k-members-header, 1)) calc(8px * var(--k-members-header, 1));
+    font-size: calc(0.75em * var(--f-members-header, 1));
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--fg-faint);
   }
   .filter {
-    margin: 0 10px 8px;
-    height: 28px;
-    padding: 0 10px;
-    border-radius: 7px;
+    margin: 0 calc(10px * var(--k-members-header, 1)) calc(8px * var(--k-members-header, 1));
+    height: calc(28px * var(--k-members-header, 1));
+    padding: 0 calc(10px * var(--k-members-header, 1));
+    border-radius: calc(7px * var(--k-members-header, 1));
     border: 1px solid var(--border);
     background: var(--bg-input);
     outline: none;
-    font-size: 0.88em;
+    font-size: calc(0.88em * var(--f-members-header, 1));
   }
   .filter:focus {
     border-color: var(--accent);
@@ -105,11 +105,11 @@
     overscroll-behavior: contain;
     flex: 1;
     min-height: 0;
-    padding: 0 6px 12px;
+    padding: 0 calc(6px * var(--k-members, 1)) calc(12px * var(--k-members, 1));
   }
   h4 {
-    margin: 10px 8px 4px;
-    font-size: 0.72em;
+    margin: calc(10px * var(--k-members-sections, 1)) calc(8px * var(--k-members-sections, 1)) calc(4px * var(--k-members-sections, 1));
+    font-size: calc(0.72em * var(--f-members-sections, 1));
     font-weight: 700;
     color: var(--fg-faint);
     text-transform: uppercase;
@@ -117,7 +117,7 @@
   }
   h4 span {
     font-weight: 500;
-    margin-left: 4px;
+    margin-left: calc(4px * var(--k-members-sections, 1));
   }
   ul {
     list-style: none;
@@ -127,10 +127,10 @@
   li button {
     width: 100%;
     display: flex;
-    gap: 3px;
+    gap: calc(3px * var(--k-members-nicks, 1));
     align-items: baseline;
-    padding: 3px 8px;
-    border-radius: 6px;
+    padding: calc(3px * var(--k-members-nicks, 1)) calc(8px * var(--k-members-nicks, 1));
+    border-radius: calc(6px * var(--k-members-nicks, 1));
     text-align: left;
     font-size: 0.93em;
   }
@@ -146,9 +146,9 @@
   .ava {
     flex: none;
     align-self: center;
-    width: 20px;
-    height: 20px;
-    margin-right: 4px;
+    width: calc(20px * var(--k-members-nicks, 1));
+    height: calc(20px * var(--k-members-nicks, 1));
+    margin-right: calc(4px * var(--k-members-nicks, 1));
     border-radius: 50%;
     display: grid;
     place-items: center;

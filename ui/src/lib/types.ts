@@ -197,6 +197,25 @@ export interface Profile {
   has_ssh_secret?: boolean;
 }
 
+/** One theme's fine-tuning (Settings → the theme's section); null or absent = the theme's default. */
+export interface Tuning {
+  /** Size factors by `region` or `region.part` (lib/sizes.ts); absent = 1. */
+  text?: Record<string, number>;
+  /** Buffer list and member list widths in px, at 100% of their region. */
+  sidebar_w?: number | null;
+  nicklist_w?: number | null;
+  /** Nick column width in px at 100% nick text (IRC grid). */
+  nick_col?: number | null;
+  /** Message row padding in px; null follows the message layout (Cozy 6, Classic IRC 2). */
+  row_pad?: number | null;
+  /** The theme's texture overlay (Cyber: scanlines). */
+  texture?: boolean | null;
+  /** The bar above the window's content. */
+  bar?: boolean | null;
+  /** Window buttons in the bar instead of the system title bar. */
+  frameless?: boolean;
+}
+
 export interface Prefs {
   /** The look (lib/looks.ts): system, light, dark, cyber, river, constellation, console, threads,
    *  riso, abyss, concrete or ember. */
@@ -205,19 +224,9 @@ export interface Prefs {
   theme_accents: Record<string, string>;
   /** Cyber theme: accent pair (Acid yellow, Ice cyan, Blood red). */
   cyber_accent: 'acid' | 'ice' | 'blood';
-  /** Cyber theme: the scanline overlay. */
-  cyber_scanlines: boolean;
-  /** Cyber theme: size factors by `region` or `region.part` (see lib/cyberSizes.ts); absent = 1. */
-  cyber_text: Record<string, number>;
-  /** Cyber theme: buffer list and member list widths, in px. */
-  cyber_sidebar_w: number;
-  cyber_nicklist_w: number;
-  /** Cyber theme: nick column width in px, at 100% nick text. */
-  cyber_nick_col: number;
-  /** Cyber theme: message row padding in px; null follows the message layout (Cozy 6, Classic IRC 2). */
-  cyber_row_pad: number | null;
-  /** Cyber theme: window buttons in the top bar instead of the system title bar. */
-  cyber_frameless: boolean;
+  /** Each theme's sizes, layout, bar, frame and texture, by theme (lib/looks.ts `tuningOf`);
+   *  absent = the theme's defaults. */
+  theme_tuning: Record<string, Tuning>;
   layout: 'cozy' | 'compact';
   notifications: boolean;
   show_join_part: boolean;

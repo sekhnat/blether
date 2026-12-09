@@ -161,15 +161,15 @@
 
 <style>
   .embed {
-    margin: 4px 0 2px;
+    margin: calc(4px * var(--k-messages-media, 1)) 0 calc(2px * var(--k-messages-media, 1));
     max-width: 100%;
   }
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 2px 10px;
-    border-radius: 999px;
+    gap: calc(6px * var(--k-messages-media, 1));
+    padding: calc(2px * var(--k-messages-media, 1)) calc(10px * var(--k-messages-media, 1));
+    border-radius: calc(999px * var(--k-messages-media, 1));
     border: 1px solid var(--border);
     background: var(--bg-elev);
     color: var(--fg-muted);
@@ -181,11 +181,11 @@
   }
   .head {
     display: flex;
-    gap: 10px;
+    gap: calc(10px * var(--k-messages-media, 1));
     align-items: center;
     font-size: 0.78em;
     color: var(--fg-faint);
-    margin-bottom: 3px;
+    margin-bottom: calc(3px * var(--k-messages-media, 1));
   }
   .hide {
     color: var(--fg-muted);
@@ -195,22 +195,22 @@
   video,
   iframe {
     display: block;
-    max-width: min(100%, 480px);
+    max-width: min(100%, calc(480px * var(--k-messages-media, 1)));
     height: auto;
-    border-radius: 8px;
+    border-radius: calc(8px * var(--k-messages-media, 1));
     border: 0;
     background: var(--bg-elev-2);
   }
   img {
-    max-height: 300px;
+    max-height: calc(300px * var(--k-messages-media, 1));
     object-fit: contain;
   }
   video {
-    width: 400px;
+    width: calc(400px * var(--k-messages-media, 1));
     aspect-ratio: 16 / 9;
   }
   audio {
-    width: min(100%, 360px);
+    width: min(100%, calc(360px * var(--k-messages-media, 1)));
   }
   .open {
     position: relative;
@@ -227,31 +227,31 @@
     text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
   }
   .placeholder {
-    width: 160px;
-    height: 40px;
+    width: calc(160px * var(--k-messages-media, 1));
+    height: calc(40px * var(--k-messages-media, 1));
     display: grid;
     place-items: center;
     color: var(--fg-faint);
     font-size: 0.85em;
-    border-radius: 8px;
+    border-radius: calc(8px * var(--k-messages-media, 1));
     background: var(--bg-elev-2);
   }
   .file small {
     color: var(--fg-faint);
   }
   pre {
-    margin: 2px 0 6px;
-    padding: 8px 10px;
-    max-height: 260px;
+    margin: calc(2px * var(--k-messages-media, 1)) 0 calc(6px * var(--k-messages-media, 1));
+    padding: calc(8px * var(--k-messages-media, 1)) calc(10px * var(--k-messages-media, 1));
+    max-height: calc(260px * var(--k-messages-media, 1));
     overflow: auto;
-    border-radius: 8px;
+    border-radius: calc(8px * var(--k-messages-media, 1));
     background: var(--bg-elev-2);
     font-family: var(--font-mono);
     font-size: 0.85em;
     white-space: pre;
   }
   .error {
-    margin: 2px 0;
+    margin: calc(2px * var(--k-messages-media, 1)) 0;
     font-size: 0.85em;
     color: var(--danger);
   }

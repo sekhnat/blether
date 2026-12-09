@@ -5,7 +5,9 @@
 //   cargo tauri build --no-bundle
 //   BLETHER_E2E_SCALE=2 BLETHER_E2E_SCREEN=1280x900 node ui/e2e/screenshots.mjs [dir]
 //
-// Writes theme-<id>.png and settings-themes.png into dir (default: a temporary folder).
+// Writes theme-<id>.png and settings-themes-{abyss,light}.png into dir (default: a temporary
+// folder). BLETHER_SHOTS_EXTRA=1 adds switcher-<id>, settings-theme-<id> (the theme's own
+// section) and texture-<id>; BLETHER_SHOTS_TEXT=1.5 takes everything at that text size.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -127,6 +129,14 @@ try {
   await until('activity elsewhere', () => js(`return !!${sidebarItem('irc.ergo.#weechat')}.querySelector('.badge.hl')`));
   await until('the last line', () => js(`return document.querySelector('.timeline').textContent.includes('great touch')`));
 
+  // BLETHER_SHOTS_TEXT=1.5: every theme at that text size (Settings → the theme → Everything).
+  if (process.env.BLETHER_SHOTS_TEXT) {
+    await openSettings();
+    await click('.dialog.settings nav [data-section-link="Theme"]');
+    await js(`const i = document.querySelector('.dialog.settings [data-setting="font_scale"] input'); i.value = arguments[0];
+      i.dispatchEvent(new Event('input', { bubbles: true }));`, process.env.BLETHER_SHOTS_TEXT);
+    await closeSettings();
+  }
   for (const name of LOOKS) {
     await openSettings();
     await clickText('.dialog.settings nav button', 'Appearance');
@@ -137,6 +147,30 @@ try {
     await js(`document.activeElement?.blur(); const t = document.querySelector('.timeline'); if (t) t.scrollTop = t.scrollHeight;`);
     await sleep(900);
     await shot(`theme-${name.toLowerCase()}`);
+    // BLETHER_SHOTS_EXTRA=1: also the quick switch, and the theme's texture where it has one.
+    if (process.env.BLETHER_SHOTS_EXTRA) {
+      await click('.sidebar > .jump');
+      await until('quick switch', () => js(`return !!document.querySelector('.dialog.switcher')`));
+      await sleep(300);
+      await shot(`switcher-${name.toLowerCase()}`);
+      await js(`document.querySelector('.backdrop').click()`);
+      await openSettings();
+      await click('.dialog.settings nav [data-section-link="Theme"]');
+      await sleep(200);
+      const texture = '.dialog.settings [data-setting="texture"] input';
+      if (await js(`return !!document.querySelector(arguments[0])`, texture)) {
+        await shot(`settings-theme-${name.toLowerCase()}`);
+        await click(texture);
+        await closeSettings();
+        await sleep(400);
+        await shot(`texture-${name.toLowerCase()}`);
+        await openSettings();
+        await click('.dialog.settings nav [data-section-link="Theme"]');
+        await sleep(200);
+        await click(texture);
+      }
+      await closeSettings();
+    }
     console.log(`  ✓ ${name}`);
   }
   console.log(`\nScreenshots in ${DIR}`);

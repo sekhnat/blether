@@ -1,9 +1,7 @@
-// Cyber theme sizes: one factor per region of the window and per part of a region, stored in
-// prefs.cyber_text by `region` or `region.part` (absent = 1). The theme's style sheet sizes
-// every length of a part as `calc(Npx * var(--k-<region>-<part>, 1))`, so text and the boxes
-// around it grow together.
-
-import type { Prefs } from './types';
+// Sizes: one factor per region of the window and per part of a region, stored per theme in
+// prefs.theme_tuning[theme].text by `region` or `region.part` (absent = 1). The components and
+// every theme's style sheet size each length of a part as `calc(Npx * var(--k-<region>-<part>, 1))`,
+// so text and the boxes around it grow together.
 
 export interface SizePart {
   key: string;
@@ -13,7 +11,7 @@ export interface SizeRegion extends SizePart {
   parts: SizePart[];
 }
 
-export const CYBER_REGIONS: SizeRegion[] = [
+export const REGIONS: SizeRegion[] = [
   {
     key: 'topbar',
     label: 'Top bar',
@@ -92,21 +90,28 @@ export const SIZE_MIN = 0.5;
 export const SIZE_MAX = 3;
 
 /** The factor stored for `key` (`region` or `region.part`), 1 when absent or invalid. */
-export function factor(prefs: Pick<Prefs, 'cyber_text'>, key: string): number {
-  const v = prefs.cyber_text?.[key];
+export function factor(text: Record<string, number> | undefined, key: string): number {
+  const v = text?.[key];
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 1;
 }
 
 const round = (n: number) => String(Math.round(n * 10000) / 10000);
 
-/** The CSS variables for every region and part: Text size × region × part. */
-export function cyberVars(prefs: Pick<Prefs, 'cyber_text' | 'font_scale'>): Record<string, string> {
-  const scale = prefs.font_scale > 0 ? prefs.font_scale : 1;
+/** The CSS variables for every region and part: `--k-*` is Text size × region × part (for px
+ *  lengths); `--f-<region>` is the region's own factor and `--f-<region>-<part>` the part's own
+ *  (for em font sizes, which already inherit the rest). */
+export function sizeVars(text: Record<string, number> | undefined, fontScale: number): Record<string, string> {
+  const scale = fontScale > 0 ? fontScale : 1;
   const vars: Record<string, string> = {};
-  for (const r of CYBER_REGIONS) {
-    const k = scale * factor(prefs, r.key);
+  for (const r of REGIONS) {
+    const k = scale * factor(text, r.key);
     vars[`--k-${r.key}`] = round(k);
-    for (const p of r.parts) vars[`--k-${r.key}-${p.key}`] = round(k * factor(prefs, `${r.key}.${p.key}`));
+    vars[`--f-${r.key}`] = round(factor(text, r.key));
+    for (const p of r.parts) {
+      const f = factor(text, `${r.key}.${p.key}`);
+      vars[`--k-${r.key}-${p.key}`] = round(k * f);
+      vars[`--f-${r.key}-${p.key}`] = round(f);
+    }
   }
   return vars;
 }

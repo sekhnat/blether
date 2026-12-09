@@ -1,22 +1,12 @@
 <script lang="ts">
-  // The Cyber theme's status bar above the shell: mentions, the connection and a clock; with
-  // a frameless window also the window buttons, and the bar moves the window.
-  import { getCurrentWindow } from '@tauri-apps/api/window';
+  // The bar above the shell: brand, mentions, the connection and a clock; with a built-in window
+  // frame also the window buttons, and the bar moves the window. Every theme without a bar of its
+  // own (Console's status line, Constellation's pulse bar) draws this one in its style sheet.
   import { app } from '../lib/app.svelte';
   import { clockText, transportOf } from '../lib/status';
-  import Icon from './Icon.svelte';
+  import WindowControls from './WindowControls.svelte';
 
-  const frameless = $derived(app.prefs.cyber_frameless);
-  let maximized = $state(false);
-  $effect(() => {
-    if (!frameless) return;
-    const win = getCurrentWindow();
-    const update = () => win.isMaximized().then((m) => (maximized = m)).catch(() => {});
-    update();
-    const off = win.onResized(update);
-    return () => void off.then((f) => f()).catch(() => {});
-  });
-  const win = (action: 'minimize' | 'toggleMaximize' | 'close') => () => void getCurrentWindow()[action]().catch(() => {});
+  const frameless = $derived(app.tuned.frameless);
 
   const mentions = $derived(
     app.metas.reduce((n, m) => {
@@ -62,61 +52,48 @@
     <span class="detail">{detail}</span>
   </button>
   <span class="clock" data-tauri-drag-region={frameless ? '' : undefined}>{clock}</span>
-  {#if frameless}
-    <div class="wc" data-window-controls>
-      <button title="Minimize" aria-label="Minimize" onclick={win('minimize')}><Icon name="minimize" size={14} stroke={2} /></button>
-      <button title={maximized ? 'Restore' : 'Maximize'} aria-label={maximized ? 'Restore' : 'Maximize'} onclick={win('toggleMaximize')}
-        ><Icon name={maximized ? 'restore' : 'maximize'} size={12} stroke={2} /></button
-      >
-      <button class="close" title="Close" aria-label="Close" onclick={win('close')}><Icon name="x" size={14} stroke={2} /></button>
-    </div>
-  {/if}
+  {#if frameless}<WindowControls />{/if}
 </div>
 
 <style>
-  /* Sizes follow Settings → Cyber → Top bar (--k-topbar-*, lib/cyberSizes.ts). */
+  /* The plain bar (System, Light, Dark); each theme restyles it under :root[data-theme=…] .topbar.
+     Sizes follow Settings → the theme → Top bar (--k-topbar-*, lib/sizes.ts). */
   .topbar {
-    --k: var(--k-topbar, 1);
-    --kb: var(--k-topbar-brand, 1);
-    --ks: var(--k-topbar-status, 1);
-    height: calc(34px * var(--k));
+    height: calc(34px * var(--k-topbar, 1));
     flex: none;
     display: flex;
     align-items: center;
-    gap: calc(18px * var(--k));
-    padding: 0 calc(14px * var(--k));
+    gap: calc(14px * var(--k-topbar, 1));
+    padding: 0 calc(12px * var(--k-topbar, 1));
     border-bottom: 1px solid var(--border);
-    background: #050608;
+    background: var(--bg-elev);
     font-family: var(--font-ui);
-    font-size: calc(11px * var(--k));
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
+    font-size: calc(12px * var(--k-topbar, 1));
     color: var(--fg-muted);
     user-select: none;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: calc(9px * var(--kb));
+    gap: calc(8px * var(--k-topbar-brand, 1));
   }
   .logo {
-    width: calc(14px * var(--kb));
-    height: calc(12px * var(--kb));
-    background: var(--acc);
-    clip-path: polygon(30% 0, 100% 0, 70% 100%, 0 100%);
+    width: calc(12px * var(--k-topbar-brand, 1));
+    height: calc(12px * var(--k-topbar-brand, 1));
+    border-radius: calc(4px * var(--k-topbar-brand, 1));
+    background: var(--accent);
   }
   .name {
     color: var(--fg);
-    font-weight: 700;
-    letter-spacing: 0.3em;
-    font-size: calc(12px * var(--kb));
+    font-weight: 650;
+    font-size: calc(12.5px * var(--k-topbar-brand, 1));
   }
   .sep,
   .sub {
-    font-size: calc(11px * var(--kb));
+    font-size: calc(12px * var(--k-topbar-brand, 1));
   }
   .sep {
-    color: #3a4352;
+    display: none;
   }
   .sub {
     color: var(--fg-faint);
@@ -134,29 +111,32 @@
     white-space: nowrap;
     display: flex;
     align-items: center;
-    gap: calc(7px * var(--ks));
-    font-size: calc(11px * var(--ks));
-    color: #ff2a4f;
+    gap: calc(6px * var(--k-topbar-status, 1));
+    height: calc(22px * var(--k-topbar-status, 1));
+    padding: 0 calc(9px * var(--k-topbar-status, 1));
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--highlight-bar) 16%, transparent);
+    color: var(--fg);
+    font-size: calc(12px * var(--k-topbar-status, 1));
     font-weight: 600;
   }
   .blink {
-    width: calc(7px * var(--ks));
-    height: calc(7px * var(--ks));
-    background: #ff2a4f;
-    animation: blink 1.4s infinite;
+    width: calc(6px * var(--k-topbar-status, 1));
+    height: calc(6px * var(--k-topbar-status, 1));
+    border-radius: 50%;
+    background: var(--highlight-bar);
   }
   .conn {
     flex: none;
     display: flex;
     align-items: center;
-    gap: calc(9px * var(--ks));
-    height: calc(24px * var(--ks));
-    padding: 0 calc(10px * var(--ks));
+    gap: calc(8px * var(--k-topbar-status, 1));
+    height: calc(24px * var(--k-topbar-status, 1));
+    padding: 0 calc(10px * var(--k-topbar-status, 1));
     border: 1px solid var(--border);
-    font-size: calc(11px * var(--ks));
+    border-radius: 999px;
+    font-size: calc(12px * var(--k-topbar-status, 1));
     color: var(--fg-muted);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
   }
   .conn:hover {
     border-color: var(--border-strong);
@@ -171,14 +151,13 @@
     white-space: nowrap;
   }
   .dot {
-    width: calc(7px * var(--ks));
-    height: calc(7px * var(--ks));
+    width: calc(7px * var(--k-topbar-status, 1));
+    height: calc(7px * var(--k-topbar-status, 1));
     border-radius: 50%;
     background: var(--fg-faint);
   }
   .dot.connected {
-    background: #3dffa2;
-    box-shadow: 0 0 8px #3dffa2;
+    background: var(--ok);
   }
   .dot.connecting,
   .dot.reconnecting {
@@ -191,39 +170,9 @@
   .clock {
     flex: none;
     white-space: nowrap;
-    font-family: var(--font-mono);
-    font-size: calc(11px * var(--k-topbar-clock, 1));
-    letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+    font-size: calc(12px * var(--k-topbar-clock, 1));
     color: var(--fg-faint);
-  }
-  /* Window buttons (frameless window): chamfered squares; close turns red. */
-  .wc {
-    flex: none;
-    display: flex;
-    gap: calc(4px * var(--k));
-    margin-right: calc(-6px * var(--k));
-  }
-  .wc button {
-    width: calc(26px * var(--k));
-    height: calc(22px * var(--k));
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--border);
-    color: var(--fg-muted);
-    clip-path: polygon(0 0, calc(100% - 6px * var(--k)) 0, 100% calc(6px * var(--k)), 100% 100%, 0 100%);
-  }
-  .wc button :global(svg) {
-    width: calc(13px * var(--k));
-    height: calc(13px * var(--k));
-  }
-  .wc button:hover {
-    border-color: var(--acc);
-    color: var(--acc);
-  }
-  .wc .close:hover {
-    border-color: var(--danger);
-    background: var(--danger);
-    color: #07080b;
   }
   @keyframes blink {
     50% {

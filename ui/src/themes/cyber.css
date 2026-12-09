@@ -51,8 +51,8 @@
   --font-mono: 'Blether Cyber Mono', 'JetBrains Mono', ui-monospace, monospace;
   --radius: 0;
   --radius-sm: 0;
-  --sidebar-w: 264px;
-  --nicklist-w: 232px;
+  --sidebar-w-base: 264px;
+  --nicklist-w-base: 232px;
 
   --bg: #07080b;
   --bg-elev: #0b0d12;
@@ -446,6 +446,8 @@
 }
 :root[data-theme='cyber'] .main > header .kind {
   display: flex;
+  margin-bottom: 0;
+  font-weight: normal;
   align-items: center;
   gap: calc(8px * var(--k-header-kind, 1));
   font-family: var(--font-mono);
@@ -458,6 +460,7 @@
 }
 :root[data-theme='cyber'] .main > header .kind-mark {
   flex: none;
+  border-radius: 0;
   width: calc(6px * var(--k-header-kind, 1));
   height: calc(6px * var(--k-header-kind, 1));
   background: var(--acc);
@@ -608,7 +611,7 @@
   opacity: 0.55;
 }
 :root[data-theme='cyber'] .timeline .row {
-  padding: var(--cy-row-pad, var(--row-pad)) calc(20px * var(--k-messages, 1));
+  padding: var(--row-pad) calc(20px * var(--k-messages, 1));
   line-height: 1.6;
 }
 :root[data-theme='cyber'] .timeline .row:hover {
@@ -687,7 +690,7 @@
   color: var(--fg-muted);
 }
 :root[data-theme='cyber'] .timeline.compact .events-toggle {
-  padding: var(--cy-row-pad, var(--row-pad)) calc(20px * var(--k-messages-events, 1));
+  padding: var(--row-pad) calc(20px * var(--k-messages-events, 1));
   font-size: calc(12px * var(--k-messages-events, 1));
   color: var(--fg-faint);
 }
@@ -880,7 +883,7 @@
   font-weight: 700;
 }
 :root[data-theme='cyber'] .composer-wrap .hints,
-:root[data-theme='cyber'] .switcher .cy-hints {
+:root[data-theme='cyber'] .switcher .sw-hints {
   display: flex;
   flex-wrap: wrap;
   font-family: var(--font-mono);
@@ -892,7 +895,7 @@
   padding: calc(8px * var(--khint, 1)) calc(4px * var(--khint, 1)) 0;
 }
 :root[data-theme='cyber'] .composer-wrap .hints b,
-:root[data-theme='cyber'] .switcher .cy-hints b {
+:root[data-theme='cyber'] .switcher .sw-hints b {
   font-weight: 400;
   text-transform: uppercase;
   color: var(--fg-muted);
@@ -986,7 +989,7 @@
   height: calc(3px * var(--k-switcher, 1));
   background: var(--acc);
 }
-:root[data-theme='cyber'] .switcher .cy-title {
+:root[data-theme='cyber'] .switcher .sw-title {
   display: flex;
   align-items: center;
   gap: calc(10px * var(--k-switcher, 1));
@@ -997,7 +1000,7 @@
   text-transform: uppercase;
   color: var(--fg-faint);
 }
-:root[data-theme='cyber'] .switcher .cy-title kbd {
+:root[data-theme='cyber'] .switcher .sw-title kbd {
   font-family: var(--font-mono);
   font-size: calc(10.5px * var(--k-switcher, 1));
   letter-spacing: 0;
@@ -1079,7 +1082,7 @@
   text-transform: uppercase;
   color: var(--fg-faint);
 }
-:root[data-theme='cyber'] .switcher .cy-hints {
+:root[data-theme='cyber'] .switcher .sw-hints {
   gap: calc(18px * var(--khint, 1));
   padding: calc(8px * var(--khint, 1)) calc(14px * var(--khint, 1));
   border-top: 1px solid #1e2430;
@@ -1148,17 +1151,107 @@
   height: calc(15px * var(--k-messages, 1));
 }
 
-/* ---------- Dialogs ---------- */
-/* Settings, the connect screen, confirmations and the upload sheet zoom as a whole (their
-   sizes are their own); still never wider or taller than the window. */
-:root[data-theme='cyber'] .dialog:not(.switcher),
-:root[data-theme='cyber'] .screen > .card {
-  zoom: var(--cy-dialog-zoom, 1);
+/* ---------- Top bar (TopBar.svelte, WindowControls.svelte) ---------- */
+:root[data-theme='cyber'] .topbar {
+  height: calc(34px * var(--k-topbar, 1));
+  gap: calc(18px * var(--k-topbar, 1));
+  padding: 0 calc(14px * var(--k-topbar, 1));
+  background: #050608;
+  font-size: calc(11px * var(--k-topbar, 1));
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }
-:root[data-theme='cyber'] .dialog:not(.switcher) {
-  max-width: calc((100vw - 32px) / var(--cy-dialog-zoom, 1));
-  max-height: calc((88vh - 16px) / var(--cy-dialog-zoom, 1));
+:root[data-theme='cyber'] .topbar .brand {
+  gap: calc(9px * var(--k-topbar-brand, 1));
 }
-:root[data-theme='cyber'] .dialog.settings .body {
-  height: max(200px, calc(min(70vh, 88vh - 72px) / var(--cy-dialog-zoom, 1)));
+:root[data-theme='cyber'] .topbar .logo {
+  width: calc(14px * var(--k-topbar-brand, 1));
+  height: calc(12px * var(--k-topbar-brand, 1));
+  border-radius: 0;
+  background: var(--acc);
+  clip-path: polygon(30% 0, 100% 0, 70% 100%, 0 100%);
+}
+:root[data-theme='cyber'] .topbar .name {
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  font-size: calc(12px * var(--k-topbar-brand, 1));
+}
+:root[data-theme='cyber'] .topbar .sep,
+:root[data-theme='cyber'] .topbar .sub {
+  font-size: calc(11px * var(--k-topbar-brand, 1));
+}
+:root[data-theme='cyber'] .topbar .sep {
+  display: inline;
+  color: #3a4352;
+}
+:root[data-theme='cyber'] .topbar .mentions {
+  gap: calc(7px * var(--k-topbar-status, 1));
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: calc(11px * var(--k-topbar-status, 1));
+  color: #ff2a4f;
+}
+:root[data-theme='cyber'] .topbar .blink {
+  width: calc(7px * var(--k-topbar-status, 1));
+  height: calc(7px * var(--k-topbar-status, 1));
+  border-radius: 0;
+  background: #ff2a4f;
+  animation: blink 1.4s infinite;
+}
+:root[data-theme='cyber'] .topbar .conn {
+  gap: calc(9px * var(--k-topbar-status, 1));
+  border-radius: 0;
+  font-size: calc(11px * var(--k-topbar-status, 1));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+:root[data-theme='cyber'] .topbar .dot {
+  border-radius: 50%;
+}
+:root[data-theme='cyber'] .topbar .dot.connected {
+  background: #3dffa2;
+  box-shadow: 0 0 8px #3dffa2;
+}
+:root[data-theme='cyber'] .topbar .clock {
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--k-topbar-clock, 1));
+  letter-spacing: 0.06em;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+/* Window buttons: chamfered squares; close turns red. */
+:root[data-theme='cyber'] .wc {
+  gap: calc(4px * var(--k-topbar, 1));
+  margin-right: calc(-6px * var(--k-topbar, 1));
+}
+:root[data-theme='cyber'] .wc button {
+  width: calc(26px * var(--k-topbar, 1));
+  height: calc(22px * var(--k-topbar, 1));
+  border: 1px solid var(--border);
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 6px * var(--k-topbar, 1)) 0, 100% calc(6px * var(--k-topbar, 1)), 100% 100%, 0 100%);
+}
+:root[data-theme='cyber'] .wc button svg {
+  width: calc(13px * var(--k-topbar, 1));
+  height: calc(13px * var(--k-topbar, 1));
+}
+:root[data-theme='cyber'] .wc button:hover {
+  border-color: var(--acc);
+  background: none;
+  color: var(--acc);
+}
+:root[data-theme='cyber'] .wc .close:hover {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #07080b;
+}
+
+/* ---------- Texture: scanlines ---------- */
+:root[data-theme='cyber'] .texture {
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0px, rgba(255, 255, 255, 0.022) 1px, transparent 1px, transparent 3px);
 }

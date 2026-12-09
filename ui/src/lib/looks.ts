@@ -2,7 +2,7 @@
 // Settings draws its theme cards and accent choices from this table, App.svelte sets the root
 // attributes from it, and components check a look's traits instead of a theme name.
 
-import type { Prefs } from './types';
+import type { Prefs, Tuning } from './types';
 
 export type ThemeId =
   | 'system'
@@ -33,8 +33,18 @@ export interface Look {
   swatch: { bg: string; accent: string; fg: string };
   /** Accent choices, the default first (`data-accent`). Cyber keeps its own setting. */
   accents: Accent[];
-  /** A bar above the shell: Cyber's top bar, Console's status line or Constellation's pulse bar. */
-  bar: 'cyber' | 'status' | 'pulse' | null;
+  /** The bar above the shell: Cyber's, Console's status line, Constellation's pulse bar, or
+   *  the top bar every other theme draws in its own style. Shown per `tuningOf(prefs).bar`. */
+  bar: 'cyber' | 'status' | 'pulse' | 'top';
+  /** Fine-tuning defaults: px widths at 100% (null = the style sheet's own), whether the bar is
+   *  on, and the texture overlay (null = the look has none). */
+  defaults: { sidebar_w: number | null; nicklist_w: number | null; nick_col: number | null; bar: boolean; texture: boolean | null };
+  /** A line above the buffer title naming its kind and server ("Channel // libera"). */
+  kindLine: boolean;
+  /** The mark after your nick in the composer and before the quick switch input. */
+  prompt: string | null;
+  /** The quick switch has a title row and key hints. */
+  switcherChrome: boolean;
   /** The timeline always uses the IRC grid; "Cozy" only spaces its rows out. */
   ircGrid: boolean;
   /** Buffer numbers in the sidebar: 'alt' for 01–09 (Alt+1–9), 'all' for every buffer. */
@@ -61,7 +71,11 @@ export interface Look {
 
 const PLAIN = {
   accents: [],
-  bar: null,
+  bar: 'top',
+  defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: false, texture: null },
+  kindLine: false,
+  prompt: null,
+  switcherChrome: false,
   ircGrid: false,
   bufferNumbers: null,
   unreadLabel: null,
@@ -82,6 +96,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'cyber',
+    defaults: { sidebar_w: 264, nicklist_w: 232, nick_col: 124, bar: true, texture: true },
+    kindLine: true,
+    prompt: '›',
+    switcherChrome: true,
     name: 'Cyber',
     scheme: 'dark',
     swatch: { bg: '#07080b', accent: '#f3e600', fg: '#02d7f2' },
@@ -100,6 +118,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'river',
+    defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: true, texture: false },
+    kindLine: true,
+    prompt: '›',
+    switcherChrome: true,
     name: 'River',
     scheme: 'light',
     swatch: { bg: '#EEF1F4', accent: '#2F5BD3', fg: '#16202A' },
@@ -120,6 +142,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'constellation',
+    defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: true, texture: false },
+    kindLine: true,
+    prompt: '✦',
+    switcherChrome: true,
     name: 'Constellation',
     scheme: 'dark',
     swatch: { bg: '#0F1115', accent: '#F2A33A', fg: '#E7E9EE' },
@@ -134,6 +160,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'console',
+    defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: true, texture: false },
+    kindLine: true,
+    prompt: '$',
+    switcherChrome: true,
     name: 'Console',
     scheme: 'dark',
     swatch: { bg: '#121110', accent: '#FF8A3D', fg: '#E8E4DC' },
@@ -157,6 +187,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'threads',
+    defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: true, texture: false },
+    kindLine: true,
+    prompt: '›',
+    switcherChrome: true,
     name: 'Threads',
     scheme: 'light',
     swatch: { bg: '#F7F6F2', accent: '#0F6B63', fg: '#1B1D1C' },
@@ -171,6 +205,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'riso',
+    defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: true, texture: false },
+    kindLine: true,
+    prompt: '→',
+    switcherChrome: true,
     name: 'Riso',
     scheme: 'light',
     swatch: { bg: '#F2EFE8', accent: '#FF4FA3', fg: '#1F3A93' },
@@ -185,6 +223,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'abyss',
+    defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: true, texture: false },
+    kindLine: true,
+    prompt: '◦',
+    switcherChrome: true,
     name: 'Abyss',
     scheme: 'dark',
     swatch: { bg: '#060A12', accent: '#4EE6D8', fg: '#CFD8E6' },
@@ -200,6 +242,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'concrete',
+    defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: true, texture: false },
+    kindLine: true,
+    prompt: '>',
+    switcherChrome: true,
     name: 'Concrete',
     scheme: 'light',
     swatch: { bg: '#E6E4DF', accent: '#FF5A1F', fg: '#111111' },
@@ -218,6 +264,10 @@ export const LOOKS: Look[] = [
   {
     ...PLAIN,
     id: 'ember',
+    defaults: { sidebar_w: null, nicklist_w: null, nick_col: null, bar: true, texture: false },
+    kindLine: true,
+    prompt: '~',
+    switcherChrome: true,
     name: 'Ember',
     scheme: 'dark',
     swatch: { bg: '#14100D', accent: '#F0A04B', fg: '#EADBC8' },
@@ -244,4 +294,34 @@ export function accentOf(prefs: Pick<Prefs, 'theme' | 'theme_accents'>): string 
   if (!l.accents.length) return null;
   const chosen = prefs.theme_accents?.[l.id];
   return l.accents.some((a) => a.id === chosen) ? chosen! : l.accents[0].id;
+}
+
+/** A theme's fine-tuning, its stored values over the look's defaults. `bar` is whether a bar
+ *  shows at all: a built-in window frame needs one for its buttons. */
+export interface Tuned {
+  text: Record<string, number>;
+  sidebar_w: number | null;
+  nicklist_w: number | null;
+  nick_col: number | null;
+  row_pad: number | null;
+  texture: boolean;
+  bar: boolean;
+  frameless: boolean;
+}
+
+export function tuningOf(prefs: Pick<Prefs, 'theme' | 'theme_tuning'>): Tuned {
+  const l = look(prefs.theme);
+  const t: Tuning = prefs.theme_tuning?.[l.id] ?? {};
+  const d = l.defaults;
+  const frameless = t.frameless === true;
+  return {
+    text: t.text ?? {},
+    sidebar_w: t.sidebar_w ?? d.sidebar_w,
+    nicklist_w: t.nicklist_w ?? d.nicklist_w,
+    nick_col: t.nick_col ?? d.nick_col,
+    row_pad: t.row_pad ?? null,
+    texture: d.texture !== null && (t.texture ?? d.texture),
+    bar: frameless || (t.bar ?? d.bar),
+    frameless,
+  };
 }

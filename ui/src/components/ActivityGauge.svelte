@@ -30,34 +30,34 @@
 <style>
   .gauge {
     flex: none;
-    width: 44px;
+    width: calc(44px * var(--k-messages, 1));
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     align-items: center;
-    padding: 20px 0;
+    padding: calc(20px * var(--k-messages, 1)) 0;
     border-left: 1px solid var(--border);
   }
   .dot {
-    width: 4px;
-    height: 4px;
+    width: calc(4px * var(--k-messages, 1));
+    height: calc(4px * var(--k-messages, 1));
     border-radius: 50%;
     background: var(--border-strong);
   }
   .dot.l1 {
-    width: 5px;
-    height: 5px;
+    width: calc(5px * var(--k-messages, 1));
+    height: calc(5px * var(--k-messages, 1));
     background: color-mix(in oklab, var(--accent) 35%, var(--border-strong));
   }
   .dot.l2 {
-    width: 8px;
-    height: 8px;
+    width: calc(8px * var(--k-messages, 1));
+    height: calc(8px * var(--k-messages, 1));
     background: var(--accent);
     box-shadow: 0 0 10px var(--accent);
   }
   .dot.l3 {
-    width: 10px;
-    height: 10px;
+    width: calc(10px * var(--k-messages, 1));
+    height: calc(10px * var(--k-messages, 1));
     background: var(--highlight-bar);
     box-shadow: 0 0 12px var(--highlight-bar);
   }

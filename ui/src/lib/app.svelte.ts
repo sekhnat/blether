@@ -2,7 +2,7 @@
 
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { isPinned, isWeechatPinned } from './format';
-import { look, type Look } from './looks';
+import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
 import type { BufferMeta, Completion, Delta, ManagedStatus, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
@@ -12,13 +12,7 @@ export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
   theme_accents: {},
   cyber_accent: 'acid',
-  cyber_scanlines: true,
-  cyber_text: {},
-  cyber_sidebar_w: 264,
-  cyber_nicklist_w: 232,
-  cyber_nick_col: 124,
-  cyber_row_pad: null,
-  cyber_frameless: false,
+  theme_tuning: {},
   layout: 'cozy',
   notifications: true,
   show_join_part: true,
@@ -278,7 +272,12 @@ class AppState {
     else this.drafts.delete(id);
   }
 
-  /** The Cyber theme is on: its own markup (kind line, glyphs, prompt) and sizes apply. */
+  /** The current theme's fine-tuning (sizes, widths, bar, frame, texture), defaults filled in. */
+  get tuned(): Tuned {
+    return tuningOf(this.prefs);
+  }
+
+  /** The Cyber theme is on: its own markup (glyphs, pin mark) applies. */
   get cyber(): boolean {
     return this.prefs.theme === 'cyber';
   }

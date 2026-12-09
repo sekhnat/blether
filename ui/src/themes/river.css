@@ -9,8 +9,8 @@
   --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
   --radius: 10px;
   --radius-sm: 8px;
-  --sidebar-w: clamp(240px, 22vw, 312px);
-  --nicklist-w: clamp(200px, 18vw, 272px);
+  --sidebar-w-base: clamp(240px, 22vw, 312px);
+  --nicklist-w-base: clamp(200px, 18vw, 272px);
 
   --bg: #ffffff;
   --bg-elev: #eef1f4;
@@ -74,15 +74,15 @@
 :root[data-theme='river'] .sidebar {
   background: var(--bg-elev);
   border-right: none;
-  padding: 0 6px;
+  padding: 0 calc(6px * var(--k-sidebar, 1));
 }
 :root[data-theme='river'] .sidebar > header .profile strong {
   font-size: 1.1em;
   font-weight: 700;
 }
 :root[data-theme='river'] .sidebar > .jump {
-  height: 40px;
-  border-radius: 10px;
+  height: calc(40px * var(--k-sidebar-jump, 1));
+  border-radius: calc(10px * var(--k-sidebar-jump, 1));
   border: 1px solid #d5dbe1;
   background: #ffffff;
   color: var(--fg-muted);
@@ -92,7 +92,7 @@
   background: none;
 }
 :root[data-theme='river'] .sidebar .group-title {
-  font-size: 0.82em;
+  font-size: calc(0.82em * var(--f-sidebar-labels, 1));
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -102,9 +102,9 @@
   color: var(--accent);
 }
 :root[data-theme='river'] .sidebar .item {
-  height: 34px;
-  border-radius: 8px;
-  font-size: 1em;
+  height: calc(34px * var(--k-sidebar-names, 1));
+  border-radius: calc(8px * var(--k-sidebar-names, 1));
+  font-size: calc(1em * var(--f-sidebar-names, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='river'] .sidebar .item:hover {
@@ -119,11 +119,11 @@
   font-weight: 600;
 }
 :root[data-theme='river'] .sidebar .heat {
-  width: 32px;
+  width: calc(32px * var(--k-sidebar-marks, 1));
   background: #d5dbe1;
 }
 :root[data-theme='river'] .sidebar .badge {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-sidebar-badges, 1));
   background: #d5dbe1;
   color: var(--fg);
 }
@@ -139,42 +139,42 @@
 /* ---------- Buffer header ---------- */
 
 :root[data-theme='river'] .main > header {
-  min-height: 72px;
-  padding: 14px 20px 14px 28px;
+  min-height: calc(72px * var(--k-header, 1));
+  padding: calc(14px * var(--k-header, 1)) calc(20px * var(--k-header, 1)) calc(14px * var(--k-header, 1)) calc(28px * var(--k-header, 1));
   background: transparent;
   border-bottom-color: var(--border);
 }
 :root[data-theme='river'] .main > header h1 {
-  font-size: 1.55em;
+  font-size: calc(1.55em * var(--f-header-title, 1));
   font-weight: 700;
 }
 :root[data-theme='river'] .main > header .topic {
-  font-size: 0.93em;
+  font-size: calc(0.93em * var(--f-header-topic, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='river'] .main > header .actions .icon-btn {
-  height: 38px;
-  min-width: 38px;
+  height: calc(38px * var(--k-header-buttons, 1));
+  min-width: calc(38px * var(--k-header-buttons, 1));
   border: 1px solid #d5dbe1;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--k-header-buttons, 1));
   justify-content: center;
 }
 
 /* ---------- Timeline ---------- */
 
 :root[data-theme='river'] .timeline .row {
-  padding-left: 28px;
-  padding-right: 28px;
+  padding-left: calc(28px * var(--k-messages, 1));
+  padding-right: calc(28px * var(--k-messages, 1));
 }
 :root[data-theme='river'] .timeline .message {
-  font-size: 1.07em;
+  font-size: calc(1.07em * var(--f-messages-text, 1));
   line-height: 1.55;
 }
 :root[data-theme='river'] .timeline .row.hl {
-  margin: 2px 12px;
-  padding-left: 16px;
-  padding-right: 16px;
-  border-radius: 8px;
+  margin: calc(2px * var(--k-messages, 1)) calc(12px * var(--k-messages, 1));
+  padding-left: calc(16px * var(--k-messages, 1));
+  padding-right: calc(16px * var(--k-messages, 1));
+  border-radius: calc(8px * var(--k-messages, 1));
   background: var(--highlight-bg);
   box-shadow: none;
 }
@@ -190,16 +190,16 @@
   box-shadow: none;
 }
 :root[data-theme='river'] .timeline .unread-marker {
-  margin: 10px 28px;
+  margin: calc(10px * var(--k-messages-markers, 1)) calc(28px * var(--k-messages-markers, 1));
   color: #b4510f;
-  font-size: 0.85em;
+  font-size: calc(0.85em * var(--f-messages-markers, 1));
   font-weight: 600;
   text-transform: none;
   letter-spacing: 0;
 }
 :root[data-theme='river'] .timeline .unread-marker::before,
 :root[data-theme='river'] .timeline .unread-marker::after {
-  height: 2px;
+  height: calc(2px * var(--k-messages-markers, 1));
   background: #f0b48a;
 }
 :root[data-theme='river'] .timeline .unread-marker::before {
@@ -209,18 +209,18 @@
   order: 0;
 }
 :root[data-theme='river'] .timeline .embed {
-  border-radius: 12px;
+  border-radius: calc(12px * var(--k-messages-media, 1));
 }
 
 /* ---------- Composer ---------- */
 
 :root[data-theme='river'] .composer-wrap {
-  padding: 4px 20px 16px;
+  padding: calc(4px * var(--k-composer, 1)) calc(20px * var(--k-composer, 1)) calc(16px * var(--k-composer, 1));
 }
 :root[data-theme='river'] .composer {
-  padding: 6px 6px 6px 14px;
+  padding: calc(6px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1));
   border: 1.5px solid var(--accent);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--k-composer, 1));
   background: #ffffff;
 }
 :root[data-theme='river'] .composer:focus-within {
@@ -233,11 +233,11 @@
   padding: 0;
   font-family: var(--font-mono);
   font-weight: 500;
-  font-size: 0.93em;
+  font-size: calc(0.93em * var(--f-composer-prompt, 1));
   color: var(--accent);
 }
 :root[data-theme='river'] .composer textarea {
-  font-size: 1.07em;
+  font-size: calc(1.07em * var(--f-composer-input, 1));
 }
 :root[data-theme='river'] .composer .attach {
   background: var(--bg-elev);
@@ -245,12 +245,12 @@
 }
 :root[data-theme='river'] .composer .send {
   width: auto;
-  padding: 0 14px;
-  border-radius: 10px;
+  padding: 0 calc(14px * var(--k-composer-send, 1));
+  border-radius: calc(10px * var(--k-composer-send, 1));
 }
 :root[data-theme='river'] .composer-wrap .hints {
   justify-content: space-between;
-  padding: 6px 8px 0;
+  padding: calc(6px * var(--k-composer-hints, 1)) calc(8px * var(--k-composer-hints, 1)) 0;
   color: var(--fg-faint);
 }
 :root[data-theme='river'] .composer-wrap .hints b {
@@ -264,32 +264,37 @@
   background: var(--bg-elev);
   border-left: none;
 }
-:root[data-theme='river'] .nicklist > header,
+:root[data-theme='river'] .nicklist > header {
+  font-size: calc(0.82em * var(--f-members-header, 1));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--fg-faint);
+}
 :root[data-theme='river'] .nicklist h4 {
-  font-size: 0.82em;
+  font-size: calc(0.82em * var(--f-members-sections, 1));
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--fg-faint);
 }
 :root[data-theme='river'] .nicklist .filter {
-  border-radius: 10px;
+  border-radius: calc(10px * var(--k-members-header, 1));
   border-color: #d5dbe1;
   background: #ffffff;
 }
 :root[data-theme='river'] .nicklist ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 0 6px;
+  gap: calc(6px * var(--k-members, 1));
+  padding: 0 calc(6px * var(--k-members, 1));
 }
 :root[data-theme='river'] .nicklist li {
   min-width: 0;
   max-width: 100%;
 }
 :root[data-theme='river'] .nicklist li button {
-  height: 30px;
-  padding: 0 10px 0 4px;
-  border-radius: 999px;
+  height: calc(30px * var(--k-members-nicks, 1));
+  padding: 0 calc(10px * var(--k-members-nicks, 1)) 0 calc(4px * var(--k-members-nicks, 1));
+  border-radius: calc(999px * var(--k-members-nicks, 1));
   background: #ffffff;
   align-items: center;
 }
@@ -299,12 +304,12 @@
 :root[data-theme='river'] .nicklist .prefix {
   order: 2;
   width: auto;
-  margin-left: 4px;
+  margin-left: calc(4px * var(--k-members-nicks, 1));
   font-size: 0.85em;
 }
 :root[data-theme='river'] .nicklist .ava {
-  width: 22px;
-  height: 22px;
+  width: calc(22px * var(--k-members-nicks, 1));
+  height: calc(22px * var(--k-members-nicks, 1));
   color: #ffffff;
   background: var(--nc);
 }
@@ -337,4 +342,34 @@
 :root[data-theme='river'] .seg button.on {
   background: var(--accent);
   color: var(--accent-fg);
+}
+
+/* ---------- Top bar, kind line, prompt and texture ---------- */
+:root[data-theme='river'] .topbar {
+  background: var(--bg-elev);
+  border-bottom-color: transparent;
+}
+:root[data-theme='river'] .topbar .name {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+:root[data-theme='river'] .topbar .sub {
+  font-size: calc(10.5px * var(--k-topbar-brand, 1));
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root[data-theme='river'] .topbar .mentions {
+  background: var(--highlight-bg);
+  color: #8a3c08;
+}
+:root[data-theme='river'] .topbar .conn {
+  background: #ffffff;
+  border-color: var(--border);
+  box-shadow: 0 1px 2px rgba(22, 32, 42, 0.06);
+}
+/* Texture: a faint paper grain. */
+:root[data-theme='river'] .texture {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.05;
 }

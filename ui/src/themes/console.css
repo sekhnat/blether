@@ -9,9 +9,9 @@
   --font-mono: 'Blether Plex Mono', 'IBM Plex Mono', ui-monospace, monospace;
   --radius: 6px;
   --radius-sm: 4px;
-  --bar-h: calc(32px * var(--scale, 1));
-  --sidebar-w: clamp(260px, 21vw, 288px);
-  --nicklist-w: clamp(170px, 14vw, 200px);
+  --bar-h: calc(32px * var(--k-topbar, 1));
+  --sidebar-w-base: clamp(260px, 21vw, 288px);
+  --nicklist-w-base: clamp(170px, 14vw, 200px);
 
   --bg: #121110;
   --bg-elev: #1c1a17;
@@ -72,16 +72,16 @@
   border-right-color: var(--border);
 }
 :root[data-theme='console'] .sidebar .group-head {
-  margin-top: 4px;
+  margin-top: calc(4px * var(--k-sidebar-labels, 1));
 }
 :root[data-theme='console'] .sidebar .group-title {
   font-weight: 500;
   color: var(--fg-faint);
 }
 :root[data-theme='console'] .sidebar .item {
-  height: 30px;
+  height: calc(30px * var(--k-sidebar-names, 1));
   border-radius: 0;
-  padding: 0 12px 0 4px;
+  padding: 0 calc(12px * var(--k-sidebar-names, 1)) 0 calc(4px * var(--k-sidebar-names, 1));
   font-weight: 400;
   color: var(--fg-muted);
 }
@@ -106,7 +106,7 @@
   padding: 0;
   background: none;
   font-weight: 400;
-  font-size: 0.86em;
+  font-size: calc(0.86em * var(--f-sidebar-badges, 1) / var(--f-sidebar-names, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='console'] .sidebar .badge.priv {
@@ -121,27 +121,27 @@
   content: '@';
 }
 :root[data-theme='console'] .sidebar > .jump {
-  border-radius: 6px;
+  border-radius: calc(6px * var(--k-sidebar-jump, 1));
 }
 
 /* ---------- Buffer header ---------- */
 
 :root[data-theme='console'] .main > header {
-  min-height: 48px;
-  padding: 8px 14px 8px 20px;
+  min-height: calc(48px * var(--k-header, 1));
+  padding: calc(8px * var(--k-header, 1)) calc(14px * var(--k-header, 1)) calc(8px * var(--k-header, 1)) calc(20px * var(--k-header, 1));
   background: var(--bg);
 }
 :root[data-theme='console'] .main > header .title-block {
   flex-direction: row;
   align-items: baseline;
-  gap: 16px;
+  gap: calc(16px * var(--k-header, 1));
 }
 :root[data-theme='console'] .main > header h1 .glyph {
   margin-right: 0;
 }
 :root[data-theme='console'] .main > header h1 {
   flex: none;
-  font-size: 1.07em;
+  font-size: calc(1.07em * var(--f-header-title, 1));
   font-weight: 600;
 }
 :root[data-theme='console'] .main > header .topic {
@@ -152,21 +152,21 @@
 /* ---------- Timeline: the IRC grid with a │ column ---------- */
 
 :root[data-theme='console'] .timeline .row.c {
-  grid-template-columns: 6ch minmax(60px, 128px) minmax(0, 1fr);
-  padding-left: 20px;
-  padding-right: 20px;
+  grid-template-columns: 6ch var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(128px * var(--k-messages-nick, 1)))) minmax(0, 1fr);
+  padding-left: calc(20px * var(--k-messages, 1));
+  padding-right: calc(20px * var(--k-messages, 1));
   line-height: 1.55;
 }
 :root[data-theme='console'] .timeline.cozy-grid .row.c {
-  padding-top: 3px;
-  padding-bottom: 3px;
+  padding-top: calc(3px * var(--k-messages, 1));
+  padding-bottom: calc(3px * var(--k-messages, 1));
 }
 :root[data-theme='console'] .timeline .row.c .prefix {
   border-right: 1px solid #4a453e;
   font-weight: 500;
 }
 :root[data-theme='console'] .timeline .time {
-  font-size: 0.93em;
+  font-size: calc(0.93em * var(--f-messages-time, 1));
   color: var(--fg-faint);
 }
 :root[data-theme='console'] .timeline .row.hl {
@@ -192,26 +192,26 @@
   font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
-  font-size: 0.86em;
+  font-size: calc(0.86em * var(--f-messages-markers, 1));
 }
 :root[data-theme='console'] .timeline .unread-marker::before,
 :root[data-theme='console'] .timeline .unread-marker::after {
   background: color-mix(in oklab, var(--accent) 45%, transparent);
 }
 :root[data-theme='console'] .jump-latest {
-  border-radius: 6px;
+  border-radius: calc(6px * var(--k-messages, 1));
 }
 
 /* ---------- Composer: [nick] and the keys ---------- */
 
 :root[data-theme='console'] .composer-wrap {
-  padding: 0 20px 14px;
+  padding: 0 calc(20px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1));
 }
 :root[data-theme='console'] .composer {
-  min-height: 50px;
+  min-height: calc(50px * var(--k-composer, 1));
   align-items: center;
-  padding: 6px 6px 6px 14px;
-  border-radius: 6px;
+  padding: calc(6px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(6px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1));
+  border-radius: calc(6px * var(--k-composer, 1));
   border: 1px solid var(--accent);
   background: var(--bg-elev);
 }
@@ -222,7 +222,7 @@
   border: none;
   background: none;
   padding: 0;
-  font-size: 1em;
+  font-size: calc(1em * var(--f-composer-prompt, 1));
   font-weight: 600;
   color: var(--accent);
 }
@@ -233,18 +233,18 @@
   content: ']';
 }
 :root[data-theme='console'] .composer textarea {
-  font-size: 1.07em;
+  font-size: calc(1.07em * var(--f-composer-input, 1));
 }
 :root[data-theme='console'] .composer .send {
-  border-radius: 4px;
+  border-radius: calc(4px * var(--k-composer-send, 1));
 }
 :root[data-theme='console'] .composer-wrap .completions {
-  border-radius: 6px;
+  border-radius: calc(6px * var(--k-composer-completion, 1));
 }
 :root[data-theme='console'] .composer-wrap .hints {
-  gap: 4px 20px;
-  padding: 8px 2px 0;
-  font-size: 0.86em;
+  gap: calc(4px * var(--k-composer-hints, 1)) calc(20px * var(--k-composer-hints, 1));
+  padding: calc(8px * var(--k-composer-hints, 1)) calc(2px * var(--k-composer-hints, 1)) 0;
+  font-size: calc(0.86em * var(--f-composer-hints, 1));
 }
 :root[data-theme='console'] .composer-wrap .hints b {
   font-weight: 400;
@@ -260,7 +260,7 @@
   text-transform: none;
   letter-spacing: 0;
   font-weight: 400;
-  font-size: 0.93em;
+  font-size: calc(0.93em * var(--f-members-header, 1));
 }
 :root[data-theme='console'] .nicklist h4 {
   text-transform: none;
@@ -269,7 +269,7 @@
 }
 :root[data-theme='console'] .nicklist li button {
   border-radius: 0;
-  padding: 1px 8px;
+  padding: 1px calc(8px * var(--k-members-nicks, 1));
 }
 
 /* ---------- Dialogs, menus and the switcher ---------- */
@@ -291,15 +291,38 @@
 
 /* The profile name gets the room the icon buttons leave: a tighter header than the default. */
 :root[data-theme='console'] .sidebar > header {
-  gap: 2px;
-  padding: 12px 4px 8px 6px;
+  gap: calc(2px * var(--k-sidebar, 1));
+  padding: calc(12px * var(--k-sidebar, 1)) calc(4px * var(--k-sidebar, 1)) calc(8px * var(--k-sidebar, 1)) calc(6px * var(--k-sidebar, 1));
 }
 :root[data-theme='console'] .sidebar > header .profile {
-  gap: 8px;
-  padding: 6px;
+  gap: calc(8px * var(--k-sidebar, 1));
+  padding: calc(6px * var(--k-sidebar, 1));
 }
 :root[data-theme='console'] .sidebar > header .profile small {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ---------- Kind line, prompt and texture ---------- */
+:root[data-theme='console'] .main > header .kind {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: lowercase;
+}
+:root[data-theme='console'] .main > header .kind::before {
+  content: '-- ';
+}
+:root[data-theme='console'] .main > header .kind-mark {
+  display: none;
+}
+/* [nick] is the prompt already. */
+:root[data-theme='console'] .composer .me .caret {
+  display: none;
+}
+/* Texture: fine amber CRT lines and a soft vignette. */
+:root[data-theme='console'] .texture {
+  background:
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.32) 100%),
+    repeating-linear-gradient(0deg, rgba(255, 170, 90, 0.035) 0px, rgba(255, 170, 90, 0.035) 1px, transparent 1px, transparent 2px);
 }

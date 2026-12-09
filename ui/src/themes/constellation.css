@@ -10,9 +10,9 @@
   --font-mono: 'Blether Mono', 'JetBrains Mono', ui-monospace, monospace;
   --radius: 12px;
   --radius-sm: 8px;
-  --bar-h: calc(58px * var(--scale, 1));
-  --sidebar-w: clamp(220px, 20vw, 268px);
-  --nicklist-w: clamp(190px, 16vw, 240px);
+  --bar-h: calc(58px * var(--k-topbar, 1));
+  --sidebar-w-base: clamp(220px, 20vw, 268px);
+  --nicklist-w-base: clamp(190px, 16vw, 240px);
 
   --bg: #0f1115;
   --bg-elev: #161920;
@@ -73,12 +73,22 @@
 :root[data-theme='constellation'] .view {
   gap: 10px;
 }
-:root[data-theme='constellation'] .view .main,
-:root[data-theme='constellation'] .sidebar,
-:root[data-theme='constellation'] .nicklist {
+:root[data-theme='constellation'] .view .main {
   background: var(--bg-elev);
   border: 1px solid #262a33;
   border-radius: 14px;
+  overflow: hidden;
+}
+:root[data-theme='constellation'] .sidebar {
+  background: var(--bg-elev);
+  border: 1px solid #262a33;
+  border-radius: calc(14px * var(--k-sidebar, 1));
+  overflow: hidden;
+}
+:root[data-theme='constellation'] .nicklist {
+  background: var(--bg-elev);
+  border: 1px solid #262a33;
+  border-radius: calc(14px * var(--k-members, 1));
   overflow: hidden;
 }
 :root[data-theme='constellation'] .view .main {
@@ -88,7 +98,7 @@
 /* ---------- Pulse bar ---------- */
 
 :root[data-theme='constellation'] .pulse-bar .brand {
-  font-size: 1.3em;
+  font-size: calc(1.3em * var(--f-topbar-brand, 1));
 }
 
 /* ---------- Sidebar ---------- */
@@ -99,8 +109,8 @@
   color: var(--fg-faint);
 }
 :root[data-theme='constellation'] .sidebar .item {
-  height: 34px;
-  border-radius: 10px;
+  height: calc(34px * var(--k-sidebar-names, 1));
+  border-radius: calc(10px * var(--k-sidebar-names, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='constellation'] .sidebar .item.active {
@@ -109,7 +119,7 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 :root[data-theme='constellation'] .sidebar .badge {
-  border-radius: 999px;
+  border-radius: calc(999px * var(--k-sidebar-badges, 1));
   background: #23272f;
   color: var(--fg);
 }
@@ -122,45 +132,45 @@
   color: #0f1115;
 }
 :root[data-theme='constellation'] .sidebar > .jump {
-  border-radius: 10px;
+  border-radius: calc(10px * var(--k-sidebar-jump, 1));
 }
 
 /* ---------- Buffer header ---------- */
 
 :root[data-theme='constellation'] .main > header {
-  min-height: 62px;
-  padding: 12px 14px 12px 18px;
+  min-height: calc(62px * var(--k-header, 1));
+  padding: calc(12px * var(--k-header, 1)) calc(14px * var(--k-header, 1)) calc(12px * var(--k-header, 1)) calc(18px * var(--k-header, 1));
   background: transparent;
   border-bottom-color: var(--border);
 }
 :root[data-theme='constellation'] .main > header h1 {
-  font-size: 1.3em;
+  font-size: calc(1.3em * var(--f-header-title, 1));
   font-weight: 600;
 }
 :root[data-theme='constellation'] .main > header .actions .icon-btn {
-  height: 36px;
-  min-width: 36px;
+  height: calc(36px * var(--k-header-buttons, 1));
+  min-width: calc(36px * var(--k-header-buttons, 1));
   justify-content: center;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--k-header-buttons, 1));
   background: var(--bg-hover);
 }
 
 /* ---------- Timeline: rounded-square avatars in the nick's colour ---------- */
 
 :root[data-theme='constellation'] .timeline .row {
-  padding-left: 18px;
-  padding-right: 18px;
+  padding-left: calc(18px * var(--k-messages, 1));
+  padding-right: calc(18px * var(--k-messages, 1));
 }
 :root[data-theme='constellation'] .timeline .row.msg {
-  padding-top: 12px;
+  padding-top: calc(12px * var(--k-messages, 1));
 }
 :root[data-theme='constellation'] .timeline .row.msg.continued {
-  padding-top: 2px;
+  padding-top: calc(2px * var(--k-messages, 1));
 }
 :root[data-theme='constellation'] .timeline .avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
+  width: calc(32px * var(--k-messages-nick, 1));
+  height: calc(32px * var(--k-messages-nick, 1));
+  border-radius: calc(10px * var(--k-messages-nick, 1));
   font-family: var(--font-display);
   font-weight: 700;
   /* A solid tile in the nick's colour (Timeline sets it as the text colour). */
@@ -174,10 +184,10 @@
   line-height: 1.5;
 }
 :root[data-theme='constellation'] .timeline .row.hl {
-  margin: 2px 10px;
-  padding-left: 8px;
-  padding-right: 8px;
-  border-radius: 8px;
+  margin: calc(2px * var(--k-messages, 1)) calc(10px * var(--k-messages, 1));
+  padding-left: calc(8px * var(--k-messages, 1));
+  padding-right: calc(8px * var(--k-messages, 1));
+  border-radius: calc(8px * var(--k-messages, 1));
   background: var(--highlight-bg);
   box-shadow: none;
 }
@@ -194,23 +204,23 @@
   background: color-mix(in oklab, #f5c37a 50%, transparent);
 }
 :root[data-theme='constellation'] .timeline .embed {
-  border-radius: 10px;
+  border-radius: calc(10px * var(--k-messages-media, 1));
 }
 
 /* ---------- Composer ---------- */
 
 :root[data-theme='constellation'] .composer-wrap {
-  padding: 4px 14px 14px;
+  padding: calc(4px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1)) calc(14px * var(--k-composer, 1));
 }
 :root[data-theme='constellation'] .composer {
-  border-radius: 12px;
+  border-radius: calc(12px * var(--k-composer, 1));
   background: var(--bg-hover);
   border-color: var(--border-strong);
 }
 :root[data-theme='constellation'] .composer .send {
   width: auto;
-  padding: 0 14px;
-  border-radius: 8px;
+  padding: 0 calc(14px * var(--k-composer-send, 1));
+  border-radius: calc(8px * var(--k-composer-send, 1));
 }
 
 /* ---------- Member list ---------- */
@@ -219,17 +229,17 @@
   font-family: var(--font-display);
   letter-spacing: 0.02em;
   text-transform: none;
-  font-size: 0.9em;
+  font-size: calc(0.9em * var(--f-members-header, 1));
   color: var(--fg-muted);
 }
 :root[data-theme='constellation'] .nicklist h4 {
   font-family: var(--font-display);
   text-transform: none;
   letter-spacing: 0;
-  font-size: 0.82em;
+  font-size: calc(0.82em * var(--f-members-sections, 1));
 }
 :root[data-theme='constellation'] .nicklist .filter {
-  border-radius: 10px;
+  border-radius: calc(10px * var(--k-members-header, 1));
   background: var(--bg-elev-2);
 }
 
@@ -254,4 +264,20 @@
 :root[data-theme='constellation'] .seg button.on {
   background: var(--bg-active);
   color: var(--accent);
+}
+
+/* ---------- Kind line and texture ---------- */
+:root[data-theme='constellation'] .main > header .kind {
+  font-family: var(--font-display);
+}
+/* Texture: a sparse field of faint stars. */
+:root[data-theme='constellation'] .texture {
+  background-image:
+    radial-gradient(1px 1px at 22px 34px, rgba(231, 233, 238, 0.5), transparent),
+    radial-gradient(1px 1px at 140px 92px, rgba(231, 233, 238, 0.35), transparent),
+    radial-gradient(1.5px 1.5px at 206px 168px, rgba(242, 163, 58, 0.45), transparent),
+    radial-gradient(1px 1px at 88px 210px, rgba(124, 200, 240, 0.4), transparent),
+    radial-gradient(1px 1px at 260px 46px, rgba(231, 233, 238, 0.3), transparent);
+  background-size: 300px 260px;
+  opacity: 0.55;
 }
