@@ -40,6 +40,9 @@ check() {
   cargo test --frozen --release --lib -p weechat-model -p weechat-api -p blether
 }
 
+# Not removed with the package: ~/.config/autostart/blether.desktop, which Blether writes when
+# "Start Blether when I log in" is on (a package cannot touch home folders). Once blether is
+# gone it starts nothing.
 package() {
   cd "$_root"
   install -Dm755 "$srcdir/target/release/blether" "$pkgdir/usr/bin/blether"

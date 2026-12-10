@@ -1,6 +1,7 @@
 //! Blether — Tauri shell around [`core::Core`].
 
 mod alerts;
+mod autostart;
 pub mod core;
 mod custom_css;
 pub mod drafts;
@@ -427,6 +428,18 @@ async fn export_settings(app: State<'_, App>, path: PathBuf) -> Result<(), Strin
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+/// Whether Blether starts at login, and whether in the tray (G25): read from the autostart
+/// entry, which the desktop's own settings can change too.
+#[tauri::command]
+async fn autostart_status() -> autostart::Autostart {
+    autostart::status()
+}
+
+#[tauri::command]
+async fn set_autostart(enabled: bool, tray: bool) -> Result<autostart::Autostart, String> {
+    autostart::set(enabled, tray).map_err(|e| format!("{}: {e}", autostart::path().display()))
 }
 
 /// The profiles of a settings file, and which exist here, before importing it.
@@ -1158,12 +1171,13 @@ fn show_main(app: &AppHandle) {
 /// browser instead of nowhere. (No navigation filter: WebKitGTK reports the players' own
 /// frame navigations to it too, and the app's links never navigate the main frame.)
 /// `decorated` is false when the Cyber theme's window buttons replace the title bar, so the
-/// title bar does not flash at startup.
-fn create_main_window(app: &AppHandle, decorated: bool) -> tauri::Result<()> {
+/// title bar does not flash at startup. `visible` is false when started in the tray.
+fn create_main_window(app: &AppHandle, decorated: bool, visible: bool) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("main window in tauri.conf.json");
     let opener = app.clone();
     tauri::WebviewWindowBuilder::from_config(app, &config)?
         .decorations(decorated)
+        .visible(visible)
         .on_new_window(move |url, _features| {
             if matches!(url.scheme(), "http" | "https") {
                 let _ = opener.opener().open_url(url.as_str(), None::<&str>);
@@ -1197,7 +1211,10 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let settings = Settings::load();
-            create_main_window(&handle, !settings.prefs.frameless())?;
+            // Started at login with "Start in the tray" (G25): hidden until the tray icon is
+            // clicked, or Blether is started again.
+            let to_tray = std::env::args().skip(1).any(|a| a == autostart::TRAY_ARG);
+            create_main_window(&handle, !settings.prefs.frameless(), !to_tray)?;
             let shell = Arc::new(TauriShell {
                 app: handle.clone(),
                 channel: Mutex::new(None),
@@ -1210,7 +1227,13 @@ pub fn run() {
             });
             match build_tray(&handle) {
                 Ok(tray) => *shell.tray.lock().unwrap() = Some(tray),
-                Err(e) => tracing::warn!("no system tray: {e}"),
+                Err(e) => {
+                    tracing::warn!("no system tray: {e}");
+                    // Never hidden with no tray icon to bring the window back.
+                    if to_tray {
+                        show_main(&handle);
+                    }
+                }
             }
             let core = Core::new(shell.clone(), settings.prefs.clone());
             core.set_notify_overrides(settings.notify_overrides.clone());
@@ -1257,6 +1280,11 @@ pub fn run() {
             let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
             sync_css_watcher(&handle, &app_state.css_watcher, css_on);
             updates::start(handle.clone(), update_prefs);
+            tauri::async_runtime::spawn_blocking(|| {
+                if let Err(e) = autostart::refresh() {
+                    tracing::warn!("autostart entry: {e}");
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1322,6 +1350,8 @@ pub fn run() {
             export_settings,
             import_preview,
             import_settings,
+            autostart_status,
+            set_autostart,
             set_mentions_seen,
             connect,
             disconnect,

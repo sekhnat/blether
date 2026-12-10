@@ -108,6 +108,13 @@ export interface BufferSnapshot {
   away?: Away | null;
 }
 
+/** Start at login (G25), as the desktop's autostart entry says. `tray`: start hidden in the
+ *  tray (without an entry: what turning it on chooses). */
+export interface Autostart {
+  enabled: boolean;
+  tray: boolean;
+}
+
 /** A profile in a settings file to import (G22), and whether one with its id exists here. */
 export interface ImportProfile {
   id: string;

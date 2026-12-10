@@ -7,7 +7,7 @@
   import { factor, REGIONS, SIZE_MAX, SIZE_MIN } from '../lib/sizes';
   import { accentOf, look, LOOKS, tuningOf } from '../lib/looks';
   import { PROVIDERS } from '../lib/embeds';
-  import type { ConnectionInfo, ImportProfile, Prefs, Tuning, UploadRecord } from '../lib/types';
+  import type { Autostart, ConnectionInfo, ImportProfile, Prefs, Tuning, UploadRecord } from '../lib/types';
   import { statusText } from '../lib/status';
   import Icon from './Icon.svelte';
 
@@ -264,6 +264,26 @@
       .catch((e) => (infoError = String(e)));
   });
   const README = 'https://github.com/sekhnat/blether#readme';
+
+  // Start at login (G25): the desktop's autostart entry, read each time the Connection section
+  // shows (the desktop's own settings can remove it), not a preference.
+  let autostart = $state<Autostart | null>(null);
+  let autostartError = $state<string | null>(null);
+  $effect(() => {
+    if (section !== 'Connection') return;
+    invoke<Autostart>('autostart_status')
+      .then((a) => (autostart = a))
+      .catch((e) => (autostartError = String(e)));
+  });
+  async function setAutostart(enabled: boolean, tray: boolean) {
+    autostartError = null;
+    try {
+      autostart = await invoke<Autostart>('set_autostart', { enabled, tray });
+    } catch (e) {
+      autostartError = String(e);
+      autostart = await invoke<Autostart>('autostart_status').catch(() => autostart);
+    }
+  }
 
   let draftsDeleted = $state(false);
   let mentionsDeleted = $state(false);
@@ -716,6 +736,27 @@
               </div>
             {/if}
           </section>
+        {/if}
+        {#if section === 'Connection' && autostart}
+          {@const a = autostart}
+          <label class="row" data-setting="autostart">
+            <span
+              >Start Blether when I log in<small
+                >{autostartError ?? "Adds Blether to your desktop's autostart (~/.config/autostart), where your system settings can remove it too."}</small
+              ></span
+            >
+            <input type="checkbox" checked={a.enabled} onchange={(e) => setAutostart(e.currentTarget.checked, a.tray)} />
+          </label>
+          {#if a.enabled}
+            <label class="row" data-setting="autostart_tray">
+              <span
+                >Start in the tray<small
+                  >Starts hidden, connecting and notifying as usual; click the tray icon to open the window. Without a tray the window opens.</small
+                ></span
+              >
+              <input type="checkbox" checked={a.tray} onchange={(e) => setAutostart(true, e.currentTarget.checked)} />
+            </label>
+          {/if}
         {/if}
         {#each TOGGLES[section] ?? [] as t (t.key)}
           <label class="row" data-setting={t.key}>

@@ -130,6 +130,7 @@ Both features are optional and can be turned off in Settings.
 - Tray icon with an unread and highlight badge, and an optional unread count in the window title;
   its menu has **Mark all as read**.
 - Optionally keeps running in the tray when the window is closed.
+- Optionally starts when you log in, hidden in the tray or with its window (Settings → Connection; an entry in `~/.config/autostart`).
 - Themes: System, Light and Dark, plus Cyber, River, Constellation, Console, Threads, Riso, Abyss,
   Concrete and Ember, each with its own accent colours. Cozy or compact layout, and configurable
   interface and message fonts.

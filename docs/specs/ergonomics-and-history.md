@@ -319,6 +319,16 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 
 **Tests:** live: a WeeChat with many buffers syncs before every buffer's lines are fetched; a viewed buffer loads; counts and markers are right. e2e: the existing suites keep passing; the app suite's time to first message is logged.
 
+#### G25. Start at login (S)
+
+**Behaviour:** Settings → Connection → **Start Blether when I log in** (off by default) and, under it while on, **Start in the tray** (on by default): Blether starts hidden, connecting and notifying as usual, until the tray icon is clicked or Blether is started again. Without a tray the window opens.
+
+**Design:** an XDG autostart entry, `$XDG_CONFIG_HOME/autostart/blether.desktop`, which KDE Plasma, GNOME and the other XDG desktops start at login. The entry is the setting, not `Prefs`: removing it in the desktop's own autostart settings (or `Hidden=true`, `X-GNOME-Autostart-enabled=false`) shows as off, and an exported settings file (G22) never carries it to another computer. "Start in the tray" is `--tray` in its `Exec`, which creates the main window hidden. Its program follows the install (`updates::Kind`): the AppImage file (`$APPIMAGE`, not the program in its temporary mount), the install script's program, `blether` from a package, else this program; at each start an entry that is on but starts another program is written again for this one.
+
+*As built (0.10.0):* `src-tauri/src/autostart.rs`; commands `autostart_status` and `set_autostart(enabled, tray)` (async, file system only, no settings lock). `scripts/uninstall.sh` removes the entry when it starts that install; a package cannot, and its leftover entry starts nothing once `blether` is gone.
+
+**Tests:** unit: on, off, tray, quoting by the Desktop Entry specification, an entry turned off by the desktop, the program followed. e2e (app suite): the toggles write and remove the entry.
+
 ---
 
 ## 4. Order of work
@@ -371,6 +381,7 @@ Each phase ends with the full regression run of the predecessor's §4 (workspace
 | Connect when Blether starts | `launch_profiles` | global | list of profile ids | from `last_profile` | G20 |
 | Language | `language` | global | string | "" (system) | G21 |
 | Proxy | `proxy` (in `Target::Remote`) | profile | URL string | none | G23 |
+| Start Blether when I log in / Start in the tray | none: `~/.config/autostart/blether.desktop`, `--tray` | computer | file | off / on | G25 |
 
 Data files (all under `$XDG_DATA_HOME/blether/`, mode 0600): `drafts.json` (G8), `mentions.jsonl` (G16), `history.db` (G19).
 

@@ -116,8 +116,11 @@ export function displayEnv() {
 /** `XDG_DATA_HOME` beside a test's own `XDG_CONFIG_HOME` (none for suites using the real one). */
 const dataHome = (env) => (env?.XDG_CONFIG_HOME && !env.XDG_DATA_HOME ? { XDG_DATA_HOME: `${env.XDG_CONFIG_HOME}-data` } : {});
 
-/** Start tauri-driver (if needed) and a new app session with the given environment. */
-export async function startApp(env) {
+/** The environment the app is started with (by tauri-driver, or by a test as a second launch). */
+export const appEnv = (env = lastEnv) => ({ ...process.env, ...displayEnv(), BLETHER_INSTANCE: 'e2e', ...dataHome(env), ...env });
+
+/** Start tauri-driver (if needed) and a new app session with the given environment and arguments. */
+export async function startApp(env, args = []) {
   lastEnv = env;
   if (!driver) {
     // BLETHER_E2E_BUS=private: the app gets its own session bus, so a Blether already running
@@ -131,13 +134,13 @@ export async function startApp(env) {
       // BLETHER_INSTANCE: its own single-instance name, so a Blether already running on this
       // desktop does not take over the launch.
       // A test's own config directory gets its own data directory too (drafts.json), next to it.
-      env: { ...process.env, ...displayEnv(), BLETHER_INSTANCE: 'e2e', ...dataHome(env), ...env },
+      env: appEnv(env),
       stdio: ['ignore', 'ignore', 'inherit'],
       detached: true,
     });
     await until('tauri-driver', () => fetch(`${DRIVER}/status`).then((r) => r.ok), 10000);
   }
-  sid = (await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP } } } })).sessionId;
+  sid = (await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP, args } } } })).sessionId;
   const href = await js('return location.href');
   if (href.startsWith('http://localhost')) {
     await stopApp();
@@ -402,9 +405,9 @@ export async function setPref(key, on, settingsFile) {
 
 let lastEnv = {};
 /** Quit the app and start it again with the same environment (and tauri-driver). */
-export async function restartApp(env = lastEnv) {
+export async function restartApp(env = lastEnv, args = []) {
   await stopApp();
-  await startApp(env);
+  await startApp(env, args);
 }
 
 const notifyMonitors = [];

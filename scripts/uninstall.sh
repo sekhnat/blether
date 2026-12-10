@@ -58,6 +58,12 @@ if [ -f "$lib/manifest" ]; then
   done < "$lib/manifest"
 fi
 rm -rf "$lib"
+# The login entry Blether's "Start Blether when I log in" wrote, while it starts this install
+# (an AppImage's entry is kept).
+autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/blether.desktop
+if [ -f "$autostart" ] && grep '^Exec=' "$autostart" | grep -qF "$lib/blether"; then
+  rm -f "$autostart"
+fi
 
 apps=$prefix/share/applications
 icons=$prefix/share/icons/hicolor

@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import {
   APP,
   KEY,
+  appEnv,
   clearComposer,
   composerValue,
   bufferTitle,
@@ -925,6 +926,66 @@ try {
     if (await js(`return !!document.querySelector('[data-close-ask]')`)) throw new Error('asked twice');
     tray.activate();
     await until('shown again', async () => (await win('is_visible')) === true);
+  });
+
+  await step('start at login: the toggles write and remove the autostart entry; started with --tray the window waits in the tray (G25)', async () => {
+    const win = (cmd) => js(`return window.__TAURI_INTERNALS__.invoke('plugin:window|' + arguments[0], { label: 'main' })`, cmd);
+    const entry = join(config, 'autostart/blether.desktop');
+    const exec = () => (existsSync(entry) ? readFileSync(entry, 'utf8').match(/^Exec=(.*)$/m)?.[1] : null);
+    const row = (key) => `.dialog.settings [data-setting="${key}"] input[type=checkbox]`;
+    const toggle = async (key) => {
+      await js(`document.querySelector(arguments[0]).scrollIntoView({ block: 'center' })`, row(key));
+      await click(row(key));
+    };
+    const connectionSection = async () => {
+      await openSettings();
+      await click('.dialog.settings nav [data-section-link="Connection"]');
+      await until('autostart row', () => js(`return !!document.querySelector(arguments[0])`, row('autostart')));
+    };
+
+    // Left on the connection screen (SSH login cancelled): connect to a profile that keeps its
+    // password, so the sidebar (and Settings) is there and a start with --tray connects.
+    await until('Local socket: Connect', () =>
+      js(
+        `const li = [...document.querySelectorAll('.profiles li')].find(l => l.querySelector('strong').textContent === 'Local socket');
+         const b = li && [...li.querySelectorAll('button')].find(b => b.textContent.trim() === 'Connect');
+         if (!b) return false; b.click(); return true;`,
+      ),
+    );
+    await connectedTo('Local socket');
+
+    await connectionSection();
+    if (await js(`return !!document.querySelector(arguments[0])`, row('autostart_tray'))) throw new Error('tray row shown while off');
+    await toggle('autostart');
+    // In the tray by default; the program is the one running (a build: Kind::Dev).
+    const expected = process.env.BLETHER_APP ? null : `${APP} --tray`;
+    await until('entry written', () => (expected ? exec() === expected : / --tray$/.test(exec() ?? '')));
+    await until('tray row', () => js(`return document.querySelector(arguments[0])?.checked === true`, row('autostart_tray')));
+    await toggle('autostart_tray');
+    await until('--tray gone', () => exec() !== null && !exec().includes('--tray'));
+    await toggle('autostart_tray');
+    await until('--tray back', () => / --tray$/.test(exec() ?? ''));
+    await closeSettings();
+
+    // As at login: hidden, in the tray, connected.
+    await restartApp(undefined, ['--tray']);
+    if ((await win('is_visible')) !== false) throw new Error('window shown when started with --tray');
+    await until('tray item on D-Bus', () => trayItem(), 10000);
+    await until('connected while hidden', async () => (await statusText()).startsWith('Connected'), 20000);
+    // Starting Blether again (from the menu) shows the running one.
+    const again = spawn(APP, [], { env: appEnv(), stdio: 'ignore' });
+    await until('shown by a second start', async () => (await win('is_visible')) === true);
+    again.kill();
+
+    // Removed by the desktop's own settings: shown as off.
+    sh('rm', [entry]);
+    await connectionSection();
+    if (await js(`return document.querySelector(arguments[0]).checked`, row('autostart'))) throw new Error('on after the entry was removed');
+    await toggle('autostart');
+    await until('entry written again', () => exec() !== null);
+    await toggle('autostart');
+    await until('entry removed', () => !existsSync(entry));
+    await closeSettings();
   });
 
   console.log(`\n${passedCount()} passed`);
