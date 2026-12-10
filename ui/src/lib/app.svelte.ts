@@ -2,11 +2,11 @@
 
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { MenuEntry } from '../components/ContextMenu.svelte';
-import { isPinned, isWeechatPinned, linkLabel, plain, serverMatches, type PasteCheck } from './format';
+import { isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plain, serverMatches, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, ManagedStatus, NotifyOverride, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, ManagedStatus, Mention, NotifyOverride, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
 
@@ -54,6 +54,8 @@ export const DEFAULT_PREFS: Prefs = {
   keep_drafts: true,
   paste_confirm_lines: 5,
   paste_upload_lines: 15,
+  mentions_history: true,
+  mentions_history_days: 30,
   upload_target: 'off',
   upload_confirm: true,
   upload_strip_metadata: true,
@@ -72,8 +74,17 @@ export const DEFAULT_PREFS: Prefs = {
 class AppState {
   store = $state.raw<Store>(emptyStore());
   status = $state<Status>(IDLE);
-  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {}, notify_overrides: {} });
+  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {}, notify_overrides: {}, mentions_seen: {} });
   current = $state<number | null>(null);
+  /** What the main area shows: the selected buffer, or the Mentions view (G16). */
+  view = $state<'buffer' | 'mentions'>('buffer');
+  /** A line to bring into view and flash in its buffer (consumed by its Timeline). */
+  reveal = $state<Reveal | null>(null);
+  /** The mention history of the connected profile (mentions.jsonl), oldest first. */
+  mentionHistory = $state<Mention[]>([]);
+  private mentionsProfile: string | null = null;
+  /** Rows of the Mentions view: the history and what the loaded buffers hold. */
+  mentions = $derived(mentionItems(this.mentionHistory, Object.values(this.store.buffers), Date.now()));
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
   /** SSH password/passphrase questions waiting for the user, oldest first. */
@@ -147,7 +158,7 @@ class AppState {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
     const info = await invoke<{ status: Status; settings: Settings; irc_link: IrcLink | null }>('attach', { channel });
-    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {}, notify_overrides: info.settings.notify_overrides ?? {} };
+    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {}, notify_overrides: info.settings.notify_overrides ?? {}, mentions_seen: info.settings.mentions_seen ?? {} };
     this.attached = true;
     if (info.irc_link) this.openIrcLink(info.irc_link);
     window.addEventListener('focus', () => this.setFocused(true));
@@ -169,6 +180,7 @@ class AppState {
       case 'status':
         this.status = e.status;
         if (e.status.profile_id && e.status.profile_id !== this.draftsProfile) this.loadDrafts(e.status.profile_id);
+        if (e.status.profile_id && e.status.profile_id !== this.mentionsProfile) this.loadMentions();
         break;
       case 'delta':
         this.onDelta(e.delta);
@@ -184,6 +196,9 @@ class AppState {
         break;
       case 'irc_link':
         this.openIrcLink(e.link);
+        break;
+      case 'all_read':
+        this.markMentionsSeen();
         break;
       case 'open_buffer':
         // From a notification: the window is shown by the backend.
@@ -253,7 +268,63 @@ class AppState {
   }
 
   private notifyView() {
-    invoke('set_view', { bufferId: this.current, focused: this.focused }).catch(() => {});
+    // While the Mentions view is shown, no buffer is being read.
+    invoke('set_view', { bufferId: this.view === 'mentions' ? null : this.current, focused: this.focused }).catch(() => {});
+  }
+
+  // ---- mentions (G16) ----
+
+  /** When the Mentions view was last opened (ms), for the connected profile. */
+  get mentionsSeen(): number {
+    const p = this.status.profile_id;
+    return (p ? this.settings.mentions_seen[p] : 0) ?? 0;
+  }
+
+  /** Mentions since the view was last opened. */
+  get newMentions(): number {
+    return mentionsSince(this.mentions, this.mentionsSeen);
+  }
+
+  async loadMentions() {
+    const profileId = this.status.profile_id;
+    if (!profileId) return;
+    this.mentionsProfile = profileId;
+    try {
+      this.mentionHistory = await invoke<Mention[]>('mentions', { profileId });
+    } catch {
+      this.mentionHistory = [];
+    }
+  }
+
+  /** Show the Mentions view; what it lists counts as seen. */
+  openMentions() {
+    this.view = 'mentions';
+    this.switcherOpen = false;
+    this.loadMentions();
+    this.markMentionsSeen();
+    this.notifyView();
+  }
+
+  /** What the Mentions view lists now counts as seen. */
+  markMentionsSeen() {
+    const profileId = this.status.profile_id;
+    if (!profileId) return;
+    const date = Date.now();
+    this.settings = { ...this.settings, mentions_seen: { ...this.settings.mentions_seen, [profileId]: date } };
+    invoke('set_mentions_seen', { profileId, date }).catch(() => {});
+  }
+
+  async clearMentionHistory() {
+    const profileId = this.status.profile_id;
+    if (!profileId) return;
+    await invoke('clear_mentions', { profileId });
+    this.mentionHistory = [];
+  }
+
+  /** Open a buffer at a line (from the Mentions view or a search result). */
+  openAt(bufferId: number, line: { lineId: number | null; date: number; text: string }) {
+    this.reveal = { bufferId, ...line };
+    this.select(bufferId);
   }
 
   select(id: number) {
@@ -265,6 +336,7 @@ class AppState {
     }
     const b = this.store.buffers[id];
     if (!b) return;
+    this.view = 'buffer';
     this.current = id;
     const marker = this.readMarkers.get(id) ?? b.meta.last_read_line_id;
     const last = b.lines[b.lines.length - 1];
@@ -733,6 +805,14 @@ class AppState {
     this.settings = { ...this.settings, profiles: [...profiles, p] };
     return p;
   }
+}
+
+/** A line to bring into view (`lineId` null: found by date and text). */
+export interface Reveal {
+  bufferId: number;
+  lineId: number | null;
+  date: number;
+  text: string;
 }
 
 /** The choices of the paste sheet; the composer that asked carries them out. */

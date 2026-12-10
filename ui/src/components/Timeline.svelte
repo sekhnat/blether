@@ -2,7 +2,8 @@
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { cssColor, nickHue } from '../lib/colors';
-  import { ANCHOR, REFLOW, buildRows, dropPrefix, eventSummary, formatTime, isMessage, plain } from '../lib/format';
+  import { ANCHOR, REFLOW, buildRows, dropPrefix, eventSummary, findLine, formatTime, isMessage, plain } from '../lib/format';
+  import type { Reveal } from '../lib/app.svelte';
   import type { BufferState } from '../lib/store';
   import type { LineView } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -81,6 +82,54 @@
       lastCount = count;
     });
   });
+
+  // A line to show (from the Mentions view or a search): find it, loading older lines while
+  // it is older than what is loaded, then bring it into view and flash it.
+  let revealed = $state<number | null>(null);
+  let revealNote = $state<string | null>(null);
+  $effect(() => {
+    const r = app.reveal;
+    if (!r || r.bufferId !== buffer.meta.id) return;
+    untrack(() => {
+      app.reveal = null;
+      revealLine(r);
+    });
+  });
+
+  async function revealLine(r: Reveal) {
+    // After the buffer switch has placed the view.
+    await tick();
+    let line = findLine(buffer.lines, r);
+    for (let i = 0; !line && i < 10 && buffer.hasMore && (buffer.lines[0]?.date ?? 0) >= r.date - 1000; i++) {
+      const before = buffer.lines.length;
+      loading = true;
+      await app.loadMore(buffer.meta.id).catch(() => false);
+      // The lines come as a delta on the event channel, not with the reply.
+      for (let t = 0; t < 40 && buffer.lines.length === before; t++) await new Promise((res) => setTimeout(res, 50));
+      loading = false;
+      line = findLine(buffer.lines, r);
+    }
+    const node = line ? await showLine(line) : null;
+    if (!line || !node) {
+      revealNote = 'This message is no longer in WeeChat.';
+      setTimeout(() => (revealNote = null), 4000);
+      return;
+    }
+    revealed = line.id;
+    const id = line.id;
+    setTimeout(() => revealed === id && (revealed = null), 2000);
+  }
+
+  async function showLine(line: LineView): Promise<HTMLElement | null> {
+    const index = buffer.lines.indexOf(line);
+    windowSize = Math.max(windowSize, buffer.lines.length - index + 20);
+    await tick();
+    const node = el?.querySelector<HTMLElement>(`[data-line-id="${line.id}"]`);
+    if (!node) return null;
+    atBottom = false;
+    el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight * 0.3;
+    return node;
+  }
 
   /**
    * Keep the line at the top of the view in place while older lines are inserted above it.
@@ -257,13 +306,13 @@
       {@const msg = isMessage(l)}
       {@const action = l.tags.includes('irc_action')}
       {#if compact}
-        <div class="row c" class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key} data-line-id={l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row c" class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="time">{formatTime(l.date, h24)}</span>
           <button class="prefix" onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
           <span class="message"><Spans spans={l.message} context={ctx} /><Embeds line={l} meta={buffer.meta} /></span>
         </div>
       {:else if msg && !action}
-        <div class="row msg" class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row msg" class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           {#if row.continued}
             <span class="gutter-time">{formatTime(l.date, h24)}</span>
           {:else}
@@ -283,7 +332,7 @@
           </div>
         </div>
       {:else if action}
-        <div class="row action" class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row action" class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="gutter-time">{formatTime(l.date, h24)}</span>
           <div class="message">
             <span class="star">∗</span>
@@ -293,7 +342,7 @@
           </div>
         </div>
       {:else}
-        <div class="row system" class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row system" class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="time">{formatTime(l.date, h24)}</span>
           {#if plain(l.prefix).trim()}<span class="prefix"><Spans spans={l.prefix} /></span>{/if}
           <span class="message"><Spans spans={l.message} context={ctx} /></span>
@@ -304,6 +353,7 @@
   <div class="end"></div>
 </div>
 
+{#if revealNote}<div class="reveal-note" role="status" data-reveal-note>{revealNote}</div>{/if}
 {#if !atBottom}
   <button class="jump-latest" onclick={toBottom}>
     <Icon name="arrowDown" size={15} />
@@ -394,6 +444,31 @@
   .row.hl {
     background: var(--highlight-bg);
     box-shadow: inset 3px 0 0 var(--highlight-bar);
+  }
+  /* A line brought into view from the Mentions view or a search. */
+  .row.reveal {
+    animation: reveal 2s var(--ease);
+  }
+  @keyframes reveal {
+    from,
+    40% {
+      background: var(--accent-soft);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+  }
+  .reveal-note {
+    position: absolute;
+    left: 50%;
+    bottom: calc(86px * var(--k-messages, 1));
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    color: var(--fg-muted);
+    font-size: 0.88em;
+    z-index: 3;
   }
   .time {
     color: var(--fg-faint);

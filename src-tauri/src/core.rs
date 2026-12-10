@@ -20,6 +20,7 @@ use weechat_local::ssh::askpass::AskpassServer;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
 use weechat_model::{Delta, Hotlist, LineView, Model};
 
+pub use crate::mentions::Mention;
 use crate::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 
@@ -137,6 +138,8 @@ pub enum UiEvent {
     MarkRead { buffer_id: BufferId },
     /// An `irc://` link to open (Blether is the desktop's handler for them).
     IrcLink { link: crate::irc_link::IrcLink },
+    /// Everything was marked read (from the window or the tray): mentions count as seen.
+    AllRead,
 }
 
 /// What the window layer provides.
@@ -147,6 +150,9 @@ pub trait Shell: Send + Sync + 'static {
     fn unread_changed(&self, total: Hotlist);
     /// An SSH password or passphrase was saved for a profile, or the last one removed.
     fn ssh_secret_saved(&self, _profile_id: &str, _saved: bool) {}
+    /// A line mentioned the user (mention history, G16). The same line can come again (in a
+    /// resync, or as WeeChat's backlog after a restart): the receiver drops duplicates.
+    fn mention(&self, _mention: Mention) {}
 }
 
 /// A notification sound.
@@ -581,6 +587,7 @@ impl Core {
     pub async fn mark_all_read(&self) -> Result<(), String> {
         let deltas = self.model.lock().unwrap().clear_all_hotlists();
         self.emit_deltas(deltas);
+        self.shell.emit(UiEvent::AllRead);
         self.refresh_unread();
         if self.sync_read_state() {
             let conn = self.connection().await?;
@@ -600,6 +607,30 @@ impl Core {
     fn notify_override(&self, buffer: &str) -> Option<NotifyOverride> {
         let profile = self.status.lock().unwrap().profile_id.clone()?;
         self.notify_overrides.lock().unwrap().get(&profile)?.get(buffer).copied()
+    }
+
+    /// Report the lines that mention the user, whatever the view or a buffer's notification
+    /// setting: they mentioned the user either way.
+    fn record_mentions<'a>(&self, buffer_id: BufferId, lines: impl IntoIterator<Item = &'a LineView>) {
+        let mut lines = lines.into_iter().filter(|l| l.highlight && l.displayed && !l.self_msg).peekable();
+        if lines.peek().is_none() {
+            return;
+        }
+        let Some(profile) = self.status.lock().unwrap().profile_id.clone() else { return };
+        let Some((buffer, label)) = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.name.clone(), m.label.clone())) else {
+            return;
+        };
+        for l in lines {
+            self.shell.mention(Mention {
+                profile: profile.clone(),
+                date: l.date,
+                buffer: buffer.clone(),
+                label: label.clone(),
+                line_id: l.id,
+                nick: l.nick.clone(),
+                text: l.plain_text(),
+            });
+        }
     }
 
     fn handle_line(&self, buffer_id: BufferId, line: &LineView) -> bool {
@@ -691,6 +722,12 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
             SessionUpdate::Synced { version, buffers, hotlist } => {
                 *core.scripts.lock().await = None;
                 let delta = core.model.lock().unwrap().reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
+                // Mentions made while Blether was away arrive here, not as new lines.
+                if let Delta::Reset { buffers, .. } = &delta {
+                    for b in buffers {
+                        core.record_mentions(b.meta.id, &b.lines);
+                    }
+                }
                 core.emit_deltas(vec![delta]);
                 core.set_status(|s| {
                     s.state = ConnState::Connected;
@@ -721,10 +758,11 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                 let deltas = core.model.lock().unwrap().apply(&ev);
                 let mut viewed_line = None;
                 for d in &deltas {
-                    if let Delta::LineAdded { buffer_id, line } = d
-                        && core.handle_line(*buffer_id, line)
-                    {
-                        viewed_line = Some(*buffer_id);
+                    if let Delta::LineAdded { buffer_id, line } = d {
+                        core.record_mentions(*buffer_id, [line.as_ref()]);
+                        if core.handle_line(*buffer_id, line) {
+                            viewed_line = Some(*buffer_id);
+                        }
                     }
                 }
                 core.emit_deltas(deltas);

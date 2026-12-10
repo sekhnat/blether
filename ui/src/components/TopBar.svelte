@@ -36,7 +36,9 @@
   <span class="sub" data-tauri-drag-region={frameless ? '' : undefined}>WeeChat relay</span>
   <span class="fill" data-tauri-drag-region={frameless ? '' : undefined}></span>
   {#if mentions > 0}
-    <span class="mentions" data-topbar-mentions><span class="blink"></span>{mentions} mention{mentions === 1 ? '' : 's'}</span>
+    <button class="mentions" data-topbar-mentions title="Open Mentions" onclick={() => app.openMentions()}
+      ><span class="blink"></span>{mentions} mention{mentions === 1 ? '' : 's'}</button
+    >
   {/if}
   <button class="conn" title="Connections" onclick={() => (app.connectOpen = true)}>
     <span class="dot {app.status.state}"></span>

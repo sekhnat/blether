@@ -6,6 +6,7 @@ mod custom_css;
 pub mod drafts;
 pub mod irc_link;
 pub mod media;
+pub mod mentions;
 pub mod upload;
 pub mod secrets;
 pub mod settings;
@@ -43,6 +44,9 @@ struct TauriShell {
     tray_state: Arc<Mutex<TrayState>>,
     indicators: Mutex<Indicators>,
     alerter: Arc<Alerter>,
+    /// Mention history (`mentions.jsonl`), written while `mentions_history` is on.
+    mentions: Arc<mentions::Mentions>,
+    mentions_on: AtomicBool,
 }
 
 /// Which unread indicators are on (preferences `tray_badge`, `title_unread_count`).
@@ -103,6 +107,18 @@ impl Shell for TauriShell {
                     let _ = tray.set_icon(Some(Image::new_owned(rgba, icon.width(), icon.height())));
                 }
                 *last = state;
+            }
+        });
+    }
+
+    fn mention(&self, mention: core::Mention) {
+        if !self.mentions_on.load(Ordering::Relaxed) {
+            return;
+        }
+        let log = self.mentions.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(e) = log.append(&mention) {
+                tracing::warn!("cannot keep a mention: {e}");
             }
         });
     }
@@ -300,6 +316,43 @@ fn set_media_override(app: State<'_, App>, profile_id: String, buffer: String, o
     if map.is_empty() {
         settings.media_overrides.remove(&profile_id);
     }
+    settings.save().map_err(|e| e.to_string())
+}
+
+/// Milliseconds since the Unix epoch.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// The mention history of a profile, oldest first (empty while it is not kept).
+#[tauri::command]
+async fn mentions(app: State<'_, App>, profile_id: String) -> Result<Vec<core::Mention>, String> {
+    let (on, days) = {
+        let p = &app.settings.lock().unwrap().prefs;
+        (p.mentions_history, p.mentions_history_days)
+    };
+    if !on {
+        return Ok(Vec::new());
+    }
+    let log = app.shell.mentions.clone();
+    tauri::async_runtime::spawn_blocking(move || log.load(&profile_id, days, now_ms()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Delete a profile's mention history.
+#[tauri::command]
+async fn clear_mentions(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    let log = app.shell.mentions.clone();
+    tauri::async_runtime::spawn_blocking(move || log.clear(&profile_id)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// The Mentions view was opened: what came before is seen.
+#[tauri::command]
+fn set_mentions_seen(app: State<'_, App>, profile_id: String, date: i64) -> Result<(), String> {
+    let mut settings = app.settings.lock().unwrap();
+    settings.mentions_seen.insert(profile_id, date);
     settings.save().map_err(|e| e.to_string())
 }
 
@@ -562,6 +615,7 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Resul
     if !prefs.upload_history {
         app.uploads.forget_all();
     }
+    app.shell.mentions_on.store(prefs.mentions_history, Ordering::Relaxed);
     app.core.set_prefs(prefs.clone());
     if indicators_changed {
         app.core.refresh_unread();
@@ -975,6 +1029,8 @@ pub fn run() {
                 tray_state: Arc::new(Mutex::new(TrayState::Idle)),
                 indicators: Mutex::new(Indicators::from(&settings.prefs)),
                 alerter: Arc::new(Alerter::default()),
+                mentions: Arc::new(mentions::Mentions::open(mentions::path(), settings.prefs.mentions_history_days, now_ms())),
+                mentions_on: AtomicBool::new(settings.prefs.mentions_history),
             });
             match build_tray(&handle) {
                 Ok(tray) => *shell.tray.lock().unwrap() = Some(tray),
@@ -1063,6 +1119,9 @@ pub fn run() {
             media_bytes,
             set_media_override,
             set_notify_override,
+            mentions,
+            clear_mentions,
+            set_mentions_seen,
             connect,
             disconnect,
             connection_info,

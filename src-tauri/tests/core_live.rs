@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use blether_lib::core::{Alert, ConnState, Core, DropReason, Problem, Shell, Sound, Status, UiEvent};
+use blether_lib::core::{Alert, ConnState, Core, DropReason, Mention, Problem, Shell, Sound, Status, UiEvent};
 use blether_lib::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use weechat_api::{BufferId, Credentials};
 use weechat_model::{Delta, Hotlist};
@@ -17,6 +17,7 @@ struct Recorder {
     notifications: Mutex<Vec<(String, String, BufferId)>>,
     alerts: Mutex<Vec<Alert>>,
     unread: Mutex<Option<Hotlist>>,
+    mentions: Mutex<Vec<Mention>>,
 }
 
 impl Shell for Recorder {
@@ -31,6 +32,9 @@ impl Shell for Recorder {
     }
     fn unread_changed(&self, total: Hotlist) {
         *self.unread.lock().unwrap() = Some(total);
+    }
+    fn mention(&self, mention: Mention) {
+        self.mentions.lock().unwrap().push(mention);
     }
 }
 
@@ -578,4 +582,47 @@ async fn notifications_can_be_muted_or_always_on_per_buffer() {
     core.set_notify_overrides(HashMap::new());
     assert!(print("busy", "notify_highlight").await.is_some());
     assert_eq!(print("quiet", "notify_message").await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mentions_are_reported_in_any_buffer_and_again_after_a_resync() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add busy").start() else {
+        return;
+    };
+    let (core, rec) = connected(&wc).await;
+    let seen = rec.buffer_id("core.seen").await;
+    // Read and focused, or muted: a mention all the same.
+    core.set_view(Some(seen), true).await;
+    core.set_notify_overrides(HashMap::from([(
+        "test".to_owned(),
+        HashMap::from([("core.busy".to_owned(), NotifyOverride::Mute)]),
+    )]));
+    wc.command("/tk_print core.seen notify_highlight,nick_a a in view");
+    wc.command("/tk_print core.busy notify_highlight,nick_b b muted");
+    wc.command("/tk_print core.busy notify_message,nick_c c not a mention");
+    wc.command("/tk_print core.busy notify_highlight,nick_me,self_msg me my own");
+    let texts = |rec: &Recorder| rec.mentions.lock().unwrap().iter().map(|m| m.text.clone()).collect::<Vec<_>>();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while texts(&rec).len() < 2 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(texts(&rec), ["in view", "muted"]);
+    let m = rec.mentions.lock().unwrap()[1].clone();
+    assert_eq!((m.profile.as_str(), m.buffer.as_str(), m.label.as_str(), m.nick.as_deref()), ("test", "core.busy", "busy", Some("b")));
+    assert!(m.date > 0);
+
+    // While Blether is away, someone mentions the user: the resync reports it, with the
+    // earlier ones again (the receiver drops those).
+    core.disconnect().await;
+    wc.command("/tk_print core.busy notify_highlight,nick_d d while away");
+    rec.mentions.lock().unwrap().clear();
+    core.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !texts(&rec).iter().any(|t| t == "while away") && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut got = texts(&rec);
+    got.sort();
+    assert_eq!(got, ["in view", "muted", "while away"]);
 }

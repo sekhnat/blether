@@ -259,6 +259,22 @@
     <div class="table-head" aria-hidden="true" data-buffer-table-head><span>No.</span><span>Buffer</span><span>New</span></div>
   {/if}
   <nav>
+    <ul class="views">
+      <li>
+        <button
+          class="item"
+          class:active={app.view === 'mentions'}
+          class:unread={app.newMentions > 0}
+          onclick={() => app.openMentions()}
+          title="Lines that mentioned you, and private messages"
+          data-mentions-entry
+        >
+          <span class="glyph"><Icon name="at" size={14} /></span>
+          <span class="label">Mentions</span>
+          {#if app.newMentions}<span class="badge hl" data-mentions-count>{app.newMentions > 999 ? '999+' : app.newMentions}</span>{/if}
+        </button>
+      </li>
+    </ul>
     {#each groups as g (g.key)}
       <section data-group={g.key}>
         {#if g.title}
@@ -270,7 +286,7 @@
               {@const h = g.header}
               <button
                 class="group-title"
-                class:active={app.current === h.id}
+                class:active={app.view === 'buffer' && app.current === h.id}
                 onclick={() => app.select(h.id)}
                 oncontextmenu={(e) => onItemMenu(e, h)}
                 title={h.name}
@@ -292,7 +308,7 @@
               <li>
                 <button
                   class="item"
-                  class:active={app.current === m.id}
+                  class:active={app.view === 'buffer' && app.current === m.id}
                   class:unread={unread(m)}
                   class:pinned={it.pinned}
                   class:hidden={m.hidden}
@@ -480,6 +496,9 @@
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+  ul.views {
+    margin-bottom: calc(6px * var(--k-sidebar-names, 1));
   }
   .item {
     width: 100%;

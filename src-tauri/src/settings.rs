@@ -178,6 +178,10 @@ pub struct Prefs {
     pub upload_up1_api_key: String,
     /// Offer to upload pasted text with more lines than this, or over 10 KB (0 = never).
     pub paste_upload_lines: u32,
+    /// Keep highlighted lines in `mentions.jsonl` (data directory) for the Mentions view.
+    pub mentions_history: bool,
+    /// Days mentions are kept (0 = forever).
+    pub mentions_history_days: u32,
     /// Media previews: off, click to show, or automatic.
     pub media_previews: MediaMode,
     /// Per-provider switches (absent = on).
@@ -341,6 +345,8 @@ impl Default for Prefs {
             keep_drafts: true,
             paste_confirm_lines: 5,
             paste_upload_lines: 15,
+            mentions_history: true,
+            mentions_history_days: 30,
             upload_target: UploadTarget::Off,
             upload_confirm: true,
             upload_strip_metadata: true,
@@ -374,6 +380,8 @@ pub struct Settings {
     pub media_overrides: HashMap<String, HashMap<String, bool>>,
     /// Notifications muted or always on in particular buffers (full names), per profile id.
     pub notify_overrides: HashMap<String, HashMap<String, NotifyOverride>>,
+    /// When the Mentions view was last opened (ms since the epoch), per profile id.
+    pub mentions_seen: HashMap<String, i64>,
 }
 
 /// A buffer's notifications against the global settings: none at all, or for every message
@@ -542,6 +550,9 @@ mod tests {
         assert!(!p.show_hidden_buffers && p.show_buffer_keys && !p.show_weechat_input && p.keep_drafts);
         // Ergonomics, phase 2.
         assert_eq!((p.paste_confirm_lines, p.paste_upload_lines), (5, 15));
+        // Phase 3.
+        assert_eq!((p.mentions_history, p.mentions_history_days), (true, 30));
+        assert!(s.mentions_seen.is_empty());
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {

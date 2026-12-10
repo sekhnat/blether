@@ -34,6 +34,12 @@
     return () => clearTimeout(t);
   });
 
+  /** Blether's own views, found by name. */
+  const ACTIONS = [{ key: 'mentions', label: 'Mentions' }];
+  const runAction = (key: string) => {
+    if (key === 'mentions') app.openMentions();
+  };
+
   const results = $derived(
     paletteEntries(query, {
       metas: app.prefs.show_hidden_buffers ? app.allMetas : app.metas,
@@ -41,6 +47,7 @@
       current: app.current,
       people,
       commands,
+      actions: ACTIONS,
     }),
   );
 
@@ -56,6 +63,7 @@
     if (!r) return;
     if (r.kind === 'buffer') app.select(r.meta.id);
     else if (r.kind === 'command') app.insert(r.command, 'command');
+    else if (r.kind === 'action') runAction(r.key.slice('action:'.length));
     else {
       // Their query, or a channel they are in with a mention ready.
       app.select(r.person.target.id);
@@ -107,6 +115,10 @@
               <span class="where">{r.meta.server ?? r.meta.plugin}</span>
               {#if r.counts[3]}<span class="badge hl">{r.counts[3]}</span>{:else if r.counts[2]}<span class="badge priv">{r.counts[2]}</span
                 >{:else if r.counts[1]}<span class="badge">{r.counts[1]}</span>{/if}
+            {:else if r.kind === 'action'}
+              <span class="glyph"><Icon name="at" size={14} /></span>
+              <span class="label">{r.label}</span>
+              <span class="where">Blether</span>
             {:else if r.kind === 'command'}
               <span class="glyph">/</span>
               <span class="label mono">{r.command}</span>

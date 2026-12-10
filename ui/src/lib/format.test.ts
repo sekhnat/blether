@@ -27,8 +27,12 @@ import {
   paletteEntries,
   completedCommand,
   type Person,
+  mentionItems,
+  mentionGroups,
+  mentionsSince,
+  findLine,
 } from './format';
-import { ATTR, type BufferMeta, type BufferSnapshot, type Completion } from './types';
+import { ATTR, type BufferMeta, type BufferSnapshot, type Completion, type Mention } from './types';
 
 const buffers = (session.final as unknown as { buffers: BufferSnapshot[] }).buffers;
 const rust = buffers.find((b) => b.meta.name === 'core.#rust')!;
@@ -341,6 +345,60 @@ describe('palette (G13)', () => {
   it('keeps people apart per server', () => {
     const p: Person[] = paletteEntries('alice', opts()).flatMap((e) => (e.kind === 'person' ? [e.person] : []));
     expect(p.map((x) => x.target.server).sort()).toEqual(['libera', 'oftc']);
+  });
+});
+
+describe('mentions (G16)', () => {
+  const meta = (over: Partial<BufferMeta>): BufferMeta => ({ ...rust.meta, hidden: false, local_variables: {}, ...over });
+  const chan = meta({ id: 1, kind: 'channel', server: 'libera', name: 'irc.libera.#rust', label: '#rust' });
+  const query = meta({ id: 2, kind: 'private', server: 'libera', name: 'irc.libera.bob', label: 'bob' });
+  const NOW = 10 * 86_400_000;
+  const span = (text: string): LineView['message'] => [{ text }];
+  const line = (id: number, date: number, text: string, over: Partial<LineView> = {}): LineView => ({
+    id, y: -1, date, displayed: true, highlight: false, notify_level: 1, prefix: [], message: span(text), tags: [], nick: 'alice', self_msg: false, event: false, ...over,
+  });
+  const buffers = [
+    { meta: chan, lines: [line(1, NOW - 5000, 'me: hi', { highlight: true }), line(2, NOW - 4000, 'plain'), line(3, NOW - 3000, 'me: own', { highlight: true, self_msg: true })] },
+    { meta: query, lines: [line(7, NOW - 2 * 86_400_000, 'old private', { nick: 'bob' }), line(8, NOW - 1000, 'psst', { nick: 'bob' })] },
+  ];
+  const mention = (buffer: string, date: number, text: string): Mention => ({ profile: 'p', date, buffer, label: buffer.split('.').pop()!, line_id: 99, nick: 'carol', text });
+  const history = [
+    mention('irc.libera.#rust', NOW - 5000 + 400, 'me: hi'), // the loaded line again, seconds only (WeeChat's backlog)
+    mention('irc.libera.#rust', NOW - 9 * 86_400_000, 'me: long ago'),
+    mention('irc.oftc.#gone', NOW - 86_400_000, 'me: closed buffer'),
+  ];
+  const items = mentionItems(history, buffers, NOW);
+
+  it('merges history and loaded lines, each line once, oldest first', () => {
+    expect(items.map((i) => i.text)).toEqual(['me: long ago', 'me: closed buffer', 'me: hi', 'psst']);
+    expect(items.find((i) => i.text === 'me: hi')).toMatchObject({ bufferId: 1, lineId: 1, private: false });
+    expect(items.find((i) => i.text === 'me: long ago')).toMatchObject({ bufferId: 1, lineId: null, label: '#rust', server: 'libera' });
+    expect(items.find((i) => i.text === 'me: closed buffer')?.bufferId).toBeNull();
+    expect(items.find((i) => i.text === 'psst')?.private).toBe(true);
+  });
+  it('counts mentions since the view was opened, not private messages', () => {
+    expect(mentionsSince(items, 0)).toBe(3);
+    expect(mentionsSince(items, NOW - 6000)).toBe(1);
+    expect(mentionsSince(items, NOW)).toBe(0);
+  });
+  it('groups by buffer with the newest group last', () => {
+    expect(mentionGroups(items).map((g) => [g.buffer, g.items.length])).toEqual([
+      ['irc.oftc.#gone', 1],
+      ['irc.libera.#rust', 2],
+      ['irc.libera.bob', 1],
+    ]);
+  });
+  it('finds a line by id, or by text and date for earlier sessions', () => {
+    const lines = buffers[0].lines;
+    expect(findLine(lines, { lineId: 1, date: NOW - 5000, text: 'x' })?.id).toBe(1);
+    expect(findLine(lines, { lineId: null, date: NOW - 5000 + 400, text: 'me: hi' })?.id).toBe(1);
+    expect(findLine(lines, { lineId: 42, date: NOW - 4000, text: 'plain' })?.id).toBe(2);
+    expect(findLine(lines, { lineId: null, date: NOW - 4000, text: 'other' })).toBeUndefined();
+  });
+  it('offers Blether views in the palette from two characters on', () => {
+    const o = { metas: [chan], counts: () => [0, 0, 0, 0] as [number, number, number, number], current: null, people: [], commands: [], actions: [{ key: 'mentions', label: 'Mentions' }] };
+    expect(paletteEntries('men', o).map((e) => e.key)).toEqual(['action:mentions']);
+    expect(paletteEntries('m', o).some((e) => e.kind === 'action')).toBe(false);
   });
 });
 

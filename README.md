@@ -47,6 +47,10 @@ reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) o
 ### Chat
 
 - Buffer list grouped by server, with unread, private-message and highlight counts.
+- A **Mentions** view (at the top of the buffer list, from the top bar's mention count, or Ctrl+K)
+  listing every line that mentioned you, and the private messages of the last day, grouped by
+  buffer; a click opens the buffer at that line, loading older lines if needed. Mentions are
+  kept on this computer for 30 days (can be turned off or deleted in Settings → Notifications).
 - Pinned buffers, an unread-only view and a filter field in the sidebar.
 - WeeChat and mIRC colours, links, day separators and a read marker.
 - Joins, parts and quits collapsed into a single line.
@@ -288,6 +292,7 @@ Data that holds what was written is kept in `$XDG_DATA_HOME/blether/` (usually
 | File | Contents |
 |---|---|
 | `drafts.json` | Unsent text and the last 200 sent lines per buffer, while "Keep unsent text and sent lines after a restart" is on (Settings → Messages, where **Delete saved drafts** removes it) |
+| `mentions.jsonl` | Lines that mentioned you (date, buffer, nick, text), kept for 30 days while "Keep a history of mentions on this computer" is on (Settings → Notifications, where **Delete mention history** removes them) |
 
 Command-line options and environment variables:
 
@@ -309,6 +314,8 @@ Blether contacts only the WeeChat relays that you configure, unless media previe
 - A user style sheet cannot load remote images or fonts.
 - Unsent text and sent lines are stored on this computer only (`drafts.json`, above). Turning
   the setting off stops writing it; deleting it is a separate button.
+- Lines that mention you are kept on this computer only (`mentions.jsonl`, above), for 30 days
+  by default. Turning the setting off stops writing it; deleting it is a separate button.
 - Uploaded files are encrypted with a key that is only in the link. The upload server does not
   receive the key.
 - The AppImage and an install made by the install script look for updates on github.com,

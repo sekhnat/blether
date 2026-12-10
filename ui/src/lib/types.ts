@@ -197,7 +197,8 @@ export type UiEvent =
   | { kind: 'close_ask' }
   | { kind: 'open_buffer'; buffer_id: number }
   | { kind: 'mark_read'; buffer_id: number }
-  | { kind: 'irc_link'; link: IrcLink };
+  | { kind: 'irc_link'; link: IrcLink }
+  | { kind: 'all_read' };
 
 /** An `irc://` or `ircs://` link to open (src-tauri/src/irc_link.rs). */
 export interface IrcLink {
@@ -310,6 +311,8 @@ export interface Prefs {
   keep_drafts: boolean;
   paste_confirm_lines: number;
   paste_upload_lines: number;
+  mentions_history: boolean;
+  mentions_history_days: number;
   upload_target: 'off' | 'up1';
   upload_confirm: boolean;
   upload_strip_metadata: boolean;
@@ -324,6 +327,18 @@ export interface Prefs {
   media_nsfw_guard: boolean;
   media_iframes_auto: boolean;
   media_max_mb: number;
+}
+
+/** A line that mentioned the user, from the mention history (mentions.jsonl). */
+export interface Mention {
+  profile: string;
+  date: number;
+  /** Buffer full name and short label. */
+  buffer: string;
+  label: string;
+  line_id: number;
+  nick: string | null;
+  text: string;
 }
 
 /** Notifications in one buffer against the global settings (G12). */
@@ -341,6 +356,8 @@ export interface Settings {
   /** Previews on/off in particular buffers (full names), per profile id. */
   media_overrides: Record<string, Record<string, boolean>>;
   notify_overrides: Record<string, Record<string, NotifyOverride>>;
+  /** When the Mentions view was last opened (ms), per profile id. */
+  mentions_seen: Record<string, number>;
 }
 
 export interface Completion {

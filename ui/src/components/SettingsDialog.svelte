@@ -129,6 +129,11 @@
       { key: 'sound_when_focused', label: 'Play the sound even when Blether is focused', help: 'Never for the buffer you are reading.' },
       { key: 'tray_badge', label: 'Unread badge on tray icon' },
       { key: 'title_unread_count', label: 'Unread count in window title' },
+      {
+        key: 'mentions_history',
+        label: 'Keep a history of mentions on this computer',
+        help: "Lines that mention you are kept in mentions.jsonl in Blether's data folder (~/.local/share/blether), readable only by you, for the Mentions view. Turning this off stops keeping them; the file stays until deleted below.",
+      },
     ],
     Media: [
       { key: 'media_nsfw_guard', label: 'Never show automatically in messages mentioning NSFW' },
@@ -253,6 +258,12 @@
   const README = 'https://github.com/sekhnat/blether#readme';
 
   let draftsDeleted = $state(false);
+  let mentionsDeleted = $state(false);
+  async function deleteMentions() {
+    await app.clearMentionHistory();
+    mentionsDeleted = true;
+  }
+
   async function deleteDrafts() {
     await app.deleteSavedDrafts();
     draftsDeleted = true;
@@ -779,6 +790,26 @@
               <button class="btn" data-play-sound onclick={playSound} disabled={prefs.sound === 'file' && !prefs.sound_file}>Play</button>
             </div>
           {/if}
+          <div class="row" data-setting="mentions_history_days">
+            <span>Keep mentions for<small>0 = as long as the file exists.</small></span>
+            <input
+              class="text num"
+              type="number"
+              min="0"
+              max="3650"
+              aria-label="Days mentions are kept"
+              value={prefs.mentions_history_days}
+              onchange={(e) => {
+                const n = Math.round(Number(e.currentTarget.value));
+                prefs.mentions_history_days = Number.isFinite(n) ? Math.max(0, Math.min(3650, n)) : 30;
+              }}
+            />
+            <span class="val">days</span>
+          </div>
+          <div class="row" data-delete-mentions>
+            <span>Mention history<small>{mentionsDeleted ? 'Deleted.' : 'Remove the mentions kept for this connection.'}</small></span>
+            <button class="btn" onclick={deleteMentions} disabled={!app.status.profile_id}>Delete mention history</button>
+          </div>
         {/if}
         {#if section === 'About'}
           <div class="row" data-about-version>

@@ -6,7 +6,7 @@
 //   node ui/e2e/app.e2e.mjs [screenshot-dir]
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -56,7 +56,7 @@ const weechat = (buffer, command) => writeFileSync(join(RUN, 'main', 'fifo'), `$
 const relayGet = (path) =>
   fetch(`http://127.0.0.1:9900${path}`, { headers: { Authorization: `Basic ${Buffer.from('plain:dev-password').toString('base64')}` } }).then((r) => r.json());
 const inGroup = (group, name) => js(`return !!document.querySelector('.sidebar section[data-group=${JSON.stringify(group)}] .item[title=${JSON.stringify(name)}]')`);
-const shownItems = () => js(`return [...document.querySelectorAll('.sidebar .item')].map(b => b.title)`);
+const shownItems = () => js(`return [...document.querySelectorAll('.sidebar .item[data-buffer]')].map(b => b.title)`);
 const isShown = (name) => js(`return !!(${sidebarItem(name)})`);
 
 /** Media files for previews (F11), from a local server the app may reach (BLETHER_MEDIA_ALLOW). */
@@ -459,6 +459,70 @@ try {
     } finally {
       mon.stop();
     }
+  });
+
+  await step('Mentions: the entry counts new mentions, the view opens each at its line (loading older lines), the history survives a restart and can be cleared (G16)', async () => {
+    const MENTIONS = `${config}-data/blether/mentions.jsonl`;
+    const count = () => js(`return document.querySelector('[data-mentions-count]')?.textContent.trim() ?? ''`);
+    const openView = async () => {
+      await click('[data-mentions-entry]');
+      await until('Mentions view', () => js(`return !!document.querySelector('[data-mentions-view]')`));
+    };
+    const mentionRow = (text) =>
+      `[...document.querySelectorAll('[data-mentions-view] [data-mention]')].find(b => b.querySelector('.text').textContent.includes(${JSON.stringify(text)}))`;
+    // Opening the view marks what came before as seen.
+    await openView();
+    await until('nothing new', async () => (await count()) === '');
+    await openBuffer('irc.ergo.#blether', 'blether');
+    const id = Date.now();
+    dev('say', 'alice', '#blether', `blether: mention one ${id}`);
+    dev('say', 'alice', '#weechat', `blether: mention two ${id}`);
+    // Then 320 more lines in #weechat (printed there, not sent: IRC would pace them), so that
+    // after a restart the mention is outside the 300 lines loaded.
+    await until('mention two reached WeeChat', () => ircLog('main', '#weechat').includes(`mention two ${id}`));
+    writeFileSync(join(RUN, 'main', 'fifo'), Array.from({ length: 320 }, (_, i) => `irc.ergo.#weechat */print filler ${id} ${i}\n`).join(''));
+    await until('the entry counts 2', async () => (await count()) === '2');
+    await until('kept on this computer', () => existsSync(MENTIONS) && readFileSync(MENTIONS, 'utf8').includes(`mention two ${id}`));
+    if ((statSync(MENTIONS).mode & 0o777) !== 0o600) throw new Error(`mentions.jsonl mode ${(statSync(MENTIONS).mode & 0o777).toString(8)}`);
+    await until('the last filler line arrived', () => ircLog('main', '#weechat').includes(`filler ${id} 319`));
+
+    await openView();
+    await until('both listed', () => js(`return !!(${mentionRow(`mention one ${id}`)}) && !!(${mentionRow(`mention two ${id}`)})`));
+    await shot('05q-mentions');
+    if ((await count()) !== '') throw new Error('count left after opening the view');
+    const revealed = async (text) => {
+      await js(`${mentionRow(text)}.click()`);
+      await until('#weechat selected', async () => (await bufferTitle())?.includes('#weechat'));
+      await until('the line in view, flashed', () =>
+        js(`const r = [...document.querySelectorAll('.timeline [data-line-id]')].find(r => r.textContent.includes(arguments[0]));
+          if (!r || !r.classList.contains('reveal')) return false;
+          const t = document.querySelector('.timeline').getBoundingClientRect(), b = r.getBoundingClientRect();
+          return b.top >= t.top && b.bottom <= t.bottom;`, text),
+      );
+    };
+    await revealed(`mention two ${id}`);
+
+    // After a restart: kept in mentions.jsonl, and the line is found by loading older lines.
+    await restartApp();
+    await until('reconnected', () => js(`return !!document.querySelector('[data-mentions-entry]') && document.querySelectorAll('.sidebar .item[data-buffer]').length > 2`), 30000);
+    await openView();
+    await until('still listed', () => js(`return !!(${mentionRow(`mention two ${id}`)})`));
+    await revealed(`mention two ${id}`);
+
+    // From the palette too.
+    await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
+    await until('switcher', () => js(`return !!document.querySelector('.switcher input')`));
+    await type('.switcher input', 'mentions');
+    await until('Mentions offered', () => js(`return document.querySelector('.switcher [data-palette]')?.dataset.palette === 'action'`));
+    await type('.switcher input', KEY.enter);
+    await until('Mentions view from the palette', () => js(`return !!document.querySelector('[data-mentions-view]')`));
+
+    // Clear: asks first, then the file is gone.
+    await click('[data-mentions-clear]');
+    await until('asked', () => js(`return !!document.querySelector('[role=alertdialog]')`));
+    await clickText('[role=alertdialog] button', 'Delete');
+    await until('history deleted', () => !existsSync(MENTIONS));
+    await openBuffer('irc.ergo.#blether', 'blether');
   });
 
   await step('nick, message and buffer menus: whois, op/deop, kick, quote, leave a channel (G6)', async () => {

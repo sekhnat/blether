@@ -1,6 +1,6 @@
 // Formatting and grouping helpers (pure; unit-tested).
 
-import type { BufferMeta, Completion, IrcLink, LineView, NickGroupView, Nicklist, NickView, Span } from './types';
+import type { BufferMeta, Completion, IrcLink, LineView, Mention, NickGroupView, Nicklist, NickView, Span } from './types';
 
 export const plain = (spans: Span[]): string => spans.map((s) => s.text).join('');
 
@@ -595,14 +595,16 @@ export const completedCommand = (query: string, c: Completion, word: string): st
 export type PaletteEntry =
   | { kind: 'buffer'; key: string; meta: BufferMeta; counts: [number, number, number, number] }
   | { kind: 'command'; key: string; command: string }
-  | { kind: 'person'; key: string; person: Person };
+  | { kind: 'person'; key: string; person: Person }
+  | { kind: 'action'; key: string; label: string };
 
 /**
  * The quick switcher's rows for `query`. A query starting with `/` lists commands only
  * (`commands`: WeeChat's completions of it, plus the query as typed). Otherwise buffers
  * (fuzzy, with activity first on an empty query and the current buffer left out) and, from
  * two characters on, people (but not twice: an open query is its buffer's row), below
- * buffers that match as well. At most 50 rows.
+ * buffers that match as well, and Blether's own views (`actions`, such as Mentions), above
+ * them. At most 50 rows.
  */
 export function paletteEntries(
   query: string,
@@ -612,6 +614,7 @@ export function paletteEntries(
     current: number | null;
     people: Person[];
     commands: string[];
+    actions?: { key: string; label: string }[];
   },
 ): PaletteEntry[] {
   if (query.startsWith('/')) {
@@ -630,6 +633,10 @@ export function paletteEntries(
     rows.push({ e: { kind: 'buffer', key: `buffer:${m.id}`, meta: m, counts: c }, score: score + (query ? 0 : activity), rank: 0, activity, order: m.number });
   }
   if (query.length >= 2) {
+    for (const a of o.actions ?? []) {
+      const score = fuzzyScore(query, a.label);
+      if (score >= 0) rows.push({ e: { kind: 'action', key: `action:${a.key}`, label: a.label }, score, rank: -1, activity: 0, order: 0 });
+    }
     const listed = new Set(o.metas.map((m) => m.id));
     for (const p of o.people) {
       // Their query is a buffer row already.
@@ -641,4 +648,78 @@ export function paletteEntries(
   }
   rows.sort((a, b) => b.score - a.score || a.rank - b.rank || b.activity - a.activity || a.order - b.order);
   return rows.slice(0, 50).map((r) => r.e);
+}
+
+// ---- mentions (G16) ----
+
+/** One row of the Mentions view: a line that mentioned the user, or a private message. */
+export interface MentionItem {
+  buffer: string;
+  label: string;
+  server: string | null;
+  /** The buffer in this session, when it is open. */
+  bufferId: number | null;
+  date: number;
+  /** Line id in this session's WeeChat (null for lines from earlier sessions). */
+  lineId: number | null;
+  nick: string | null;
+  text: string;
+  private: boolean;
+}
+
+/** Private messages shown in the Mentions view: those of the last day. */
+export const PRIVATE_WINDOW_MS = 86_400_000;
+
+/**
+ * The Mentions view's rows, oldest first: the stored history plus what the loaded buffers
+ * hold (highlighted lines, and private messages of the last day), each line once (by
+ * buffer, text and a date within a second: WeeChat's backlog keeps seconds only).
+ */
+export function mentionItems(history: Mention[], buffers: { meta: BufferMeta; lines: LineView[] }[], now: number): MentionItem[] {
+  const byName = new Map(buffers.map((b) => [b.meta.name, b.meta]));
+  const items: MentionItem[] = [];
+  for (const { meta: m, lines } of buffers) {
+    const isPrivate = m.kind === 'private';
+    for (const l of lines) {
+      if (!l.displayed || l.self_msg || l.event) continue;
+      const priv = isPrivate && !!l.nick && l.date >= now - PRIVATE_WINDOW_MS;
+      if (!l.highlight && !priv) continue;
+      items.push({ buffer: m.name, label: m.label, server: m.server, bufferId: m.id, date: l.date, lineId: l.id, nick: l.nick, text: plain(l.message), private: !l.highlight });
+    }
+  }
+  const live = new Map<string, number[]>();
+  for (const it of items) {
+    const k = `${it.buffer}\u0000${it.text}`;
+    live.set(k, [...(live.get(k) ?? []), it.date]);
+  }
+  for (const h of history) {
+    const dates = live.get(`${h.buffer}\u0000${h.text}`);
+    if (dates?.some((d) => Math.abs(d - h.date) < 1000)) continue;
+    const m = byName.get(h.buffer);
+    items.push({ buffer: h.buffer, label: m?.label ?? h.label, server: m?.server ?? null, bufferId: m?.id ?? null, date: h.date, lineId: null, nick: h.nick, text: h.text, private: false });
+  }
+  return items.sort((a, b) => a.date - b.date);
+}
+
+/** Mentions (not private messages) after `seen` (ms), for the sidebar entry. */
+export const mentionsSince = (items: MentionItem[], seen: number): number => items.filter((i) => !i.private && i.date > seen).length;
+
+/** Rows grouped by buffer; the group with the newest row last. */
+export function mentionGroups(items: MentionItem[]): { buffer: string; label: string; server: string | null; bufferId: number | null; items: MentionItem[] }[] {
+  const groups = new Map<string, { buffer: string; label: string; server: string | null; bufferId: number | null; items: MentionItem[] }>();
+  for (const it of items) {
+    let g = groups.get(it.buffer);
+    if (!g) groups.set(it.buffer, (g = { buffer: it.buffer, label: it.label, server: it.server, bufferId: it.bufferId, items: [] }));
+    g.items.push(it);
+  }
+  return [...groups.values()].sort((a, b) => a.items[a.items.length - 1].date - b.items[b.items.length - 1].date);
+}
+
+/** A line to show again: by id in this session, else by text and a date within a second. */
+export function findLine(lines: LineView[], r: { lineId: number | null; date: number; text: string }): LineView | undefined {
+  if (r.lineId !== null) {
+    const byId = lines.find((l) => l.id === r.lineId && l.date === r.date);
+    if (byId) return byId;
+  }
+  return lines.find((l) => Math.abs(l.date - r.date) < 1000 && plain(l.message) === r.text);
 }

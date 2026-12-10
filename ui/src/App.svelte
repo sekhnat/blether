@@ -7,6 +7,7 @@
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import PasteSheet from './components/PasteSheet.svelte';
+  import MentionsView from './components/MentionsView.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import ConnectScreen from './components/ConnectScreen.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
@@ -237,7 +238,9 @@
       <div class="scrim" onclick={() => (layout.sidebarOpen = false)} data-sidebar-scrim></div>
     {/if}
     <main>
-      {#if app.buffer}
+      {#if app.view === 'mentions'}
+        <MentionsView />
+      {:else if app.buffer}
         {#key app.buffer.meta.id}
           <BufferView buffer={app.buffer} />
         {/key}
