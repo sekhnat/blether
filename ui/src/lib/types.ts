@@ -232,6 +232,29 @@ export interface Profile {
   remember_password: boolean;
   /** An SSH password or key passphrase is saved in the keyring. */
   has_ssh_secret?: boolean;
+  /** "This computer": an IRC network was set up from Blether, or the offer skipped (G18). */
+  onboarded?: boolean;
+}
+
+/** "Set up your IRC" (G18): the networks offered and the nick to suggest. */
+export interface IrcSetupInfo {
+  presets: { key: string; label: string; host: string; port: number }[];
+  nick: string;
+}
+
+export type IrcSignIn = { kind: 'none' } | { kind: 'nick_serv'; password: string } | { kind: 'sasl'; username: string; password: string };
+
+/** The form sent to `setup_irc` (src-tauri/src/irc_setup.rs). */
+export interface IrcSetupForm {
+  name: string;
+  host: string;
+  port: number;
+  tls: boolean;
+  nick: string;
+  sign_in: IrcSignIn;
+  channels: string[];
+  autoconnect: boolean;
+  logs: boolean;
 }
 
 /** One theme's fine-tuning (Settings → the theme's section); null or absent = the theme's default. */

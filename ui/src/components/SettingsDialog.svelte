@@ -615,6 +615,12 @@
                   </ul>
                 </details>
               {/if}
+              {#if app.profile?.target.type === 'managed'}
+                <div class="row" data-irc-setup-open>
+                  <span>IRC networks<small>Add a network to this computer's WeeChat, or change one, without typing /server commands.</small></span>
+                  <button class="btn" onclick={() => app.openIrcSetup()}>Set up an IRC network…</button>
+                </div>
+              {/if}
             {/if}
           </section>
         {/if}

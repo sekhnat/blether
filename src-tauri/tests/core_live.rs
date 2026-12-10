@@ -72,6 +72,7 @@ fn unix_profile(wc: &tk::TestWeechat) -> Profile {
         has_totp_secret: false,
         remember_password: true,
         has_ssh_secret: false,
+        onboarded: false,
     }
 }
 
@@ -351,6 +352,7 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
         },
         has_totp_secret: false,
         has_ssh_secret: false,
+        onboarded: false,
     };
     core.connect(&profile, Credentials::new(tk::PASSWORD)).await.unwrap();
     let connected_count = |evs: &[UiEvent]| {
@@ -729,4 +731,64 @@ async fn watched_nicks_alert_once_for_joins_messages_and_quits() {
     assert_eq!(got[2].body, "bob has quit (later)");
     let line_alerts = rec.alerts.lock().unwrap().iter().filter(|a| a.kind == AlertKind::Line).count();
     assert_eq!(line_alerts, 1, "the highlight");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn irc_setup_connects_joins_and_updates_without_duplicates() {
+    use blether_lib::irc_setup::{IrcSetup, SignIn, setup_commands};
+    let Some(ergo) = tk::TestErgo::start() else { return };
+    let Some(wc) = tk::Builder::default().start() else { return };
+    let (core, rec) = connected(&wc).await;
+    let form = |nick: &str, sign_in: SignIn| IrcSetup {
+        name: "testnet".into(),
+        host: "127.0.0.1".into(),
+        port: ergo.port,
+        tls: false,
+        nick: nick.into(),
+        sign_in,
+        channels: vec!["#setup".into()],
+        autoconnect: false,
+        logs: false,
+    };
+    let server = "irc.server.testnet";
+    assert!(!core.has_buffer(server));
+    core.run_commands("core.weechat", &setup_commands(&form("ada", SignIn::None), false).unwrap()).await.unwrap();
+    // The welcome line in the server buffer, then the channel joined.
+    let welcome = |rec: &Recorder| {
+        let id = rec.events.lock().unwrap().iter().rev().find_map(|e| match e {
+            UiEvent::Delta { delta: Delta::BufferOpened { buffer } } if buffer.meta.name == server => Some(buffer.meta.id),
+            _ => None,
+        });
+        id.is_some_and(|id| {
+            rec.events.lock().unwrap().iter().any(|e| {
+                matches!(e, UiEvent::Delta { delta: Delta::LineAdded { buffer_id, line } } if *buffer_id == id && line.tags.iter().any(|t| t == "irc_001"))
+            })
+        })
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while !welcome(&rec) {
+        assert!(tokio::time::Instant::now() < deadline, "no welcome line; ergo log:\n{}", ergo.log());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    rec.buffer_id("irc.testnet.#setup").await;
+    assert!(core.has_buffer(server));
+
+    // Again, with SASL and another nick: updated in place, the password only in secure data.
+    let commands = setup_commands(&form("ada2", SignIn::Sasl { username: "ada".into(), password: "pa ss-word".into() }), true).unwrap();
+    core.run_commands("core.weechat", &commands).await.unwrap();
+    let conf = wc.dir().join("irc.conf");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let text = std::fs::read_to_string(&conf).unwrap_or_default();
+        if text.contains("testnet.nicks = \"ada2\"") {
+            assert!(text.contains("testnet.sasl_password = \"${sec.data.blether_testnet_sasl}\""), "{text}");
+            assert!(!text.contains("pa ss-word"), "clear password in irc.conf");
+            assert_eq!(text.matches("testnet.addresses").count(), 1, "one network");
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "irc.conf not saved:\n{text}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let servers = wc.get("/api/buffers").as_array().unwrap().iter().filter(|b| b["name"] == server).count();
+    assert_eq!(servers, 1);
 }

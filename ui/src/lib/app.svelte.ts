@@ -6,7 +6,7 @@ import { isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plai
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
 
@@ -244,6 +244,7 @@ class AppState {
       queueMicrotask(() => this.openIrcLink(link));
     }
     if (d.type === 'reset') {
+      this.offerIrcSetup();
       if (this.current === null || !this.store.buffers[this.current]) {
         const byName = (name: string | undefined) => (name ? this.metas.find((m) => m.name === name) : undefined);
         const profile = this.status.profile_id;
@@ -257,6 +258,13 @@ class AppState {
     } else if (d.type === 'buffer_opened' && this.pendingJoin && d.buffer.meta.name.toLowerCase() === this.pendingJoin.name) {
       if (Date.now() < this.pendingJoin.until) this.select(d.buffer.meta.id);
       this.pendingJoin = null;
+    } else if (d.type === 'line_added' && this.ircSetup?.waiting && d.line.tags.includes('irc_001')) {
+      const meta = this.store.buffers[d.buffer_id]?.meta;
+      if (meta?.name === this.ircSetup.waiting) {
+        this.ircSetup = null;
+        this.select(d.buffer_id);
+        this.markOnboarded();
+      }
     } else if (d.type === 'buffer_closed' && d.buffer_id === this.current) {
       const next = this.metas[0];
       this.current = null;
@@ -273,6 +281,69 @@ class AppState {
   private notifyView() {
     // While the Mentions view is shown, no buffer is being read.
     invoke('set_view', { bufferId: this.view === 'mentions' ? null : this.current, focused: this.focused }).catch(() => {});
+  }
+
+  // ---- "Set up your IRC" for This computer (G18) ----
+
+  /** The setup dialog: open, sending, or waiting for the server's welcome (its buffer name). */
+  ircSetup = $state<{ waiting: string | null; error: string | null; slow: boolean } | null>(null);
+  private ircSetupTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** After syncing a managed profile not set up yet: offer the setup, unless WeeChat already
+   *  has an IRC network (set up before this existed, or by hand). */
+  private offerIrcSetup() {
+    const p = this.profile;
+    if (!p || p.target.type !== 'managed' || p.onboarded || this.ircSetup) return;
+    if (this.allMetas.some((m) => m.plugin === 'irc' && m.kind === 'server')) this.markOnboarded();
+    else this.ircSetup = { waiting: null, error: null, slow: false };
+  }
+
+  openIrcSetup() {
+    this.settingsOpen = false;
+    this.ircSetup = { waiting: null, error: null, slow: false };
+  }
+
+  /** Close (and with `skip`, don't offer again). */
+  closeIrcSetup(skip: boolean) {
+    clearTimeout(this.ircSetupTimer);
+    this.ircSetup = null;
+    if (skip) this.markOnboarded();
+  }
+
+  async runIrcSetup(form: IrcSetupForm) {
+    if (!this.ircSetup) return;
+    this.ircSetup = { waiting: null, error: null, slow: false };
+    try {
+      const server = await invoke<string>('setup_irc', { form });
+      if (!this.ircSetup) return;
+      this.ircSetup = { waiting: server, error: null, slow: false };
+      clearTimeout(this.ircSetupTimer);
+      // WeeChat's own errors (nick in use, sign-in refused) are printed in the server buffer.
+      this.ircSetupTimer = setTimeout(() => {
+        if (this.ircSetup?.waiting) this.ircSetup = { ...this.ircSetup, slow: true };
+      }, 20_000);
+    } catch (e) {
+      if (this.ircSetup) this.ircSetup = { waiting: null, error: String(e), slow: false };
+    }
+  }
+
+  /** Show the server buffer the setup is waiting for (and leave the dialog). */
+  showIrcSetupServer() {
+    const name = this.ircSetup?.waiting;
+    const m = name ? this.allMetas.find((b) => b.name === name) : undefined;
+    this.closeIrcSetup(true);
+    if (m) this.select(m.id);
+  }
+
+  async markOnboarded() {
+    const p = this.profile;
+    if (!p || p.onboarded) return;
+    try {
+      const updated = await invoke<Profile>('set_onboarded', { profileId: p.id });
+      this.settings = { ...this.settings, profiles: this.settings.profiles.map((x) => (x.id === updated.id ? updated : x)) };
+    } catch {
+      // Offered again next time.
+    }
   }
 
   // ---- watch list (G17) ----

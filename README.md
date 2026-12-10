@@ -32,7 +32,7 @@ requires WeeChat 4.4 or later.
 | Remote relay | HTTP or HTTPS, optionally under a URL path behind a reverse proxy (for example `https://example.org/weechat`). A self-signed certificate is pinned once its fingerprint is confirmed. |
 | SSH | Tunnels through the system `ssh`, so the SSH agent, `~/.ssh/config` and `ProxyJump` apply. The tunnel is re-established if it drops. |
 | Local socket | Connects to an existing `unix.api` relay. |
-| This computer | Blether sets up `weechat-headless` as a systemd user service on a private UNIX socket. WeeChat keeps running when Blether is closed. |
+| This computer | Blether sets up `weechat-headless` as a systemd user service on a private UNIX socket. WeeChat keeps running when Blether is closed. On the first connection Blether offers to set up an IRC network (Libera Chat, OFTC, hackint, Snoonet, Rizon or any other, with a NickServ or SASL password kept in WeeChat's secure data), also later from Settings → Connection. |
 
 Authentication supports PBKDF2, SHA-512/256 and plain passwords, and TOTP two-factor codes,
 either entered by hand or generated from a stored secret. Passwords are stored in the desktop
@@ -367,7 +367,7 @@ End-to-end tests drive the built application through `tauri-driver` and WebKitWe
 
 ```sh
 cargo tauri build --no-bundle
-cargo build -p weechat-testkit --example serve --example up1
+cargo build -p weechat-testkit --example serve --example up1 --example ergo
 
 scripts/dev-relay.sh start        # ergo IRC server (podman) and three WeeChat instances
 node ui/e2e/app.e2e.mjs           # messages, sidebar, settings, previews, uploads
@@ -401,6 +401,9 @@ Notes on the end-to-end tests:
 - Media tests serve files from loopback. The application allows loopback only for the exact
   addresses listed in `BLETHER_MEDIA_ALLOW`, which is intended for tests.
 - `managed.e2e.mjs` does not run if a Blether setup already exists, and it removes everything it creates.
+  With `BLETHER_E2E_MOVE_CONFIG=1` (and Blether not running), an existing `~/.config/blether` is
+  moved aside for the run and put back afterwards, also when a step fails. Its IRC setup step
+  needs podman for the ergo IRC server.
 - `update.e2e.mjs` builds two versions signed with a throwaway key into `target/update-e2e`
   (the first run takes a while), installs the older one into a temporary prefix and updates it
   from a server on loopback (`BLETHER_UPDATE_URL`, which only tests use).

@@ -8,6 +8,7 @@
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import PasteSheet from './components/PasteSheet.svelte';
   import MentionsView from './components/MentionsView.svelte';
+  import IrcSetupDialog from './components/IrcSetupDialog.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import ConnectScreen from './components/ConnectScreen.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
@@ -305,6 +306,7 @@
   />
 {/if}
 {#if app.pasteAsk}<PasteSheet />{/if}
+{#if app.ircSetup}<IrcSetupDialog />{/if}
 {#if app.closeAsk}<CloseAskDialog />{/if}
 {#if app.sshPrompts.length}
   {@const prompt = app.sshPrompts[0]}

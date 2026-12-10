@@ -32,6 +32,8 @@ import {
   mentionsSince,
   findLine,
   snippetParts,
+  channelList,
+  networkName,
 } from './format';
 import { ATTR, type BufferMeta, type BufferSnapshot, type Completion, type Mention } from './types';
 
@@ -413,6 +415,19 @@ describe('search (G15)', () => {
     ]);
     expect(snippetParts('abc', [])).toEqual([{ text: 'abc', mark: false }]);
     expect(snippetParts('abc', [[1, 9]])).toEqual([{ text: 'abc', mark: false }]);
+  });
+});
+
+describe('IRC setup (G18)', () => {
+  it('reads channels however they are typed', () => {
+    expect(channelList('weechat, #rust  &local #Rust\n')).toEqual(['#weechat', '#rust', '&local']);
+    expect(channelList('  ')).toEqual([]);
+  });
+  it('names networks as the backend does', () => {
+    expect(networkName('irc.libera.chat')).toBe('libera');
+    expect(networkName('IRC.OFTC.net')).toBe('oftc');
+    expect(networkName('127.0.0.1')).toBe('net127');
+    expect(networkName('')).toBe('net');
   });
 });
 

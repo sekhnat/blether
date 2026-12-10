@@ -574,6 +574,21 @@ impl Core {
         Ok(SearchResults { hits, truncated })
     }
 
+    /// Run commands, in order, on a buffer given by full name (G18). The command text is
+    /// never logged: it can hold a password for WeeChat's secure data.
+    pub async fn run_commands(&self, buffer: &str, commands: &[String]) -> Result<(), String> {
+        let conn = self.connection().await?;
+        for cmd in commands {
+            conn.input_by_name(buffer, cmd).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Whether WeeChat has a buffer with this full name.
+    pub fn has_buffer(&self, name: &str) -> bool {
+        self.model.lock().unwrap().find_by_name(name).is_some()
+    }
+
     /// Versions and loaded scripts of the connected WeeChat. Scripts are fetched the first
     /// time and kept until the next (re)connection.
     pub async fn connection_info(&self) -> Result<ConnectionInfo, String> {

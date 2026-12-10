@@ -113,6 +113,7 @@ async fn ssh_prompts_ask_retry_save_reuse_cancel() {
         has_totp_secret: false,
         remember_password: true,
         has_ssh_secret: false,
+        onboarded: false,
     };
     let connect = |core: &Arc<Core>| {
         let (core, profile) = (core.clone(), profile.clone());

@@ -740,3 +740,26 @@ export function snippetParts(snippet: string, ranges: [number, number][]): { tex
   if (at < chars.length) parts.push({ text: chars.slice(at).join(''), mark: false });
   return parts;
 }
+
+// ---- "Set up your IRC" (G18) ----
+
+/** Channels typed in any way ("weechat, #rust  &local") as WeeChat wants them. */
+export function channelList(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/[\s,]+/)) {
+    const c = raw.trim();
+    if (!c) continue;
+    const name = /^[#&+!]/.test(c) ? c : `#${c}`;
+    if (!out.some((o) => o.toLowerCase() === name.toLowerCase())) out.push(name);
+  }
+  return out;
+}
+
+/** WeeChat's name for a network from its host ("irc.libera.chat" → "libera"), as
+ *  `network_name` in src-tauri/src/irc_setup.rs. */
+export function networkName(host: string): string {
+  let h = host.trim().toLowerCase();
+  if (h.startsWith('irc.')) h = h.slice(4);
+  const name = (h.split('.')[0] ?? '').replace(/[^a-z0-9-]/g, '');
+  return !name || /^[0-9]/.test(name) ? `net${name}` : name;
+}

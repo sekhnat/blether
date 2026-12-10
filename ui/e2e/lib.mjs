@@ -331,6 +331,20 @@ export function sniPixmap(data) {
  * A real Up1 server (podman) from the testkit's `up1` example: `{url, api_key, stop()}`, or
  * null when podman or the image is unavailable.
  */
+/** A real IRC server (ergo in podman, `cargo build -p weechat-testkit --example ergo`):
+ *  `{ port, stop }`, or null without podman. */
+export async function serveErgo() {
+  const p = spawn(join(ROOT, 'target/debug/examples/ergo'), [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const line = await new Promise((r) => createInterface({ input: p.stdout }).once('line', r));
+  const info = JSON.parse(line);
+  if (!info) return null;
+  info.stop = () => {
+    p.stdin.end();
+    return new Promise((r) => p.on('exit', r));
+  };
+  return info;
+}
+
 export async function serveUp1() {
   const p = spawn(join(ROOT, 'target/debug/examples/up1'), [], { stdio: ['pipe', 'pipe', 'inherit'] });
   const line = await new Promise((r) => createInterface({ input: p.stdout }).once('line', r));

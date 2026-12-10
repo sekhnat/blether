@@ -1,10 +1,15 @@
 // "This computer": the app provisions its own weechat-headless as a systemd user service,
 // connects over its private UNIX socket, and WeeChat keeps running while the app is closed.
 // Uses the real systemd user session and default XDG paths, so it refuses to run if any of
-// them already exist, and removes everything it created afterwards.
+// them already exist, and removes everything it created afterwards. With
+// BLETHER_E2E_MOVE_CONFIG=1, an existing ~/.config/blether is moved aside for the run (to
+// blether.e2e-backup) and put back afterwards, also when a step fails; Blether must not be
+// running then.
 //
+//   cargo build -p weechat-testkit --example ergo
 //   cargo tauri build --no-bundle && node ui/e2e/managed.e2e.mjs [screenshot-dir]
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -16,6 +21,7 @@ import {
   reportFailure,
   selectBuffer,
   send,
+  serveErgo,
   setShotsDir,
   sh,
   shot,
@@ -42,13 +48,46 @@ const systemctl = (...a) => {
   }
 };
 
+// The user's own settings, moved aside for the run when asked to (and put back on exit).
+const BACKUP = `${CONFIG}.e2e-backup`;
+let moved = false;
+function restoreConfig() {
+  if (!moved) return;
+  rmSync(CONFIG, { recursive: true, force: true });
+  renameSync(BACKUP, CONFIG);
+  moved = false;
+  console.log(`restored ${CONFIG}`);
+}
+if (existsSync(CONFIG) && process.env.BLETHER_E2E_MOVE_CONFIG === '1') {
+  let running = false;
+  try {
+    running = !!execFileSync('pgrep', ['-x', 'blether']).toString().trim();
+  } catch {
+    // pgrep exits 1 when nothing matches.
+  }
+  if (running) {
+    console.log('refusing to run: Blether is running (quit it first: its settings are moved aside for the test)');
+    process.exit(2);
+  }
+  if (existsSync(BACKUP)) {
+    console.log(`refusing to run: ${BACKUP} exists (left by an earlier run? put it back as ${CONFIG} first)`);
+    process.exit(2);
+  }
+  renameSync(CONFIG, BACKUP);
+  moved = true;
+  process.on('exit', restoreConfig);
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
+  console.log(`moved ${CONFIG} aside to ${BACKUP} for the run`);
+}
 for (const p of [CONFIG, DATA, UNIT_FILE]) {
   if (existsSync(p)) {
+    restoreConfig();
     console.log(`refusing to run: ${p} exists (this test would modify a real Blether setup)`);
     process.exit(2);
   }
 }
 if (systemctl('cat', `${UNIT}.service`) !== 'error') {
+  restoreConfig();
   console.log(`refusing to run: a ${UNIT} unit is already known to systemd`);
   process.exit(2);
 }
@@ -58,8 +97,10 @@ async function connectedLocal() {
     (await statusText()).startsWith('Connected') && (await text('.sidebar .meta strong'))[0] === 'Local WeeChat', 30000);
 }
 
+let ERGO = null;
 try {
   console.log(`Blether managed e2e — screenshots in ${SHOTS}`);
+  ERGO = await serveErgo();
   await startApp({ BLETHER_SECRETS: 'file' });
 
   await step('"This computer" shows the installed WeeChat and sets it up', async () => {
@@ -71,6 +112,38 @@ try {
     await shot('20-managed-setup');
     await click('.form button.primary');
     await connectedLocal();
+  });
+
+  await step('a WeeChat with no IRC network offers "Set up your IRC": the network is added, connected and its channel joined (G18)', async () => {
+    if (!ERGO) throw new Error('no IRC server (podman)');
+    await until('the setup offered', () => js(`return !!document.querySelector('[data-irc-setup]')`), 15000);
+    await click('[data-irc-setup] [data-network="other"]');
+    const set = (css, value) =>
+      js(`const i = document.querySelector(arguments[0]); i.value = arguments[1]; i.dispatchEvent(new Event('input', { bubbles: true }));`, css, value);
+    await set('[data-irc-setup] [data-irc-host]', '127.0.0.1');
+    await set('[data-irc-setup] [data-irc-port]', String(ERGO.port));
+    await set('[data-irc-setup] [data-irc-nick]', 'managede2e');
+    await set('[data-irc-setup] [data-irc-channels]', 'setup, #second');
+    await click('[data-irc-setup] [data-irc-tls]');
+    await shot('20b-irc-setup');
+    await click('[data-irc-setup] [data-irc-setup-connect]');
+    await until('the server buffer shown', async () => (await bufferTitle())?.includes('net127'), 30000);
+    if (await js(`return !!document.querySelector('[data-irc-setup]')`)) throw new Error('dialog still open');
+    await until('channels joined', () => js(`return !!${sidebarItem('irc.net127.#setup')} && !!${sidebarItem('irc.net127.#second')}`), 20000);
+    const profile = JSON.parse(readFileSync(join(CONFIG, 'settings.json'), 'utf8')).profiles[0];
+    if (!profile.onboarded) throw new Error('profile not marked as set up');
+    const irc = readFileSync(join(DATA, 'weechat/irc.conf'), 'utf8');
+    if (!irc.includes('net127.nicks = "managede2e"') || !irc.includes('net127.autojoin = "#setup,#second"')) throw new Error('irc.conf not saved as set up');
+  });
+
+  await step('the setup is in Settings → Connection too; Skip closes it', async () => {
+    await click('.sidebar header [title^="Settings"]');
+    await clickText('.dialog.settings nav button', 'Connection');
+    await until('setup button', () => js(`return !!document.querySelector('[data-irc-setup-open] button')`));
+    await click('[data-irc-setup-open] button');
+    await until('dialog', () => js(`return !!document.querySelector('[data-irc-setup]')`));
+    await click('[data-irc-setup] [data-irc-setup-skip]');
+    await until('closed', () => js(`return !document.querySelector('[data-irc-setup]')`));
   });
 
   await step('runs as an enabled systemd user service; socket, secrets and profile are private to the user', async () => {
@@ -105,6 +178,9 @@ try {
     await startApp({ BLETHER_SECRETS: 'file' });
     await connectedLocal();
     await until('buffer survived', () => js(`return !!${sidebarItem('core.managed_e2e')}`));
+    // Set up already: not offered again.
+    await new Promise((r) => setTimeout(r, 1500));
+    if (await js(`return !!document.querySelector('[data-irc-setup]')`)) throw new Error('setup offered again');
     if (systemctl('show', '-p', 'MainPID', '--value', `${UNIT}.service`) !== pid) throw new Error('WeeChat was restarted');
     await shot('21-managed-connected');
   });
@@ -123,4 +199,6 @@ try {
   rmSync(CONFIG, { recursive: true, force: true });
   const left = [CONFIG, DATA, UNIT_FILE].filter(existsSync);
   console.log(left.length ? `cleanup incomplete: ${left}` : 'cleaned up (unit disabled and removed, data and config deleted)');
+  restoreConfig();
+  await ERGO?.stop();
 }

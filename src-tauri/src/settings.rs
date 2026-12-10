@@ -54,6 +54,9 @@ pub struct Profile {
     /// Whether an SSH password or key passphrase is saved in the keyring (SSH profiles).
     #[serde(default)]
     pub has_ssh_secret: bool,
+    /// "This computer": an IRC network was set up from Blether, or the offer was skipped (G18).
+    #[serde(default)]
+    pub onboarded: bool,
 }
 
 fn yes() -> bool {
@@ -583,6 +586,7 @@ mod tests {
             has_totp_secret: false,
             remember_password: false,
             has_ssh_secret: false,
+            onboarded: false,
         });
         assert!(!s.migrate());
         assert_eq!(url(&s, "n"), "https://example.org/weechat");

@@ -20,6 +20,8 @@ mod nginx;
 pub use nginx::TestNginx;
 mod up1;
 pub use up1::TestUp1;
+mod ergo;
+pub use ergo::TestErgo;
 
 pub const PASSWORD: &str = "testkit-password";
 

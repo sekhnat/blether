@@ -5,6 +5,7 @@ pub mod core;
 mod custom_css;
 pub mod drafts;
 pub mod irc_link;
+pub mod irc_setup;
 pub mod media;
 pub mod mentions;
 pub mod upload;
@@ -349,6 +350,45 @@ async fn clear_mentions(app: State<'_, App>, profile_id: String) -> Result<(), S
     tauri::async_runtime::spawn_blocking(move || log.clear(&profile_id)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
+/// What the "Set up your IRC" form offers (G18): the networks, and the nick to suggest.
+#[derive(serde::Serialize)]
+struct IrcSetupInfo {
+    presets: Vec<serde_json::Value>,
+    nick: String,
+}
+
+#[tauri::command]
+fn irc_setup_info() -> IrcSetupInfo {
+    let presets = irc_setup::PRESETS
+        .iter()
+        .map(|p| serde_json::json!({ "key": p.key, "label": p.label, "host": p.host, "port": p.port }))
+        .collect();
+    let user = std::env::var("USER").unwrap_or_default();
+    let nick: String = user.chars().filter(|c| c.is_ascii_alphanumeric() || "-_[]{}|^`".contains(*c)).take(16).collect();
+    IrcSetupInfo { presets, nick }
+}
+
+/// Add or update an IRC network in the connected WeeChat and connect to it (G18). Returns the
+/// server buffer's full name, whose welcome line (`irc_001`) the UI waits for.
+#[tauri::command]
+async fn setup_irc(app: State<'_, App>, form: irc_setup::IrcSetup) -> Result<String, String> {
+    let server = format!("irc.server.{}", form.name);
+    let commands = irc_setup::setup_commands(&form, app.core.has_buffer(&server))?;
+    app.core.run_commands("core.weechat", &commands).await?;
+    Ok(server)
+}
+
+/// "This computer" was set up from Blether, or the offer skipped: don't offer it again.
+#[tauri::command]
+fn set_onboarded(app: State<'_, App>, profile_id: String) -> Result<Profile, String> {
+    let mut settings = app.settings.lock().unwrap();
+    let p = settings.profiles.iter_mut().find(|p| p.id == profile_id).ok_or("no such profile")?;
+    p.onboarded = true;
+    let profile = p.clone();
+    settings.save().map_err(|e| e.to_string())?;
+    Ok(profile)
+}
+
 /// The watched nicks of a profile (G17).
 #[tauri::command]
 fn set_watch(app: State<'_, App>, profile_id: String, nicks: Vec<String>) -> Result<(), String> {
@@ -530,6 +570,7 @@ async fn save_profile(
         has_totp_secret: existing.as_ref().is_some_and(|e| e.has_totp_secret),
         remember_password: profile.remember_password,
         has_ssh_secret: existing.as_ref().is_some_and(|e| e.has_ssh_secret),
+        onboarded: existing.as_ref().is_some_and(|e| e.onboarded),
     };
     // Keep a pinned certificate when the URL did not change.
     if let (Some(Profile { target: Target::Remote { url: old_url, pinned_cert: Some(pin) }, .. }), Target::Remote { url, pinned_cert }) =
@@ -917,6 +958,7 @@ async fn managed_setup(app: State<'_, App>, autostart: bool) -> Result<Profile, 
     }
     let profile = Profile {
         id,
+        onboarded: existing.as_ref().is_some_and(|p| p.onboarded),
         name: existing.map_or_else(|| "Local WeeChat".to_owned(), |p| p.name),
         target: Target::Managed { dir: None },
         has_totp_secret: false,
@@ -1150,6 +1192,9 @@ pub fn run() {
             clear_mentions,
             search,
             set_watch,
+            irc_setup_info,
+            setup_irc,
+            set_onboarded,
             set_mentions_seen,
             connect,
             disconnect,
