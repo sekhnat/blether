@@ -678,6 +678,26 @@
           {/each}
         {/if}
         {#if section === 'Uploads'}
+          <div class="row" data-setting="paste_upload_lines">
+            <span
+              >Offer to upload pastes longer than<small
+                >Pasted text with more lines, or over 10 KB, can be uploaded and sent as a link instead. 0 = never offer.</small
+              ></span
+            >
+            <input
+              class="text num"
+              type="number"
+              min="0"
+              max="10000"
+              aria-label="Lines before offering an upload"
+              value={prefs.paste_upload_lines}
+              onchange={(e) => {
+                const n = Math.round(Number(e.currentTarget.value));
+                prefs.paste_upload_lines = Number.isFinite(n) ? Math.max(0, Math.min(10000, n)) : 15;
+              }}
+            />
+            <span class="val">lines</span>
+          </div>
           <details class="advanced">
             <summary>Advanced: another Up1 server</summary>
             <div class="row" data-setting="upload_up1_server">

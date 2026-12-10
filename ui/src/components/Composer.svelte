@@ -112,7 +112,16 @@
    *  `pasted` goes between `before` and `after`; Cancel leaves the whole text in the box. */
   function guard(before: string, pasted: string, after: string): boolean {
     const all = before + pasted + after;
-    const ask = pasteSheet(all, { multiline: meta.input_multiline, confirmLines: app.prefs.paste_confirm_lines });
+    const ask = pasteSheet(
+      all,
+      {
+        multiline: meta.input_multiline,
+        confirmLines: app.prefs.paste_confirm_lines,
+        uploadLines: app.prefs.paste_upload_lines,
+        uploadsOn: app.uploadsOn,
+      },
+      pasted,
+    );
     if (!ask) return false;
     const done = () => {
       app.pasteAsk = null;
@@ -120,7 +129,24 @@
       keepDraft();
     };
     app.pasteAsk = {
-      lines: ask.lines,
+      ...ask,
+      // The pasted part leaves the box; the link goes where it was (or is sent by itself,
+      // with upload_auto_send). A cancelled upload puts the text back.
+      upload: () => {
+        app.pasteAsk = null;
+        text = before + after;
+        keepDraft();
+        tick().then(() => {
+          autosize();
+          ta?.focus();
+          ta?.setSelectionRange(before.length, before.length);
+          app.uploadText(pasted, () => {
+            text = all;
+            keepDraft();
+            tick().then(autosize);
+          });
+        });
+      },
       send: () => {
         done();
         send(true).then(() => ta?.focus());

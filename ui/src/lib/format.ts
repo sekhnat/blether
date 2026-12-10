@@ -517,10 +517,32 @@ export function inputLines(text: string): number {
   return t.split('\n').filter((l) => l.replace(/\r$/, '') !== '').length;
 }
 
-/** Whether sending (or pasting) `text` asks first, and how many messages it would make.
- *  `confirmLines` is the `paste_confirm_lines` setting (0 = never). */
-export function pasteSheet(text: string, o: { multiline: boolean; confirmLines: number }): { lines: number } | null {
+/** Pasted text above this size is offered as an upload whatever its number of lines. */
+export const PASTE_UPLOAD_BYTES = 10 * 1024;
+
+export interface PasteCheck {
+  /** Lines of the text, and the messages it becomes (1 on a buffer with multiline input). */
+  lines: number;
+  messages: number;
+  /** Size of the pasted part in UTF-8. */
+  bytes: number;
+  /** "Upload as a link" is offered (for the pasted part). */
+  offerUpload: boolean;
+}
+
+/** Whether sending (or pasting) `text` asks first (PasteSheet). `pasted` is the part that was
+ *  just pasted (all of `text` when sending). `confirmLines` is `paste_confirm_lines` and
+ *  `uploadLines` is `paste_upload_lines` (0 = off for both). */
+export function pasteSheet(
+  text: string,
+  o: { multiline: boolean; confirmLines: number; uploadLines?: number; uploadsOn?: boolean },
+  pasted: string = text,
+): PasteCheck | null {
   const lines = inputLines(text);
-  if (o.multiline || o.confirmLines <= 0 || lines <= o.confirmLines) return null;
-  return { lines };
+  const messages = o.multiline ? Math.min(lines, 1) : lines;
+  const confirm = o.confirmLines > 0 && messages > o.confirmLines;
+  const bytes = new TextEncoder().encode(pasted).length;
+  const uploadLines = o.uploadLines ?? 0;
+  const offerUpload = !!o.uploadsOn && uploadLines > 0 && (inputLines(pasted) > uploadLines || bytes > PASTE_UPLOAD_BYTES);
+  return confirm || offerUpload ? { lines, messages, bytes, offerUpload } : null;
 }

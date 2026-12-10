@@ -195,7 +195,7 @@ No settings: menus appear on right-click only.
 
 **Behaviour:** with uploads on (F12), the paste sheet (G10) offers **Upload as a link** when the text has more than **N lines** (**"Offer to upload pastes longer than"**, default **15** lines or 10 KB; 0 = off). The text goes through the existing upload path as `paste.txt` (`text/plain; charset=utf-8`): the same confirmation, history, expiry and deletion; the link is put in the composer. Blether users see the text in the Up1 preview (F11); others open it in a browser.
 
-**Design:** `AppState.uploadText(text)` calls `upload_prepare` with the UTF-8 bytes and the `x-name` / `x-mime` headers it already accepts. `Prefs.paste_upload_lines`.
+**Design:** `AppState.uploadText(text, restore)` calls `upload_prepare` with the UTF-8 bytes and the `x-name` / `x-mime` headers it already accepts. `Prefs.paste_upload_lines`. The offer looks at the pasted part only (lines or 10 KB) and opens the sheet by itself, also on buffers with multiline input (where Send is one message). Choosing it takes the pasted part out of the composer and puts the caret where it was, so the link lands there; cancelling the upload (or closing its error) puts the text back.
 
 **Tests:** e2e (local Up1 server): paste 20 lines, upload, the link is sent and click-to-show shows the text. With uploads off, no offer.
 

@@ -232,11 +232,28 @@ describe('paste guard', () => {
   });
   it('asks above the threshold, never on multiline buffers or with 0', () => {
     const six = 'a\nb\nc\nd\ne\nf';
-    expect(pasteSheet(six, { multiline: false, confirmLines: 5 })).toEqual({ lines: 6 });
+    expect(pasteSheet(six, { multiline: false, confirmLines: 5 })).toMatchObject({ lines: 6, messages: 6, offerUpload: false });
     expect(pasteSheet('a\nb\nc\nd\ne', { multiline: false, confirmLines: 5 })).toBeNull();
     expect(pasteSheet('a\n\n\nb\nc\nd\ne\n', { multiline: false, confirmLines: 5 })).toBeNull();
     expect(pasteSheet(six, { multiline: true, confirmLines: 5 })).toBeNull();
     expect(pasteSheet(six, { multiline: false, confirmLines: 0 })).toBeNull();
+  });
+  it('offers an upload for long pastes when uploads are on (G14)', () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n');
+    const o = { multiline: false, confirmLines: 5, uploadLines: 15, uploadsOn: true };
+    expect(pasteSheet(lines(16), o)).toMatchObject({ lines: 16, messages: 16, offerUpload: true });
+    expect(pasteSheet(lines(15), o)).toMatchObject({ offerUpload: false });
+    expect(pasteSheet(lines(16), { ...o, uploadsOn: false })).toMatchObject({ offerUpload: false });
+    expect(pasteSheet(lines(16), { ...o, uploadLines: 0 })).toMatchObject({ offerUpload: false });
+    // Size alone: one long line, asked even though it is one message.
+    const long = 'x'.repeat(10 * 1024 + 1);
+    expect(pasteSheet(long, o)).toEqual({ lines: 1, messages: 1, bytes: long.length, offerUpload: true });
+    expect(pasteSheet('é'.repeat(5200), o)?.offerUpload).toBe(true);
+    // Multiline buffers send one message: asked only for the upload offer.
+    expect(pasteSheet(lines(16), { ...o, multiline: true })).toMatchObject({ messages: 1, offerUpload: true });
+    expect(pasteSheet(lines(8), { ...o, multiline: true })).toBeNull();
+    // Only the pasted part counts for the offer; the whole text for the messages.
+    expect(pasteSheet(`${lines(20)}\nshort`, o, 'short')).toMatchObject({ lines: 21, offerUpload: false });
   });
 });
 

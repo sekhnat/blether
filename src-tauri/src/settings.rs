@@ -176,6 +176,8 @@ pub struct Prefs {
     /// Up1 server (base URL) and its upload API key.
     pub upload_up1_server: String,
     pub upload_up1_api_key: String,
+    /// Offer to upload pasted text with more lines than this, or over 10 KB (0 = never).
+    pub paste_upload_lines: u32,
     /// Media previews: off, click to show, or automatic.
     pub media_previews: MediaMode,
     /// Per-provider switches (absent = on).
@@ -338,6 +340,7 @@ impl Default for Prefs {
             show_weechat_input: false,
             keep_drafts: true,
             paste_confirm_lines: 5,
+            paste_upload_lines: 15,
             upload_target: UploadTarget::Off,
             upload_confirm: true,
             upload_strip_metadata: true,
@@ -527,7 +530,7 @@ mod tests {
         // Ergonomics, phase 1.
         assert!(!p.show_hidden_buffers && p.show_buffer_keys && !p.show_weechat_input && p.keep_drafts);
         // Ergonomics, phase 2.
-        assert_eq!(p.paste_confirm_lines, 5);
+        assert_eq!((p.paste_confirm_lines, p.paste_upload_lines), (5, 15));
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {

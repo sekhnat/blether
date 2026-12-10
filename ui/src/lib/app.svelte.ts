@@ -2,7 +2,7 @@
 
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { MenuEntry } from '../components/ContextMenu.svelte';
-import { isPinned, isWeechatPinned, linkLabel, plain, serverMatches } from './format';
+import { isPinned, isWeechatPinned, linkLabel, plain, serverMatches, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
@@ -53,6 +53,7 @@ export const DEFAULT_PREFS: Prefs = {
   show_weechat_input: false,
   keep_drafts: true,
   paste_confirm_lines: 5,
+  paste_upload_lines: 15,
   upload_target: 'off',
   upload_confirm: true,
   upload_strip_metadata: true,
@@ -89,7 +90,8 @@ class AppState {
   /** Text to insert into the composer (consumed by it): a mention (`nick: `) or, raw, as is. */
   insertRequest = $state<{ bufferId: number; text: string; raw?: boolean } | null>(null);
   /** A file waiting for the upload sheet (lazy-loaded) or being uploaded. */
-  upload = $state<{ file: Prepared; busy: boolean; error: string | null } | null>(null);
+  /** `restore`: put back what the upload would have replaced (pasted text), on cancel. */
+  upload = $state<{ file: Prepared; busy: boolean; error: string | null; restore?: () => void } | null>(null);
 
   /** The open context menu (one at a time; drawn by App.svelte). */
   menu = $state<{ x: number; y: number; label: string; items: MenuEntry[] } | null>(null);
@@ -475,20 +477,30 @@ class AppState {
     );
   }
 
+  /** Pasted text (G14), uploaded as paste.txt. `restore` runs if the upload is cancelled. */
+  async uploadText(text: string, restore?: () => void) {
+    if (!this.uploadsOn) return restore?.();
+    const bytes = new TextEncoder().encode(text);
+    await this.offerUpload(
+      () => invoke<Prepared>('upload_prepare', bytes, { headers: { 'x-name': 'paste.txt', 'x-mime': 'text/plain; charset=utf-8' } }),
+      restore,
+    );
+  }
+
   /** A dropped or chosen file. */
   async uploadPath(path: string) {
     if (!this.uploadsOn) return;
     await this.offerUpload(() => invoke<Prepared>('upload_prepare_path', { path }));
   }
 
-  private async offerUpload(prepare: () => Promise<Prepared>) {
-    if (this.upload?.busy) return;
+  private async offerUpload(prepare: () => Promise<Prepared>, restore?: () => void) {
+    if (this.upload?.busy) return restore?.();
     try {
       const file = await prepare();
-      this.upload = { file, busy: false, error: null };
+      this.upload = { file, busy: false, error: null, restore };
       if (!this.prefs.upload_confirm) await this.confirmUpload();
     } catch (e) {
-      this.upload = { file: { id: '', name: 'File', size: 0, mime: '', preview: null }, busy: false, error: String(e) };
+      this.upload = { file: { id: '', name: 'File', size: 0, mime: '', preview: null }, busy: false, error: String(e), restore };
     }
   }
 
@@ -508,7 +520,9 @@ class AppState {
 
   cancelUpload() {
     const id = this.upload?.file.id;
+    const restore = this.upload?.restore;
     this.upload = null;
+    restore?.();
     if (id) invoke('upload_cancel', { id }).catch(() => {});
   }
 
@@ -706,11 +720,11 @@ class AppState {
 }
 
 /** The choices of the paste sheet; the composer that asked carries them out. */
-export interface PasteAsk {
-  /** Messages the text becomes. */
-  lines: number;
+export interface PasteAsk extends PasteCheck {
   send: () => void;
   cancel: () => void;
+  /** Upload the pasted part and put the link in its place (when `offerUpload`). */
+  upload: () => void;
 }
 
 /** A question before a destructive action (ConfirmDialog). */

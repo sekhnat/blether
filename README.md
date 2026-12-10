@@ -85,7 +85,9 @@ Both features are optional and can be turned off in Settings.
 - **File uploads** to share.riseup.net or another [Up1](https://github.com/Upload/Up1) server.
   Files are encrypted before they leave the computer, and uploads expire after 12 hours. Files
   can be pasted, dropped onto the window or attached with the paperclip button. Image location
-  and camera metadata are removed before upload. Uploads are off by default.
+  and camera metadata are removed before upload. Pasted text longer than 15 lines or 10 KB can
+  be uploaded the same way and sent as a link (Settings → Uploads; 0 never offers it).
+  Uploads are off by default.
 
 ### Desktop integration
 

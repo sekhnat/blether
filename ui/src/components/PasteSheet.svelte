@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Asked before text that would become several IRC messages is sent (paste_confirm_lines).
+  // Asked before text that would become several IRC messages is sent (paste_confirm_lines),
+  // and for long pasted text, which can be uploaded instead (paste_upload_lines).
   import { onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
 
@@ -22,12 +23,18 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && ask.cancel()} onkeydown={onKey}>
-  <div class="dialog sheet" role="alertdialog" aria-label="Several lines" aria-describedby="paste-message" data-paste-sheet>
-    <h2>This text has {ask.lines} lines.</h2>
-    <p id="paste-message">This buffer takes one line per message, so it would be sent as {ask.lines} messages.</p>
+  <div class="dialog sheet" role="alertdialog" aria-label="Long text" aria-describedby="paste-message" data-paste-sheet>
+    <h2>{ask.lines > 1 ? `This text has ${ask.lines} lines.` : `This text is ${Math.ceil(ask.bytes / 1024)} KB.`}</h2>
+    <p id="paste-message">
+      {#if ask.messages > 1}This buffer takes one line per message, so it would be sent as {ask.messages} messages.{/if}
+      {#if ask.offerUpload}It can be uploaded instead, encrypted, and sent as a link.{/if}
+    </p>
     <footer>
       <button class="btn" onclick={() => ask.cancel()} data-paste-cancel>Cancel</button>
-      <button class="btn primary" bind:this={ok} onclick={() => ask.send()} data-paste-send>Send as {ask.lines} messages</button>
+      {#if ask.offerUpload}<button class="btn" onclick={() => ask.upload()} data-paste-upload>Upload as a link</button>{/if}
+      <button class="btn primary" bind:this={ok} onclick={() => ask.send()} data-paste-send>
+        {ask.messages > 1 ? `Send as ${ask.messages} messages` : 'Send'}
+      </button>
     </footer>
   </div>
 </div>

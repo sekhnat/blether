@@ -259,6 +259,9 @@ mod tests {
         assert_eq!(upload_name("notes.md", "application/octet-stream", true), "upload.md");
         assert_eq!(upload_name("noext", "application/octet-stream", true), "upload");
         assert_eq!(upload_name("holiday.png", "image/png", false), "holiday.png");
+        // Pasted text (G14).
+        assert_eq!(upload_name("paste.txt", "text/plain; charset=utf-8", true), "upload.txt");
+        assert_eq!(upload_name("paste.txt", "text/plain; charset=utf-8", false), "paste.txt");
     }
 
     /// A minimal TIFF/EXIF block with a GPS IFD (latitude reference "N").

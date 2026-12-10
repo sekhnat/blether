@@ -410,17 +410,19 @@ try {
     await until('server buffer selected', async () => (await bufferTitle()) !== 'menus' && (await js(`return document.querySelector('.sidebar .item.active, .sidebar .group-title.active')?.title`)) === 'irc.server.ergo');
     await openBuffer('irc.ergo.#menus', 'menus');
 
-    // Quote a message from the row's menu.
-    fifo('bob', 'irc.ergo.#menus', 'quote me on this');
-    await until('bob says it', () => js(`return [...document.querySelectorAll('.timeline [data-line-id]')].some(r => r.textContent.includes('quote me on this'))`));
+    // Quote a message from the row's menu. A marker of its own: the relay keeps earlier runs'
+    // lines, which come back as backlog without a nick.
+    const quoted = `quote me on this ${Date.now()}`;
+    fifo('bob', 'irc.ergo.#menus', quoted);
+    await until('bob says it', () => js(`return [...document.querySelectorAll('.timeline [data-line-id]')].some(r => r.textContent.includes(arguments[0]))`, quoted));
     await clearComposer();
     await js(`document.querySelectorAll('[data-e2e-row]').forEach(r => r.removeAttribute('data-e2e-row'));
-      [...document.querySelectorAll('.timeline [data-line-id]')].reverse().find(r => r.textContent.includes('quote me on this')).setAttribute('data-e2e-row', '')`);
+      [...document.querySelectorAll('.timeline [data-line-id]')].reverse().find(r => r.textContent.includes(arguments[0])).setAttribute('data-e2e-row', '')`, quoted);
     await rightClick('[data-e2e-row] .message');
     await until('message menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=quote]')`));
     if (await js(`return !!document.querySelector('[role=menu] [data-menu-item^=nick-]')`)) throw new Error('nick items in the message menu');
     await click('[role=menu] [data-menu-item=quote]');
-    await until('quoted', async () => (await composerValue()).trim() === 'bob: quote me on this');
+    await until('quoted', async () => (await composerValue()).trim() === `bob: ${quoted}`);
     await clearComposer();
 
     // Kick, with a reason typed in the confirmation.
@@ -815,6 +817,64 @@ try {
     await until('gone from the list', () => js(`return !document.querySelector('.dialog.settings [data-upload="${ident}"]')`));
     await until('deleted on the server', async () => (await fetch(`${UP1.url}i/${ident}`)).status === 404);
     await closeSettings();
+  });
+
+  await step('a long paste can go as an encrypted link: the text leaves the box, the link takes its place and previews as text; cancelling puts it back (G14)', async () => {
+    if (!UP1) throw new Error('no Up1 server (podman)');
+    await click(`.sidebar .item[title="irc.ergo.#blether"]`);
+    await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
+    const id = Date.now();
+    const body = Array.from({ length: 20 }, (_, i) => `paste ${id} row ${i + 1}`).join('\n');
+    const pasteAfterPrefix = async () => {
+      await clearComposer();
+      await type('.composer textarea', 'see ');
+      if (!(await pasteText(body))) throw new Error('20 pasted lines went through');
+      await until('the sheet offers an upload', () => js(`return !!document.querySelector('[data-paste-sheet] [data-paste-upload]')`));
+    };
+    await pasteAfterPrefix();
+    // #blether takes multiline input on ergo: one message, so the offer alone opened the sheet.
+    const sendLabel = (await text('[data-paste-sheet] [data-paste-send]'))[0].trim();
+    if (sendLabel !== 'Send') throw new Error(`send button reads ${JSON.stringify(sendLabel)} on a multiline buffer`);
+    await shot('05l-paste-upload');
+    await click('[data-paste-sheet] [data-paste-upload]');
+    await until('upload sheet for paste.txt', () => js(`return document.querySelector('[data-upload-sheet] strong')?.textContent === 'paste.txt'`));
+    if ((await composerValue()) !== 'see ') throw new Error(`pasted text still in the box: ${JSON.stringify(await composerValue())}`);
+    // Cancelling the upload puts the text back.
+    await clickText('[data-upload-sheet] footer .btn', 'Cancel');
+    await until('text back in the box', async () => (await composerValue()) === `see ${body}`);
+    // Uploading puts the link where the text was.
+    await pasteAfterPrefix();
+    await click('[data-paste-sheet] [data-paste-upload]');
+    await until('upload sheet', () => js(`return !!document.querySelector('[data-upload-sheet] [data-upload-confirm]')`));
+    await click('[data-upload-sheet] [data-upload-confirm]');
+    await until('link in place of the text', async () => (await composerValue()).startsWith(`see ${UP1.url}#`));
+    const link = (await composerValue()).slice(4).trim();
+    await type('.composer textarea', KEY.enter);
+    await until('alice received the link', () => ircLog('alice', '#blether').includes(link));
+    dev('say', 'bob', '#blether', `pasted ${link}`);
+    const row = lastRowWith('pasted ');
+    await until('chip', () => js(`return !!(${row})?.querySelector('[data-embed="up1"] [data-embed-show]')`));
+    await js(`(${row}).querySelector('[data-embed-show]').click()`);
+    await until('the text, decrypted', () => js(`return !!(${row})?.querySelector('.embed pre')?.textContent.includes(arguments[0])`, `paste ${id} row 1`));
+    await shot('05l-paste-preview');
+    await js(`(${row}).querySelector('[data-embed-hide]').click()`);
+    await until('preview hidden', () => js(`return !(${row}).querySelector('.embed pre')`));
+    // Uploads off: no offer, and nothing else asks on a multiline buffer.
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Uploads');
+    await click('.dialog.settings [data-setting="upload_target"] button[data-value="off"]');
+    await until('uploads off', () => settings().prefs.upload_target === 'off');
+    await closeSettings();
+    await clearComposer();
+    if (await pasteText(body)) throw new Error('pasted text held back with uploads off');
+    await sleep(500);
+    if (await js(`return !!document.querySelector('[data-paste-sheet]')`)) throw new Error('paste sheet with uploads off');
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Uploads');
+    await click('.dialog.settings [data-setting="upload_target"] button[data-value="up1"]');
+    await until('uploads on again', () => settings().prefs.upload_target === 'up1');
+    await closeSettings();
+    await clearComposer();
   });
 
   await step('click to show: nothing is fetched until the click, then the image comes through blether-media: (F11)', async () => {
