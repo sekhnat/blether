@@ -23,6 +23,10 @@ import {
   serverMatches,
   inputLines,
   pasteSheet,
+  nickIndex,
+  paletteEntries,
+  completedCommand,
+  type Person,
 } from './format';
 import { ATTR, type BufferMeta, type BufferSnapshot, type Completion } from './types';
 
@@ -254,6 +258,89 @@ describe('paste guard', () => {
     expect(pasteSheet(lines(8), { ...o, multiline: true })).toBeNull();
     // Only the pasted part counts for the offer; the whole text for the messages.
     expect(pasteSheet(`${lines(20)}\nshort`, o, 'short')).toMatchObject({ lines: 21, offerUpload: false });
+  });
+});
+
+describe('palette (G13)', () => {
+  const meta = (over: Partial<BufferMeta>): BufferMeta => ({ ...rust.meta, hidden: false, local_variables: {}, nick: 'me', ...over });
+  const rustChan = meta({ id: 1, number: 2, plugin: 'irc', kind: 'channel', server: 'libera', name: 'irc.libera.#rust', label: '#rust' });
+  const goChan = meta({ id: 2, number: 3, plugin: 'irc', kind: 'channel', server: 'libera', name: 'irc.libera.#go', label: '#go' });
+  const bobQuery = meta({ id: 3, number: 4, plugin: 'irc', kind: 'private', server: 'libera', name: 'irc.libera.bob', label: 'bob' });
+  const oftcChan = meta({ id: 4, number: 5, plugin: 'irc', kind: 'channel', server: 'oftc', name: 'irc.oftc.#rust', label: '#rust' });
+  const server = meta({ id: 5, number: 1, plugin: 'irc', kind: 'server', server: 'libera', name: 'irc.server.libera', label: 'libera' });
+  const line = (nick: string, date: number, over: Partial<LineView> = {}): LineView => ({
+    id: date, y: -1, date, displayed: true, highlight: false, notify_level: 1, prefix: [], message: [], tags: [], nick, self_msg: false, event: false, ...over,
+  });
+  const nicks = (...names: string[]) => ({ groups: [], nicks: names.map((name, i) => ({ id: i, group_id: 0, name, prefix: '', prefix_color: null, color: null, visible: true })) });
+  const buffers = [
+    { meta: server, lines: [line('NickServ', 50)], nicklist: nicks() },
+    { meta: rustChan, lines: [line('alice', 10), line('carol', 20), line('me', 30, { self_msg: true })], nicklist: nicks('alice', 'bob', 'carol', 'me', 'dave') },
+    { meta: goChan, lines: [line('alice', 40), line('erin', 45, { event: true })], nicklist: nicks('alice', 'erin') },
+    { meta: bobQuery, lines: [line('bob', 5)], nicklist: nicks() },
+    { meta: oftcChan, lines: [], nicklist: nicks('alice') },
+  ];
+  const people = nickIndex(buffers);
+  const target = (nick: string, srv = 'libera') => people.find((p) => p.nick === nick && p.target.server === srv);
+
+  it('finds people in nicklists and recent lines, own nick left out', () => {
+    expect(people.map((p) => `${p.nick}@${p.target.server}`).sort()).toEqual(
+      ['alice@libera', 'alice@oftc', 'bob@libera', 'carol@libera', 'dave@libera', 'erin@libera'].sort(),
+    );
+    expect(people.some((p) => p.nick === 'NickServ')).toBe(false);
+  });
+  it('goes to the query first, else the newest line, else a nicklist', () => {
+    expect(target('bob')).toMatchObject({ target: bobQuery, query: true });
+    expect(target('alice')).toMatchObject({ target: goChan, query: false });
+    expect(target('carol')?.target).toBe(rustChan);
+    expect(target('dave')?.target).toBe(rustChan);
+    // A join is no line of theirs: the nicklist decides.
+    expect(target('erin')?.target).toBe(goChan);
+    expect(target('alice', 'oftc')?.target).toBe(oftcChan);
+  });
+  const opts = (over: Partial<Parameters<typeof paletteEntries>[1]> = {}) => ({
+    metas: [server, rustChan, goChan, bobQuery, oftcChan],
+    counts: (id: number): [number, number, number, number] => (id === 4 ? [0, 0, 0, 2] : [0, 0, 0, 0]),
+    current: 1,
+    people,
+    commands: [] as string[],
+    ...over,
+  });
+  const keys = (q: string, over = {}) => paletteEntries(q, opts(over)).map((e) => e.key);
+  it('lists buffers, activity first, without the current one, when empty', () => {
+    expect(keys('')[0]).toBe('buffer:4');
+    expect(keys('')).not.toContain('buffer:1');
+    expect(keys('').every((k) => k.startsWith('buffer:'))).toBe(true);
+  });
+  it('adds people from two characters on, below matching buffers', () => {
+    expect(keys('b').some((k) => k.startsWith('person:'))).toBe(false);
+    expect(keys('car')).toEqual(['person:libera:carol']);
+    // "go" matches #go and no one: the buffer only.
+    expect(keys('go')).toEqual(['buffer:2']);
+    // dave matches as a person; a buffer named like him would come first.
+    const dave = meta({ id: 6, number: 6, plugin: 'irc', kind: 'channel', server: 'libera', name: 'irc.libera.#dave', label: '#dave' });
+    const both = keys('dave', { metas: [server, rustChan, dave] });
+    expect(both).toEqual(['buffer:6', 'person:libera:dave']);
+  });
+  it('shows an open query once, as its buffer', () => {
+    expect(keys('bob')).toEqual(['buffer:3']);
+    // Not listed (hidden buffers off): the person row leads to it.
+    expect(keys('bob', { metas: [server, rustChan] })).toEqual(['person:libera:bob']);
+  });
+  it('lists commands only for a slash query, the typed line last', () => {
+    expect(keys('/jo', { commands: ['/join'] })).toEqual(['command:/join', 'command:/jo']);
+    expect(keys('/join', { commands: ['/join'] })).toEqual(['command:/join']);
+    expect(keys('/')).toEqual([]);
+    expect(keys('/xyz')).toEqual(['command:/xyz']);
+  });
+  it('builds the command line of a completion', () => {
+    const c: Completion = { context: 'command', base_word: 'jo', position_replace: 1, add_space: true, list: ['join'] };
+    expect(completedCommand('/jo', c, 'join')).toBe('/join');
+    const arg: Completion = { context: 'command_arg', base_word: '#r', position_replace: 6, add_space: true, list: ['#rust'] };
+    expect(completedCommand('/join #r', arg, '#rust')).toBe('/join #rust');
+  });
+  it('keeps people apart per server', () => {
+    const p: Person[] = paletteEntries('alice', opts()).flatMap((e) => (e.kind === 'person' ? [e.person] : []));
+    expect(p.map((x) => x.target.server).sort()).toEqual(['libera', 'oftc']);
   });
 });
 

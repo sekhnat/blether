@@ -1,25 +1,48 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { fuzzyScore, kindGlyph, shortLabel } from '../lib/format';
+  // Jumps to buffers and people, and puts commands in the message box (nothing runs from here).
+  import { completedCommand, cpLen, kindGlyph, nickIndex, paletteEntries, shortLabel } from '../lib/format';
   import Icon from './Icon.svelte';
 
   let query = $state('');
   let sel = $state(0);
   let input: HTMLInputElement;
 
-  const results = $derived.by(() => {
-    const scored = (app.prefs.show_hidden_buffers ? app.allMetas : app.metas)
-      .map((m) => {
-        const c = app.store.buffers[m.id]?.hotlist.counts ?? [0, 0, 0, 0];
-        const activity = c[3] * 1000 + c[2] * 100 + c[1];
-        const score = Math.max(fuzzyScore(query, shortLabel(m)), fuzzyScore(query, m.label), fuzzyScore(query, m.name) - 50);
-        return { m, c, score: score < 0 ? -1 : score + (query ? 0 : activity), activity };
-      })
-      .filter((r) => r.score >= 0 && r.m.id !== (query ? -1 : app.current));
-    scored.sort((a, b) => b.score - a.score || b.activity - a.activity || a.m.number - b.m.number);
-    return scored.slice(0, 50);
+  // People of the loaded buffers, built only while a name is being looked for.
+  const people = $derived(query.length >= 2 && !query.startsWith('/') ? nickIndex(Object.values(app.store.buffers)) : []);
+
+  // WeeChat's completion of a /command on the current buffer, asked for after a short pause;
+  // an answer to an older query is dropped.
+  let commands = $state<string[]>([]);
+  let asked = 0;
+  $effect(() => {
+    const q = query;
+    const id = ++asked;
+    if (!q.startsWith('/') || app.current === null) {
+      commands = [];
+      return;
+    }
+    const t = setTimeout(async () => {
+      try {
+        const c = await app.complete(q, cpLen(q));
+        if (id === asked) commands = c.list.slice(0, 50).map((w) => completedCommand(q, c, w));
+      } catch {
+        if (id === asked) commands = [];
+      }
+    }, 150);
+    return () => clearTimeout(t);
   });
+
+  const results = $derived(
+    paletteEntries(query, {
+      metas: app.prefs.show_hidden_buffers ? app.allMetas : app.metas,
+      counts: (id) => app.store.buffers[id]?.hotlist.counts ?? [0, 0, 0, 0],
+      current: app.current,
+      people,
+      commands,
+    }),
+  );
 
   $effect(() => {
     void query;
@@ -29,8 +52,15 @@
 
   function choose(i: number) {
     const r = results[i];
-    if (r) app.select(r.m.id);
     app.switcherOpen = false;
+    if (!r) return;
+    if (r.kind === 'buffer') app.select(r.meta.id);
+    else if (r.kind === 'command') app.insert(r.command, 'command');
+    else {
+      // Their query, or a channel they are in with a mention ready.
+      app.select(r.person.target.id);
+      if (!r.person.query) app.insert(r.person.nick);
+    }
   }
 
   function onKey(e: KeyboardEvent) {
@@ -63,27 +93,37 @@
         bind:this={input}
         bind:value={query}
         onkeydown={onKey}
-        placeholder={app.look.switcherChrome ? 'Buffer name…' : 'Jump to a channel, query or buffer…'}
+        placeholder={app.look.switcherChrome ? 'Buffer, person or /command…' : 'Jump to a buffer, person or /command…'}
       />
       {#if !app.look.switcherChrome}<kbd>Esc</kbd>{/if}
     </div>
     <ul>
-      {#each results as r, i (r.m.id)}
+      {#each results as r, i (r.key)}
         <li>
-          <button class:sel={i === sel} onclick={() => choose(i)} onmouseenter={() => (sel = i)}>
-            <span class="glyph">{app.cyber ? kindGlyph(r.m.kind) : r.m.kind === 'channel' ? '#' : r.m.kind === 'private' ? '@' : '•'}</span>
-            <span class="label">{shortLabel(r.m)}</span>
-            <span class="where">{r.m.server ?? r.m.plugin}</span>
-            {#if r.c[3]}<span class="badge hl">{r.c[3]}</span>{:else if r.c[2]}<span class="badge priv">{r.c[2]}</span
-              >{:else if r.c[1]}<span class="badge">{r.c[1]}</span>{/if}
+          <button class:sel={i === sel} onclick={() => choose(i)} onmouseenter={() => (sel = i)} data-palette={r.kind}>
+            {#if r.kind === 'buffer'}
+              <span class="glyph">{app.cyber ? kindGlyph(r.meta.kind) : r.meta.kind === 'channel' ? '#' : r.meta.kind === 'private' ? '@' : '•'}</span>
+              <span class="label">{shortLabel(r.meta)}</span>
+              <span class="where">{r.meta.server ?? r.meta.plugin}</span>
+              {#if r.counts[3]}<span class="badge hl">{r.counts[3]}</span>{:else if r.counts[2]}<span class="badge priv">{r.counts[2]}</span
+                >{:else if r.counts[1]}<span class="badge">{r.counts[1]}</span>{/if}
+            {:else if r.kind === 'command'}
+              <span class="glyph">/</span>
+              <span class="label mono">{r.command}</span>
+              <span class="where">to the message box</span>
+            {:else}
+              <span class="glyph"><Icon name="users" size={14} /></span>
+              <span class="label">{r.person.nick}</span>
+              <span class="where">{r.person.query ? 'query' : r.person.target.label}{r.person.target.server ? ` · ${r.person.target.server}` : ''}</span>
+            {/if}
           </button>
         </li>
       {:else}
-        <li class="empty">{app.look.switcherChrome ? 'No match' : 'No matching buffers'}</li>
+        <li class="empty">{app.look.switcherChrome ? 'No match' : query.startsWith('/') ? 'No matching command' : 'Nothing matches'}</li>
       {/each}
     </ul>
     {#if app.look.switcherChrome}
-      <div class="sw-hints" data-switcher-hints><span><b>↑↓</b> move</span><span><b>Enter</b> open</span><span><b>Alt+1–9</b> direct</span></div>
+      <div class="sw-hints" data-switcher-hints><span><b>↑↓</b> move</span><span><b>Enter</b> open</span><span><b>/</b> commands</span><span><b>Alt+1–9</b> direct</span></div>
     {/if}
   </div>
 </div>
@@ -167,6 +207,9 @@
   }
   .label {
     font-weight: 600;
+  }
+  .label.mono {
+    font-family: var(--font-mono);
   }
   .where {
     flex: 1;

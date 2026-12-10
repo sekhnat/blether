@@ -113,7 +113,7 @@ Both features are optional and can be turned off in Settings.
 
 | Keys | Action |
 |---|---|
-| `Ctrl+K` | Quick switcher |
+| `Ctrl+K` | Quick switcher: buffers, people (to their query or a channel they are in, with a mention ready), and `/commands` completed by WeeChat, put in the message box without running |
 | `Alt+1` … `Alt+9` | Go to buffer 1 to 9 |
 | `Alt+↑` / `Alt+↓` | Previous or next buffer |
 | `Alt+A` | Next buffer with activity |

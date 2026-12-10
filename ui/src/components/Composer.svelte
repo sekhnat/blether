@@ -76,16 +76,27 @@
     if (!req || req.bufferId !== meta.id) return;
     untrack(() => {
       app.insertRequest = null;
+      if (req.command && text.trim() === '') {
+        // A command from the quick switcher: it is the whole line, to complete and send.
+        text = `${req.text} `;
+        tick().then(() => {
+          ta.focus();
+          ta.setSelectionRange(text.length, text.length);
+          autosize();
+        });
+        return;
+      }
+      const raw = req.raw || req.command;
       const pos = ta.selectionStart ?? text.length;
       const before = text.slice(0, pos);
-      const insert = req.raw
+      const insert = raw
         ? `${before && !/\s$/.test(before) ? ' ' : ''}${req.text} `
         : text.trim() === ''
           ? `${req.text}: `
           : `${req.text} `;
-      text = !req.raw && text.trim() === '' ? insert : text.slice(0, pos) + insert + text.slice(pos);
+      text = !raw && text.trim() === '' ? insert : text.slice(0, pos) + insert + text.slice(pos);
       tick().then(() => {
-        const caret = !req.raw && text.trim() === insert.trim() ? text.length : pos + insert.length;
+        const caret = !raw && text.trim() === insert.trim() ? text.length : pos + insert.length;
         ta.focus();
         ta.setSelectionRange(caret, caret);
         autosize();

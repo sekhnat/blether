@@ -88,7 +88,9 @@ class AppState {
   /** Show the connection manager even while connected. */
   connectOpen = $state(false);
   /** Text to insert into the composer (consumed by it): a mention (`nick: `) or, raw, as is. */
-  insertRequest = $state<{ bufferId: number; text: string; raw?: boolean } | null>(null);
+  /** Text for the composer of a buffer: a mention (`nick: `), `raw` text at the caret, or a
+   *  `command` that fills an empty composer (else goes at the caret). */
+  insertRequest = $state<{ bufferId: number; text: string; raw?: boolean; command?: boolean } | null>(null);
   /** A file waiting for the upload sheet (lazy-loaded) or being uploaded. */
   /** `restore`: put back what the upload would have replaced (pasted text), on cancel. */
   upload = $state<{ file: Prepared; busy: boolean; error: string | null; restore?: () => void } | null>(null);
@@ -395,9 +397,9 @@ class AppState {
   }
 
   /** Put text into the current buffer's composer (once: the composer consumes the request). */
-  insert(text: string, raw = false) {
+  insert(text: string, mode: boolean | 'command' = false) {
     if (this.current === null) return;
-    this.insertRequest = { bufferId: this.current, text, raw };
+    this.insertRequest = mode === 'command' ? { bufferId: this.current, text, command: true } : { bufferId: this.current, text, raw: mode };
   }
 
   /** Keep a buffer's unsent input (none when empty), by its full name. */

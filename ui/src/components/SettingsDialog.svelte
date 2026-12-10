@@ -818,7 +818,7 @@
         {/if}
         {#if section === 'Keyboard'}
           <dl class="keys">
-            <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Jump to buffer</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Jump to a buffer or person, or find a /command</dd>
             <dt><kbd>Alt</kbd> <kbd>A</kbd></dt><dd>Next buffer with activity</dd>
             <dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next buffer</dd>
             <dt><kbd>Alt</kbd> <kbd>1</kbd>…<kbd>9</kbd></dt><dd>Buffer by position</dd>

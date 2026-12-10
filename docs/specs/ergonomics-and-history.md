@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in progress; G11 skipped by the user on 2026-12-10; Phases 3–5 not started. The decisions in §5 were accepted on 2026-12-10 |
+| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in 0.7.0; G11 skipped by the user on 2026-12-10; Phases 3–5 not started. The decisions in §5 were accepted on 2026-12-10 |
 | Date | 2026-12-09 |
 | Baseline | Blether `ccb6c21` (0.4.0); Phase 1 starts from `be7d54c` (0.5.0), so line numbers below may have moved. Protocol facts were checked on 2026-12-09 against the WeeChat relay `api` specification (document version 4.10.5, `relay_api_version` 0.6); see Appendix B |
 | Predecessor | [`glowing-bear-parity.md`](glowing-bear-parity.md): F1–F12, all shipped. Its rules (§2) apply here too |
@@ -187,7 +187,7 @@ No settings: menus appear on right-click only.
 - **People:** a nick present in any loaded nicklist, or among recent speakers; Enter selects the buffer where the nick is (a query buffer first) and puts the mention in the composer.
 - **Mentions** (when G16 exists): Enter opens the Mentions view.
 
-**Design:** a pure `paletteEntries(query, buffers, nicks, commands)` in `format.ts`; the nick index is rebuilt from the store's nicklists when they change; commands are asked for one call per keystroke, debounced 150 ms.
+**Design:** a pure `paletteEntries(query, { metas, counts, current, people, commands })` in `format.ts`, which also holds the buffer ranking that was inside `Switcher.svelte`. People come from a pure `nickIndex(buffers)` over the store's channels and queries (visible nicklist entries and the nicks of loaded lines, not joins), one per nick and server, own nicks left out; their target is their query, else the buffer of their newest line, else a nicklist with them. People are listed from two characters on, below buffers with an equal score, and not when their query is a buffer row already. Commands are WeeChat's completion of the query on the current buffer (`complete`), debounced 150 ms with older answers dropped, plus the line as typed; Enter puts the command in an empty composer, else at the caret (`AppState.insert(text, 'command')`). The Mentions entry waits for G16 (Phase 3); the Away entries of G11 are not built.
 
 **Tests:** vitest: entries per query kind. e2e: `/join` offers commands and fills the composer; a nick jumps to its channel with a mention.
 

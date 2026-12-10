@@ -1,6 +1,6 @@
 // Formatting and grouping helpers (pure; unit-tested).
 
-import type { BufferMeta, Completion, IrcLink, LineView, NickGroupView, NickView, Span } from './types';
+import type { BufferMeta, Completion, IrcLink, LineView, NickGroupView, Nicklist, NickView, Span } from './types';
 
 export const plain = (spans: Span[]): string => spans.map((s) => s.text).join('');
 
@@ -545,4 +545,100 @@ export function pasteSheet(
   const uploadLines = o.uploadLines ?? 0;
   const offerUpload = !!o.uploadsOn && uploadLines > 0 && (inputLines(pasted) > uploadLines || bytes > PASTE_UPLOAD_BYTES);
   return confirm || offerUpload ? { lines, messages, bytes, offerUpload } : null;
+}
+
+// ---- the quick switcher as a palette (G13) ----
+
+/** Someone in a loaded nicklist or among the recent speakers, and the buffer to go to. */
+export interface Person {
+  nick: string;
+  /** Their query when one is open, else the buffer of their newest line, else a buffer listing them. */
+  target: BufferMeta;
+  /** `target` is the query with them. */
+  query: boolean;
+}
+
+/** People of the loaded buffers (channels and queries), one per nick and server; own nicks left out. */
+export function nickIndex(buffers: { meta: BufferMeta; lines: LineView[]; nicklist: Nicklist }[]): Person[] {
+  const keyOf = (server: string | null, nick: string) => `${server ?? ''}\u0000${nick.toLowerCase()}`;
+  const own = new Set(buffers.filter((b) => b.meta.nick).map((b) => keyOf(b.meta.server, b.meta.nick!)));
+  const found = new Map<string, { nick: string; query?: BufferMeta; newest?: { date: number; meta: BufferMeta }; listed?: BufferMeta }>();
+  const entry = (m: BufferMeta, nick: string) => {
+    const k = keyOf(m.server, nick);
+    let e = found.get(k);
+    if (!e) found.set(k, (e = { nick }));
+    return e;
+  };
+  for (const { meta: m, lines, nicklist } of buffers) {
+    if (m.kind !== 'channel' && m.kind !== 'private') continue;
+    if (m.kind === 'private') entry(m, m.label).query = m;
+    for (const n of nicklist.nicks) if (n.visible && n.name) entry(m, n.name).listed ??= m;
+    for (const l of lines) {
+      if (!l.nick || l.self_msg || l.event) continue;
+      const e = entry(m, l.nick);
+      if (!e.newest || l.date >= e.newest.date) e.newest = { date: l.date, meta: m };
+    }
+  }
+  const people: Person[] = [];
+  for (const [k, e] of found) {
+    if (own.has(k)) continue;
+    const target = e.query ?? e.newest?.meta ?? e.listed;
+    if (target) people.push({ nick: e.nick, target, query: target === e.query });
+  }
+  return people;
+}
+
+/** The command line a completion candidate makes of `query` (the cursor at its end). */
+export const completedCommand = (query: string, c: Completion, word: string): string =>
+  applyCompletion(query, query.length, c, word).text.trimEnd();
+
+export type PaletteEntry =
+  | { kind: 'buffer'; key: string; meta: BufferMeta; counts: [number, number, number, number] }
+  | { kind: 'command'; key: string; command: string }
+  | { kind: 'person'; key: string; person: Person };
+
+/**
+ * The quick switcher's rows for `query`. A query starting with `/` lists commands only
+ * (`commands`: WeeChat's completions of it, plus the query as typed). Otherwise buffers
+ * (fuzzy, with activity first on an empty query and the current buffer left out) and, from
+ * two characters on, people (but not twice: an open query is its buffer's row), below
+ * buffers that match as well. At most 50 rows.
+ */
+export function paletteEntries(
+  query: string,
+  o: {
+    metas: BufferMeta[];
+    counts: (id: number) => [number, number, number, number];
+    current: number | null;
+    people: Person[];
+    commands: string[];
+  },
+): PaletteEntry[] {
+  if (query.startsWith('/')) {
+    const typed = query.trimEnd();
+    const all = [...o.commands, ...(typed.length > 1 ? [typed] : [])];
+    return [...new Set(all)].slice(0, 50).map((command) => ({ kind: 'command', key: `command:${command}`, command }));
+  }
+  type Scored = { e: PaletteEntry; score: number; rank: number; activity: number; order: number };
+  const rows: Scored[] = [];
+  for (const m of o.metas) {
+    if (!query && m.id === o.current) continue;
+    const score = Math.max(fuzzyScore(query, shortLabel(m)), fuzzyScore(query, m.label), fuzzyScore(query, m.name) - 50);
+    if (score < 0) continue;
+    const c = o.counts(m.id);
+    const activity = c[3] * 1000 + c[2] * 100 + c[1];
+    rows.push({ e: { kind: 'buffer', key: `buffer:${m.id}`, meta: m, counts: c }, score: score + (query ? 0 : activity), rank: 0, activity, order: m.number });
+  }
+  if (query.length >= 2) {
+    const listed = new Set(o.metas.map((m) => m.id));
+    for (const p of o.people) {
+      // Their query is a buffer row already.
+      if (p.query && listed.has(p.target.id)) continue;
+      const score = fuzzyScore(query, p.nick);
+      if (score < 0) continue;
+      rows.push({ e: { kind: 'person', key: `person:${p.target.server ?? ''}:${p.nick}`, person: p }, score, rank: 1, activity: 0, order: p.target.number });
+    }
+  }
+  rows.sort((a, b) => b.score - a.score || a.rank - b.rank || b.activity - a.activity || a.order - b.order);
+  return rows.slice(0, 50).map((r) => r.e);
 }

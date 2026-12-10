@@ -273,6 +273,44 @@ try {
     await clearComposer();
   });
 
+  await step('the switcher finds commands and people: a /command goes to the message box unsent, a nick to its buffer with a mention (G13)', async () => {
+    const openSwitcher = async () => {
+      await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
+      await until('switcher', () => js(`return !!document.querySelector('.switcher input')`));
+    };
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await clearComposer();
+    await openSwitcher();
+    await type('.switcher input', '/joi');
+    await until('/join offered by WeeChat', () =>
+      js(`const rows = [...document.querySelectorAll('.switcher [data-palette]')];
+        return rows.length > 0 && rows.every(r => r.dataset.palette === 'command') && rows[0].querySelector('.label').textContent === '/join'`),
+    );
+    await shot('03b-palette-command');
+    await type('.switcher input', KEY.enter);
+    await until('/join in the message box', async () => (await composerValue()) === '/join ');
+    if (!(await bufferTitle())?.includes('blether')) throw new Error('a command changed the buffer');
+    await clearComposer();
+
+    // alice speaks in #blether; from #weechat, her name leads there with a mention ready.
+    // (A query with her, from an earlier run, would be where it leads: close it first.)
+    weechat('irc.ergo.alice', '/buffer close');
+    await until('no query with alice', async () => !(await isShown('irc.ergo.alice')));
+    const id = Date.now();
+    dev('say', 'alice', '#blether', `palette ${id}`);
+    await until('the line reached WeeChat', () => ircLog('main', '#blether').includes(`palette ${id}`));
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await clearComposer();
+    await openSwitcher();
+    await type('.switcher input', 'alice');
+    await until('alice offered', () => js(`const r = document.querySelector('.switcher [data-palette]'); return r?.dataset.palette === 'person' && r.querySelector('.label').textContent === 'alice'`));
+    await shot('03c-palette-person');
+    await type('.switcher input', KEY.enter);
+    await until('#blether selected', async () => (await bufferTitle())?.includes('blether'));
+    await until('mention ready', async () => (await composerValue()) === 'alice: ');
+    await clearComposer();
+  });
+
   await step('many lines ask first: Cancel keeps the text, Send as N sends each line; 0 never asks (G10)', async () => {
     await openBuffer('irc.ergo.#blether', 'blether');
     await clearComposer();
