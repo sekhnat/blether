@@ -21,6 +21,8 @@ import {
   keyLabel,
   linkLabel,
   serverMatches,
+  inputLines,
+  pasteSheet,
 } from './format';
 import { ATTR, type BufferMeta, type BufferSnapshot, type Completion } from './types';
 
@@ -216,6 +218,25 @@ describe('completion', () => {
   it('keeps text after the cursor', () => {
     const r = applyCompletion('/hel foo', 4, c({ position_replace: 1, add_space: true }), 'help');
     expect(r.text).toBe('/help  foo');
+  });
+});
+
+describe('paste guard', () => {
+  it('counts lines as the backend sends them', () => {
+    // The cases of split_multiline_input in src-tauri/src/core.rs.
+    expect(inputLines('a\n\n/b\nc\n')).toBe(3);
+    expect(inputLines('one line\n\n')).toBe(1);
+    expect(inputLines('a\r\nb\r\n')).toBe(2);
+    expect(inputLines('')).toBe(0);
+    expect(inputLines('\n\n')).toBe(0);
+  });
+  it('asks above the threshold, never on multiline buffers or with 0', () => {
+    const six = 'a\nb\nc\nd\ne\nf';
+    expect(pasteSheet(six, { multiline: false, confirmLines: 5 })).toEqual({ lines: 6 });
+    expect(pasteSheet('a\nb\nc\nd\ne', { multiline: false, confirmLines: 5 })).toBeNull();
+    expect(pasteSheet('a\n\n\nb\nc\nd\ne\n', { multiline: false, confirmLines: 5 })).toBeNull();
+    expect(pasteSheet(six, { multiline: true, confirmLines: 5 })).toBeNull();
+    expect(pasteSheet(six, { multiline: false, confirmLines: 0 })).toBeNull();
   });
 });
 

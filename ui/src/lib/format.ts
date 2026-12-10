@@ -507,3 +507,20 @@ export function serverMatches(m: BufferMeta, link: IrcLink): boolean {
   const name = (m.server ?? '').toLowerCase();
   return !!name && (link.host === name || link.host.split('.').includes(name));
 }
+
+/** The number of messages a composer text becomes on a buffer without multiline input:
+ *  the same split as `split_input` in src-tauri/src/core.rs (trailing newlines trimmed,
+ *  empty lines dropped). */
+export function inputLines(text: string): number {
+  const t = text.replace(/[\n\r]+$/, '');
+  if (!t.includes('\n')) return t ? 1 : 0;
+  return t.split('\n').filter((l) => l.replace(/\r$/, '') !== '').length;
+}
+
+/** Whether sending (or pasting) `text` asks first, and how many messages it would make.
+ *  `confirmLines` is the `paste_confirm_lines` setting (0 = never). */
+export function pasteSheet(text: string, o: { multiline: boolean; confirmLines: number }): { lines: number } | null {
+  const lines = inputLines(text);
+  if (o.multiline || o.confirmLines <= 0 || lines <= o.confirmLines) return null;
+  return { lines };
+}

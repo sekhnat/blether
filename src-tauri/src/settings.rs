@@ -159,6 +159,8 @@ pub struct Prefs {
     pub show_weechat_input: bool,
     /// Keep unsent text and sent lines per buffer in `drafts.json` (data directory).
     pub keep_drafts: bool,
+    /// Ask before sending text that becomes more than this many messages (0 = never).
+    pub paste_confirm_lines: u32,
     /// Where pasted or dropped files are uploaded.
     pub upload_target: UploadTarget,
     /// Show the confirmation sheet before uploading.
@@ -335,6 +337,7 @@ impl Default for Prefs {
             show_buffer_keys: true,
             show_weechat_input: false,
             keep_drafts: true,
+            paste_confirm_lines: 5,
             upload_target: UploadTarget::Off,
             upload_confirm: true,
             upload_strip_metadata: true,
@@ -523,6 +526,8 @@ mod tests {
         assert!(p.update_automatically);
         // Ergonomics, phase 1.
         assert!(!p.show_hidden_buffers && p.show_buffer_keys && !p.show_weechat_input && p.keep_drafts);
+        // Ergonomics, phase 2.
+        assert_eq!(p.paste_confirm_lines, 5);
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {

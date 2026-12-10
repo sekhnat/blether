@@ -52,6 +52,7 @@ export const DEFAULT_PREFS: Prefs = {
   show_buffer_keys: true,
   show_weechat_input: false,
   keep_drafts: true,
+  paste_confirm_lines: 5,
   upload_target: 'off',
   upload_confirm: true,
   upload_strip_metadata: true,
@@ -94,6 +95,8 @@ class AppState {
   menu = $state<{ x: number; y: number; label: string; items: MenuEntry[] } | null>(null);
   /** A question before a destructive action (drawn by App.svelte). */
   ask = $state<Ask | null>(null);
+  /** Text that would become several messages is about to be sent (PasteSheet). */
+  pasteAsk = $state<PasteAsk | null>(null);
 
   private readMarkers = new Map<number, number>();
   /** Unsent text and sent lines of the current profile, by buffer full name (names survive
@@ -700,6 +703,14 @@ class AppState {
     this.settings = { ...this.settings, profiles: [...profiles, p] };
     return p;
   }
+}
+
+/** The choices of the paste sheet; the composer that asked carries them out. */
+export interface PasteAsk {
+  /** Messages the text becomes. */
+  lines: number;
+  send: () => void;
+  cancel: () => void;
 }
 
 /** A question before a destructive action (ConfirmDialog). */

@@ -67,6 +67,9 @@ reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) o
 - Optionally, what is typed in WeeChat's own interface shows under the message box, to copy here.
 - Message input with WeeChat's own Tab completion, input history and a draft kept per buffer;
   drafts and the last 200 sent lines of each buffer are kept across restarts (can be turned off).
+- Pasting or sending text that IRC would get as more than 5 separate messages (one per line)
+  asks first: send them all, or keep the text in the message box. The number of lines is set in
+  Settings → Messages; 0 never asks.
 - Optional channel links, colour swatches for hex colour codes, and rendering of LaTeX maths.
 - Read state can be kept in sync with WeeChat, or kept local to Blether.
 

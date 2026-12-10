@@ -308,6 +308,7 @@ export interface Prefs {
   show_weechat_input: boolean;
   /** Keep unsent text and sent lines per buffer across restarts (drafts.json). */
   keep_drafts: boolean;
+  paste_confirm_lines: number;
   upload_target: 'off' | 'up1';
   upload_confirm: boolean;
   upload_strip_metadata: boolean;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { applyCompletion, cpLen } from '../lib/format';
+  import { applyCompletion, cpLen, pasteSheet } from '../lib/format';
   import type { BufferMeta, Completion } from '../lib/types';
   import Icon from './Icon.svelte';
 
@@ -93,13 +93,49 @@
     });
   });
 
-  // Pasting a file uploads it (when uploads are on); text pastes as usual.
+  // Pasting a file uploads it (when uploads are on). Pasted text that would make the message
+  // box send many messages asks first; other text pastes as usual.
   function onPaste(e: ClipboardEvent) {
-    if (!app.uploadsOn) return;
     const file = e.clipboardData?.files?.[0];
-    if (!file) return;
-    e.preventDefault();
-    app.uploadFile(file);
+    if (file) {
+      if (!app.uploadsOn) return;
+      e.preventDefault();
+      app.uploadFile(file);
+      return;
+    }
+    const pasted = e.clipboardData?.getData('text/plain')?.replace(/\r\n?/g, '\n');
+    if (!pasted) return;
+    if (guard(text.slice(0, ta.selectionStart), pasted, text.slice(ta.selectionEnd))) e.preventDefault();
+  }
+
+  /** Text that becomes more messages than `paste_confirm_lines` asks first (PasteSheet).
+   *  `pasted` goes between `before` and `after`; Cancel leaves the whole text in the box. */
+  function guard(before: string, pasted: string, after: string): boolean {
+    const all = before + pasted + after;
+    const ask = pasteSheet(all, { multiline: meta.input_multiline, confirmLines: app.prefs.paste_confirm_lines });
+    if (!ask) return false;
+    const done = () => {
+      app.pasteAsk = null;
+      text = all;
+      keepDraft();
+    };
+    app.pasteAsk = {
+      lines: ask.lines,
+      send: () => {
+        done();
+        send(true).then(() => ta?.focus());
+      },
+      cancel: () => {
+        done();
+        const caret = before.length + pasted.length;
+        tick().then(() => {
+          autosize();
+          ta?.focus();
+          ta?.setSelectionRange(caret, caret);
+        });
+      },
+    };
+    return true;
   }
 
   async function attach() {
@@ -114,9 +150,11 @@
     ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`;
   }
 
-  async function send() {
+  /** `confirmed`: the paste sheet was answered. */
+  async function send(confirmed = false) {
     const value = text;
     if (!value.trim() || sending) return;
+    if (!confirmed && guard('', value, '')) return;
     sending = true;
     error = null;
     try {
@@ -245,7 +283,7 @@
           <Icon name="paperclip" size={17} />
         </button>
       {/if}
-      <button class="send" onclick={send} disabled={!text.trim() || sending} title="Send (Enter)">
+      <button class="send" onclick={() => send()} disabled={!text.trim() || sending} title="Send (Enter)">
         {#if app.cyber}<span class="send-label">Send</span><Icon name="arrowRight" size={15} stroke={2.2} />{:else}<Icon
             name="send"
             size={17}

@@ -131,6 +131,15 @@ const pastePng = () =>
     ta.focus();
     ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     return dt.files.length;`, PNG);
+/** Paste text into the composer the way the clipboard does; true when Blether held it back. */
+const pasteText = (t) =>
+  js(`const dt = new DataTransfer();
+    dt.setData('text/plain', arguments[0]);
+    const ta = document.querySelector('.composer textarea');
+    ta.focus();
+    const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    ta.dispatchEvent(ev);
+    return ev.defaultPrevented;`, t);
 let UP1 = null;
 /** Links uploaded by the F12 steps (for the F11 preview step). */
 const UPLOADED = {};
@@ -260,6 +269,67 @@ try {
     await openBuffer('irc.ergo.#weechat', '#weechat');
     await expectComposer('#weechat after sending', '');
     await openBuffer('irc.ergo.#blether', 'blether');
+    await clearComposer();
+  });
+
+  await step('many lines ask first: Cancel keeps the text, Send as N sends each line; 0 never asks (G10)', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await clearComposer();
+    const id = Date.now();
+    const lines = (tag, n) => Array.from({ length: n }, (_, i) => `${tag} ${id} line ${i + 1}/${n}`).join('\n');
+    const sheetShown = () => js(`return !!document.querySelector('[data-paste-sheet]')`);
+    const noSheet = async (what) => {
+      await sleep(500);
+      if (await sheetShown()) throw new Error(`paste sheet for ${what}`);
+    };
+    // ergo offers IRCv3 multiline, so WeeChat sends a pasted text as one message there and the
+    // guard stays out of the way. Turn it off for #blether, as on a server without it. The relay
+    // reports no change of input_multiline: a local variable makes it send the buffer again.
+    const multiline = (on) => {
+      weechat('irc.ergo.#blether', `/buffer set input_multiline ${on ? 1 : 0}`);
+      weechat('irc.ergo.#blether', on ? '/buffer delvar e2e_multiline' : `/buffer setvar e2e_multiline ${Date.now()}`);
+    };
+    if (await pasteText(lines('multi', 6))) throw new Error('pasted lines held back on a multiline buffer');
+    await noSheet('a multiline buffer');
+    multiline(false);
+    // A synthesized paste only reaches the handler: nothing is inserted when it is not held back.
+    const six = lines('paste', 6);
+    await until('6 pasted lines held back', () => pasteText(six));
+    await until('paste sheet', sheetShown);
+    if (!(await text('[data-paste-sheet] h2'))[0].includes('6 lines')) throw new Error('sheet does not count 6 lines');
+    await shot('05k-paste-sheet');
+    await click('[data-paste-sheet] [data-paste-cancel]');
+    await until('text kept in the composer', async () => (await composerValue()) === six);
+    if (ircLog('alice', '#blether').includes(`paste ${id}`)) throw new Error('sent although cancelled');
+    // Sending it asks again; Send as 6 sends every line.
+    await type('.composer textarea', KEY.enter);
+    await until('sheet on send', sheetShown);
+    await click('[data-paste-sheet] [data-paste-send]');
+    await until('alice received all 6 lines', () => {
+      const log = ircLog('alice', '#blether');
+      return [1, 2, 3, 4, 5, 6].every((i) => log.includes(`paste ${id} line ${i}/6`));
+    });
+    await until('composer cleared', async () => (await composerValue()) === '');
+    // At the threshold, nothing is asked.
+    if (await pasteText(lines('five', 5))) throw new Error('5 pasted lines were held');
+    await noSheet('5 lines');
+    // 0 = never ask.
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Messages');
+    const setLines = async (n) => {
+      await js(`const i = document.querySelector('.dialog.settings [data-setting="paste_confirm_lines"] input');
+        i.value = arguments[0]; i.dispatchEvent(new Event('change', { bubbles: true }));`, String(n));
+      await until(`paste_confirm_lines ${n} saved`, () => settings().prefs.paste_confirm_lines === n);
+    };
+    await setLines(0);
+    await closeSettings();
+    if (await pasteText(lines('never', 8))) throw new Error('pasted lines were held with the setting at 0');
+    await noSheet('the setting at 0');
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Messages');
+    await setLines(5);
+    await closeSettings();
+    multiline(true);
     await clearComposer();
   });
 

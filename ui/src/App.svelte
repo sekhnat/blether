@@ -6,6 +6,7 @@
   import { onMount, untrack } from 'svelte';
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
+  import PasteSheet from './components/PasteSheet.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import ConnectScreen from './components/ConnectScreen.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
@@ -300,6 +301,7 @@
     onCancel={() => (app.ask = null)}
   />
 {/if}
+{#if app.pasteAsk}<PasteSheet />{/if}
 {#if app.closeAsk}<CloseAskDialog />{/if}
 {#if app.sshPrompts.length}
   {@const prompt = app.sshPrompts[0]}

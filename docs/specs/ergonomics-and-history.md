@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phases 2–5 not started. The decisions in §5 were accepted on 2026-12-10 |
+| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in progress; G11 skipped by the user on 2026-12-10; Phases 3–5 not started. The decisions in §5 were accepted on 2026-12-10 |
 | Date | 2026-12-09 |
 | Baseline | Blether `ccb6c21` (0.4.0); Phase 1 starts from `be7d54c` (0.5.0), so line numbers below may have moved. Protocol facts were checked on 2026-12-09 against the WeeChat relay `api` specification (document version 4.10.5, `relay_api_version` 0.6); see Appendix B |
 | Predecessor | [`glowing-bear-parity.md`](glowing-bear-parity.md): F1–F12, all shipped. Its rules (§2) apply here too |
@@ -158,11 +158,13 @@ No settings: menus appear on right-click only.
 
 **Behaviour:** **"Ask before sending more than N pasted lines"** (default **5**; 0 = never). Pasting, or sending, a text with more than N lines into a buffer without multiline input shows a sheet: "This text has 12 lines." with **Send as 12 messages**, **Upload as a link** (G14, when uploads are on) and **Cancel** (the text stays in the composer). Today the lines are sent one by one without asking.
 
-**Design:** `Composer.svelte` counts lines on paste and before `send`; a pure `needsPasteConfirm(text, n)` in `format.ts`; the sheet is a small `PasteSheet.svelte` next to `UploadSheet.svelte`.
+**Design:** `Composer.svelte` counts lines on paste and before `send` (typed Shift+Enter lines count too). Pure `inputLines(text)` (the same split as `split_input` in core.rs: empty lines dropped) and `pasteSheet(text, options)` in `format.ts`. On paste the composer text is split into `before | pasted | after` around the selection; the paste is held back while the sheet is open, and Cancel puts the whole text in the composer. The sheet is `PasteSheet.svelte`, shown by `App.svelte` from `AppState.pasteAsk`, whose callbacks belong to the composer that asked. WeeChat marks IRC buffers `input_multiline` when the server offers IRCv3 `draft/multiline` (ergo does), and then sends a pasted text as one message: no sheet there. The relay sends no event when `input_multiline` changes; Blether sees it with the next event of that buffer.
 
 **Tests:** vitest: the threshold. e2e: paste 6 lines, the sheet appears; "Send as 6" produces 6 messages on ergo.
 
-#### G11. Away, and automatic away (S)
+#### G11. Away, and automatic away (S) — skipped
+
+**Skipped (2026-12-10):** the user dropped this feature while planning Phase 2. The text below is kept for reference; the Away items of G7 and G13 are not built.
 
 **Behaviour:** **Away** in the tray menu (G7) and the quick switcher (G13), with an optional message (**"Away message"**, default `Away`). It sends `/away <message>` to every connected IRC server buffer of the profile; **Back** sends `/away` to each. **"Set away after N minutes without input"** (default 0 = off) sets away itself after that time and comes back at the next input in Blether, only when Blether set the away. The state is tracked by Blether (the relay doesn't report it) and shown in the header and tray tooltip.
 
@@ -305,7 +307,7 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 | Phase | Features | Why |
 |---|---|---|
 | 1 | G1–G9 | Plumbing that exists; each ships alone. G6 introduces the menus G3, G7, G12 and G17 reuse |
-| 2 | G10–G14 | Small ergonomics on the composer, alerts and the switcher; G14 reuses F12 |
+| 2 | G10, G14, G12, G13 (G11 skipped) | Small ergonomics on the composer, alerts and the switcher; G14 reuses F12 |
 | 3 | G16, G15, G17, G18 | Mentions first (the palette's entry in G13 uses it), then search, the watch list, onboarding |
 | 4 | G19, G24, G22, G21, G23 | Foundations; G19 extends G15 and G16, G24 makes every suite faster |
 | 5 | G20 | Last by default: see below |
@@ -321,7 +323,7 @@ Each phase ends with the full regression run of the predecessor's §4 (workspace
 | Mention history default | **On**, 30 days, only highlighted lines, 0600; the README says so | G16 |
 | History store default | **Off** per profile (all messages are more sensitive than highlights); onboarding offers it; SQLite `bundled` (no system dependency, about 1.5 MB more in the binary) | G19 |
 | Multi-connection | Phase 5 unless several relays is a near-term need | G20 |
-| Away state | Tracked by Blether per session (the relay does not report it) | G11 |
+| Away state | Tracked by Blether per session (the relay does not report it). Moot: G11 skipped | G11 |
 | Quote format | `<nick>: <text>` | G6 |
 | First translation | To choose with a maintainer who can review it | G21 |
 | Network presets | The five networks named; hosts and ports confirmed against their docs at implementation | G18 |
@@ -336,8 +338,6 @@ Each phase ends with the full regression run of the predecessor's §4 (workspace
 | Show WeeChat's input line | `show_weechat_input` | global | bool | off | G5 |
 | Keep unsent text and sent lines after a restart | `keep_drafts` | global | bool | on | G8 |
 | Ask before sending more than … pasted lines | `paste_confirm_lines` | global | int (lines) | 5 | G10 |
-| Set away after … minutes without input | `away_auto_minutes` | global | int (minutes) | 0 | G11 |
-| Away message | `away_message` | global | string | `Away` | G11 |
 | Notifications here (per buffer) | `notify_overrides` | profile | map name → `mute` \| `always` | — | G12 |
 | Offer to upload pastes longer than … lines | `paste_upload_lines` | global | int (lines) | 15 | G14 |
 | Keep a history of mentions on this computer | `mentions_history` | global | bool | on | G16 |
