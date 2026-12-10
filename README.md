@@ -53,7 +53,8 @@ reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) o
 - Scrollback that loads older lines as you scroll.
 - Nick list grouped by channel mode.
 - Right-click menus, all running WeeChat commands:
-  - **buffers:** pin, copy the name, clear the messages, close (leaving an IRC channel);
+  - **buffers:** pin, copy the name, notifications here (as in settings, every message, or
+    never), clear the messages, close (leaving an IRC channel);
   - **nicks** (in the member list, or a nick or avatar in a message): mention, message, whois,
     op/deop, voice/devoice, kick or kick and ban with a reason, ignore, and show WeeChat's
     ignore list;
@@ -92,7 +93,9 @@ Both features are optional and can be turned off in Settings.
 ### Desktop integration
 
 - Freedesktop notifications for highlights and private messages, with **Open** (also a click on
-  the notification) and **Mark read** where the desktop shows notification buttons.
+  the notification) and **Mark read** where the desktop shows notification buttons. A buffer can
+  be muted (no notification or sound; its unread counts stay) or notify on every message, from
+  its menu in the buffer list.
 - Optional notification sound: the desktop sound theme or a custom file. Do-not-disturb is respected.
 - Tray icon with an unread and highlight badge, and an optional unread count in the window title;
   its menu has **Mark all as read**.

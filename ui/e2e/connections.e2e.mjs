@@ -41,6 +41,7 @@ import {
   type,
   until,
   windowTitle,
+  watchNotifications,
 } from './lib.mjs';
 
 const SHOTS = resolve(process.argv[2] ?? join(tmpdir(), 'blether-e2e'));
@@ -76,17 +77,6 @@ async function openNewConnection() {
     await until('New button', () => clickText('.section-head .btn', 'New'));
   }
   await until('connection form', () => js(`return !!document.querySelector('.kinds')`));
-}
-
-/** Watch freedesktop notifications on the session bus (the real D-Bus path the app uses). */
-function watchNotifications() {
-  const p = spawn('dbus-monitor', ['--session', "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"], {
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  let out = '';
-  p.stdout.on('data', (d) => (out += d));
-  monitors.push(p);
-  return { output: () => out, stop: () => p.kill() };
 }
 
 /** Notifications sent on the session bus, with the id the server gave each (busctl monitor):

@@ -326,6 +326,9 @@ export interface Prefs {
   media_max_mb: number;
 }
 
+/** Notifications in one buffer against the global settings (G12). */
+export type NotifyOverride = 'mute' | 'always';
+
 export interface Settings {
   version: number;
   profiles: Profile[];
@@ -337,6 +340,7 @@ export interface Settings {
   pins: Record<string, string[]>;
   /** Previews on/off in particular buffers (full names), per profile id. */
   media_overrides: Record<string, Record<string, boolean>>;
+  notify_overrides: Record<string, Record<string, NotifyOverride>>;
 }
 
 export interface Completion {

@@ -1,11 +1,12 @@
 //! The app core (session → model → UI events, notifications, read state) against a real
 //! weechat-headless, without a window.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use blether_lib::core::{Alert, ConnState, Core, DropReason, Problem, Shell, Sound, Status, UiEvent};
-use blether_lib::settings::{Prefs, Profile, SoundMode, Target};
+use blether_lib::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use weechat_api::{BufferId, Credentials};
 use weechat_model::{Delta, Hotlist};
 use weechat_testkit as tk;
@@ -530,4 +531,51 @@ async fn sound_follows_focus_preferences_and_rate_limit() {
     assert_eq!(ping(&rec).await, None);
     core.set_prefs(Prefs { notifications: false, sound: SoundMode::File, sound_file: None, ..prefs });
     assert_eq!(ping(&rec).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifications_can_be_muted_or_always_on_per_buffer() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add busy").command("/buffer add quiet").start()
+    else {
+        return;
+    };
+    let prefs = Prefs { sound: SoundMode::Theme, notifications: true, ..Prefs::default() };
+    let (core, rec) = connected_with(&wc, prefs).await;
+    let seen = rec.buffer_id("core.seen").await;
+    core.set_view(Some(seen), false).await;
+    let overrides = HashMap::from([(
+        "test".to_owned(),
+        HashMap::from([("core.busy".to_owned(), NotifyOverride::Mute), ("core.quiet".to_owned(), NotifyOverride::Always)]),
+    )]);
+    core.set_notify_overrides(overrides);
+    let mut n = 0;
+    // Print a line and return the alert it raised, if any.
+    let mut print = async |buffer: &str, tags: &str| -> Option<Alert> {
+        n += 1;
+        let before = rec.alerts.lock().unwrap().len();
+        wc.command(&format!("/tk_print core.{buffer} {tags},nick_b b line {n}"));
+        let text = format!("line {n}");
+        rec.wait(|evs| {
+            evs.iter()
+                .any(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { line, .. } } if line.plain_text() == text))
+                .then_some(())
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        rec.alerts.lock().unwrap().get(before).cloned()
+    };
+
+    // Muted: no notification and no sound for a highlight, and the sound is not used up.
+    assert_eq!(print("busy", "notify_highlight").await, None);
+    assert_eq!(print("busy", "notify_private").await, None);
+    let a = print("quiet", "notify_highlight").await.expect("alert from an always buffer");
+    assert_eq!((a.notify, a.sound.is_some()), (true, true), "the muted lines took no sound");
+    // Always: an ordinary message alerts; a low line (join) does not.
+    let a = print("quiet", "notify_message").await.expect("ordinary message in an always buffer");
+    assert_eq!(a.title, "b in quiet");
+    assert_eq!(print("quiet", "notify_low").await, None);
+    // Back to the settings: the muted buffer's highlights alert again.
+    core.set_notify_overrides(HashMap::new());
+    assert!(print("busy", "notify_highlight").await.is_some());
+    assert_eq!(print("quiet", "notify_message").await, None);
 }

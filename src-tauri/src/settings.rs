@@ -372,6 +372,17 @@ pub struct Settings {
     pub pins: HashMap<String, Vec<String>>,
     /// Media previews on (`true`) or off in particular buffers (full names), per profile id.
     pub media_overrides: HashMap<String, HashMap<String, bool>>,
+    /// Notifications muted or always on in particular buffers (full names), per profile id.
+    pub notify_overrides: HashMap<String, HashMap<String, NotifyOverride>>,
+}
+
+/// A buffer's notifications against the global settings: none at all, or for every message
+/// (not only highlights and private messages).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotifyOverride {
+    Mute,
+    Always,
 }
 
 /// Current [`Settings::version`].
@@ -521,7 +532,7 @@ mod tests {
         assert!(p.upload_confirm && p.upload_strip_metadata && p.upload_hide_name && !p.upload_auto_send && p.upload_history);
         assert_eq!((p.upload_up1_server.as_str(), p.upload_up1_api_key.as_str()), (up1::RISEUP, up1::RISEUP_API_KEY));
         assert!(p.media_providers.is_empty() && p.media_nsfw_guard && !p.media_iframes_auto);
-        assert!(s.media_overrides.is_empty());
+        assert!(s.media_overrides.is_empty() && s.notify_overrides.is_empty());
         // Cyber theme preferences.
         assert_eq!(p.cyber_accent, "acid");
         assert!(p.theme_accents.is_empty());
@@ -564,8 +575,11 @@ mod tests {
         s.prefs.media_previews = MediaMode::Auto;
         s.prefs.media_providers.insert("youtube".into(), false);
         s.media_overrides.entry("r".into()).or_default().insert("irc.libera.#nsfw".into(), false);
+        s.notify_overrides.entry("r".into()).or_default().insert("irc.libera.#busy".into(), NotifyOverride::Mute);
+        s.notify_overrides.entry("r".into()).or_default().insert("irc.libera.#quiet".into(), NotifyOverride::Always);
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!((v["prefs"]["media_previews"].as_str(), v["prefs"]["upload_target"].as_str()), (Some("auto"), Some("off")));
+        assert_eq!((v["notify_overrides"]["r"]["irc.libera.#busy"].as_str(), v["notify_overrides"]["r"]["irc.libera.#quiet"].as_str()), (Some("mute"), Some("always")));
 
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);

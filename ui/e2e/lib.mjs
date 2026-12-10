@@ -158,7 +158,8 @@ const RECORDER = `
   const desc = (el) => el && el.closest ? (el.closest('[class]')?.className?.toString().slice(0, 60) || el.tagName) : String(el);
   addEventListener('keydown', (e) => add('keydown ' + JSON.stringify(e.key) + (e.ctrlKey ? ' +ctrl' : '') + (e.altKey ? ' +alt' : '')
     + (e.metaKey ? ' +meta' : '') + (e.isTrusted ? '' : ' (synthetic)') + ' on ' + desc(e.target)), true);
-  addEventListener('click', (e) => add('click on ' + desc(e.target) + (e.isTrusted ? '' : ' (synthetic)')), true);
+  addEventListener('click', (e) => add('click on ' + desc(e.target) + (e.button ? ' button ' + e.button : '') + (e.isTrusted ? '' : ' (synthetic)')), true);
+  addEventListener('contextmenu', (e) => add('contextmenu on ' + desc(e.target) + ' button ' + e.button), true);
   new MutationObserver(() => {
     for (const d of document.querySelectorAll('[role=dialog],[role=alertdialog],[role=menu]')) {
       if (!d.__seen) { d.__seen = true; add('dialog opened: ' + d.getAttribute('aria-label')); }
@@ -388,4 +389,18 @@ let lastEnv = {};
 export async function restartApp(env = lastEnv) {
   await stopApp();
   await startApp(env);
+}
+
+const notifyMonitors = [];
+process.on('exit', () => notifyMonitors.forEach((m) => m.kill()));
+
+/** Watch freedesktop notifications on the session bus (the real D-Bus path the app uses). */
+export function watchNotifications() {
+  const p = spawn('dbus-monitor', ['--session', "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let out = '';
+  p.stdout.on('data', (d) => (out += d));
+  notifyMonitors.push(p);
+  return { output: () => out, stop: () => p.kill() };
 }

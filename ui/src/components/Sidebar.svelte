@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { kindGlyph, shortLabel, sidebarGroups, topMatch } from '../lib/format';
   import { statusText } from '../lib/status';
-  import type { BufferMeta } from '../lib/types';
+  import type { BufferMeta, NotifyOverride } from '../lib/types';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import ContextMenu, { SEPARATOR, type MenuEntry, type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
@@ -47,6 +47,22 @@
     }
   }
 
+  /** Notifications here: as in settings, always (every message) or never (G12). */
+  function notifyItems(m: BufferMeta): MenuItem[] {
+    const over = app.notifyOverride(m.name);
+    const item = (id: string, label: string, value: NotifyOverride | null): MenuItem => ({
+      id,
+      label,
+      icon: over === value ? 'check' : undefined,
+      onSelect: () => app.setNotifyOverride(m.name, value).catch(() => {}),
+    });
+    return [
+      item('notify-default', 'Notifications here: as in settings', null),
+      item('notify-always', 'Notifications here: every message', 'always'),
+      item('notify-never', 'Notifications here: never', 'mute'),
+    ];
+  }
+
   // Context menu on a buffer (right-click, or a long press on touch screens).
   let itemMenu = $state<{ x: number; y: number; meta: BufferMeta } | null>(null);
   const itemMenuItems = $derived.by((): MenuEntry[] => {
@@ -60,6 +76,8 @@
         ? { id: 'unhide', label: 'Unhide', icon: 'eye', onSelect: () => run('/buffer unhide') }
         : { id: 'hide', label: 'Hide', icon: 'eyeOff', onSelect: () => run('/buffer hide') },
       { id: 'copy-name', label: 'Copy name', icon: 'copy', onSelect: () => navigator.clipboard.writeText(m.name).catch(() => {}) },
+      SEPARATOR,
+      ...notifyItems(m),
       SEPARATOR,
       {
         id: 'clear',

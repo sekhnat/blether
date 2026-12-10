@@ -20,7 +20,7 @@ use weechat_local::ssh::askpass::AskpassServer;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
 use weechat_model::{Delta, Hotlist, LineView, Model};
 
-use crate::settings::{Prefs, Profile, SoundMode, Target};
+use crate::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 
 /// Lines fetched per buffer on (re)connection.
@@ -209,6 +209,9 @@ pub struct Core {
     askpass_program: Mutex<Option<PathBuf>>,
     /// Scripts loaded in WeeChat, asked for once per connection.
     scripts: AsyncMutex<Option<Vec<Script>>>,
+    /// Per-buffer notification overrides (settings' `notify_overrides`: profile id → buffer
+    /// full name → override), read for the connected profile.
+    notify_overrides: Mutex<HashMap<String, HashMap<String, NotifyOverride>>>,
 }
 
 /// A prompt shown to the user and where its answer goes (`None`: cancelled).
@@ -237,6 +240,7 @@ impl Core {
             next_prompt: AtomicU64::new(1),
             askpass_program: Mutex::new(std::env::current_exe().ok()),
             scripts: AsyncMutex::new(None),
+            notify_overrides: Mutex::new(HashMap::new()),
         })
     }
 
@@ -587,18 +591,30 @@ impl Core {
         Ok(())
     }
 
+    /// Replace the per-buffer notification overrides (all profiles, as in the settings).
+    pub fn set_notify_overrides(&self, overrides: HashMap<String, HashMap<String, NotifyOverride>>) {
+        *self.notify_overrides.lock().unwrap() = overrides;
+    }
+
+    /// The override of a buffer (by full name) in the connected profile.
+    fn notify_override(&self, buffer: &str) -> Option<NotifyOverride> {
+        let profile = self.status.lock().unwrap().profile_id.clone()?;
+        self.notify_overrides.lock().unwrap().get(&profile)?.get(buffer).copied()
+    }
+
     fn handle_line(&self, buffer_id: BufferId, line: &LineView) -> bool {
         let view = *self.view.lock().unwrap();
         let viewing = view.focused && view.buffer == Some(buffer_id);
         if viewing || !line.displayed || line.self_msg {
             return viewing;
         }
-        let label = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone()));
-        let (label, kind) = label.unwrap_or_default();
-        let private = line.notify_level == 2 || kind == "private";
-        if !(line.highlight || private) {
+        let meta = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone()));
+        let (label, kind, name) = meta.unwrap_or_default();
+        // Before the sound: `sound_for` counts the sounds it hands out.
+        if !alerts(line, &kind, self.notify_override(&name)) {
             return viewing;
         }
+        let private = line.notify_level == 2 || kind == "private";
         let notify = self.prefs.lock().unwrap().notifications;
         let sound = self.sound_for(view.focused);
         if !notify && sound.is_none() {
@@ -635,6 +651,18 @@ impl Core {
         }
         *last = Some(now);
         Some(sound)
+    }
+}
+
+/// Whether a new line (not one's own, not in the buffer being read) alerts: highlights and
+/// private messages do, unless the buffer is muted; in an "always" buffer, ordinary messages
+/// (notify level *message*) do too.
+pub fn alerts(line: &LineView, kind: &str, over: Option<NotifyOverride>) -> bool {
+    let private = line.notify_level == 2 || kind == "private";
+    match over {
+        Some(NotifyOverride::Mute) => false,
+        Some(NotifyOverride::Always) => line.highlight || private || line.notify_level >= 1,
+        None => line.highlight || private,
     }
 }
 
@@ -833,7 +861,43 @@ pub fn credentials(profile: &Profile, password: String, totp_code: Option<String
 
 #[cfg(test)]
 mod tests {
-    use super::{ConnState, Status, split_input};
+    use super::{ConnState, Status, alerts, split_input};
+    use crate::settings::NotifyOverride::{Always, Mute};
+    use weechat_model::LineView;
+
+    fn line(highlight: bool, notify_level: i8) -> LineView {
+        LineView {
+            id: 1,
+            y: -1,
+            date: 0,
+            displayed: true,
+            highlight,
+            notify_level,
+            prefix: vec![],
+            message: vec![],
+            tags: vec![],
+            nick: Some("bob".into()),
+            self_msg: false,
+            event: false,
+        }
+    }
+
+    #[test]
+    fn per_buffer_notification_overrides() {
+        let (highlight, private, message, low) = (line(true, 3), line(false, 2), line(false, 1), line(false, 0));
+        // As in the settings: highlights and private messages only.
+        assert!(alerts(&highlight, "channel", None) && alerts(&private, "channel", None));
+        assert!(!alerts(&message, "channel", None) && !alerts(&low, "channel", None));
+        assert!(alerts(&low, "private", None), "anything in a query, as before");
+        // Muted: nothing, not even highlights or queries.
+        for l in [&highlight, &private, &message] {
+            assert!(!alerts(l, "channel", Some(Mute)));
+        }
+        assert!(!alerts(&message, "private", Some(Mute)));
+        // Always: ordinary messages too, but not joins and other low lines.
+        assert!(alerts(&message, "channel", Some(Always)) && alerts(&highlight, "channel", Some(Always)));
+        assert!(!alerts(&low, "channel", Some(Always)));
+    }
 
     #[test]
     fn status_carries_the_latency() {

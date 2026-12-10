@@ -6,7 +6,7 @@ import { isPinned, isWeechatPinned, linkLabel, plain, serverMatches, type PasteC
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, ManagedStatus, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, ManagedStatus, NotifyOverride, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
 
@@ -72,7 +72,7 @@ export const DEFAULT_PREFS: Prefs = {
 class AppState {
   store = $state.raw<Store>(emptyStore());
   status = $state<Status>(IDLE);
-  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {} });
+  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {}, notify_overrides: {} });
   current = $state<number | null>(null);
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
@@ -145,7 +145,7 @@ class AppState {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
     const info = await invoke<{ status: Status; settings: Settings; irc_link: IrcLink | null }>('attach', { channel });
-    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {} };
+    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {}, notify_overrides: info.settings.notify_overrides ?? {} };
     this.attached = true;
     if (info.irc_link) this.openIrcLink(info.irc_link);
     window.addEventListener('focus', () => this.setFocused(true));
@@ -600,6 +600,20 @@ class AppState {
     return this.prefs.media_previews;
   }
 
+  /** Notifications in a buffer (by full name) of the connected profile: muted, always, or as in settings (null). */
+  notifyOverride(name: string): NotifyOverride | null {
+    const p = this.status.profile_id;
+    return (p ? this.settings.notify_overrides[p]?.[name] : undefined) ?? null;
+  }
+  async setNotifyOverride(name: string, value: NotifyOverride | null) {
+    const profileId = this.status.profile_id;
+    if (!profileId) return;
+    const mine = { ...(this.settings.notify_overrides[profileId] ?? {}) };
+    if (value === null) delete mine[name];
+    else mine[name] = value;
+    this.settings = { ...this.settings, notify_overrides: { ...this.settings.notify_overrides, [profileId]: mine } };
+    await invoke('set_notify_override', { profileId, buffer: name, value });
+  }
   async setMediaOverride(name: string, on: boolean | null) {
     const profileId = this.status.profile_id;
     if (!profileId) return;

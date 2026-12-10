@@ -31,7 +31,7 @@ use weechat_model::Hotlist;
 use crate::alerts::Alerter;
 use crate::core::{Alert, ConnectionInfo, Core, Problem, Shell, Sound, Status, UiEvent};
 use crate::secrets::Kind;
-use crate::settings::{Prefs, Profile, Settings, Target};
+use crate::settings::{NotifyOverride, Prefs, Profile, Settings, Target};
 use crate::tray_badge::TrayState;
 
 /// Window-layer implementation of [`Shell`].
@@ -301,6 +301,30 @@ fn set_media_override(app: State<'_, App>, profile_id: String, buffer: String, o
         settings.media_overrides.remove(&profile_id);
     }
     settings.save().map_err(|e| e.to_string())
+}
+
+/// Notifications muted, always on, or as the global setting (`None`) in one buffer.
+#[tauri::command]
+fn set_notify_override(app: State<'_, App>, profile_id: String, buffer: String, value: Option<NotifyOverride>) -> Result<(), String> {
+    let all = {
+        let mut settings = app.settings.lock().unwrap();
+        let map = settings.notify_overrides.entry(profile_id.clone()).or_default();
+        match value {
+            Some(v) => {
+                map.insert(buffer, v);
+            }
+            None => {
+                map.remove(&buffer);
+            }
+        }
+        if map.is_empty() {
+            settings.notify_overrides.remove(&profile_id);
+        }
+        settings.save().map_err(|e| e.to_string())?;
+        settings.notify_overrides.clone()
+    };
+    app.core.set_notify_overrides(all);
+    Ok(())
 }
 
 /// Start or stop watching `custom.css` to match the preference. The UI gets its contents as
@@ -957,6 +981,7 @@ pub fn run() {
                 Err(e) => tracing::warn!("no system tray: {e}"),
             }
             let core = Core::new(shell.clone(), settings.prefs.clone());
+            core.set_notify_overrides(settings.notify_overrides.clone());
 
             // Connect to the last used profile on startup, unless turned off. A profile that
             // does not remember its password is never connected automatically: its password
@@ -1037,6 +1062,7 @@ pub fn run() {
             media_preview,
             media_bytes,
             set_media_override,
+            set_notify_override,
             connect,
             disconnect,
             connection_info,

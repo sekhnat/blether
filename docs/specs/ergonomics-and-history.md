@@ -176,7 +176,7 @@ No settings: menus appear on right-click only.
 
 **Behaviour:** the buffer menu gets **Notifications here: as in settings / Always / Never**. Never: no notification and no sound from that buffer (counts, tray and title unchanged). Always: ordinary messages (notify level *message*) alert too, not only highlights and private messages. Stored per profile by buffer name, like `media_overrides`.
 
-**Design:** `Settings.notify_overrides: HashMap<profile_id, HashMap<name, "mute" | "always">>` and a `set_notify_override` command modelled on `set_media_override`. `Core::handle_line` reads the override from the settings it already holds a lock-free copy of (kept current by `save_prefs`).
+**Design:** `Settings.notify_overrides: HashMap<profile_id, HashMap<name, "mute" | "always">>` and a `set_notify_override` command modelled on `set_media_override`. `Core` holds no copy of the settings (only `Prefs`), so it gets its own copy of the whole map: at startup and from `set_notify_override` (`Core::set_notify_overrides`); `handle_line` looks it up for the connected profile (`status.profile_id`) by the buffer's full name, through a pure `alerts(line, kind, override)`. A muted line returns before `sound_for`, which counts the sounds it hands out. In the sidebar buffer menu the three choices read "Notifications here: as in settings / every message / never", the active one checked.
 
 **Tests:** live: a highlight in a muted buffer makes no alert; a message in an *always* buffer makes one. e2e: set from the menu; the bot's message produces no `Notify` on D-Bus while the count still rises.
 

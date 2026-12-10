@@ -39,6 +39,7 @@ import {
   type,
   until,
   windowSize,
+  watchNotifications,
 } from './lib.mjs';
 
 const DEV = join(ROOT, 'scripts/dev-relay.sh');
@@ -374,6 +375,52 @@ try {
   await step('highlight elsewhere raises a highlight badge', async () => {
     dev('say', 'alice', '#blether', 'blether: are you there?');
     await until('hl badge', () => js(`return ${sidebarItem('irc.ergo.#blether')}.querySelector('.badge.hl')?.textContent`));
+  });
+
+  await step('notifications per buffer: never silences a highlight while its badge still rises; every message notifies plain lines (G12)', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    const target = 'irc.ergo.#weechat';
+    const pid = settings().profiles[0].id;
+    const saved = () => settings().notify_overrides?.[pid]?.[target];
+    const choose = async (id) => {
+      await rightClick(`.sidebar .item[title="${target}"]`);
+      await until('buffer menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=${id}]')`));
+      await click(`[role=menu] [data-menu-item=${id}]`);
+      // WebDriver's right-click also sends a left click (button 0), which selects the buffer:
+      // go back, so that its new lines stay unread.
+      await openBuffer('irc.ergo.#blether', 'blether');
+    };
+    const hlBadge = () => js(`return ${sidebarItem(target)}.querySelector('.badge.hl')?.textContent ?? ''`);
+    const mon = watchNotifications();
+    try {
+      await choose('notify-never');
+      await until('saved as muted', () => saved() === 'mute');
+      await rightClick(`.sidebar .item[title="${target}"]`);
+      await until('the choice is checked', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=notify-never] svg')`));
+      await shot('05p-notify-menu');
+      await js(`document.querySelector('[role=menu]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await until('menu closed', () => js(`return !document.querySelector('[role=menu]')`));
+      await openBuffer('irc.ergo.#blether', 'blether');
+      const id = Date.now();
+      const before = await hlBadge();
+      dev('say', 'alice', '#weechat', `blether: muted ${id}`);
+      await until('the highlight badge still rises', async () => (await hlBadge()) !== before);
+      await sleep(1500);
+      if (mon.output().includes(`muted ${id}`)) throw new Error('notified in a muted buffer');
+
+      await choose('notify-always');
+      await until('saved as always', () => saved() === 'always');
+      dev('say', 'alice', '#weechat', `plain line ${id}`);
+      await until('a plain message notifies', () => mon.output().includes(`plain line ${id}`));
+
+      await choose('notify-default');
+      await until('back to the settings', () => saved() === undefined);
+      dev('say', 'alice', '#weechat', `plain again ${id}`);
+      await sleep(1500);
+      if (mon.output().includes(`plain again ${id}`)) throw new Error('a plain message notified with the default');
+    } finally {
+      mon.stop();
+    }
   });
 
   await step('nick, message and buffer menus: whois, op/deop, kick, quote, leave a channel (G6)', async () => {
@@ -1172,7 +1219,9 @@ try {
         if (!/^\d+\+?$/.test(before.pace) || before.label !== 'Last hour') throw new Error(`concrete: block reads ${JSON.stringify(before)}`);
         if (before.no !== before.num) throw new Error(`concrete: corner number ${before.no}, buffer table ${before.num}`);
         dev('say', 'alice', '#blether', 'looks: one more for the pace');
-        await until('pace counts the new line', async () => (await block()).pace === `${parseInt(before.pace) + 1}`);
+        // "N+" when every loaded line is from the last hour (a busy relay): it stays "N+1+".
+        const want = `${parseInt(before.pace) + 1}${before.pace.endsWith('+') ? '+' : ''}`;
+        await until(`pace counts the new line (${before.pace} → ${want})`, async () => (await block()).pace === want);
       }
       await sleep(300);
       // The profile name ("Dev relay") fits beside the sidebar's buttons at this window size.
