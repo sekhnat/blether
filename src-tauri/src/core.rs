@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use weechat_api::auth::Totp;
 use weechat_api::session::{FatalError, SessionUpdate};
-use weechat_api::{BufferId, Colors, Completion, Credentials, Endpoint, Event, Script, Session, SessionConfig, TlsConfig};
+use weechat_api::{BufferId, Colors, Completion, Credentials, Eager, Endpoint, Event, Script, Session, SessionConfig, TlsConfig};
 use weechat_local::headless::Managed;
 use weechat_local::ssh::askpass::AskpassServer;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
@@ -33,6 +33,9 @@ use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 pub const INITIAL_LINES: i32 = -300;
 /// Lines fetched per "load more" step.
 pub const PAGE_LINES: usize = 400;
+/// Buffers, first by number, whose lines come with the sync; the others are fetched when
+/// first shown (G24).
+pub const EAGER_FIRST: usize = 25;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -238,6 +241,9 @@ pub struct Core {
     /// Per-buffer notification overrides (settings' `notify_overrides`: profile id → buffer
     /// full name → override), read for the connected profile.
     notify_overrides: Mutex<HashMap<String, HashMap<String, NotifyOverride>>>,
+    /// Buffers (full names) whose lines are fetched with the sync besides the first
+    /// [`EAGER_FIRST`]: the pinned ones and the one to reopen (G24).
+    eager_names: Mutex<Vec<String>>,
 }
 
 /// A prompt shown to the user and where its answer goes (`None`: cancelled).
@@ -267,6 +273,7 @@ impl Core {
             askpass_program: Mutex::new(std::env::current_exe().ok()),
             scripts: AsyncMutex::new(None),
             notify_overrides: Mutex::new(HashMap::new()),
+            eager_names: Mutex::new(Vec::new()),
             search_cache: AsyncMutex::new(HashMap::new()),
             watch: Mutex::new(HashMap::new()),
             watch_state: Mutex::new(WatchState::default()),
@@ -489,6 +496,7 @@ impl Core {
         let mut cfg = SessionConfig::new(resolved.endpoint, credentials);
         cfg.initial_lines = INITIAL_LINES;
         cfg.colors = Colors::Weechat;
+        cfg.eager = Some(Eager { first: EAGER_FIRST, names: self.eager_names.lock().unwrap().clone() });
         let (session, rx) = Session::start(cfg);
         tasks.push(tokio::spawn(pump(Arc::downgrade(self), rx)));
         tasks.push(tokio::spawn(hotlist_reconciler(Arc::downgrade(self))));
@@ -617,8 +625,34 @@ impl Core {
         conn.completion(buffer_id, text, Some(position)).await.map_err(|e| e.to_string())
     }
 
+    /// Buffers (full names) to fetch with the sync besides the first ones: pinned buffers
+    /// and the one to reopen. Read at the next connection.
+    pub fn set_eager_names(&self, names: Vec<String>) {
+        *self.eager_names.lock().unwrap() = names;
+    }
+
+    /// Fetch the lines and nicklist of a buffer synced without them (G24); nothing if they
+    /// are loaded.
+    pub async fn ensure_loaded(&self, buffer_id: BufferId) -> Result<(), String> {
+        if self.model.lock().unwrap().is_loaded(buffer_id) {
+            return Ok(());
+        }
+        let conn = self.connection().await?;
+        let full = conn.buffer(buffer_id, INITIAL_LINES, true, Colors::Weechat).await.map_err(|e| e.to_string())?;
+        let delta = self.model.lock().unwrap().load_buffer(&full, INITIAL_LINES);
+        if let Some(Delta::BufferLoaded { buffer }) = &delta {
+            self.record_mentions(buffer_id, &buffer.lines);
+        }
+        self.emit_deltas(delta.into_iter().collect());
+        Ok(())
+    }
+
     /// Fetch older lines; returns whether even older lines may exist.
     pub async fn load_more(&self, buffer_id: BufferId) -> Result<bool, String> {
+        if !self.model.lock().unwrap().is_loaded(buffer_id) {
+            self.ensure_loaded(buffer_id).await?;
+            return Ok(self.model.lock().unwrap().snapshot(buffer_id).is_some_and(|s| s.has_more));
+        }
         let conn = self.connection().await?;
         let have = self.model.lock().unwrap().line_count(buffer_id);
         let want = have + PAGE_LINES;
@@ -637,6 +671,11 @@ impl Core {
             *v = View { focused, buffer };
             prev
         };
+        if let Some(id) = buffer
+            && let Err(e) = self.ensure_loaded(id).await
+        {
+            tracing::warn!("loading buffer {id}: {e}");
+        }
         // Leaving a buffer: move WeeChat's read marker to its end (like switching in the TUI).
         if let Some(prev) = previous.filter(|p| Some(*p) != buffer)
             && self.sync_read_state()

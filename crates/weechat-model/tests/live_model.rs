@@ -276,3 +276,65 @@ async fn lines_arriving_during_the_initial_sync_are_kept_once() {
     assert_eq!(server.len(), printed, "every printed line is in WeeChat");
     assert_eq!(model.line_count(id), printed, "each line once in the model ({printed} printed)");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn buffers_synced_without_lines_load_later_like_a_full_sync() {
+    let mut b = tk::Builder::default().script("lines.py").script("nicklist.py");
+    for n in 1..=4 {
+        b = b.command(format!("/buffer add l{n}"));
+    }
+    let Some(wc) = b.start() else { return };
+    for n in 1..=4 {
+        wc.command(&format!("/tk_print core.l{n} notify_message,nick_bob bob old line in l{n}"));
+    }
+    wc.command("/tk_nick l3 add alice");
+    wc.command("/tk_print core.l4 notify_private,nick_carol carol a private word");
+    wc.command("/print marker-0");
+    for i in 0.. {
+        if wc.get("/api/buffers/core.weechat/lines?lines=-1").to_string().contains("marker-0") {
+            break;
+        }
+        assert!(i < 200, "marker not printed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let (conn, mut rx) = connect(&wc).await;
+    let eager = Eager { first: 1, names: vec!["core.l2".into()] };
+    let (buffers, hotlist) = conn.sync(-50, Colors::Weechat, Some(&eager)).await.unwrap();
+    let mut model = Model::new();
+    let Delta::Reset { buffers: snaps, .. } = model.reset(None, &buffers, &hotlist, -50) else { panic!() };
+    let loaded = |name: &str| snaps.iter().find(|s| s.meta.name == name).unwrap().loaded;
+    assert!(loaded("core.weechat"), "first by number");
+    assert!(loaded("core.l2"), "named");
+    assert!(loaded("core.l4"), "a private message in the hotlist");
+    assert!(!loaded("core.l1") && !loaded("core.l3"));
+    let l3 = model.find_by_name("core.l3").unwrap();
+    assert_eq!(model.line_count(l3), 0);
+    assert!(model.snapshot(l3).unwrap().nicklist.nicks.is_empty());
+
+    // Lines and nick changes while not loaded: lines are kept, nick events wait for the load.
+    wc.command("/tk_print core.l3 notify_message,nick_bob bob new line in l3");
+    wc.command("/tk_nick l3 add dave");
+    wc.command("/print marker-1");
+    drain_until_marker(&mut model, &mut rx, "marker-1").await;
+    assert_eq!(model.line_count(l3), 1);
+
+    let full = conn.buffer(l3, -50, true, Colors::Weechat).await.unwrap();
+    let Some(Delta::BufferLoaded { buffer }) = model.load_buffer(&full, -50) else { panic!("loads") };
+    assert!(buffer.loaded);
+    assert!(model.load_buffer(&full, -50).is_none(), "loaded once");
+
+    let fresh_buffers = conn.initial_sync(-50, Colors::Weechat).await.unwrap();
+    let mut fresh = Model::new();
+    fresh.reset(None, &fresh_buffers, &[], -50);
+    let (a, b) = (model.snapshot(l3).unwrap(), fresh.snapshot(l3).unwrap());
+    assert_eq!(a.lines, b.lines);
+    assert_eq!(a.has_more, b.has_more);
+    let names = |s: &weechat_model::BufferSnapshot| {
+        let mut v: Vec<String> = s.nicklist.nicks.iter().map(|n| n.name.clone()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(names(&a), vec!["alice", "dave"]);
+    assert_eq!(names(&a), names(&b));
+}

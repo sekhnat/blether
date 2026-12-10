@@ -62,6 +62,9 @@ reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) o
 - WeeChat and mIRC colours, links, day separators and a read marker.
 - Joins, parts and quits collapsed into a single line.
 - Scrollback that loads older lines as you scroll.
+- Quick start with many buffers: the last 300 lines of the first 25 buffers, the pinned ones, the
+  one to reopen and those with mentions or private messages come with the connection; the others
+  load when first shown.
 - Nick list grouped by channel mode.
 - Right-click menus, all running WeeChat commands:
   - **buffers:** pin, copy the name, notifications here (as in settings, every message, or

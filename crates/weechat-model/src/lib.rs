@@ -238,6 +238,9 @@ pub struct BufferSnapshot {
     pub hotlist: Hotlist,
     /// Whether older lines may exist on the server.
     pub has_more: bool,
+    /// Whether the lines and nicklist were fetched. A buffer synced without them (see
+    /// `weechat_api::Eager`) has only the lines added since, until [`Model::load_buffer`].
+    pub loaded: bool,
 }
 
 /// Incremental update for the UI.
@@ -255,6 +258,8 @@ pub enum Delta {
     LineUpdated { buffer_id: BufferId, line: Box<LineView> },
     /// Older lines loaded from the server, oldest first.
     LinesPrepended { buffer_id: BufferId, lines: Vec<LineView>, has_more: bool },
+    /// The lines and nicklist of a buffer synced without them, fetched on first need.
+    BufferLoaded { buffer: Box<BufferSnapshot> },
     /// Lines dropped from memory at the top (oldest) end.
     LinesTrimmed { buffer_id: BufferId, before_id: LineId },
     LinesCleared { buffer_id: BufferId },
@@ -272,6 +277,8 @@ struct BufferState {
     nicklist: Nicklist,
     hotlist: Hotlist,
     has_more: bool,
+    /// Lines and nicklist fetched (see [`BufferSnapshot::loaded`]).
+    loaded: bool,
     /// Position in WeeChat's buffer list (for buffers sharing a number).
     seq: usize,
     /// WeeChat's read marker, kept while `meta.last_read_line_id` shows a local one.
@@ -279,15 +286,18 @@ struct BufferState {
 }
 
 impl BufferState {
-    fn from_buffer(b: &Buffer, seq: usize, requested_lines: i32) -> Self {
+    /// `loaded`: whether `b` comes with its lines and nicklist; a buffer listed without
+    /// lines (`b.lines == None`) during a sync is not.
+    fn from_buffer(b: &Buffer, seq: usize, requested_lines: i32, loaded: bool) -> Self {
         let lines: VecDeque<LineView> = b.lines.iter().flatten().map(LineView::from_line).collect();
-        let has_more = requested_lines != 0 && lines.len() >= requested_lines.unsigned_abs() as usize;
+        let has_more = loaded && requested_lines != 0 && lines.len() >= requested_lines.unsigned_abs() as usize;
         BufferState {
             meta: BufferMeta::from_buffer(b),
             lines,
             nicklist: b.nicklist_root.as_ref().map(Nicklist::from_root).unwrap_or_default(),
             hotlist: Hotlist::default(),
             has_more,
+            loaded,
             seq,
             weechat_last_read: b.last_read_line_id,
         }
@@ -312,6 +322,7 @@ impl BufferState {
             nicklist: self.nicklist.clone(),
             hotlist: self.hotlist,
             has_more: self.has_more,
+            loaded: self.loaded,
         }
     }
 }
@@ -339,7 +350,7 @@ impl Model {
         self.requested_lines = requested_lines;
         self.buffers.clear();
         for (seq, b) in buffers.iter().enumerate() {
-            self.buffers.insert(b.id, BufferState::from_buffer(b, seq, requested_lines));
+            self.buffers.insert(b.id, BufferState::from_buffer(b, seq, requested_lines, b.lines.is_some()));
         }
         self.next_seq = buffers.len();
         for h in hotlist {
@@ -351,8 +362,11 @@ impl Model {
             local.retain(|id, _| self.buffers.contains_key(id));
             for (id, line) in local.iter() {
                 let b = self.buffers.get_mut(id).expect("retained");
-                b.hotlist = b.counts_after(*line);
                 b.meta.last_read_line_id = *line;
+                // Without its lines a buffer keeps WeeChat's counts until it is loaded.
+                if b.loaded {
+                    b.hotlist = b.counts_after(*line);
+                }
             }
         }
         Delta::Reset { buffers: self.ordered().map(BufferState::snapshot).collect(), version }
@@ -415,7 +429,8 @@ impl Model {
             Event::BufferOpened(b) => {
                 let seq = self.next_seq;
                 self.next_seq += 1;
-                let state = BufferState::from_buffer(b, seq, 0);
+                // A new buffer has nothing older to fetch.
+                let state = BufferState::from_buffer(b, seq, 0, true);
                 out.push(Delta::BufferOpened { buffer: Box::new(state.snapshot()) });
                 self.buffers.insert(b.id, state);
                 out.push(Delta::BufferOrder { ids: self.buffer_ids() });
@@ -477,25 +492,26 @@ impl Model {
                 }
             }
             Event::NickGroupAdded { buffer_id, group } | Event::NickGroupChanged { buffer_id, group } => {
-                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                // A buffer not loaded gets its whole nicklist with its lines.
+                let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
                 let view = NickGroupView::from_group(group);
                 upsert(&mut state.nicklist.groups, view.clone(), |g| g.id);
                 out.push(Delta::NickGroupUpsert { buffer_id: *buffer_id, group: view });
             }
             Event::NickGroupRemoving { buffer_id, group } => {
-                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
                 state.nicklist.groups.retain(|g| g.id != group.id);
                 state.nicklist.nicks.retain(|n| n.group_id != group.id);
                 out.push(Delta::NickGroupRemoved { buffer_id: *buffer_id, group_id: group.id });
             }
             Event::NickAdded { buffer_id, nick } | Event::NickChanged { buffer_id, nick } => {
-                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
                 let view = NickView::from_nick(nick);
                 upsert(&mut state.nicklist.nicks, view.clone(), |n| n.id);
                 out.push(Delta::NickUpsert { buffer_id: *buffer_id, nick: view });
             }
             Event::NickRemoving { buffer_id, nick } => {
-                let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
+                let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
                 state.nicklist.nicks.retain(|n| n.id != nick.id);
                 out.push(Delta::NickRemoved { buffer_id: *buffer_id, nick_id: nick.id });
             }
@@ -516,8 +532,9 @@ impl Model {
         let mut out = Vec::new();
         for (id, state) in &mut self.buffers {
             let h = match local.and_then(|l| l.get(id)) {
-                Some(line) => state.counts_after(*line),
-                None => new.get(id).copied().unwrap_or_default(),
+                Some(line) if state.loaded => state.counts_after(*line),
+                // Not loaded yet: WeeChat's counts until its lines are known.
+                _ => new.get(id).copied().unwrap_or_default(),
             };
             if h != state.hotlist {
                 state.hotlist = h;
@@ -588,6 +605,34 @@ impl Model {
         }
         state.hotlist = Hotlist::default();
         Some(Delta::Hotlist { buffer_id: id, hotlist: state.hotlist })
+    }
+
+    /// Whether a buffer's lines and nicklist were fetched (unknown buffers count as loaded:
+    /// there is nothing to fetch).
+    pub fn is_loaded(&self, id: BufferId) -> bool {
+        self.buffers.get(&id).is_none_or(|b| b.loaded)
+    }
+
+    /// Fill a buffer synced without lines with `full` (`GET /api/buffers/{id}?lines=N` with
+    /// nicks; `requested` = N): its lines, followed by the lines added since that the fetch
+    /// did not include, and its nicklist. `None` if the buffer is unknown or already loaded.
+    pub fn load_buffer(&mut self, full: &Buffer, requested: i32) -> Option<Delta> {
+        let state = self.buffers.get_mut(&full.id).filter(|s| !s.loaded)?;
+        let mut lines: VecDeque<LineView> = full.lines.iter().flatten().map(LineView::from_line).collect();
+        state.has_more = requested != 0 && lines.len() >= requested.unsigned_abs() as usize;
+        let newest = lines.back().map(|l| l.id);
+        lines.extend(state.lines.drain(..).filter(|l| newest.is_none_or(|n| l.id > n)));
+        if lines.len() > MAX_LINES {
+            lines.drain(..lines.len() - MAX_LINES);
+            state.has_more = true;
+        }
+        state.lines = lines;
+        state.nicklist = full.nicklist_root.as_ref().map(Nicklist::from_root).unwrap_or_default();
+        state.loaded = true;
+        if let Some(line) = self.local_read.as_ref().and_then(|l| l.get(&full.id)) {
+            state.hotlist = state.counts_after(*line);
+        }
+        Some(Delta::BufferLoaded { buffer: Box::new(state.snapshot()) })
     }
 
     /// Merge older lines fetched with `GET /lines?lines=-N` (`requested` = N).

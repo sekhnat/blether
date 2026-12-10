@@ -502,6 +502,18 @@ fn remembers_password(profile: &Profile) -> bool {
     profile.remember_password || matches!(profile.target, Target::Managed { .. })
 }
 
+/// Buffers of a profile whose lines are fetched with the sync besides the first ones
+/// (G24): the pinned ones and the one to reopen.
+fn eager_names(settings: &Settings, profile_id: &str) -> Vec<String> {
+    let mut names = settings.pins.get(profile_id).cloned().unwrap_or_default();
+    if settings.prefs.restore_last_buffer
+        && let Some(last) = settings.last_buffer.get(profile_id)
+    {
+        names.push(last.clone());
+    }
+    names
+}
+
 async fn connect_profile(core: &Arc<Core>, profile: &Profile, password: Option<String>, totp_code: Option<String>) -> Result<(), String> {
     match password {
         Some(pw) => core.connect(profile, core::credentials(profile, pw, totp_code)).await,
@@ -818,6 +830,7 @@ async fn connect(
         let p = settings.profile(&profile_id).cloned().ok_or("unknown profile")?;
         settings.last_profile = Some(profile_id.clone());
         let _ = settings.save();
+        app.core.set_eager_names(eager_names(&settings, &profile_id));
         p
     };
     let password = resolve_password(&profile, password, &app.session_password);
@@ -1113,6 +1126,7 @@ pub fn run() {
             // prompt is shown instead.
             let last = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned();
             if let Some(profile) = last.filter(|_| settings.prefs.connect_on_launch) {
+                core.set_eager_names(eager_names(&settings, &profile.id));
                 let core = core.clone();
                 tauri::async_runtime::spawn(async move {
                     let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };

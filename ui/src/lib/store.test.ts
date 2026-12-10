@@ -43,6 +43,20 @@ describe('applyDelta on a recorded session', () => {
     expect(applyDelta(s, { type: 'buffer_closed', buffer_id: 42 })).toBe(s);
   });
 
+  it('replaces a buffer synced without lines when it is loaded, in place', () => {
+    const rust = final.buffers.find((b) => b.meta.name === 'core.#rust')!;
+    const s = deltas.reduce(applyDelta, emptyStore());
+    const bare = applyDelta(s, {
+      type: 'buffer_loaded',
+      buffer: { ...rust, lines: [], nicklist: { groups: [], nicks: [] }, loaded: false },
+    });
+    expect(bare.buffers[rust.meta.id].loaded).toBe(false);
+    const loaded = applyDelta(bare, { type: 'buffer_loaded', buffer: { ...rust, loaded: true } });
+    expect(loaded.buffers[rust.meta.id]).toMatchObject({ loaded: true, lines: rust.lines, nicklist: rust.nicklist });
+    expect(loaded.order).toEqual(s.order);
+    expect(applyDelta(s, { type: 'buffer_loaded', buffer: { ...rust, meta: { ...rust.meta, id: 42 } } })).toBe(s);
+  });
+
   it('dedupes prepended history by line id', () => {
     const rust = final.buffers.find((b) => b.meta.name === 'core.#rust')!;
     const s = deltas.reduce(applyDelta, emptyStore());

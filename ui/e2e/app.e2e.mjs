@@ -157,6 +157,7 @@ const ircLog = (who, buffer) => {
 // ---- run ----
 try {
   UP1 = await serveUp1();
+  let connectedAt = 0;
   await startApp(ENV);
   console.log(`Blether e2e — screenshots in ${SHOTS}`);
 
@@ -167,6 +168,7 @@ try {
     await type('.form input[placeholder="127.0.0.1:9900"]', 'Dev relay');
     await shot('01-connect');
     await click('.form button.primary');
+    connectedAt = Date.now();
   });
 
   await step('connects, syncs and lists IRC buffers by server', async () => {
@@ -175,6 +177,8 @@ try {
     if (!groups.includes('ergo') || !groups.includes('WeeChat')) throw new Error(`groups: ${groups}`);
     const status = await text('.sidebar .meta small');
     if (!status[0].startsWith('Connected')) throw new Error(`status: ${status}`);
+    await until('first message', () => js(`return !!document.querySelector('.timeline [data-line-id]')`), 20000);
+    console.log(`    time to first message: ${Date.now() - connectedAt} ms`);
   });
 
   await step('shows the channel with topic and nicklist after live IRC traffic', async () => {

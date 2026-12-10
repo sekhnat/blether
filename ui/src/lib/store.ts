@@ -8,6 +8,8 @@ export interface BufferState {
   nicklist: Nicklist;
   hotlist: Hotlist;
   hasMore: boolean;
+  /** Lines and nicklist fetched; a buffer synced without them loads when first shown (G24). */
+  loaded: boolean;
 }
 
 export interface Store {
@@ -22,7 +24,14 @@ export const emptyStore = (): Store => ({ buffers: {}, order: [], version: null 
 const EMPTY_HOT: Hotlist = { counts: [0, 0, 0, 0] };
 
 function fromSnapshot(s: BufferSnapshot): BufferState {
-  return { meta: s.meta, lines: s.lines, nicklist: s.nicklist, hotlist: s.hotlist ?? EMPTY_HOT, hasMore: s.has_more };
+  return {
+    meta: s.meta,
+    lines: s.lines,
+    nicklist: s.nicklist,
+    hotlist: s.hotlist ?? EMPTY_HOT,
+    hasMore: s.has_more,
+    loaded: s.loaded ?? true,
+  };
 }
 
 function sortOrder(buffers: Record<number, BufferState>, order: number[]): number[] {
@@ -63,6 +72,8 @@ export function applyDelta(store: Store, d: Delta): Store {
       delete buffers[d.buffer_id];
       return { ...store, buffers, order: store.order.filter((id) => id !== d.buffer_id) };
     }
+    case 'buffer_loaded':
+      return update(store, d.buffer.meta.id, () => fromSnapshot(d.buffer));
     case 'buffer_order':
       return { ...store, order: d.ids.filter((id) => store.buffers[id]) };
     case 'line_added':

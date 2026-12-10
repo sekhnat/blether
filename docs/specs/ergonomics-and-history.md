@@ -299,6 +299,8 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 
 **Design:** `Connection::initial_sync` takes the eager buffer ids; `Model` marks buffers whose lines are not loaded; `Core::set_view` loads them on first view (the path of `load_more`); `BufferSnapshot.has_more` is unchanged.
 
+*As built (0.9.0):* the sidebar order lives in the UI, so the eager rule is computed from what Rust knows: `SessionConfig.eager = Eager { first: 25, names }` makes `Connection::sync` fetch the first 25 buffers **by WeeChat number**, the buffers named (pins and the buffer to reopen, from `Settings`), and every buffer whose hotlist has private messages or highlights, so that mentions made while away are logged at once (G16). The hotlist now comes in the sync's first frame, with the buffer list and the subscription. A buffer synced without lines (`lines == None`) is `loaded: false` in its snapshot; nick events for it are ignored (the nicklist comes with its lines) and new lines are kept. `Core::ensure_loaded` fetches `GET /api/buffers/{id}?lines=-300&nicks=true` from `set_view` and `load_more`, and `Model::load_buffer` sends `Delta::BufferLoaded` with the whole buffer (lines fetched plus newer lines, nicklist). In local read mode, a buffer keeps WeeChat's counts until it is loaded. Search fetches every line of each buffer anyway (G15), so it needs no loading.
+
 **Tests:** live: a WeeChat with many buffers syncs before every buffer's lines are fetched; a viewed buffer loads; counts and markers are right. e2e: the existing suites keep passing; the app suite's time to first message is logged.
 
 ---

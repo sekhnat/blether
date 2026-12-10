@@ -17,7 +17,7 @@ pub mod transport;
 pub mod types;
 
 pub use auth::{Credentials, HashAlgo};
-pub use connection::{Connection, Incoming};
+pub use connection::{Connection, Eager, Incoming};
 pub use error::{Error, Result};
 pub use event::Event;
 pub use session::{Session, SessionConfig, SessionUpdate};

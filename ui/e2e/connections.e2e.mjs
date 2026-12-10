@@ -217,6 +217,9 @@ try {
   await P.ctl('command /repeat 1500 /print -buffer core.history history line ${repeat_index}');
   await P.ctl('command /buffer add notifyme');
   await P.ctl('command /buffer add soundme');
+  // More buffers than are loaded with the sync (G24: the first 25 by number).
+  await P.ctl('command /repeat 30 /buffer add lazy${repeat_index}');
+  await P.ctl('command /repeat 30 /print -buffer core.lazy${repeat_index} lazy line ${repeat_index}');
   await startApp({ XDG_CONFIG_HOME: config, BLETHER_SECRETS: 'file' });
 
   await step('wrong password shows an authentication error', async () => {
@@ -236,6 +239,14 @@ try {
     const name = new URL(P.url).host;
     await connectedTo(name);
     await until('history buffer', () => js(`return !!${sidebarItem('core.history')}`));
+  });
+
+  await step('buffers beyond the first 25 get their lines when first shown (G24)', async () => {
+    await until('lazy30 listed', () => js(`return !!${sidebarItem('core.lazy30')}`));
+    await selectBuffer('core.lazy30');
+    await until('lazy30 selected', async () => (await bufferTitle()) === 'lazy30');
+    await until('its line', async () => (await text('.timeline .message')).includes('lazy line 30'));
+    if (await js(`return !!document.querySelector('.timeline [data-loading]')`)) throw new Error('still loading');
   });
 
   await step('scrolling up pages in all 1500 lines of history, keeping the view anchored', async () => {

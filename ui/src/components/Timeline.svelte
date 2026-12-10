@@ -99,6 +99,8 @@
   async function revealLine(r: Reveal) {
     // After the buffer switch has placed the view.
     await tick();
+    // A buffer synced without its lines gets them when shown (G24).
+    for (let t = 0; t < 200 && !buffer.loaded; t++) await new Promise((res) => setTimeout(res, 50));
     let line = findLine(buffer.lines, r);
     for (let i = 0; !line && i < 10 && buffer.hasMore && (buffer.lines[0]?.date ?? 0) >= r.date - 1000; i++) {
       const before = buffer.lines.length;
@@ -273,7 +275,9 @@
   ontouchstart={releaseAnchor}
 >
   <div class="spacer"></div>
-  {#if buffer.hasMore || windowSize < lines.length}
+  {#if !buffer.loaded}
+    <div class="history" data-loading>Loading…</div>
+  {:else if buffer.hasMore || windowSize < lines.length}
     <div class="history">{loading ? 'Loading history…' : 'Scroll up for older messages'}</div>
   {:else if lines.length}
     <div class="history start">Beginning of {buffer.meta.label}</div>

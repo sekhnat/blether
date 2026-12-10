@@ -792,3 +792,60 @@ async fn irc_setup_connects_joins_and_updates_without_duplicates() {
     let servers = wc.get("/api/buffers").as_array().unwrap().iter().filter(|b| b["name"] == server).count();
     assert_eq!(servers, 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_buffers_sync_without_their_lines_until_shown() {
+    let mut b = tk::Builder::default().script("lines.py").script("nicklist.py");
+    for n in 1..=40 {
+        b = b.command(format!("/buffer add b{n:02}"));
+    }
+    let Some(wc) = b.start() else { return };
+    for n in 1..=40 {
+        wc.command(&format!("/tk_print core.b{n:02} notify_message,nick_bob bob hello b{n:02}"));
+    }
+    wc.command("/tk_nick b40 add alice");
+    wc.command("/tk_print core.b39 notify_highlight,nick_carol carol you there?");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !wc.get("/api/buffers/core.b39/lines?lines=-1").to_string().contains("you there") {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let rec = Arc::new(Recorder::default());
+    let core = Core::new(rec.clone(), Prefs::default());
+    core.set_eager_names(vec!["core.b30".into()]);
+    core.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
+        .await;
+    let Delta::Reset { buffers, .. } = core.snapshot() else { panic!() };
+    let snap = |name: &str| buffers.iter().find(|b| b.meta.name == name).unwrap().clone();
+    assert_eq!(buffers.iter().filter(|b| b.loaded).count(), blether_lib::core::EAGER_FIRST + 2, "first 25, the named one, the mention");
+    assert!(snap("core.b24").loaded && !snap("core.b25").loaded, "core.weechat is number 1");
+    assert!(snap("core.b30").loaded);
+    assert!(snap("core.b39").loaded, "a highlight in the hotlist");
+    assert_eq!(rec.mentions.lock().unwrap().len(), 1, "the mention made while away is seen");
+    let b40 = snap("core.b40");
+    assert!(!b40.loaded && b40.lines.is_empty());
+    assert_eq!(b40.hotlist.counts, [0, 1, 0, 0], "counts come from WeeChat's hotlist");
+
+    // Shown: its lines and nicklist arrive.
+    core.set_view(Some(b40.meta.id), false).await;
+    let loaded = rec
+        .wait(|evs| {
+            evs.iter().find_map(|e| match e {
+                UiEvent::Delta { delta: Delta::BufferLoaded { buffer } } if buffer.meta.id == b40.meta.id => Some(buffer.clone()),
+                _ => None,
+            })
+        })
+        .await;
+    assert!(loaded.loaded);
+    assert_eq!(loaded.lines.last().unwrap().plain_text(), "hello b40");
+    assert!(loaded.nicklist.nicks.iter().any(|n| n.name == "alice"));
+    assert_eq!(loaded.hotlist.counts, [0, 1, 0, 0]);
+    // load_more on a buffer not loaded loads it first.
+    let b35 = snap("core.b35").meta.id;
+    assert!(!core.load_more(b35).await.unwrap(), "one line: nothing older");
+    let Delta::Reset { buffers, .. } = core.snapshot() else { panic!() };
+    let b35 = buffers.iter().find(|b| b.meta.id == b35).unwrap();
+    assert!(b35.loaded && b35.lines.len() == 1);
+}

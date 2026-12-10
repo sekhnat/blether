@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::auth::{Credentials, HashAlgo};
-use crate::connection::{Connection, Incoming};
+use crate::connection::{Connection, Eager, Incoming};
 use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::transport::Endpoint;
@@ -23,6 +23,9 @@ pub struct SessionConfig {
     /// Lines fetched per buffer on sync (negative = last N).
     pub initial_lines: i32,
     pub colors: Colors,
+    /// Buffers whose lines are fetched on sync; `None` = all. The others arrive without
+    /// lines (`Buffer::lines == None`).
+    pub eager: Option<Eager>,
     /// Algorithms offered in the handshake (strongest first).
     pub hash_algos: Vec<HashAlgo>,
     pub ping_interval: Duration,
@@ -37,6 +40,7 @@ impl SessionConfig {
             credentials,
             initial_lines: -300,
             colors: Colors::Weechat,
+            eager: None,
             // `plain` is only offered on transports that are already private.
             hash_algos: HashAlgo::ALL.to_vec(),
             ping_interval: Duration::from_secs(30),
@@ -147,8 +151,7 @@ async fn connect_once(
         conn.close();
         return Err(Error::UnsupportedVersion { found: version.relay_api_version, min: MIN_RELAY_API_VERSION });
     }
-    let buffers = conn.initial_sync(cfg.initial_lines, cfg.colors).await?;
-    let hotlist = conn.hotlist().await?;
+    let (buffers, hotlist) = conn.sync(cfg.initial_lines, cfg.colors, cfg.eager.as_ref()).await?;
     Ok((conn, rx, version, buffers, hotlist))
 }
 

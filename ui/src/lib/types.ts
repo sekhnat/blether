@@ -102,6 +102,8 @@ export interface BufferSnapshot {
   nicklist: Nicklist;
   hotlist: Hotlist;
   has_more: boolean;
+  /** Lines and nicklist fetched (absent in older recordings: loaded). */
+  loaded?: boolean;
 }
 
 export interface Version {
@@ -115,6 +117,7 @@ export interface Version {
 export type Delta =
   | { type: 'reset'; buffers: BufferSnapshot[]; version: Version | null }
   | { type: 'buffer_opened'; buffer: BufferSnapshot }
+  | { type: 'buffer_loaded'; buffer: BufferSnapshot }
   | { type: 'buffer_updated'; meta: BufferMeta }
   | { type: 'buffer_closed'; buffer_id: number }
   | { type: 'buffer_order'; ids: number[] }

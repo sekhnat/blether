@@ -274,42 +274,68 @@ impl Connection {
     }
 
     /// Fetch every buffer with its last `lines` lines and its nicklist, and start receiving
-    /// events.
-    ///
-    /// The buffer list (without lines or nicks) and the subscription go in a single frame, so
-    /// that no buffer is opened unseen between the two. Lines and nicks are then fetched per
-    /// buffer, [`SYNC_FETCHES`] at a time: WeeChat 4.10.5 disconnects a client that has more
-    /// than 8 MiB queued when another message is added, which a single reply with every
-    /// buffer's lines can exceed. Events received meanwhile may repeat what a fetched buffer
-    /// already contains; applying them is idempotent except for new lines, which the model
-    /// skips by id.
+    /// events. Same as [`Connection::sync`] with every buffer eager, without the hotlist.
     pub async fn initial_sync(&self, lines: i32, colors: Colors) -> Result<Vec<Buffer>> {
+        Ok(self.sync(lines, colors, None).await?.0)
+    }
+
+    /// Start receiving events and fetch the buffer list and the hotlist, then the last
+    /// `lines` lines and the nicklist of the buffers `eager` selects (every buffer when
+    /// `None`). The others are returned without lines (`lines == None`); fetch them later with
+    /// [`Connection::buffer`].
+    ///
+    /// The buffer list (without lines or nicks), the subscription and the hotlist go in a
+    /// single frame, so that no buffer is opened unseen between them. Lines and nicks are then
+    /// fetched per buffer, [`SYNC_FETCHES`] at a time: WeeChat 4.10.5 disconnects a client
+    /// that has more than 8 MiB queued when another message is added, which a single reply
+    /// with every buffer's lines can exceed. Events received meanwhile may repeat what a
+    /// fetched buffer already contains; applying them is idempotent except for new lines,
+    /// which the model skips by id.
+    pub async fn sync(&self, lines: i32, colors: Colors, eager: Option<&Eager>) -> Result<(Vec<Buffer>, Vec<HotlistEntry>)> {
         let frames = self
             .batch(&[
                 Request::get(buffers_path(0, false, colors)),
                 Request::post("/api/sync", json!({ "sync": true, "nicks": true, "input": true, "colors": colors.as_str() })),
+                Request::get("/api/hotlist"),
             ])
             .await?;
         let mut it = frames.into_iter();
         let list = check(it.next().ok_or(Error::Closed)?)?;
         check(it.next().ok_or(Error::Closed)?)?;
+        let hotlist = check(it.next().ok_or(Error::Closed)?)?;
         let list: Vec<Buffer> = serde_json::from_value(list.body)?;
+        let hotlist: Vec<HotlistEntry> = serde_json::from_value(hotlist.body)?;
 
-        let requests: Vec<_> = list.iter().map(|b| self.buffer(b.id, lines, true, colors)).collect();
-        let fetched: Vec<Result<Buffer>> = futures_util::stream::iter(requests).buffered(SYNC_FETCHES).collect().await;
+        let wanted = match eager {
+            None => vec![true; list.len()],
+            Some(e) => e.select(&list, &hotlist),
+        };
+        let requests: Vec<_> = list
+            .iter()
+            .zip(&wanted)
+            .filter(|(_, w)| **w)
+            .map(|(b, _)| self.buffer(b.id, lines, true, colors))
+            .collect();
+        let mut fetched = futures_util::stream::iter(requests).buffered(SYNC_FETCHES).collect::<Vec<_>>().await.into_iter();
         let mut buffers = Vec::with_capacity(list.len());
-        for (mut listed, full) in list.into_iter().zip(fetched) {
-            match full {
+        for (mut listed, want) in list.into_iter().zip(wanted) {
+            if !want {
+                listed.lines = None;
+                listed.nicklist_root = None;
+                buffers.push(listed);
+                continue;
+            }
+            match fetched.next().expect("one fetch per eager buffer") {
                 Ok(full) => buffers.push(full),
                 // Closed since it was listed: its BufferClosed event follows.
                 Err(Error::Request { .. }) => {
-                    listed.lines.get_or_insert_with(Vec::new);
+                    listed.lines = Some(Vec::new());
                     buffers.push(listed);
                 }
                 Err(e) => return Err(e),
             }
         }
-        Ok(buffers)
+        Ok((buffers, hotlist))
     }
 
     /// Close the socket gracefully.
@@ -322,8 +348,40 @@ impl Connection {
     }
 }
 
-/// Buffers fetched at once during [`Connection::initial_sync`].
+/// Buffers fetched at once during [`Connection::sync`].
 pub const SYNC_FETCHES: usize = 8;
+
+/// Which buffers [`Connection::sync`] fetches lines for at once; the others wait until
+/// they are needed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Eager {
+    /// The first buffers by number.
+    pub first: usize,
+    /// Buffers by full name (pinned ones, the buffer to reopen).
+    pub names: Vec<String>,
+}
+
+impl Eager {
+    /// For each listed buffer, whether to fetch its lines now: the first [`Eager::first`] by
+    /// number, those named, and those with private messages or highlights in the hotlist (so
+    /// mentions made while away are seen at once).
+    pub fn select(&self, list: &[Buffer], hotlist: &[HotlistEntry]) -> Vec<bool> {
+        let mut by_number: Vec<usize> = (0..list.len()).collect();
+        by_number.sort_by_key(|&i| list[i].number);
+        let mut wanted = vec![false; list.len()];
+        for &i in by_number.iter().take(self.first) {
+            wanted[i] = true;
+        }
+        for (i, b) in list.iter().enumerate() {
+            if self.names.contains(&b.name)
+                || hotlist.iter().any(|h| h.buffer_id == b.id && (h.count[2] > 0 || h.count[3] > 0))
+            {
+                wanted[i] = true;
+            }
+        }
+        wanted
+    }
+}
 
 fn buffers_path(lines: i32, nicks: bool, colors: Colors) -> String {
     format!("/api/buffers?lines={lines}&nicks={nicks}&colors={}", colors.as_str())
@@ -376,5 +434,26 @@ fn dispatch(text: &str, pending: &Pending, events: &mpsc::UnboundedSender<Incomi
         } else {
             tracing::debug!("uncorrelated response: {} {}", frame.code, frame.message);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn buffer(id: BufferId, number: i32, name: &str) -> Buffer {
+        Buffer { id, number, name: name.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn eager_takes_the_first_by_number_the_named_and_those_with_mentions() {
+        let list = vec![buffer(1, 4, "d"), buffer(2, 1, "a"), buffer(3, 3, "c"), buffer(4, 2, "b"), buffer(5, 5, "e"), buffer(6, 6, "f")];
+        let hot = |id, count| HotlistEntry { buffer_id: id, count, ..Default::default() };
+        let hotlist = vec![hot(5, [3, 9, 0, 0]), hot(6, [0, 0, 1, 0]), hot(1, [0, 0, 0, 0])];
+        let eager = Eager { first: 2, names: vec!["c".into()] };
+        // a (1) and b (2) by number, c by name, f for its private message; e only has messages.
+        assert_eq!(eager.select(&list, &hotlist), vec![false, true, true, true, false, true]);
+        let hotlist = vec![hot(1, [0, 0, 0, 2])];
+        assert_eq!(Eager { first: 0, names: vec![] }.select(&list, &hotlist), vec![true, false, false, false, false, false]);
     }
 }
