@@ -663,8 +663,15 @@ async fn save_profile(
         onboarded: existing.as_ref().is_some_and(|e| e.onboarded),
         history: existing.as_ref().is_some_and(|e| e.history),
     };
+    // A proxy is checked here, so a typo shows in the form (empty: none).
+    if let Target::Remote { proxy, .. } = &mut p.target {
+        *proxy = proxy.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned);
+        if let Some(x) = proxy.as_deref() {
+            weechat_api::Proxy::parse(x)?;
+        }
+    }
     // Keep a pinned certificate when the URL did not change.
-    if let (Some(Profile { target: Target::Remote { url: old_url, pinned_cert: Some(pin) }, .. }), Target::Remote { url, pinned_cert }) =
+    if let (Some(Profile { target: Target::Remote { url: old_url, pinned_cert: Some(pin), .. }, .. }), Target::Remote { url, pinned_cert, .. }) =
         (&existing, &mut p.target)
         && old_url == url
         && pinned_cert.is_none()

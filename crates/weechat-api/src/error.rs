@@ -10,6 +10,9 @@ pub enum Error {
     /// does not match the pinned fingerprint. The UI can offer to pin `fingerprint_sha256`.
     #[error("untrusted TLS certificate (SHA-256 {fingerprint_sha256})")]
     UntrustedCertificate { fingerprint_sha256: String },
+    /// The proxy could not be reached or refused (G23); the text names the proxy.
+    #[error("{0}")]
+    Proxy(String),
     #[error("HTTP protocol error: {0}")]
     Http(String),
     #[error("WebSocket error: {0}")]

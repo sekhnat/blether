@@ -720,6 +720,26 @@ try {
     if (secrets()[`${id}:password`]) throw new Error('typed password was stored');
   });
 
+  const S = await serveWeechat(['--socks']);
+  servers.push(S);
+
+  await step('a connection through a SOCKS5 proxy; a proxy that cannot be read is refused in the form (G23)', async () => {
+    await openNewConnection();
+    await type('input[placeholder="https://chat.example.org:9001"]', S.url);
+    await type('[data-proxy]', 'socks4://127.0.0.1:1080');
+    await type(passwordInput, S.password);
+    await click('.form button.primary');
+    await until('form error', async () => (await text('.form .error'))[0]?.includes('socks5h://'));
+    await js(`const i = document.querySelector('[data-proxy]'); i.value = ''; i.dispatchEvent(new Event('input'));`);
+    await type('[data-proxy]', S.socks);
+    await click('.form button.primary');
+    await connectedTo(new URL(S.url).host);
+    await S.ctl('command /buffer add via_socks');
+    await until('live through the proxy', () => js(`return !!${sidebarItem('core.via_socks')}`));
+    const saved = settings().profiles.find((p) => p.target.url === S.url);
+    if (saved?.target.proxy !== S.socks) throw new Error(`proxy not saved: ${JSON.stringify(saved?.target)}`);
+  });
+
   const R = await serveWeechat(['--proxy', '/weechat']);
   servers.push(R);
 

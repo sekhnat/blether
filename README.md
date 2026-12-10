@@ -29,7 +29,7 @@ requires WeeChat 4.4 or later.
 
 | Type | Description |
 |---|---|
-| Remote relay | HTTP or HTTPS, optionally under a URL path behind a reverse proxy (for example `https://example.org/weechat`). A self-signed certificate is pinned once its fingerprint is confirmed. |
+| Remote relay | HTTP or HTTPS, optionally under a URL path behind a reverse proxy (for example `https://example.org/weechat`). A self-signed certificate is pinned once its fingerprint is confirmed. Optionally through a SOCKS5 or HTTP proxy (`socks5h://127.0.0.1:9050` for Tor), which link previews and uploads then use too. |
 | SSH | Tunnels through the system `ssh`, so the SSH agent, `~/.ssh/config` and `ProxyJump` apply. The tunnel is re-established if it drops. |
 | Local socket | Connects to an existing `unix.api` relay. |
 | This computer | Blether sets up `weechat-headless` as a systemd user service on a private UNIX socket. WeeChat keeps running when Blether is closed. On the first connection Blether offers to set up an IRC network (Libera Chat, OFTC, hackint, Snoonet, Rizon or any other, with a NickServ or SASL password kept in WeeChat's secure data), also later from Settings → Connection. |
@@ -331,6 +331,11 @@ Command-line options and environment variables:
 ## Privacy and network access
 
 Blether contacts only the WeeChat relays that you configure, unless media previews or uploads are used, or it looks for updates (below).
+
+- A remote connection with a proxy reaches its relay through it, and while it is used, link
+  previews and uploads go through the same proxy (never directly, even if the proxy cannot be
+  reached). With `socks5h://` or `http://` proxies, names are resolved by the proxy, so only
+  links to IP addresses can be checked for private addresses here. Update checks are not proxied.
 
 - Media previews are fetched by the application, not by the web view, with no cookies and no
   referrer. Requests to private and loopback addresses are refused, including through redirects

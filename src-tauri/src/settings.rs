@@ -15,6 +15,10 @@ pub enum Target {
         /// Pinned certificate fingerprint (hex SHA-256) for self-signed relays.
         #[serde(default)]
         pinned_cert: Option<String>,
+        /// Reach the relay (and fetch previews, upload) through this proxy: `socks5://`,
+        /// `socks5h://` or `http://` with host and port (G23).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proxy: Option<String>,
     },
     /// A local UNIX socket (`/relay add unix.api <path>`).
     Unix { path: String },
@@ -512,7 +516,7 @@ mod tests {
     #[test]
     fn roundtrip_and_defaults() {
         let s: Settings = serde_json::from_str(r#"{"profiles":[{"id":"a","name":"A","target":{"type":"remote","url":"https://x:9000"}}]}"#).unwrap();
-        assert_eq!(s.profiles[0].target, Target::Remote { url: "https://x:9000".into(), pinned_cert: None });
+        assert_eq!(s.profiles[0].target, Target::Remote { url: "https://x:9000".into(), pinned_cert: None, proxy: None });
         assert!(s.prefs.notifications);
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
@@ -592,7 +596,7 @@ mod tests {
         s.upsert(Profile {
             id: "n".into(),
             name: "N".into(),
-            target: Target::Remote { url: "https://example.org/weechat".into(), pinned_cert: None },
+            target: Target::Remote { url: "https://example.org/weechat".into(), pinned_cert: None, proxy: None },
             has_totp_secret: false,
             remember_password: false,
             has_ssh_secret: false,

@@ -233,7 +233,7 @@ export interface IrcLink {
 }
 
 export type Target =
-  | { type: 'remote'; url: string; pinned_cert?: string | null }
+  | { type: 'remote'; url: string; pinned_cert?: string | null; proxy?: string | null }
   | { type: 'unix'; path: string }
   | {
       type: 'ssh';

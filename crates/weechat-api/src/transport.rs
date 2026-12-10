@@ -15,6 +15,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpStream, UnixStream};
 
 use crate::error::{Error, Result};
+use crate::proxy::Proxy;
 
 /// Where the relay listens.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub enum Endpoint {
         /// URL path the relay is published under by a reverse proxy (`/weechat`), normalized
         /// to a leading `/` and no trailing `/`; empty when the relay is at the root.
         base_path: String,
+        /// Reach the relay through this proxy (G23); `None`: directly.
+        proxy: Option<Proxy>,
     },
     Unix { path: PathBuf },
 }
@@ -72,11 +75,29 @@ impl Endpoint {
         if host.is_empty() {
             return Err(Error::Http(format!("missing host in {url:?}")));
         }
-        Ok(Endpoint::Tcp { host, port, tls, base_path: normalize_base_path(path) })
+        Ok(Endpoint::Tcp { host, port, tls, base_path: normalize_base_path(path), proxy: None })
     }
 
     pub fn tcp(host: impl Into<String>, port: u16, tls: Option<TlsConfig>) -> Endpoint {
-        Endpoint::Tcp { host: host.into(), port, tls, base_path: String::new() }
+        Endpoint::Tcp { host: host.into(), port, tls, base_path: String::new(), proxy: None }
+    }
+
+    /// The same endpoint, reached through `proxy` (TCP endpoints only).
+    pub fn with_proxy(mut self, proxy: Option<Proxy>) -> Endpoint {
+        if let Endpoint::Tcp { proxy: p, .. } = &mut self {
+            *p = proxy;
+        }
+        self
+    }
+
+    /// TCP to the relay, through the proxy if there is one.
+    async fn tcp_stream(host: &str, port: u16, proxy: Option<&Proxy>) -> Result<TcpStream> {
+        let s = match proxy {
+            Some(p) => p.connect(host, port).await?,
+            None => TcpStream::connect((host, port)).await?,
+        };
+        s.set_nodelay(true)?;
+        Ok(s)
     }
 
     /// HTTP path for a relay resource (`/api/handshake` → `/weechat/api/handshake`).
@@ -111,14 +132,9 @@ impl Endpoint {
     pub async fn connect(&self) -> Result<Stream> {
         match self {
             Endpoint::Unix { path } => Ok(Stream::Unix(UnixStream::connect(path).await?)),
-            Endpoint::Tcp { host, port, tls: None, .. } => {
-                let s = TcpStream::connect((host.as_str(), *port)).await?;
-                s.set_nodelay(true)?;
-                Ok(Stream::Tcp(s))
-            }
-            Endpoint::Tcp { host, port, tls: Some(cfg), .. } => {
-                let s = TcpStream::connect((host.as_str(), *port)).await?;
-                s.set_nodelay(true)?;
+            Endpoint::Tcp { host, port, tls: None, proxy, .. } => Ok(Stream::Tcp(Self::tcp_stream(host, *port, proxy.as_ref()).await?)),
+            Endpoint::Tcp { host, port, tls: Some(cfg), proxy, .. } => {
+                let s = Self::tcp_stream(host, *port, proxy.as_ref()).await?;
                 let seen = Arc::new(Mutex::new(None));
                 let verifier = Arc::new(PinningVerifier::new(cfg.pinned_sha256.clone(), seen.clone())?);
                 let config = rustls::ClientConfig::builder_with_provider(Arc::new(
@@ -300,7 +316,7 @@ mod tests {
     use super::*;
 
     fn tcp(host: &str, port: u16, tls: bool, base_path: &str) -> Endpoint {
-        Endpoint::Tcp { host: host.into(), port, tls: tls.then(TlsConfig::default), base_path: base_path.into() }
+        Endpoint::Tcp { host: host.into(), port, tls: tls.then(TlsConfig::default), base_path: base_path.into(), proxy: None }
     }
 
     #[test]

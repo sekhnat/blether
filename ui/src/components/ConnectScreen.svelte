@@ -11,6 +11,7 @@
   let kind = $state<Kind>('remote');
   let name = $state('');
   let url = $state('');
+  let proxy = $state('');
   let path = $state('');
   let destination = $state('');
   let sshPort = $state('');
@@ -39,7 +40,7 @@
     editing = null;
     creating = true;
     kind = 'remote';
-    name = url = path = destination = sshPort = remoteSocket = password = totpSecret = sshOptions = '';
+    name = url = proxy = path = destination = sshPort = remoteSocket = password = totpSecret = sshOptions = '';
     remotePort = '9000';
     rememberPassword = true;
     forgetSsh = false;
@@ -56,7 +57,10 @@
     forgetSsh = false;
     const t = p.target;
     kind = t.type;
-    if (t.type === 'remote') url = t.url;
+    if (t.type === 'remote') {
+      url = t.url;
+      proxy = t.proxy ?? '';
+    }
     if (t.type === 'unix') path = t.path;
     if (t.type === 'ssh') {
       destination = t.destination;
@@ -72,7 +76,12 @@
       case 'remote': {
         const u = /^[a-z]+:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
         const prev = editing?.target.type === 'remote' ? editing.target.pinned_cert : null;
-        return { type: 'remote', url: u, pinned_cert: prev && editing?.target.type === 'remote' && editing.target.url === u ? prev : null };
+        return {
+          type: 'remote',
+          url: u,
+          pinned_cert: prev && editing?.target.type === 'remote' && editing.target.url === u ? prev : null,
+          proxy: proxy.trim() || null,
+        };
       }
       case 'unix':
         return { type: 'unix', path: path.trim() };
@@ -166,7 +175,7 @@
   function describe(t: Target): string {
     switch (t.type) {
       case 'remote':
-        return t.url;
+        return t.proxy ? `${t.url} via ${t.proxy}` : t.url;
       case 'unix':
         return t.path;
       case 'ssh':
@@ -346,6 +355,15 @@
               <small>
                 On the server: <code>/relay add tls.api 9001</code> (or <code>api</code> behind a TLS proxy). Behind a reverse proxy,
                 include its path: <code>https://example.org/weechat</code>.
+              </small>
+            </label>
+            <label class="field">
+              <span>Proxy (optional)</span>
+              <input class="input" placeholder="socks5h://127.0.0.1:9050" bind:value={proxy} data-proxy />
+              <small>
+                Reach the relay through a SOCKS5 or HTTP proxy, such as Tor: <code>socks5h://</code> lets the proxy resolve names,
+                <code>socks5://</code> resolves them here, <code>http://</code> uses CONNECT. Link previews and uploads go through it
+                too while this connection is used. Empty: directly.
               </small>
             </label>
           {:else if kind === 'ssh'}

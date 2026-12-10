@@ -148,7 +148,7 @@ fn statuses(evs: &[UiEvent]) -> impl Iterator<Item = &Status> {
 async fn connected_plain(wc: &tk::TestWeechat) -> (Arc<Core>, Arc<Recorder>) {
     let rec = Arc::new(Recorder::default());
     let core = Core::new(rec.clone(), Prefs::default());
-    let profile = Profile { target: Target::Remote { url: wc.url(), pinned_cert: None }, ..unix_profile(wc) };
+    let profile = Profile { target: Target::Remote { url: wc.url(), pinned_cert: None, proxy: None }, ..unix_profile(wc) };
     core.connect(&profile, Credentials::new(tk::PASSWORD)).await.unwrap();
     rec.wait(|evs| statuses(evs).any(|s| s.state == ConnState::Connected).then_some(())).await;
     (core, rec)
@@ -984,4 +984,27 @@ async fn history_turned_on_after_the_sync_knows_every_buffer() {
     let names: Vec<String> = store.buffers("test").unwrap().into_iter().map(|b| b.meta.name).collect();
     assert!(names.contains(&"core.late".to_owned()) && names.contains(&"core.weechat".to_owned()), "{names:?}");
     assert_eq!(store.all("test", "core.late", None).unwrap().len(), 1);
+}
+
+/// G23: a remote profile with a proxy connects through it; one that cannot be read is a
+/// setup problem, not a silent direct connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_profiles_connect_through_their_proxy() {
+    let Some(wc) = tk::start() else { return };
+    let Some(socks) = tk::TestSocks::start() else { return };
+    let rec = Arc::new(Recorder::default());
+    let core = Core::new(rec.clone(), Prefs::default());
+    let remote = |proxy: &str| Profile {
+        target: Target::Remote { url: wc.url(), pinned_cert: None, proxy: Some(proxy.into()) },
+        ..unix_profile(&wc)
+    };
+    core.connect(&remote(&socks.url("socks5h")), Credentials::new(tk::PASSWORD)).await.unwrap();
+    rec.wait(|evs| statuses(evs).any(|s| s.state == ConnState::Connected).then_some(())).await;
+    core.disconnect().await;
+
+    let err = core.connect(&remote("socks4://127.0.0.1:1080"), Credentials::new(tk::PASSWORD)).await.unwrap_err();
+    assert!(err.contains("socks5h://"), "{err}");
+    let status = core.status();
+    assert_eq!(status.state, ConnState::Failed);
+    assert!(matches!(status.problem, Some(Problem::Setup { .. })));
 }

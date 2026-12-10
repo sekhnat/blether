@@ -9,9 +9,13 @@
 //!
 //! Tests may allow exact loopback socket addresses with `BLETHER_MEDIA_ALLOW` (see
 //! [`allow_from_env`]); nothing else is exempt.
+//!
+//! Every client follows the proxy set with [`set_proxy`] (the connected profile's, G23):
+//! through it, a host name is resolved by the proxy, so only IP-literal URLs can be checked
+//! here.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs as _};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -39,10 +43,24 @@ pub struct Policy {
     pub allow: Vec<SocketAddr>,
 }
 
+/// The proxy every client uses (`socks5://`, `socks5h://` or `http://` URL), and how many
+/// times it was set, for clients to notice.
+static PROXY: RwLock<(Option<String>, u64)> = RwLock::new((None, 0));
+
+/// Send every request of every [`Net`] through `proxy` (`None`: directly). Requests already
+/// under way finish as they started.
+pub fn set_proxy(proxy: Option<String>) {
+    let mut p = PROXY.write().unwrap();
+    if p.0 != proxy {
+        *p = (proxy, p.1 + 1);
+    }
+}
+
 /// An HTTP client with its address policy.
 #[derive(Clone)]
 pub struct Net {
-    client: reqwest::Client,
+    /// The client, and the [`PROXY`] generation it was built for.
+    client: Arc<Mutex<(reqwest::Client, u64)>>,
     policy: Arc<Policy>,
 }
 
@@ -60,6 +78,36 @@ impl Net {
 
     pub fn new(policy: Policy) -> Net {
         let policy = Arc::new(policy);
+        let (proxy, generation) = PROXY.read().unwrap().clone();
+        let client = build(&policy, proxy.as_deref());
+        Net { client: Arc::new(Mutex::new((client, generation))), policy }
+    }
+
+    /// The client, rebuilt if the proxy changed since.
+    pub fn client(&self) -> reqwest::Client {
+        let (proxy, generation) = PROXY.read().unwrap().clone();
+        let mut c = self.client.lock().unwrap();
+        if c.1 != generation {
+            *c = (build(&self.policy, proxy.as_deref()), generation);
+        }
+        c.0.clone()
+    }
+
+    /// Parse and check a URL before requesting it.
+    pub fn url(&self, url: &str) -> Result<Url, Error> {
+        let url = Url::parse(url).map_err(|_| Error::BadUrl(url.to_owned()))?;
+        check(&url, &self.policy)?;
+        Ok(url)
+    }
+
+    /// A checked GET request.
+    pub fn get(&self, url: &str) -> Result<reqwest::RequestBuilder, Error> {
+        Ok(self.client().get(self.url(url)?))
+    }
+}
+
+fn build(policy: &Arc<Policy>, proxy: Option<&str>) -> reqwest::Client {
+    {
         let redirect_policy = policy.clone();
         let mut builder = reqwest::Client::builder()
             .tls_backend_preconfigured(tls_config())
@@ -79,23 +127,15 @@ impl Net {
         if policy.block_private {
             builder = builder.dns_resolver(PublicOnly);
         }
-        Net { client: builder.build().expect("HTTP client configuration is valid"), policy }
-    }
-
-    pub fn client(&self) -> &reqwest::Client {
-        &self.client
-    }
-
-    /// Parse and check a URL before requesting it.
-    pub fn url(&self, url: &str) -> Result<Url, Error> {
-        let url = Url::parse(url).map_err(|_| Error::BadUrl(url.to_owned()))?;
-        check(&url, &self.policy)?;
-        Ok(url)
-    }
-
-    /// A checked GET request.
-    pub fn get(&self, url: &str) -> Result<reqwest::RequestBuilder, Error> {
-        Ok(self.client.get(self.url(url)?))
+        // The profile's proxy comes before any from the environment.
+        if let Some(p) = proxy {
+            match reqwest::Proxy::all(p) {
+                Ok(p) => builder = builder.proxy(p),
+                // Checked when the profile was saved; refuse rather than go direct.
+                Err(_) => builder = builder.proxy(reqwest::Proxy::all("socks5h://0.0.0.0:9").expect("valid")),
+            }
+        }
+        builder.build().expect("HTTP client configuration is valid")
     }
 }
 

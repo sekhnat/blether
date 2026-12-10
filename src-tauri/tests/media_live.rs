@@ -176,7 +176,7 @@ async fn up1_links_are_decrypted_and_previewed() {
         let (own, net) = (own.clone(), net.clone());
         async move {
             let enc = up1::encrypt(&data, mime, name).unwrap();
-            own.upload(net.client(), &enc).await.unwrap();
+            own.upload(&net.client(), &enc).await.unwrap();
             own.link(&enc.seed)
         }
     };

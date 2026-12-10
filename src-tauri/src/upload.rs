@@ -126,7 +126,7 @@ impl Uploads {
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
         let server = up1::Server::new(&prefs.upload_up1_server, &prefs.upload_up1_api_key);
-        let delkey = server.upload(self.net.client(), &enc).await.map_err(|e| e.to_string())?;
+        let delkey = server.upload(&self.net.client(), &enc).await.map_err(|e| e.to_string())?;
         *last = Some(Instant::now());
         let link = server.link(&enc.seed);
         // Still holding `last`: uploads finishing together would otherwise each read the
@@ -174,7 +174,7 @@ impl Uploads {
     pub async fn delete(&self, ident: &str) -> Result<(), String> {
         let record = self.history().into_iter().find(|r| r.ident == ident).ok_or("unknown upload")?;
         let server = up1::Server::new(&record.server, "");
-        match server.delete(self.net.client(), &record.ident, &record.delkey).await {
+        match server.delete(&self.net.client(), &record.ident, &record.delkey).await {
             // Already gone (expired or deleted elsewhere) counts as deleted.
             Ok(()) | Err(up1::Error::Server { code: 9, .. }) => {}
             Err(e) => return Err(e.to_string()),

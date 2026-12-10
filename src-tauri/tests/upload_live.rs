@@ -35,7 +35,7 @@ async fn paste_upload_remember_and_delete() {
     let done = uploads.start(&cache, &p.id, &prefs).await.unwrap();
     let server = up1::Server::new(&srv.url, &srv.api_key);
     let seed = server.seed_of(&done.link).expect("a link to the configured server");
-    let file = up1::decrypt(seed, &server.download(Net::trusted().client(), seed).await.unwrap()).unwrap();
+    let file = up1::decrypt(seed, &server.download(&Net::trusted().client(), seed).await.unwrap()).unwrap();
     assert_eq!((file.mime.as_str(), file.name.as_str()), ("image/png", "upload.png"), "name hidden by default");
     assert_eq!(file.data, png, "unparseable PNG passes through unchanged");
     assert!(cache.get(&format!("upload-{}", p.id)).is_none(), "thumbnail released");
@@ -50,13 +50,13 @@ async fn paste_upload_remember_and_delete() {
     let done2 = uploads.start(&cache, &q.id, &named).await.unwrap();
     assert!(t0.elapsed() >= blether_lib::upload::INTERVAL, "rate limited");
     let seed2 = server.seed_of(&done2.link).unwrap();
-    let file2 = up1::decrypt(seed2, &server.download(Net::trusted().client(), seed2).await.unwrap()).unwrap();
+    let file2 = up1::decrypt(seed2, &server.download(&Net::trusted().client(), seed2).await.unwrap()).unwrap();
     assert_eq!((file2.mime.as_str(), file2.name.as_str(), file2.data.as_slice()), ("text/plain", "b.txt", &b"hello"[..]));
     assert_eq!(uploads.history().len(), 1, "history off: not remembered");
 
     // Delete now.
     uploads.delete(&done.ident).await.unwrap();
-    assert!(matches!(server.download(Net::trusted().client(), seed).await, Err(up1::Error::NotFound)));
+    assert!(matches!(server.download(&Net::trusted().client(), seed).await, Err(up1::Error::NotFound)));
     assert!(uploads.history().is_empty());
 
     // Too large: refused while preparing.

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in 0.7.0; G11 skipped by the user on 2026-12-10; Phase 3 (G15–G18) in 0.8.0; Phases 4–5 not started. The decisions in §5 were accepted on 2026-12-10 |
+| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in 0.7.0; G11 skipped by the user on 2026-12-10; Phase 3 (G15–G18) in 0.8.0; Phase 4 (G19, G22–G24) in 0.9.0, G21 skipped by the user on 2026-12-10; Phase 5 (G20) not started. The decisions in §5 were accepted on 2026-12-10 |
 | Date | 2026-12-09 |
 | Baseline | Blether `ccb6c21` (0.4.0); Phase 1 starts from `be7d54c` (0.5.0), so line numbers below may have moved. Protocol facts were checked on 2026-12-09 against the WeeChat relay `api` specification (document version 4.10.5, `relay_api_version` 0.6); see Appendix B |
 | Predecessor | [`glowing-bear-parity.md`](glowing-bear-parity.md): F1–F12, all shipped. Its rules (§2) apply here too |
@@ -278,6 +278,8 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 
 #### G21. Translations (M)
 
+*Skipped by the user on 2026-12-10 (Phase 4).*
+
 **Behaviour:** the interface follows the system language when a translation exists, else English; Settings → Appearance → **Language** (System / English / …). The first translation (§5) proves the infrastructure. Messages that come from Rust (`Problem` texts, upload and media errors) become codes that the UI translates, with the detail (file name, version) as parameters.
 
 **Design:** a `ui/src/lib/i18n.ts` wrapper over `svelte-i18n` (ICU messages, locales loaded on demand) so components never import the library directly; a script extracts strings; a vitest check fails on a missing key in any locale. Rust: `Problem` and setup errors gain a `code` next to the English `message`.
@@ -302,6 +304,11 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 
 **Tests:** live: the testkit gains a loopback-only SOCKS5 server; the session connects through it; a wrong proxy gives a clear setup error. e2e (connections suite): a profile with the proxy connects.
 
+*As built (0.9.0):*
+- **Scope (user decision, 2026-12-10).** Link previews and uploads use the connected profile's proxy too (`blether_net::set_proxy`, set on connect; every client rebuilds itself when it changes; a proxy that cannot be read blocks them rather than letting them go direct). Update checks are not proxied.
+- **Relay.** `weechat_api::proxy` (`Proxy::parse`, SOCKS5 without sign-in, HTTP `CONNECT`), used by `Endpoint::connect` for the handshake, the WebSocket and the REST calls alike: `http.rs` is not reqwest but the crate's own client over `Endpoint::connect`, so it needs nothing of its own. `socks5://` tries every address the name resolves to here, as a direct connection does. Proxies with a user name and password are refused when the profile is saved (they would need the keyring). A proxy that cannot be reached is `Error::Proxy` ("proxy host:port: …"), retried like a relay that cannot be reached; one that cannot be read is a setup problem at save and connect.
+- **Tests.** Real proxies: OpenSSH's `ssh -D` through the testkit's sshd (`TestSocks`, SOCKS5 and `socks5h`) and tinyproxy in podman (`TestHttpProxy`, an image built from Alpine once; its log shows the `CONNECT`); the serve example's `--socks` for the e2e.
+
 #### G24. Faster start with many buffers (M)
 
 **Behaviour:** today the initial sync fetches 300 lines and the nicklist of every buffer, eight at a time, before anything is shown; with a hundred buffers that is the whole wait. Lines are fetched at start for the first 25 buffers in sidebar order and for the buffer to reopen; the others get their lines the first time they are shown (a short "Loading…" in their timeline) and before they are searched. Nicklists come with each buffer's lines, as now. No setting: the content is the same, sooner.
@@ -321,7 +328,7 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 | 1 | G1–G9 | Plumbing that exists; each ships alone. G6 introduces the menus G3, G7, G12 and G17 reuse |
 | 2 | G10, G14, G12, G13 (G11 skipped) | Small ergonomics on the composer, alerts and the switcher; G14 reuses F12 |
 | 3 | G16, G15, G17, G18 | Mentions first (the palette's entry in G13 uses it), then search, the watch list, onboarding |
-| 4 | G19, G24, G22, G21, G23 | Foundations; G19 extends G15 and G16, G24 makes every suite faster |
+| 4 | G24, G19, G22, G23 (G21 skipped) | Foundations; G19 extends G15 and G16, G24 makes every suite faster (done first: G19's catch-up uses its per-buffer loading) |
 | 5 | G20 | Last by default: see below |
 
 **On G20:** the later multi-connection lands, the more commands and keys it touches. If several relays at once is a near-term need, do it right after Phase 1, so Phase 2–3 are written with profile ids from the start. Otherwise the single-profile code is simpler until then.

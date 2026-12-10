@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "stream", "socks"] }
 rustls.workspace = true
 rustls-native-certs.workspace = true
 tokio.workspace = true
@@ -14,3 +14,4 @@ url = "2"
 
 [dev-dependencies]
 tokio.workspace = true
+weechat-testkit.workspace = true

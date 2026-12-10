@@ -531,7 +531,7 @@ async fn relay_behind_reverse_proxy_under_a_path() {
     }
     let Endpoint::Tcp { host, port, base_path, .. } = Endpoint::parse(&tls_url).unwrap() else { unreachable!() };
     assert_eq!(base_path, "/weechat");
-    let pinned = Endpoint::Tcp { host, port, base_path, tls: Some(TlsConfig { pinned_sha256: Some(proxy.fingerprint.clone()) }) };
+    let pinned = Endpoint::Tcp { host, port, base_path, tls: Some(TlsConfig { pinned_sha256: Some(proxy.fingerprint.clone()) }), proxy: None };
     let (tls_session, mut tls_up) = Session::start(SessionConfig::new(pinned, creds()));
     synced(&mut tls_up, "core.weechat").await;
     tls_session.stop();
@@ -587,4 +587,69 @@ async fn initial_sync_of_more_than_8_mib_of_lines() {
     wc.command("/print -buffer core.big0 after the sync");
     let ev = wait_event(&mut rx, |e| matches!(e, Event::LineAdded { line, .. } if line.message == "after the sync")).await;
     assert!(matches!(ev, Event::LineAdded { .. }));
+}
+
+/// Sync once through `proxy`, over TLS (pinned) or plain; returns the buffer count.
+async fn synced_through(url: &str, pin: Option<String>, proxy: &str) -> usize {
+    let mut ep = Endpoint::parse(url).unwrap().with_proxy(Some(Proxy::parse(proxy).unwrap()));
+    if let Endpoint::Tcp { tls: Some(tls), .. } = &mut ep {
+        tls.pinned_sha256 = pin;
+    }
+    let (session, mut up) = Session::start(SessionConfig::new(ep, creds()));
+    let mut seen = vec![];
+    let SessionUpdate::Synced { buffers, .. } = session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await
+    else {
+        unreachable!()
+    };
+    session.stop();
+    buffers.len()
+}
+
+/// G23: the handshake and the WebSocket go through a real SOCKS5 proxy (OpenSSH's `ssh -D`),
+/// with the name resolved here or by the proxy, and over TLS through it.
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_go_through_a_socks5_proxy() {
+    let Some(wc) = tk::Builder::default().tls().start() else { return };
+    let Some(socks) = tk::TestSocks::start() else { return };
+    assert!(synced_through(&wc.url(), None, &socks.url("socks5")).await > 0);
+    // A name, resolved by the proxy.
+    let by_name = wc.url().replace("127.0.0.1", "localhost");
+    assert!(synced_through(&by_name, None, &socks.url("socks5h")).await > 0);
+    // TLS through the proxy: the certificate is checked (and pinned) as directly.
+    let tls_url = wc.tls_url().unwrap();
+    let ep = Endpoint::parse(&tls_url).unwrap().with_proxy(Some(Proxy::parse(&socks.url("socks5")).unwrap()));
+    let Err(Error::UntrustedCertificate { fingerprint_sha256 }) = http::handshake(&ep, &HashAlgo::ALL).await else {
+        panic!("self-signed must be rejected through the proxy too")
+    };
+    assert!(synced_through(&tls_url, Some(fingerprint_sha256), &socks.url("socks5")).await > 0);
+}
+
+/// G23: the same through an HTTP proxy's CONNECT (tinyproxy), which logs the relay it reached.
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_go_through_an_http_proxy() {
+    let Some(wc) = tk::start() else { return };
+    let Some(http) = tk::TestHttpProxy::start() else { return };
+    assert!(synced_through(&wc.url(), None, &http.url()).await > 0);
+    let log = http.log();
+    assert!(log.contains(&format!("127.0.0.1:{}", wc.port)), "tinyproxy log: {log}");
+}
+
+/// G23: a proxy that is not there gives an error that names it; the session keeps retrying.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreachable_proxy_is_named_in_the_error() {
+    let Some(wc) = tk::start() else { return };
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let dead = format!("socks5://127.0.0.1:{port}");
+    let ep = Endpoint::parse(&wc.url()).unwrap().with_proxy(Some(Proxy::parse(&dead).unwrap()));
+    let (session, mut up) = Session::start(SessionConfig::new(ep, creds()));
+    let mut seen = vec![];
+    let SessionUpdate::Disconnected { error, fatal, retry_in } =
+        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Disconnected { .. })).await
+    else {
+        unreachable!()
+    };
+    let error = error.unwrap();
+    assert!(error.starts_with(&format!("proxy {}", dead.trim_start_matches("socks5://"))), "{error}");
+    assert!(fatal.is_none() && retry_in.is_some(), "retries: the proxy may come up");
+    session.stop();
 }

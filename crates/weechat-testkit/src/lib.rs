@@ -22,6 +22,8 @@ mod up1;
 pub use up1::TestUp1;
 mod ergo;
 pub use ergo::TestErgo;
+mod proxy;
+pub use proxy::{TestHttpProxy, TestSocks};
 
 pub const PASSWORD: &str = "testkit-password";
 

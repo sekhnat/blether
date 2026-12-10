@@ -107,7 +107,7 @@ mod tests {
         Profile {
             id: id.into(),
             name: name.into(),
-            target: Target::Remote { url: format!("https://{id}.example.org:9001"), pinned_cert: None },
+            target: Target::Remote { url: format!("https://{id}.example.org:9001"), pinned_cert: None, proxy: None },
             has_totp_secret: true,
             remember_password: true,
             has_ssh_secret: true,

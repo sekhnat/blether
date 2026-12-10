@@ -8,6 +8,7 @@
 //!
 //! `--ssh-passphrase PASS` (implies `--sshd`) encrypts the sshd's client key.
 //! `--proxy PATH` also starts a real nginx (podman) publishing the relay under PATH.
+//! `--socks` also starts a SOCKS5 proxy (OpenSSH's `ssh -D`) to reach it through.
 //!
 //! stdin: `command <cmd>` · `input <buffer> <cmd>` · `restart` · `kill` · `term` (SIGTERM, so
 //! WeeChat quits as on `/quit`) — each answered by `ok`;
@@ -16,13 +17,14 @@
 use std::io::{BufRead, Write};
 
 use serde_json::json;
-use weechat_testkit::{Builder, TestNginx, TestSshd};
+use weechat_testkit::{Builder, TestNginx, TestSocks, TestSshd};
 
 fn main() {
     let mut b = Builder::default();
     let mut want_sshd = false;
     let mut ssh_passphrase = String::new();
     let mut proxy_path = None;
+    let mut want_socks = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -36,13 +38,16 @@ fn main() {
                 ssh_passphrase = args.next().expect("--ssh-passphrase PASS");
             }
             "--proxy" => proxy_path = Some(args.next().expect("--proxy PATH")),
+            "--socks" => want_socks = true,
             other => panic!("unknown argument {other}"),
         }
     }
     let mut wc = b.start().expect("weechat-headless not available");
     let sshd = if want_sshd { Some(TestSshd::start_with_passphrase(&ssh_passphrase).expect("OpenSSH not available")) } else { None };
     let proxy = proxy_path.as_deref().map(|p| (p, TestNginx::start(wc.port, p).expect("podman/nginx not available")));
+    let socks = if want_socks { Some(TestSocks::start().expect("OpenSSH not available")) } else { None };
     let info = json!({
+        "socks": socks.as_ref().map(|s| s.url("socks5h")),
         "url": wc.url(),
         "tls_url": wc.tls_url(),
         "socket": wc.socket,

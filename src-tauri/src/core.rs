@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use weechat_api::auth::Totp;
 use weechat_api::session::{FatalError, SessionUpdate};
-use weechat_api::{BufferId, Colors, Completion, Credentials, Eager, Endpoint, Event, Script, Session, SessionConfig, TlsConfig};
+use weechat_api::{BufferId, Colors, Completion, Credentials, Eager, Endpoint, Event, Proxy, Script, Session, SessionConfig, TlsConfig};
 use weechat_local::headless::Managed;
 use weechat_local::ssh::askpass::AskpassServer;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
@@ -423,8 +423,9 @@ impl Core {
 
     async fn resolve(profile: &Profile) -> Result<Resolved, String> {
         Ok(match &profile.target {
-            Target::Remote { url, pinned_cert } => {
-                let mut ep = Endpoint::parse(url).map_err(|e| e.to_string())?;
+            Target::Remote { url, pinned_cert, proxy } => {
+                let proxy = proxy.as_deref().filter(|p| !p.trim().is_empty()).map(Proxy::parse).transpose()?;
+                let mut ep = Endpoint::parse(url).map_err(|e| e.to_string())?.with_proxy(proxy);
                 if let Endpoint::Tcp { tls: Some(tls), .. } = &mut ep {
                     *tls = TlsConfig { pinned_sha256: pinned_cert.clone() };
                 }
@@ -471,6 +472,13 @@ impl Core {
         });
         self.show_history().await;
 
+        // Previews and uploads go the way the relay does (G23).
+        let proxy = match &profile.target {
+            // One that cannot be read blocks them rather than letting them go direct.
+            Target::Remote { proxy, .. } => proxy.as_deref().map(|p| Proxy::parse(p).map_or_else(|_| "socks5h://0.0.0.0:9".into(), |p| p.url())),
+            _ => None,
+        };
+        blether_net::set_proxy(proxy);
         let resolved = match Self::resolve(profile).await {
             Ok(r) => r,
             Err(message) => {
