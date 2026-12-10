@@ -1,12 +1,13 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
+  import { chooseOpenPath, chooseSavePath } from '../lib/dialogs';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { app } from '../lib/app.svelte';
   import { factor, REGIONS, SIZE_MAX, SIZE_MIN } from '../lib/sizes';
   import { accentOf, look, LOOKS, tuningOf } from '../lib/looks';
   import { PROVIDERS } from '../lib/embeds';
-  import type { ConnectionInfo, Prefs, Tuning, UploadRecord } from '../lib/types';
+  import type { ConnectionInfo, ImportProfile, Prefs, Tuning, UploadRecord } from '../lib/types';
   import { statusText } from '../lib/status';
   import Icon from './Icon.svelte';
 
@@ -315,6 +316,50 @@
   };
   const RISEUP = 'https://share.riseup.net/';
   const RISEUP_KEY = '59Mnk5nY6eCn4bi9GvfOXhMH54E7Bh6EMJXtyJfs';
+
+  // Export and import of settings (G22).
+  let transferNote = $state<string | null>(null);
+  let importing = $state<{ path: string; profiles: ImportProfile[]; replace: Record<string, boolean>; prefs: boolean } | null>(null);
+  async function exportSettings() {
+    transferNote = null;
+    const path = await chooseSavePath('Export settings', 'blether-settings.json', [{ name: 'Settings', extensions: ['json'] }]);
+    if (!path) return;
+    try {
+      await app.exportSettings(path);
+      transferNote = `Exported to ${path}. Passwords are not in the file.`;
+    } catch (e) {
+      transferNote = String(e);
+    }
+  }
+  async function chooseImport() {
+    transferNote = null;
+    const path = await chooseOpenPath('Import settings', [{ name: 'Settings', extensions: ['json'] }]);
+    if (!path) return;
+    try {
+      const profiles = await app.importPreview(path);
+      importing = { path, profiles, replace: {}, prefs: false };
+    } catch (e) {
+      transferNote = String(e);
+    }
+  }
+  async function runImport() {
+    if (!importing) return;
+    const { path, profiles, replace, prefs: withPrefs } = importing;
+    try {
+      await app.importSettings(
+        path,
+        profiles.filter((p) => p.exists && replace[p.id]).map((p) => p.id),
+        withPrefs,
+      );
+      // The preferences shown follow the imported ones (else the next save would undo them).
+      prefs = { ...app.prefs };
+      const added = profiles.filter((p) => !p.exists).length;
+      transferNote = `Imported: ${added} ${added === 1 ? 'connection' : 'connections'} added.`;
+    } catch (e) {
+      transferNote = String(e);
+    }
+    importing = null;
+  }
 
   async function chooseSound() {
     const file = await open({
@@ -678,6 +723,46 @@
             <input type="checkbox" bind:checked={prefs[t.key]} />
           </label>
         {/each}
+        {#if section === 'Connection'}
+          <div class="row" data-settings-transfer>
+            <span
+              >Settings file<small
+                >{transferNote ??
+                  'Connections, pinned buffers, per-buffer settings, watched nicks and preferences, to keep or to move to another computer. Passwords are never in it.'}</small
+              ></span
+            >
+            <span class="buttons">
+              <button class="btn" onclick={exportSettings} data-export-settings>Export…</button>
+              <button class="btn" onclick={chooseImport} data-import-settings>Import…</button>
+            </span>
+          </div>
+          {#if importing}
+            {@const imp = importing}
+            <section class="import" data-import>
+              {#each imp.profiles as p (p.id)}
+                <label class="row" data-import-profile={p.name}>
+                  <span
+                    >{p.name}<small>{p.exists ? 'Already here: tick to replace it with the one in the file.' : 'New: added.'}</small></span
+                  >
+                  {#if p.exists}
+                    <input type="checkbox" bind:checked={imp.replace[p.id]} />
+                  {/if}
+                </label>
+              {/each}
+              <label class="row" data-import-prefs>
+                <span>Replace my preferences<small>Appearance, notifications, messages and the rest, with those in the file.</small></span>
+                <input type="checkbox" bind:checked={imp.prefs} />
+              </label>
+              <div class="row">
+                <span></span>
+                <span class="buttons">
+                  <button class="btn" onclick={() => (importing = null)}>Cancel</button>
+                  <button class="btn primary" onclick={runImport} data-import-run>Import</button>
+                </span>
+              </div>
+            </section>
+          {/if}
+        {/if}
         {#if section === 'Appearance'}
           <label class="row" data-setting="custom_css">
             <span
@@ -1231,6 +1316,17 @@
     border-radius: 7px;
     background: var(--bg-elev-2);
     color: var(--fg-muted);
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .import {
+    margin: 0 0 14px;
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
   }
   .conn-info {
     margin: 0 0 14px;

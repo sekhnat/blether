@@ -633,6 +633,54 @@ try {
     await closeSettings();
   });
 
+  await step('settings export and import: no secrets; connections added, kept or replaced (G22)', async () => {
+    // The native file dialog is outside the web view: the path it would return is queued
+    // for the UI's file chooser (lib/dialogs.ts). Export and import themselves run for real.
+    const answer = (path) => js(`(window.__bletherDialogAnswers ??= []).push(arguments[0])`, path);
+    const invoke = (cmd, args) => js(`return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])`, cmd, args);
+    const EXPORT = `${config}-export.json`;
+    const EDITED = `${config}-edited.json`;
+    const runImport = async (path, replace) => {
+      await answer(path);
+      await click('[data-import-settings]');
+      await until('import choices', () => js(`return !!document.querySelector('[data-import] [data-import-run]')`));
+      for (const name of replace) await click(`[data-import-profile="${name}"] input`);
+      await click('[data-import-run]');
+      await until('imported', () => js(`return !document.querySelector('[data-import]')`));
+      const note = (await text('[data-settings-transfer] small'))[0] ?? '';
+      if (!note.startsWith('Imported')) throw new Error(`import: ${note}`);
+    };
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Connection');
+    await answer(EXPORT);
+    await click('[data-export-settings]');
+    await until('exported', () => existsSync(EXPORT));
+    if ((statSync(EXPORT).mode & 0o777) !== 0o600) throw new Error(`export mode ${(statSync(EXPORT).mode & 0o777).toString(8)}`);
+    const exported = readFileSync(EXPORT, 'utf8');
+    for (const [key, secret] of Object.entries(secrets())) if (exported.includes(secret)) throw new Error(`${key} is in the export`);
+    const file = JSON.parse(exported);
+    if (!file.profiles.some((p) => p.name === profileName)) throw new Error('the connection is not in the export');
+    // The same file with another connection, and this one renamed.
+    const id = file.profiles[0].id;
+    file.profiles.push({ ...file.profiles[0], id: 'imported-e2e', name: 'Imported e2e' });
+    file.profiles[0].name = 'Renamed in the file';
+    writeFileSync(EDITED, JSON.stringify(file));
+    await shot('13c-settings-transfer');
+    await runImport(EDITED, []);
+    if (!settings().profiles.some((p) => p.id === 'imported-e2e')) throw new Error('the new connection was not added');
+    if (settings().profiles.find((p) => p.id === id).name !== profileName) throw new Error('an existing connection was replaced without asking');
+    // Deleted, then imported again: back; this time replacing the existing one too.
+    await invoke('delete_profile', { id: 'imported-e2e' });
+    await runImport(EDITED, ['Renamed in the file']);
+    await until('back', () => settings().profiles.some((p) => p.id === 'imported-e2e'));
+    if (settings().profiles.find((p) => p.id === id).name !== 'Renamed in the file') throw new Error('not replaced');
+    // As before.
+    await runImport(EXPORT, [profileName]);
+    await invoke('delete_profile', { id: 'imported-e2e' });
+    await until('restored', () => !settings().profiles.some((p) => p.id === 'imported-e2e') && settings().profiles.find((p) => p.id === id).name === profileName);
+    await closeSettings();
+  });
+
   await step('connect on launch off: starts on the connection screen without connecting (F3)', async () => {
     await setPref('connect_on_launch', false, SETTINGS);
     await restartApp();

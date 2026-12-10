@@ -292,6 +292,8 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 
 **Tests:** unit: round trip and merge. e2e: export, delete a profile, import, the profile is back.
 
+*As built (0.9.0):* `src-tauri/src/settings_io.rs`. The file leaves out what belongs to one computer (`last_profile`, `last_buffer`, `mentions_seen`) and the Up1 API key (a credential for a private server; the default key is written instead, and import keeps the one here); profiles carry no `has_*_secret` flag, so an imported profile asks for its password. Commands: `export_settings(path)` (0600, through `write_private`), `import_preview(path)` (the file's profiles and which exist here) and `import_settings(path, replace, prefs)`; a profile added or replaced brings its pins, media and notification overrides and watched nicks, a replaced one keeps the secrets saved here; preferences go through `save_prefs`. The files are chosen with the dialog plugin's `save`/`open` (`dialog:allow-save` added) through `ui/src/lib/dialogs.ts`: the native dialog is outside the web view and Tauri's `invoke` cannot be replaced in the page, so the e2e queues the path the dialog would return (`window.__bletherDialogAnswers`) and runs the export and import for real.
+
 #### G23. Relay through a proxy (M)
 
 **Behaviour:** a remote profile gets **Proxy** (`socks5://host:port`, `socks5h://host:port` for name resolution on the proxy, `http://host:port`); empty means direct, as today. The proxy is used for the handshake and for the WebSocket.

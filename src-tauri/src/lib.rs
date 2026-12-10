@@ -13,12 +13,14 @@ pub mod upload;
 pub mod watch;
 pub mod secrets;
 pub mod settings;
+pub mod settings_io;
 pub mod ssh_login;
 mod tray_badge;
 mod updates;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -413,6 +415,45 @@ async fn delete_history(app: State<'_, App>, profile_id: String) -> Result<(), S
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+/// Write the profiles, pins, overrides, watched nicks and preferences to a file (G22),
+/// never a secret.
+#[tauri::command]
+async fn export_settings(app: State<'_, App>, path: PathBuf) -> Result<(), String> {
+    let file = settings_io::exported(&app.settings.lock().unwrap());
+    let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || drafts::write_private(&path, &bytes))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// The profiles of a settings file, and which exist here, before importing it.
+#[tauri::command]
+fn import_preview(app: State<'_, App>, path: PathBuf) -> Result<Vec<settings_io::ImportProfile>, String> {
+    let file = settings_io::read(&path)?;
+    Ok(settings_io::preview(&app.settings.lock().unwrap(), &file))
+}
+
+/// Import a settings file (G22): new profiles are added, those in `replace` replaced, the
+/// others kept; the preferences are replaced when `prefs`. Returns the settings now in use.
+#[tauri::command]
+fn import_settings(handle: AppHandle, app: State<'_, App>, path: PathBuf, replace: Vec<String>, prefs: bool) -> Result<Settings, String> {
+    let file = settings_io::read(&path)?;
+    let new_prefs = {
+        let mut settings = app.settings.lock().unwrap();
+        settings_io::merge(&mut settings, file, &replace, prefs);
+        settings.save().map_err(|e| e.to_string())?;
+        app.core.set_watch(settings.watch.clone());
+        app.core.set_notify_overrides(settings.notify_overrides.clone());
+        settings.prefs.clone()
+    };
+    if prefs {
+        // As if chosen in Settings: the tray, sounds, CSS and the rest follow.
+        save_prefs(handle, app.clone(), new_prefs)?;
+    }
+    Ok(app.settings.lock().unwrap().clone())
 }
 
 /// "This computer" was set up from Blether, or the offer skipped: don't offer it again.
@@ -1271,6 +1312,9 @@ pub fn run() {
             set_onboarded,
             set_history,
             delete_history,
+            export_settings,
+            import_preview,
+            import_settings,
             set_mentions_seen,
             connect,
             disconnect,

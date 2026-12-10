@@ -54,6 +54,12 @@ when setting up IRC on "This computer"): every message Blether sees is also kept
 - after a time away, the messages since the last visit are fetched (as far back as WeeChat holds
   them) and marked "While you were away".
 
+Settings → Connection → **Export…** writes the connections, pinned buffers, per-buffer settings,
+watched nicks and preferences to a file, to keep or to move to another computer; passwords,
+TOTP secrets, SSH passphrases and the Up1 API key are never in it. **Import…** adds the
+connections that are not here and asks, for each one that is, whether to replace it; the
+preferences are replaced only when asked.
+
 ### Chat
 
 - Buffer list grouped by server, with unread, private-message and highlight counts.

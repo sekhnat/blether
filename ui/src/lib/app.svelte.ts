@@ -6,7 +6,7 @@ import { isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plai
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
 
@@ -165,7 +165,7 @@ class AppState {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
     const info = await invoke<{ status: Status; settings: Settings; irc_link: IrcLink | null }>('attach', { channel });
-    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {}, notify_overrides: info.settings.notify_overrides ?? {}, mentions_seen: info.settings.mentions_seen ?? {}, watch: info.settings.watch ?? {} };
+    this.settings = withDefaults(info.settings);
     this.attached = true;
     if (info.irc_link) this.openIrcLink(info.irc_link);
     window.addEventListener('focus', () => this.setFocused(true));
@@ -954,6 +954,22 @@ class AppState {
     await invoke('trust_certificate', { profileId, fingerprint });
   }
 
+  /** Write the settings to a file, without secrets (G22). */
+  exportSettings(path: string): Promise<void> {
+    return invoke('export_settings', { path });
+  }
+
+  /** The profiles of a settings file to import, and which exist here. */
+  importPreview(path: string): Promise<ImportProfile[]> {
+    return invoke<ImportProfile[]>('import_preview', { path });
+  }
+
+  /** Import a settings file: new profiles added, `replace` ones replaced, the preferences too when `prefs`. */
+  async importSettings(path: string, replace: string[], prefs: boolean) {
+    const settings = await invoke<Settings>('import_settings', { path, replace, prefs });
+    this.settings = withDefaults(settings);
+  }
+
   async savePrefs(prefs: Prefs) {
     this.settings = { ...this.settings, prefs };
     await invoke('save_prefs', { prefs });
@@ -1006,6 +1022,20 @@ export interface Ask {
   danger?: boolean;
   field?: { label: string; value?: string; placeholder?: string };
   onConfirm: (value?: string) => void;
+}
+
+/** Settings from Rust, with the defaults of fields an older file may lack. */
+function withDefaults(s: Settings): Settings {
+  return {
+    ...s,
+    prefs: { ...DEFAULT_PREFS, ...s.prefs },
+    last_buffer: s.last_buffer ?? {},
+    pins: s.pins ?? {},
+    media_overrides: s.media_overrides ?? {},
+    notify_overrides: s.notify_overrides ?? {},
+    mentions_seen: s.mentions_seen ?? {},
+    watch: s.watch ?? {},
+  };
 }
 
 export const app = new AppState();

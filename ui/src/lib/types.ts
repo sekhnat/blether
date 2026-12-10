@@ -108,6 +108,13 @@ export interface BufferSnapshot {
   away?: Away | null;
 }
 
+/** A profile in a settings file to import (G22), and whether one with its id exists here. */
+export interface ImportProfile {
+  id: string;
+  name: string;
+  exists: boolean;
+}
+
 /** Lines from while Blether was away were fetched (G19). */
 export interface Away {
   /** Date (ms) of the newest line seen before. */
