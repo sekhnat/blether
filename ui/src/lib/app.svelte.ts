@@ -6,7 +6,7 @@ import { isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plai
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, ManagedStatus, Mention, NotifyOverride, Prefs, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, IrcLink, LineView, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
 
@@ -270,6 +270,58 @@ class AppState {
   private notifyView() {
     // While the Mentions view is shown, no buffer is being read.
     invoke('set_view', { bufferId: this.view === 'mentions' ? null : this.current, focused: this.focused }).catch(() => {});
+  }
+
+  // ---- message search (G15) ----
+
+  /** The search panel beside the timeline, its form and its last results (kept across buffers). */
+  searchOpen = $state(false);
+  searchForm = $state<SearchForm>({ text: '', all: false, matchCase: false, nick: '', mentionsOnly: false, since: '' });
+  searchResults = $state<SearchResults | null>(null);
+  searchBusy = $state(false);
+  searchError = $state<string | null>(null);
+  private searchSeq = 0;
+
+  openSearch() {
+    this.switcherOpen = false;
+    if (this.view === 'mentions') {
+      this.view = 'buffer';
+      this.notifyView();
+    }
+    this.searchOpen = true;
+  }
+
+  /** Search with the form as it is; an answer to an older search is dropped. */
+  async runSearch() {
+    const f = this.searchForm;
+    const seq = ++this.searchSeq;
+    if ((!f.text.trim() && !f.nick.trim() && !f.mentionsOnly) || this.current === null) {
+      this.searchResults = null;
+      this.searchBusy = false;
+      this.searchError = null;
+      return;
+    }
+    const bufferIds = f.all ? this.allMetas.map((m) => m.id) : [this.current];
+    const query = {
+      text: f.text,
+      match_case: f.matchCase,
+      nick: f.nick.trim() || null,
+      mentions_only: f.mentionsOnly,
+      since_ms: f.since ? new Date(`${f.since}T00:00`).getTime() : null,
+    };
+    this.searchBusy = true;
+    this.searchError = null;
+    try {
+      const r = await invoke<SearchResults>('search', { bufferIds, query });
+      if (seq === this.searchSeq) this.searchResults = r;
+    } catch (e) {
+      if (seq === this.searchSeq) {
+        this.searchError = String(e);
+        this.searchResults = null;
+      }
+    } finally {
+      if (seq === this.searchSeq) this.searchBusy = false;
+    }
   }
 
   // ---- mentions (G16) ----
@@ -805,6 +857,17 @@ class AppState {
     this.settings = { ...this.settings, profiles: [...profiles, p] };
     return p;
   }
+}
+
+/** The search panel's form (G15). `since` is a date input's value (yyyy-mm-dd) or empty. */
+export interface SearchForm {
+  text: string;
+  /** Every buffer, or only the current one. */
+  all: boolean;
+  matchCase: boolean;
+  nick: string;
+  mentionsOnly: boolean;
+  since: string;
 }
 
 /** A line to bring into view (`lineId` null: found by date and text). */

@@ -35,9 +35,13 @@
   });
 
   /** Blether's own views, found by name. */
-  const ACTIONS = [{ key: 'mentions', label: 'Mentions' }];
+  const ACTIONS = [
+    { key: 'mentions', label: 'Mentions' },
+    { key: 'search', label: 'Search messages' },
+  ];
   const runAction = (key: string) => {
     if (key === 'mentions') app.openMentions();
+    else if (key === 'search') app.openSearch();
   };
 
   const results = $derived(

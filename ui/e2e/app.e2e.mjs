@@ -525,6 +525,59 @@ try {
     await openBuffer('irc.ergo.#blether', 'blether');
   });
 
+  await step('search: this buffer, all buffers and from a nick; a result opens its line; Older and Newer walk them (G15)', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    const id = Date.now();
+    dev('say', 'alice', '#blether', `searchable ${id} alpha`);
+    dev('say', 'bob', '#weechat', `searchable ${id} beta`);
+    await until('both lines in WeeChat', () => ircLog('main', '#blether').includes(`${id} alpha`) && ircLog('main', '#weechat').includes(`${id} beta`));
+    await click('.main header [data-search]');
+    await until('search panel', () => js(`return !!document.querySelector('[data-search-panel] [data-search-input]')`));
+    await type('[data-search-panel] [data-search-input]', `searchable ${id}`);
+    const hitTexts = () => js(`return [...document.querySelectorAll('[data-search-panel] [data-search-hit] .snippet')].map(s => s.textContent)`);
+    await until('one hit in this buffer', async () => JSON.stringify(await hitTexts()) === JSON.stringify([`searchable ${id} alpha`]));
+    if (!(await js(`return [...document.querySelectorAll('[data-search-panel] mark')].some(m => m.textContent === arguments[0])`, `searchable ${id}`))) {
+      throw new Error('the match is not marked');
+    }
+    await shot('05r-search');
+    const revealedIn = async (title, text) => {
+      await until(`${title} selected`, async () => (await bufferTitle())?.includes(title));
+      await until(`"${text}" shown and flashed`, () =>
+        js(`return !!([...document.querySelectorAll('.timeline [data-line-id]')].find(r => r.textContent.includes(arguments[0]))?.classList.contains('reveal'))`, text),
+      );
+    };
+    await click('[data-search-panel] [data-search-hit]');
+    await revealedIn('blether', `${id} alpha`);
+
+    await click('[data-search-panel] [data-search-scope="all"]');
+    await until('hits in both channels', async () => (await hitTexts()).length === 2);
+    await type('[data-search-panel] [data-search-nick]', 'bob');
+    await until('only bob', async () => JSON.stringify(await hitTexts()) === JSON.stringify([`searchable ${id} beta`]));
+    await click('[data-search-panel] [data-search-hit]');
+    await revealedIn('#weechat', `${id} beta`);
+    // The panel stays open across buffers; Older walks this buffer's results.
+    await until('panel still open', () => js(`return !!document.querySelector('[data-search-panel]')`));
+    await click('[data-search-panel] [data-search-older]');
+    await until('current result marked', () => js(`return !!document.querySelector('[data-search-panel] .hit.current')`));
+
+    // Nothing asked, nothing listed; closing hides the panel.
+    await js(`for (const s of ['[data-search-input]', '[data-search-nick]']) {
+      const i = document.querySelector('[data-search-panel] ' + s); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); }`);
+    await until('no results', async () => (await hitTexts()).length === 0);
+    await click('[data-search-panel] [data-search-scope="buffer"]');
+    await click('[data-search-panel] [data-search-close]');
+    await until('panel closed', () => js(`return !document.querySelector('[data-search-panel]')`));
+    // The palette opens it too.
+    await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
+    await until('switcher', () => js(`return !!document.querySelector('.switcher input')`));
+    await type('.switcher input', 'search');
+    await until('Search offered', () => js(`return document.querySelector('.switcher [data-palette]')?.dataset.palette === 'action'`));
+    await type('.switcher input', KEY.enter);
+    await until('panel from the palette', () => js(`return !!document.querySelector('[data-search-panel]')`));
+    await click('[data-search-panel] [data-search-close]');
+    await openBuffer('irc.ergo.#blether', 'blether');
+  });
+
   await step('nick, message and buffer menus: whois, op/deop, kick, quote, leave a channel (G6)', async () => {
     /** Run a command in a buffer of one of the dev WeeChats (main, alice, bob). */
     const fifo = (who, buffer, command) => writeFileSync(join(RUN, who, 'fifo'), `${buffer} *${command}\n`);

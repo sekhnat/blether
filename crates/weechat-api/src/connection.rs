@@ -216,6 +216,11 @@ impl Connection {
         .await
     }
 
+    /// Every line WeeChat holds for a buffer (no `lines` parameter), for searching.
+    pub async fn all_lines(&self, id: BufferId, colors: Colors) -> Result<Vec<Line>> {
+        self.request_json(Request::get(format!("/api/buffers/{id}/lines?colors={}", colors.as_str()))).await
+    }
+
     /// Lines of a buffer (`count` negative = last N lines).
     pub async fn lines(&self, id: BufferId, count: i32, colors: Colors) -> Result<Vec<Line>> {
         self.request_json(Request::get(format!("/api/buffers/{id}/lines?lines={count}&colors={}", colors.as_str())))

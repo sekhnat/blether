@@ -4,6 +4,7 @@
 //! serializable updates for the UI. Colors are parsed once here into [`color::Span`]s.
 
 pub mod color;
+pub mod search;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -381,6 +382,11 @@ impl Model {
 
     pub fn hotlist(&self, id: BufferId) -> Hotlist {
         self.buffers.get(&id).map(|b| b.hotlist).unwrap_or_default()
+    }
+
+    /// The lines loaded for a buffer, oldest first.
+    pub fn lines(&self, id: BufferId) -> Vec<LineView> {
+        self.buffers.get(&id).map(|b| b.lines.iter().cloned().collect()).unwrap_or_default()
     }
 
     pub fn line_count(&self, id: BufferId) -> usize {

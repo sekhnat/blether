@@ -823,6 +823,12 @@ async fn load_more(app: State<'_, App>, buffer_id: BufferId) -> Result<bool, Str
     app.core.load_more(buffer_id).await
 }
 
+/// Message search (G15) in one buffer or several.
+#[tauri::command]
+async fn search(app: State<'_, App>, buffer_ids: Vec<BufferId>, query: core::SearchQuery) -> Result<core::SearchResults, String> {
+    app.core.search(buffer_ids, query).await
+}
+
 #[tauri::command]
 async fn set_view(handle: AppHandle, app: State<'_, App>, buffer_id: Option<BufferId>, focused: bool) -> Result<(), String> {
     app.core.set_view(buffer_id, focused).await;
@@ -1121,6 +1127,7 @@ pub fn run() {
             set_notify_override,
             mentions,
             clear_mentions,
+            search,
             set_mentions_seen,
             connect,
             disconnect,

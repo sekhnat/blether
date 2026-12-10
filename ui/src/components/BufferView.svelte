@@ -9,6 +9,7 @@
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
   import Nicklist from './Nicklist.svelte';
+  import Search from './Search.svelte';
   import Spans from './Spans.svelte';
   import Timeline from './Timeline.svelte';
 
@@ -25,6 +26,9 @@
     layout.nicklistInline && app.prefs.show_nicklist && m.has_nicklist && buffer.nicklist.nicks.length > 0,
   );
   const nicklistOverlay = $derived(!layout.nicklistInline && layout.nicklistOpen && m.has_nicklist);
+  // The search panel takes the member list's place (beside the chat, or over it when narrow).
+  const searchInline = $derived(app.searchOpen && layout.nicklistInline);
+  const searchOverlay = $derived(app.searchOpen && !layout.nicklistInline);
   const membersOn = $derived(layout.nicklistInline ? app.prefs.show_nicklist : layout.nicklistOpen);
   // With the buffer list in a drawer: is anything elsewhere asking for attention?
   const attentionElsewhere = $derived(
@@ -107,7 +111,7 @@
   }
 </script>
 
-<div class="view" class:with-nicklist={showNicklist}>
+<div class="view" class:with-nicklist={showNicklist || searchInline}>
   <section class="main">
     <header bind:offsetHeight={headerHeight}>
       {#if !layout.sidebarInline}
@@ -164,6 +168,16 @@
         {/if}
         <button
           class="icon-btn"
+          class:on={app.searchOpen}
+          onclick={() => (app.searchOpen ? (app.searchOpen = false) : app.openSearch())}
+          title="Search messages"
+          aria-pressed={app.searchOpen}
+          data-search
+        >
+          <Icon name="search" size={16} />
+        </button>
+        <button
+          class="icon-btn"
           class:on={previewMenu !== null}
           title="Media previews in this buffer"
           aria-haspopup="menu"
@@ -217,7 +231,11 @@
     {/if}
     <Composer meta={m} />
   </section>
-  {#if showNicklist}
+  {#if searchInline}
+    <Search />
+  {:else if searchOverlay}
+    <div class="overlay wide" style:top="{headerHeight}px" data-search-overlay><Search /></div>
+  {:else if showNicklist}
     <Nicklist {buffer} />
   {:else if nicklistOverlay}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -291,6 +309,9 @@
     width: min(260px, 80vw);
     box-shadow: var(--shadow);
     animation: slide-in 160ms var(--ease);
+  }
+  .overlay.wide {
+    width: min(340px, 92vw);
   }
   .scrim {
     position: absolute;

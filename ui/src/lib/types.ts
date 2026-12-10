@@ -329,6 +329,23 @@ export interface Prefs {
   media_max_mb: number;
 }
 
+/** A message search hit (src-tauri `BufferHit`). */
+export interface SearchHit {
+  buffer_id: number;
+  line_id: number;
+  date: number;
+  nick: string | null;
+  /** The text around the first match; `ranges` are the matches in it, in characters. */
+  snippet: string;
+  ranges: [number, number][];
+  highlight: boolean;
+}
+
+export interface SearchResults {
+  hits: SearchHit[];
+  truncated: boolean;
+}
+
 /** A line that mentioned the user, from the mention history (mentions.jsonl). */
 export interface Mention {
   profile: string;

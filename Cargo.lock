@@ -292,6 +292,7 @@ dependencies = [
  "base64 0.22.1",
  "blether-net",
  "flate2",
+ "futures-util",
  "hex",
  "httparse",
  "imagesize",

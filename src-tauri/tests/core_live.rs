@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use blether_lib::core::{Alert, ConnState, Core, DropReason, Mention, Problem, Shell, Sound, Status, UiEvent};
+use blether_lib::core::{Alert, ConnState, Core, DropReason, Mention, Problem, SearchQuery, Shell, Sound, Status, UiEvent};
 use blether_lib::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use weechat_api::{BufferId, Credentials};
 use weechat_model::{Delta, Hotlist};
@@ -625,4 +625,53 @@ async fn mentions_are_reported_in_any_buffer_and_again_after_a_resync() {
     let mut got = texts(&rec);
     got.sort();
     assert_eq!(got, ["in view", "muted", "while away"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_finds_lines_older_than_those_loaded_in_every_buffer() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add one").command("/buffer add two").start() else {
+        return;
+    };
+    // A marker, then 400 lines: outside the 300 lines loaded at sync.
+    wc.command("/tk_print core.one nick_alice alice the needle is here");
+    wc.command("/tk_print core.one notify_highlight,nick_bob bob me: a needle for you");
+    for i in 0..400 {
+        wc.command(&format!("/tk_print core.one nick_carol carol filler {i}"));
+    }
+    wc.command("/tk_print core.two nick_alice alice another NEEDLE");
+    let (core, rec) = connected(&wc).await;
+    let one = rec.buffer_id("core.one").await;
+    let two = rec.buffer_id("core.two").await;
+    let weechat = rec.buffer_id("core.weechat").await;
+    let q = |text: &str| SearchQuery { text: text.into(), ..SearchQuery::default() };
+
+    let r = core.search(vec![one], q("needle")).await.unwrap();
+    assert!(!r.truncated);
+    let texts: Vec<&str> = r.hits.iter().map(|h| h.hit.snippet.as_str()).collect();
+    assert_eq!(texts, ["me: a needle for you", "the needle is here"], "newest first");
+    assert!(r.hits.iter().all(|h| h.buffer_id == one));
+
+    // Several buffers, merged newest first; the core buffer has no match.
+    let r = core.search(vec![one, two, weechat], q("needle")).await.unwrap();
+    assert_eq!(r.hits.len(), 3);
+    assert_eq!(r.hits[0].buffer_id, two);
+    // Conditions.
+    let r = core.search(vec![one, two], SearchQuery { nick: Some("alice".into()), ..q("needle") }).await.unwrap();
+    assert_eq!(r.hits.len(), 2);
+    let r = core.search(vec![one, two], SearchQuery { mentions_only: true, ..q("") }).await.unwrap();
+    assert_eq!(r.hits.iter().map(|h| h.hit.snippet.as_str()).collect::<Vec<_>>(), ["me: a needle for you"]);
+
+    // A line that arrives after the fetch is found too (from the model).
+    wc.command("/tk_print core.one nick_dave dave a late needle");
+    rec.wait(|evs| {
+        evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { line, .. } } if line.plain_text() == "a late needle")).then_some(())
+    })
+    .await;
+    let r = core.search(vec![one], q("late needle")).await.unwrap();
+    assert_eq!(r.hits.len(), 1);
+    // Clearing the buffer empties what is searched.
+    wc.command("/buffer clear core.one");
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LinesCleared { buffer_id } } if *buffer_id == one)).then_some(()))
+        .await;
+    assert!(core.search(vec![one], q("needle")).await.unwrap().hits.is_empty());
 }

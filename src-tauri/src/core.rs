@@ -18,6 +18,9 @@ use weechat_api::{BufferId, Colors, Completion, Credentials, Endpoint, Event, Sc
 use weechat_local::headless::Managed;
 use weechat_local::ssh::askpass::AskpassServer;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
+use futures_util::StreamExt;
+pub use weechat_model::search::{Hit, SearchQuery};
+use weechat_model::search::search;
 use weechat_model::{Delta, Hotlist, LineView, Model};
 
 pub use crate::mentions::Mention;
@@ -215,6 +218,8 @@ pub struct Core {
     askpass_program: Mutex<Option<PathBuf>>,
     /// Scripts loaded in WeeChat, asked for once per connection.
     scripts: AsyncMutex<Option<Vec<Script>>>,
+    /// Every line of the buffers searched (G15), fetched once per connection.
+    search_cache: AsyncMutex<HashMap<BufferId, Arc<Vec<LineView>>>>,
     /// Per-buffer notification overrides (settings' `notify_overrides`: profile id → buffer
     /// full name → override), read for the connected profile.
     notify_overrides: Mutex<HashMap<String, HashMap<String, NotifyOverride>>>,
@@ -247,6 +252,7 @@ impl Core {
             askpass_program: Mutex::new(std::env::current_exe().ok()),
             scripts: AsyncMutex::new(None),
             notify_overrides: Mutex::new(HashMap::new()),
+            search_cache: AsyncMutex::new(HashMap::new()),
         })
     }
 
@@ -506,6 +512,51 @@ impl Core {
         Ok(())
     }
 
+    /// Search the given buffers (G15): every line WeeChat holds, fetched once per connection
+    /// (eight buffers at a time, colours stripped) and joined with the lines that arrived
+    /// since. Free-content buffers are skipped (their lines are rows, not messages).
+    pub async fn search(&self, buffer_ids: Vec<BufferId>, q: SearchQuery) -> Result<SearchResults, String> {
+        let conn = self.connection().await?;
+        let ids: Vec<BufferId> = {
+            let model = self.model.lock().unwrap();
+            buffer_ids.into_iter().filter(|id| model.meta(*id).is_some_and(|m| !m.free)).collect()
+        };
+        let missing: Vec<BufferId> = {
+            let cache = self.search_cache.lock().await;
+            ids.iter().filter(|id| !cache.contains_key(id)).copied().collect()
+        };
+        let fetched: Vec<(BufferId, weechat_api::Result<Vec<weechat_api::Line>>)> = futures_util::stream::iter(missing)
+            .map(|id| {
+                let conn = conn.clone();
+                async move { (id, conn.all_lines(id, Colors::Strip).await) }
+            })
+            .buffered(8)
+            .collect()
+            .await;
+        let cached: Vec<(BufferId, Arc<Vec<LineView>>)> = {
+            let mut cache = self.search_cache.lock().await;
+            for (id, lines) in fetched {
+                let lines = lines.map_err(|e| e.to_string())?;
+                cache.insert(id, Arc::new(lines.iter().map(LineView::from_line).collect()));
+            }
+            ids.iter().filter_map(|id| cache.get(id).map(|l| (*id, l.clone()))).collect()
+        };
+        let limit = if ids.len() > 1 { SEARCH_LIMIT_ALL } else { SEARCH_LIMIT_ONE };
+        let q = SearchQuery { limit: limit + 1, ..q };
+        let mut hits = Vec::new();
+        for (id, fetched) in cached {
+            // Lines that arrived after the fetch are in the model.
+            let newest = fetched.last().map(|l| l.id);
+            let newer: Vec<LineView> = self.model.lock().unwrap().lines(id).into_iter().filter(|l| newest.is_none_or(|n| l.id > n)).collect();
+            let lines: Vec<LineView> = fetched.iter().cloned().chain(newer).collect();
+            hits.extend(search(&lines, &q).into_iter().map(|hit| BufferHit { buffer_id: id, hit }));
+        }
+        hits.sort_by_key(|h| std::cmp::Reverse(h.hit.date));
+        let truncated = hits.len() > limit;
+        hits.truncate(limit);
+        Ok(SearchResults { hits, truncated })
+    }
+
     /// Versions and loaded scripts of the connected WeeChat. Scripts are fetched the first
     /// time and kept until the next (re)connection.
     pub async fn connection_info(&self) -> Result<ConnectionInfo, String> {
@@ -697,6 +748,25 @@ pub fn alerts(line: &LineView, kind: &str, over: Option<NotifyOverride>) -> bool
     }
 }
 
+/// Most hits of a search in one buffer, and in several.
+pub const SEARCH_LIMIT_ONE: usize = 2000;
+pub const SEARCH_LIMIT_ALL: usize = 500;
+
+/// A search hit and its buffer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BufferHit {
+    pub buffer_id: BufferId,
+    #[serde(flatten)]
+    pub hit: Hit,
+}
+
+/// Hits, newest first; `truncated` when there were more than the limit.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SearchResults {
+    pub hits: Vec<BufferHit>,
+    pub truncated: bool,
+}
+
 /// Split composer text into input commands (see [`Core::send_input`]).
 pub fn split_input(text: &str, multiline: bool) -> Vec<String> {
     let text = text.trim_end_matches(['\n', '\r']);
@@ -721,6 +791,7 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
             }),
             SessionUpdate::Synced { version, buffers, hotlist } => {
                 *core.scripts.lock().await = None;
+                core.search_cache.lock().await.clear();
                 let delta = core.model.lock().unwrap().reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
                 // Mentions made while Blether was away arrive here, not as new lines.
                 if let Delta::Reset { buffers, .. } = &delta {
@@ -756,6 +827,11 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                     });
                 }
                 let deltas = core.model.lock().unwrap().apply(&ev);
+                for d in &deltas {
+                    if let Delta::LinesCleared { buffer_id } | Delta::BufferClosed { buffer_id } = d {
+                        core.search_cache.lock().await.remove(buffer_id);
+                    }
+                }
                 let mut viewed_line = None;
                 for d in &deltas {
                     if let Delta::LineAdded { buffer_id, line } = d {

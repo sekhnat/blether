@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in 0.7.0; G11 skipped by the user on 2026-12-10; Phase 3 (G15–G18) in progress; Phases 4–5 not started. The decisions in §5 were accepted on 2026-12-10 |
+| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in 0.7.0; G11 skipped by the user on 2026-12-10; Phase 3: G16, G15 done, G17–G18 in progress; Phases 4–5 not started. The decisions in §5 were accepted on 2026-12-10 |
 | Date | 2026-12-09 |
 | Baseline | Blether `ccb6c21` (0.4.0); Phase 1 starts from `be7d54c` (0.5.0), so line numbers below may have moved. Protocol facts were checked on 2026-12-09 against the WeeChat relay `api` specification (document version 4.10.5, `relay_api_version` 0.6); see Appendix B |
 | Predecessor | [`glowing-bear-parity.md`](glowing-bear-parity.md): F1–F12, all shipped. Its rules (§2) apply here too |
@@ -211,7 +211,8 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 - `weechat-api`: `Connection::all_lines(id, colors)` issues `GET /api/buffers/{id}/lines` without a `lines` parameter, which returns every line (Appendix B); fetched with `colors=strip` so matching sees plain text, eight buffers at a time, cached for the session in the core.
 - `weechat-model`: a pure `search(lines, query, options) -> Vec<Hit>`; hits carry buffer id, line id, date, nick and the snippet.
 - Core command `search(profile, buffers, query, options)`: the store first (G19, when on), then WeeChat's lines, merged with lines already loaded; duplicates removed by line id and date.
-- UI: `Search.svelte`; `Timeline` gains `scrollToLine(id)` (rows get a `data-line-id`).
+- UI: `Search.svelte`, in the member list's place (beside the chat, or over it when narrow); its form and results live in `AppState` so they survive buffer changes, and it searches again 300 ms after a change (older answers dropped). A result goes through `AppState.openAt` and the Timeline's reveal (G16). Older/Newer (Enter, Shift+Enter in the field) walk the results of the buffer shown. "Search messages" is a palette action: a `/` query lists WeeChat's commands (G13), so there is no `/search`.
+- The core's per-buffer cache is joined with the lines that arrived after the fetch (from the model) and is dropped on every resync, buffer clear and close. One buffer returns at most 2000 hits.
 - Free-content buffers are not searched (their lines are indexed by row, not by count).
 
 **Tests:** unit: matching (case, nick, highlights, snippets, limits). Live: a word written 400 lines earlier, outside the 300-line window, is found. e2e: search a recent line, click the result, the line is in view; all-buffers mode lists hits from two channels.

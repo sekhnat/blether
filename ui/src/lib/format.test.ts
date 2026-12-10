@@ -31,6 +31,7 @@ import {
   mentionGroups,
   mentionsSince,
   findLine,
+  snippetParts,
 } from './format';
 import { ATTR, type BufferMeta, type BufferSnapshot, type Completion, type Mention } from './types';
 
@@ -399,6 +400,19 @@ describe('mentions (G16)', () => {
     const o = { metas: [chan], counts: () => [0, 0, 0, 0] as [number, number, number, number], current: null, people: [], commands: [], actions: [{ key: 'mentions', label: 'Mentions' }] };
     expect(paletteEntries('men', o).map((e) => e.key)).toEqual(['action:mentions']);
     expect(paletteEntries('m', o).some((e) => e.kind === 'action')).toBe(false);
+  });
+});
+
+describe('search (G15)', () => {
+  it('marks the matches of a snippet, counting characters', () => {
+    expect(snippetParts('🙂 rust and Rust', [[2, 6], [11, 15]])).toEqual([
+      { text: '🙂 ', mark: false },
+      { text: 'rust', mark: true },
+      { text: ' and ', mark: false },
+      { text: 'Rust', mark: true },
+    ]);
+    expect(snippetParts('abc', [])).toEqual([{ text: 'abc', mark: false }]);
+    expect(snippetParts('abc', [[1, 9]])).toEqual([{ text: 'abc', mark: false }]);
   });
 });
 

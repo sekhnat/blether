@@ -51,6 +51,10 @@ reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) o
   listing every line that mentioned you, and the private messages of the last day, grouped by
   buffer; a click opens the buffer at that line, loading older lines if needed. Mentions are
   kept on this computer for 30 days (can be turned off or deleted in Settings → Notifications).
+- **Message search** (the magnifier in a buffer's header, or Ctrl+K → "Search messages") in the
+  buffer shown or in every buffer, by words, nick, date or only mentions of you. It covers every
+  line WeeChat still holds (by default 4096 per buffer), not only those loaded; a result opens
+  its buffer at that line.
 - Pinned buffers, an unread-only view and a filter field in the sidebar.
 - WeeChat and mIRC colours, links, day separators and a read marker.
 - Joins, parts and quits collapsed into a single line.

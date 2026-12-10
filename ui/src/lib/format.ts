@@ -723,3 +723,20 @@ export function findLine(lines: LineView[], r: { lineId: number | null; date: nu
   }
   return lines.find((l) => Math.abs(l.date - r.date) < 1000 && plain(l.message) === r.text);
 }
+
+// ---- message search (G15) ----
+
+/** A search snippet as plain and marked parts (`ranges` in characters, as Rust counts them). */
+export function snippetParts(snippet: string, ranges: [number, number][]): { text: string; mark: boolean }[] {
+  const chars = Array.from(snippet);
+  const parts: { text: string; mark: boolean }[] = [];
+  let at = 0;
+  for (const [a, b] of [...ranges].sort((x, y) => x[0] - y[0])) {
+    if (a < at || b > chars.length || a >= b) continue;
+    if (a > at) parts.push({ text: chars.slice(at, a).join(''), mark: false });
+    parts.push({ text: chars.slice(a, b).join(''), mark: true });
+    at = b;
+  }
+  if (at < chars.length) parts.push({ text: chars.slice(at).join(''), mark: false });
+  return parts;
+}
