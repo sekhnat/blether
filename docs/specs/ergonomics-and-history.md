@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in 0.7.0; G11 skipped by the user on 2026-12-10; Phase 3: G16, G15 done, G17–G18 in progress; Phases 4–5 not started. The decisions in §5 were accepted on 2026-12-10 |
+| Status | Phase 1 (G1–G9) shipped in 0.6.0; Phase 2 (G10, G12–G14) in 0.7.0; G11 skipped by the user on 2026-12-10; Phase 3: G16, G15, G17 done, G18 in progress; Phases 4–5 not started. The decisions in §5 were accepted on 2026-12-10 |
 | Date | 2026-12-09 |
 | Baseline | Blether `ccb6c21` (0.4.0); Phase 1 starts from `be7d54c` (0.5.0), so line numbers below may have moved. Protocol facts were checked on 2026-12-09 against the WeeChat relay `api` specification (document version 4.10.5, `relay_api_version` 0.6); see Appendix B |
 | Predecessor | [`glowing-bear-parity.md`](glowing-bear-parity.md): F1–F12, all shipped. Its rules (§2) apply here too |
@@ -229,7 +229,7 @@ Search covers the lines WeeChat still holds (by default 4096 per buffer, `weecha
 
 **Behaviour:** **Watch** in the nick menu (G6); watched nicks show a star in the nicklist. Alerts: **"When a watched nick joins a channel"** (default **on**), **"… sends a message in any channel"** (default **off**), **"… leaves IRC"** (default **off**); each is a notification like a highlight (sound and rules of G12 apply). Joins of one nick in several channels within a minute make one alert ("alice joined #a, #b"); at most one alert per nick per minute, so netsplits don't flood. The list is kept per profile.
 
-**Design:** `Settings.watch: HashMap<profile_id, Vec<String>>`; `Prefs.watch_join`, `watch_message`, `watch_quit`. `Core::handle_line` matches `line.nick` (case-insensitive) on lines tagged `irc_join`, `irc_quit`, or ordinary messages; `Alert` gains a `kind` so the title reads "alice joined #chan".
+**Design:** `Settings.watch: HashMap<profile_id, Vec<String>>`; `Prefs.watch_join`, `watch_message`, `watch_quit`. Core holds its own copy (`Core::set_watch`, at startup and from `set_watch`), as for G12. A separate path from `handle_line` (joins have notify level 0, and smart-filtered joins are not displayed): `Core::watch_line` in the pump, with a pure `watch_kind(line, prefs)` (`src-tauri/src/watch.rs`) on the tags `irc_join`, `irc_quit`, or a shown message. A buffer muted with G12 stays silent; a message that alerts by itself (a highlight) or one in the buffer being read is not told twice. `WatchState`: joins and quits are gathered for 2 s into one alert ("alice joined #a, #b"; a quit is printed in every shared channel), messages go at once, and after an alert the same nick and kind stay quiet for a minute. `Alert` gains `kind: AlertKind { Line, Watch(WatchKind) }`; titles "alice joined #chan", "alice in #chan", "alice left IRC". The nick menu gets Watch / Stop watching (IRC buffers); watched nicks show a star in the member list; Settings → Notifications lists them with remove buttons.
 
 **Tests:** unit: the collapse rule. Live: a bot joining two channels makes one alert; a quit alert only with the setting on. e2e: watch a bot; it joins; the notification appears on D-Bus and the star in the nicklist.
 

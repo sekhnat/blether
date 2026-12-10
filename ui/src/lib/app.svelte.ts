@@ -56,6 +56,9 @@ export const DEFAULT_PREFS: Prefs = {
   paste_upload_lines: 15,
   mentions_history: true,
   mentions_history_days: 30,
+  watch_join: true,
+  watch_message: false,
+  watch_quit: false,
   upload_target: 'off',
   upload_confirm: true,
   upload_strip_metadata: true,
@@ -74,7 +77,7 @@ export const DEFAULT_PREFS: Prefs = {
 class AppState {
   store = $state.raw<Store>(emptyStore());
   status = $state<Status>(IDLE);
-  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {}, notify_overrides: {}, mentions_seen: {} });
+  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {}, notify_overrides: {}, mentions_seen: {}, watch: {} });
   current = $state<number | null>(null);
   /** What the main area shows: the selected buffer, or the Mentions view (G16). */
   view = $state<'buffer' | 'mentions'>('buffer');
@@ -158,7 +161,7 @@ class AppState {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
     const info = await invoke<{ status: Status; settings: Settings; irc_link: IrcLink | null }>('attach', { channel });
-    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {}, notify_overrides: info.settings.notify_overrides ?? {}, mentions_seen: info.settings.mentions_seen ?? {} };
+    this.settings = { ...info.settings, prefs: { ...DEFAULT_PREFS, ...info.settings.prefs }, last_buffer: info.settings.last_buffer ?? {}, pins: info.settings.pins ?? {}, media_overrides: info.settings.media_overrides ?? {}, notify_overrides: info.settings.notify_overrides ?? {}, mentions_seen: info.settings.mentions_seen ?? {}, watch: info.settings.watch ?? {} };
     this.attached = true;
     if (info.irc_link) this.openIrcLink(info.irc_link);
     window.addEventListener('focus', () => this.setFocused(true));
@@ -270,6 +273,28 @@ class AppState {
   private notifyView() {
     // While the Mentions view is shown, no buffer is being read.
     invoke('set_view', { bufferId: this.view === 'mentions' ? null : this.current, focused: this.focused }).catch(() => {});
+  }
+
+  // ---- watch list (G17) ----
+
+  /** Watched nicks of the connected profile. */
+  get watchList(): string[] {
+    const p = this.status.profile_id;
+    return (p ? this.settings.watch[p] : undefined) ?? [];
+  }
+
+  isWatched(nick: string): boolean {
+    const n = nick.toLowerCase();
+    return this.watchList.some((w) => w.toLowerCase() === n);
+  }
+
+  async setWatched(nick: string, on: boolean) {
+    const profileId = this.status.profile_id;
+    if (!profileId) return;
+    const others = this.watchList.filter((w) => w.toLowerCase() !== nick.toLowerCase());
+    const nicks = on ? [...others, nick] : others;
+    this.settings = { ...this.settings, watch: { ...this.settings.watch, [profileId]: nicks } };
+    await invoke('set_watch', { profileId, nicks });
   }
 
   // ---- message search (G15) ----
@@ -456,7 +481,7 @@ class AppState {
   /** The nick menu (nicklist row, nick or avatar in a message). `tags`: of a line by the nick,
    *  for its host (ignore mask). */
   nickMenuItems(meta: BufferMeta, nick: string, tags: readonly string[] = []): MenuEntry[] {
-    return nickMenu(meta).map((a): MenuEntry => (a === '|' ? { separator: true } : this.nickItem(meta, nick, a, tags)));
+    return nickMenu(meta, this.isWatched(nick)).map((a): MenuEntry => (a === '|' ? { separator: true } : this.nickItem(meta, nick, a, tags)));
   }
 
   private nickItem(meta: BufferMeta, nick: string, action: NickAction, tags: readonly string[]): MenuEntry {
@@ -466,6 +491,7 @@ class AppState {
     };
     const item = { id: `nick-${action}`, label: NICK_LABELS[action], danger: ASKS.has(action) };
     if (action === 'mention') return { ...item, onSelect: () => (this.current === meta.id ? this.insert(nick) : undefined) };
+    if (action === 'watch' || action === 'unwatch') return { ...item, icon: 'eye', onSelect: () => this.setWatched(nick, action === 'watch').catch(() => {}) };
     if (action === 'whois') {
       // WeeChat prints the answer in the server buffer: show it there.
       return {

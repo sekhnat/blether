@@ -134,6 +134,13 @@
         label: 'Keep a history of mentions on this computer',
         help: "Lines that mention you are kept in mentions.jsonl in Blether's data folder (~/.local/share/blether), readable only by you, for the Mentions view. Turning this off stops keeping them; the file stays until deleted below.",
       },
+      {
+        key: 'watch_join',
+        label: 'Tell me when a watched nick joins a channel',
+        help: 'Nicks are watched from their menu (right-click a nick). Joins to several channels at once make one notification.',
+      },
+      { key: 'watch_message', label: '… when a watched nick says something, in any channel' },
+      { key: 'watch_quit', label: '… when a watched nick leaves IRC' },
     ],
     Media: [
       { key: 'media_nsfw_guard', label: 'Never show automatically in messages mentioning NSFW' },
@@ -806,6 +813,20 @@
             />
             <span class="val">days</span>
           </div>
+          <div class="row" data-watch-list>
+            <span
+              >Watched nicks<small
+                >{app.watchList.length ? 'For this connection. At most one notification per nick a minute.' : 'None yet: right-click a nick and choose Watch.'}</small
+              ></span
+            >
+            <span class="watch-list">
+              {#each app.watchList as nick (nick)}
+                <button class="btn chip" title="Stop watching {nick}" onclick={() => app.setWatched(nick, false).catch(() => {})} data-unwatch={nick}
+                  >{nick} ×</button
+                >
+              {/each}
+            </span>
+          </div>
           <div class="row" data-delete-mentions>
             <span>Mention history<small>{mentionsDeleted ? 'Deleted.' : 'Remove the mentions kept for this connection.'}</small></span>
             <button class="btn" onclick={deleteMentions} disabled={!app.status.profile_id}>Delete mention history</button>
@@ -1230,5 +1251,15 @@
   dd {
     margin: 0;
     color: var(--fg-muted);
+  }
+  .watch-list {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .btn.chip {
+    padding: 2px 10px;
+    font-size: 0.88em;
   }
 </style>

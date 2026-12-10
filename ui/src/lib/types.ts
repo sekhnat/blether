@@ -313,6 +313,9 @@ export interface Prefs {
   paste_upload_lines: number;
   mentions_history: boolean;
   mentions_history_days: number;
+  watch_join: boolean;
+  watch_message: boolean;
+  watch_quit: boolean;
   upload_target: 'off' | 'up1';
   upload_confirm: boolean;
   upload_strip_metadata: boolean;
@@ -375,6 +378,8 @@ export interface Settings {
   notify_overrides: Record<string, Record<string, NotifyOverride>>;
   /** When the Mentions view was last opened (ms), per profile id. */
   mentions_seen: Record<string, number>;
+  /** Watched nicks, per profile id (G17). */
+  watch: Record<string, string[]>;
 }
 
 export interface Completion {

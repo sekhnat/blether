@@ -461,6 +461,47 @@ try {
     }
   });
 
+  await step('watch list: Watch from the nick menu stars the nick; its join notifies once; Stop watching ends it (G17)', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    const pid = settings().profiles[0].id;
+    const fifoOf = (who, buffer, command) => writeFileSync(join(RUN, who, 'fifo'), `${buffer} *${command}\n`);
+    const choose = async (item) => {
+      await rightClick('.nicklist [data-nick="bob"]');
+      await until('nick menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=${item}]')`));
+      await click(`[role=menu] [data-menu-item=${item}]`);
+      // WebDriver's right-click also clicks: that mention is not wanted.
+      await clearComposer();
+    };
+    const rejoin = async () => {
+      fifoOf('bob', 'irc.server.ergo', '/part #blether');
+      await until('bob left', () => js(`return !document.querySelector('.nicklist [data-nick="bob"]')`));
+      fifoOf('bob', 'irc.server.ergo', '/join #blether');
+      await until('bob is back', () => js(`return !!document.querySelector('.nicklist [data-nick="bob"]')`));
+    };
+    await choose('nick-watch');
+    await until('watched in the settings', () => settings().watch?.[pid]?.includes('bob'));
+    await until('star in the member list', () => js(`return !!document.querySelector('.nicklist [data-nick="bob"] [data-watched]')`));
+    const mon = watchNotifications();
+    try {
+      await sleep(300);
+      await rejoin();
+      await until('a notification for the join', () => mon.output().includes('bob joined #blether'), 10000);
+      await shot('05s-watched');
+      await choose('nick-unwatch');
+      await until('not watched', () => !settings().watch?.[pid]?.includes('bob'));
+      if (await js(`return !!document.querySelector('.nicklist [data-nick="bob"] [data-watched]')`)) throw new Error('star left');
+      const before = mon.output().split('bob joined #blether').length;
+      await rejoin();
+      await sleep(3500);
+      if (mon.output().split('bob joined #blether').length !== before) throw new Error('notified after Stop watching');
+    } finally {
+      mon.stop();
+      // bob was voiced by the chatter; later steps expect him so.
+      fifoOf('main', 'irc.ergo.#blether', '/voice bob');
+    }
+    await until('bob voiced again', () => js(`return document.querySelector('.nicklist [data-nick="bob"] .prefix')?.textContent.trim() === '+'`));
+  });
+
   await step('Mentions: the entry counts new mentions, the view opens each at its line (loading older lines), the history survives a restart and can be cleared (G16)', async () => {
     const MENTIONS = `${config}-data/blether/mentions.jsonl`;
     const count = () => js(`return document.querySelector('[data-mentions-count]')?.textContent.trim() ?? ''`);

@@ -14,7 +14,9 @@ export type NickAction =
   | 'kick'
   | 'kickban'
   | 'ignore'
-  | 'ignores';
+  | 'ignores'
+  | 'watch'
+  | 'unwatch';
 
 /** `|` separates groups. */
 export type NickMenuEntry = NickAction | '|';
@@ -22,10 +24,10 @@ export type NickMenuEntry = NickAction | '|';
 const isIrc = (m: BufferMeta) => m.plugin === 'irc';
 
 /** The nick menu in a buffer: IRC buffers get WeeChat's IRC commands, channels the operator
- *  ones too; elsewhere only a mention. */
-export function nickMenu(m: BufferMeta): NickMenuEntry[] {
+ *  ones too, and Blether's watch list (G17); elsewhere only a mention. */
+export function nickMenu(m: BufferMeta, watched = false): NickMenuEntry[] {
   if (!isIrc(m)) return ['mention'];
-  const items: NickMenuEntry[] = ['mention', 'query', 'whois'];
+  const items: NickMenuEntry[] = ['mention', 'query', 'whois', watched ? 'unwatch' : 'watch'];
   if (m.kind === 'channel') items.push('|', 'op', 'deop', 'voice', 'devoice', 'kick', 'kickban');
   items.push('|', 'ignore', 'ignores');
   return items;
@@ -43,6 +45,8 @@ export const NICK_LABELS: Record<NickAction, string> = {
   kickban: 'Kick and ban…',
   ignore: 'Ignore…',
   ignores: 'Show ignores',
+  watch: 'Watch',
+  unwatch: 'Stop watching',
 };
 
 /** Actions that ask first (with ConfirmDialog). */
@@ -54,6 +58,8 @@ export function ircCommand(action: NickAction, nick: string, opts: { reason?: st
   const reason = opts.reason?.trim();
   switch (action) {
     case 'mention':
+    case 'watch':
+    case 'unwatch':
       return null;
     case 'query':
       return `/query ${nick}`;

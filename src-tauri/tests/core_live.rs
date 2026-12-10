@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use blether_lib::core::{Alert, ConnState, Core, DropReason, Mention, Problem, SearchQuery, Shell, Sound, Status, UiEvent};
+use blether_lib::core::{Alert, AlertKind, ConnState, Core, DropReason, Mention, Problem, SearchQuery, Shell, Sound, Status, UiEvent, WatchKind};
 use blether_lib::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use weechat_api::{BufferId, Credentials};
 use weechat_model::{Delta, Hotlist};
@@ -674,4 +674,59 @@ async fn search_finds_lines_older_than_those_loaded_in_every_buffer() {
     rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LinesCleared { buffer_id } } if *buffer_id == one)).then_some(()))
         .await;
     assert!(core.search(vec![one], q("needle")).await.unwrap().hits.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn watched_nicks_alert_once_for_joins_messages_and_quits() {
+    let Some(wc) = tk::Builder::default()
+        .script("lines.py")
+        .command("/buffer add seen")
+        .command("/buffer add a")
+        .command("/buffer add b")
+        .command("/buffer add muted")
+        .start()
+    else {
+        return;
+    };
+    let prefs = Prefs { notifications: true, ..Prefs::default() };
+    let (core, rec) = connected_with(&wc, prefs.clone()).await;
+    let seen = rec.buffer_id("core.seen").await;
+    let a = rec.buffer_id("core.a").await;
+    core.set_view(Some(seen), false).await;
+    core.set_watch(HashMap::from([("test".to_owned(), vec!["Alice".to_owned(), "bob".to_owned()])]));
+    core.set_notify_overrides(HashMap::from([("test".to_owned(), HashMap::from([("core.muted".to_owned(), NotifyOverride::Mute)]))]));
+    let watch_alerts = |rec: &Recorder| {
+        rec.alerts.lock().unwrap().iter().filter(|a| matches!(a.kind, AlertKind::Watch(_))).cloned().collect::<Vec<_>>()
+    };
+    let settle = || tokio::time::sleep(blether_lib::watch::GATHER + Duration::from_millis(700));
+
+    // Joins in two buffers at once: one alert naming both; a join in a muted buffer: none.
+    wc.command("/tk_print core.a irc_join,nick_alice --> alice has joined a");
+    wc.command("/tk_print core.b irc_join,nick_alice --> alice has joined b");
+    wc.command("/tk_print core.muted irc_join,nick_bob --> bob has joined muted");
+    wc.command("/tk_print core.a irc_join,nick_carol --> carol is not watched");
+    settle().await;
+    let got = watch_alerts(&rec);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0].title.as_str(), got[0].buffer_id, got[0].kind), ("alice joined a, b", a, AlertKind::Watch(WatchKind::Join)));
+
+    // Quits and messages are off by default.
+    wc.command("/tk_print core.a irc_quit,nick_alice <-- alice has quit (bye)");
+    wc.command("/tk_print core.a notify_message,nick_alice alice hello");
+    settle().await;
+    assert_eq!(watch_alerts(&rec).len(), 1);
+
+    core.set_prefs(Prefs { watch_quit: true, watch_message: true, ..prefs });
+    wc.command("/tk_print core.a irc_quit,nick_bob <-- bob has quit (later)");
+    wc.command("/tk_print core.b irc_quit,nick_bob <-- bob has quit (later)");
+    wc.command("/tk_print core.b notify_message,nick_alice alice says hi");
+    // A highlight alerts by itself, not twice.
+    wc.command("/tk_print core.a notify_highlight,nick_alice alice me: ping");
+    settle().await;
+    let got = watch_alerts(&rec);
+    let titles: Vec<&str> = got.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, ["alice joined a, b", "alice in b", "bob left IRC"], "{got:?}");
+    assert_eq!(got[2].body, "bob has quit (later)");
+    let line_alerts = rec.alerts.lock().unwrap().iter().filter(|a| a.kind == AlertKind::Line).count();
+    assert_eq!(line_alerts, 1, "the highlight");
 }

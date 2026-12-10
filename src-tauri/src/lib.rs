@@ -8,6 +8,7 @@ pub mod irc_link;
 pub mod media;
 pub mod mentions;
 pub mod upload;
+pub mod watch;
 pub mod secrets;
 pub mod settings;
 pub mod ssh_login;
@@ -346,6 +347,25 @@ async fn mentions(app: State<'_, App>, profile_id: String) -> Result<Vec<core::M
 async fn clear_mentions(app: State<'_, App>, profile_id: String) -> Result<(), String> {
     let log = app.shell.mentions.clone();
     tauri::async_runtime::spawn_blocking(move || log.clear(&profile_id)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// The watched nicks of a profile (G17).
+#[tauri::command]
+fn set_watch(app: State<'_, App>, profile_id: String, nicks: Vec<String>) -> Result<(), String> {
+    let all = {
+        let mut settings = app.settings.lock().unwrap();
+        let mut nicks: Vec<String> = nicks.into_iter().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).collect();
+        nicks.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        if nicks.is_empty() {
+            settings.watch.remove(&profile_id);
+        } else {
+            settings.watch.insert(profile_id, nicks);
+        }
+        settings.save().map_err(|e| e.to_string())?;
+        settings.watch.clone()
+    };
+    app.core.set_watch(all);
+    Ok(())
 }
 
 /// The Mentions view was opened: what came before is seen.
@@ -1044,6 +1064,7 @@ pub fn run() {
             }
             let core = Core::new(shell.clone(), settings.prefs.clone());
             core.set_notify_overrides(settings.notify_overrides.clone());
+            core.set_watch(settings.watch.clone());
 
             // Connect to the last used profile on startup, unless turned off. A profile that
             // does not remember its password is never connected automatically: its password
@@ -1128,6 +1149,7 @@ pub fn run() {
             mentions,
             clear_mentions,
             search,
+            set_watch,
             set_mentions_seen,
             connect,
             disconnect,

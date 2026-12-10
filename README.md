@@ -55,6 +55,9 @@ reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) o
   buffer shown or in every buffer, by words, nick, date or only mentions of you. It covers every
   line WeeChat still holds (by default 4096 per buffer), not only those loaded; a result opens
   its buffer at that line.
+- A **watch list**: "Watch" in a nick's menu stars the nick in member lists and notifies when it
+  joins a channel (several channels at once make one notification); optionally also when it
+  says something anywhere or leaves IRC (Settings → Notifications, where the list is kept).
 - Pinned buffers, an unread-only view and a filter field in the sidebar.
 - WeeChat and mIRC colours, links, day separators and a read marker.
 - Joins, parts and quits collapsed into a single line.

@@ -182,6 +182,10 @@ pub struct Prefs {
     pub mentions_history: bool,
     /// Days mentions are kept (0 = forever).
     pub mentions_history_days: u32,
+    /// Alerts for watched nicks: joining a channel, a message anywhere, leaving IRC.
+    pub watch_join: bool,
+    pub watch_message: bool,
+    pub watch_quit: bool,
     /// Media previews: off, click to show, or automatic.
     pub media_previews: MediaMode,
     /// Per-provider switches (absent = on).
@@ -347,6 +351,9 @@ impl Default for Prefs {
             paste_upload_lines: 15,
             mentions_history: true,
             mentions_history_days: 30,
+            watch_join: true,
+            watch_message: false,
+            watch_quit: false,
             upload_target: UploadTarget::Off,
             upload_confirm: true,
             upload_strip_metadata: true,
@@ -382,6 +389,8 @@ pub struct Settings {
     pub notify_overrides: HashMap<String, HashMap<String, NotifyOverride>>,
     /// When the Mentions view was last opened (ms since the epoch), per profile id.
     pub mentions_seen: HashMap<String, i64>,
+    /// Watched nicks, per profile id (G17).
+    pub watch: HashMap<String, Vec<String>>,
 }
 
 /// A buffer's notifications against the global settings: none at all, or for every message
@@ -552,7 +561,8 @@ mod tests {
         assert_eq!((p.paste_confirm_lines, p.paste_upload_lines), (5, 15));
         // Phase 3.
         assert_eq!((p.mentions_history, p.mentions_history_days), (true, 30));
-        assert!(s.mentions_seen.is_empty());
+        assert!(s.mentions_seen.is_empty() && s.watch.is_empty());
+        assert!(p.watch_join && !p.watch_message && !p.watch_quit);
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {

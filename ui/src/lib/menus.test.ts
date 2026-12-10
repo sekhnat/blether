@@ -10,7 +10,9 @@ const meta = (over: Partial<BufferMeta>): BufferMeta => ({ ...base, ...over });
 describe('nickMenu', () => {
   it('offers IRC commands in IRC buffers only, operator commands in channels', () => {
     expect(nickMenu(meta({ plugin: 'core', kind: 'channel' }))).toEqual(['mention']);
-    expect(nickMenu(meta({ plugin: 'irc', kind: 'private' }))).toEqual(['mention', 'query', 'whois', '|', 'ignore', 'ignores']);
+    expect(nickMenu(meta({ plugin: 'irc', kind: 'private' }))).toEqual(['mention', 'query', 'whois', 'watch', '|', 'ignore', 'ignores']);
+    expect(nickMenu(meta({ plugin: 'irc', kind: 'private' }), true)).toContain('unwatch');
+    expect(ircCommand('watch', 'bob')).toBeNull();
     const channel = nickMenu(meta({ plugin: 'irc', kind: 'channel' }));
     expect(channel).toContain('kickban');
     expect(channel.indexOf('op')).toBeGreaterThan(channel.indexOf('whois'));

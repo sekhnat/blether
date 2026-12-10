@@ -24,6 +24,8 @@ use weechat_model::search::search;
 use weechat_model::{Delta, Hotlist, LineView, Model};
 
 pub use crate::mentions::Mention;
+pub use crate::watch::WatchKind;
+use crate::watch::{Step as WatchStep, WatchPrefs, WatchState, watch_kind};
 use crate::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 
@@ -177,6 +179,16 @@ pub struct Alert {
     pub notify: bool,
     /// Play a sound (preference `sound`), at most one every [`SOUND_INTERVAL`].
     pub sound: Option<Sound>,
+    pub kind: AlertKind,
+}
+
+/// Why an alert is raised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlertKind {
+    /// A highlight, a private message, or a message in a buffer set to "every message".
+    Line,
+    /// A watched nick joined, spoke or left (G17).
+    Watch(WatchKind),
 }
 
 /// Shortest time between two notification sounds.
@@ -218,6 +230,9 @@ pub struct Core {
     askpass_program: Mutex<Option<PathBuf>>,
     /// Scripts loaded in WeeChat, asked for once per connection.
     scripts: AsyncMutex<Option<Vec<Script>>>,
+    /// Watched nicks per profile id (settings' `watch`), and the alerts in progress (G17).
+    watch: Mutex<HashMap<String, Vec<String>>>,
+    watch_state: Mutex<WatchState>,
     /// Every line of the buffers searched (G15), fetched once per connection.
     search_cache: AsyncMutex<HashMap<BufferId, Arc<Vec<LineView>>>>,
     /// Per-buffer notification overrides (settings' `notify_overrides`: profile id → buffer
@@ -253,6 +268,8 @@ impl Core {
             scripts: AsyncMutex::new(None),
             notify_overrides: Mutex::new(HashMap::new()),
             search_cache: AsyncMutex::new(HashMap::new()),
+            watch: Mutex::new(HashMap::new()),
+            watch_state: Mutex::new(WatchState::default()),
         })
     }
 
@@ -660,6 +677,85 @@ impl Core {
         self.notify_overrides.lock().unwrap().get(&profile)?.get(buffer).copied()
     }
 
+    /// Replace the watch lists (all profiles, as in the settings).
+    pub fn set_watch(&self, watch: HashMap<String, Vec<String>>) {
+        *self.watch.lock().unwrap() = watch;
+    }
+
+    /// A line by a watched nick: a join, a message or a quit to tell about (G17). Muted
+    /// buffers stay silent; a message that alerts by itself (a highlight), or one in the buffer
+    /// being read, is not told twice. Joins and quits are gathered across buffers.
+    fn watch_line(self: &Arc<Self>, buffer_id: BufferId, line: &LineView) {
+        let Some(nick) = line.nick.as_deref() else { return };
+        let watched = {
+            let profile = self.status.lock().unwrap().profile_id.clone();
+            let lists = self.watch.lock().unwrap();
+            profile.and_then(|p| lists.get(&p)).is_some_and(|l| crate::watch::is_watched(l, nick))
+        };
+        if !watched {
+            return;
+        }
+        let prefs = {
+            let p = self.prefs.lock().unwrap();
+            WatchPrefs { join: p.watch_join, message: p.watch_message, quit: p.watch_quit }
+        };
+        let Some(kind) = watch_kind(line, prefs) else { return };
+        let Some((label, buffer_kind, name)) = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone()))
+        else {
+            return;
+        };
+        let over = self.notify_override(&name);
+        if over == Some(NotifyOverride::Mute) {
+            return;
+        }
+        if kind == WatchKind::Message {
+            let view = *self.view.lock().unwrap();
+            if alerts(line, &buffer_kind, over) || (view.focused && view.buffer == Some(buffer_id)) {
+                return;
+            }
+        }
+        let body = line.plain_text();
+        let step = self.watch_state.lock().unwrap().on_event(nick, kind, buffer_id, &label, Instant::now());
+        match step {
+            WatchStep::Send => self.watch_alert(nick, kind, &[(buffer_id, label)], body),
+            WatchStep::Gather => {
+                let core = Arc::downgrade(self);
+                let nick = nick.to_owned();
+                tokio::spawn(async move {
+                    tokio::time::sleep(crate::watch::GATHER).await;
+                    let Some(core) = core.upgrade() else { return };
+                    let buffers = core.watch_state.lock().unwrap().flush(&nick, kind);
+                    if !buffers.is_empty() {
+                        core.watch_alert(&nick, kind, &buffers, body);
+                    }
+                });
+            }
+            WatchStep::Nothing => {}
+        }
+    }
+
+    fn watch_alert(&self, nick: &str, kind: WatchKind, buffers: &[(BufferId, String)], text: String) {
+        let notify = self.prefs.lock().unwrap().notifications;
+        let focused = self.view.lock().unwrap().focused;
+        let sound = self.sound_for(focused);
+        if !notify && sound.is_none() {
+            return;
+        }
+        let labels: Vec<String> = buffers.iter().map(|(_, l)| l.clone()).collect();
+        let mut body = if kind == WatchKind::Join { String::new() } else { text };
+        if body.chars().count() > 300 {
+            body = body.chars().take(300).collect::<String>() + "…";
+        }
+        self.shell.alert(Alert {
+            title: crate::watch::title(nick, kind, &labels),
+            body,
+            buffer_id: buffers[0].0,
+            notify,
+            sound,
+            kind: AlertKind::Watch(kind),
+        });
+    }
+
     /// Report the lines that mention the user, whatever the view or a buffer's notification
     /// setting: they mentioned the user either way.
     fn record_mentions<'a>(&self, buffer_id: BufferId, lines: impl IntoIterator<Item = &'a LineView>) {
@@ -708,7 +804,7 @@ impl Core {
         if body.chars().count() > 300 {
             body = body.chars().take(300).collect::<String>() + "…";
         }
-        self.shell.alert(Alert { title, body, buffer_id, notify, sound });
+        self.shell.alert(Alert { title, body, buffer_id, notify, sound, kind: AlertKind::Line });
         viewing
     }
 
@@ -836,6 +932,7 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                 for d in &deltas {
                     if let Delta::LineAdded { buffer_id, line } = d {
                         core.record_mentions(*buffer_id, [line.as_ref()]);
+                        core.watch_line(*buffer_id, line);
                         if core.handle_line(*buffer_id, line) {
                             viewed_line = Some(*buffer_id);
                         }

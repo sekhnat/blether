@@ -65,6 +65,7 @@
                     >{initial(n.name)}</span
                   >{/if}
                 <span class="name" style={n.color ? `color:${cssColor(n.color)}` : ''}>{n.name}</span>
+                {#if app.isWatched(n.name)}<span class="watched" title="Watched" data-watched>★</span>{/if}
               </button>
             </li>
           {/each}
@@ -168,5 +169,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--fg);
+  }
+  .watched {
+    flex: none;
+    margin-left: auto;
+    color: var(--accent);
+    font-size: 0.85em;
   }
 </style>
