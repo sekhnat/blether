@@ -163,7 +163,11 @@
         </div>
       {/if}
       <div class="actions">
-        {#if app.status.state === 'reconnecting'}
+        {#if app.status.offline_history}
+          <span class="pill warn" data-offline-history title="WeeChat is not connected: these messages were kept on this computer">
+            Offline · history from this computer
+          </span>
+        {:else if app.status.state === 'reconnecting'}
           <span class="pill warn">Reconnecting…</span>
         {/if}
         <button

@@ -241,6 +241,17 @@ pub struct BufferSnapshot {
     /// Whether the lines and nicklist were fetched. A buffer synced without them (see
     /// `weechat_api::Eager`) has only the lines added since, until [`Model::load_buffer`].
     pub loaded: bool,
+    /// Lines from while Blether was away were fetched to fill a gap (G19).
+    pub away: Option<Away>,
+}
+
+/// The gap left while Blether was not connected, filled from WeeChat on reconnect (G19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Away {
+    /// Date (ms) of the newest line seen before: the lines after it are from while away.
+    pub after: i64,
+    /// Whether WeeChat still held every line since; if not, the oldest are missing.
+    pub complete: bool,
 }
 
 /// Incremental update for the UI.
@@ -260,6 +271,8 @@ pub enum Delta {
     LinesPrepended { buffer_id: BufferId, lines: Vec<LineView>, has_more: bool },
     /// The lines and nicklist of a buffer synced without them, fetched on first need.
     BufferLoaded { buffer: Box<BufferSnapshot> },
+    /// A gap since the last visit was filled (G19).
+    BufferAway { buffer_id: BufferId, away: Away },
     /// Lines dropped from memory at the top (oldest) end.
     LinesTrimmed { buffer_id: BufferId, before_id: LineId },
     LinesCleared { buffer_id: BufferId },
@@ -279,6 +292,7 @@ struct BufferState {
     has_more: bool,
     /// Lines and nicklist fetched (see [`BufferSnapshot::loaded`]).
     loaded: bool,
+    away: Option<Away>,
     /// Position in WeeChat's buffer list (for buffers sharing a number).
     seq: usize,
     /// WeeChat's read marker, kept while `meta.last_read_line_id` shows a local one.
@@ -298,6 +312,7 @@ impl BufferState {
             hotlist: Hotlist::default(),
             has_more,
             loaded,
+            away: None,
             seq,
             weechat_last_read: b.last_read_line_id,
         }
@@ -323,6 +338,7 @@ impl BufferState {
             hotlist: self.hotlist,
             has_more: self.has_more,
             loaded: self.loaded,
+            away: self.away,
         }
     }
 }
@@ -633,6 +649,41 @@ impl Model {
             state.hotlist = state.counts_after(*line);
         }
         Some(Delta::BufferLoaded { buffer: Box::new(state.snapshot()) })
+    }
+
+    /// Id and date (ms) of the oldest line loaded.
+    pub fn oldest(&self, id: BufferId) -> Option<(LineId, i64)> {
+        self.buffers.get(&id)?.lines.front().map(|l| (l.id, l.date))
+    }
+
+    /// Whether older lines may exist (WeeChat's or another source's).
+    pub fn has_more(&self, id: BufferId) -> bool {
+        self.buffers.get(&id).is_some_and(|b| b.has_more)
+    }
+
+    /// Say whether older lines may exist, as a `LinesPrepended` without lines.
+    pub fn set_has_more(&mut self, id: BufferId, has_more: bool) -> Option<Delta> {
+        let state = self.buffers.get_mut(&id)?;
+        state.has_more = has_more;
+        Some(Delta::LinesPrepended { buffer_id: id, lines: vec![], has_more })
+    }
+
+    /// Put lines from elsewhere (the local history), all older than those loaded, oldest
+    /// first, before the loaded ones.
+    pub fn prepend_views(&mut self, id: BufferId, lines: Vec<LineView>, has_more: bool) -> Option<Delta> {
+        let state = self.buffers.get_mut(&id)?;
+        state.has_more = has_more;
+        for l in lines.iter().rev() {
+            state.lines.push_front(l.clone());
+        }
+        Some(Delta::LinesPrepended { buffer_id: id, lines, has_more })
+    }
+
+    /// Mark the gap filled since the last visit.
+    pub fn set_away(&mut self, id: BufferId, away: Away) -> Option<Delta> {
+        let state = self.buffers.get_mut(&id)?;
+        state.away = Some(away);
+        Some(Delta::BufferAway { buffer_id: id, away })
     }
 
     /// Merge older lines fetched with `GET /lines?lines=-N` (`requested` = N).

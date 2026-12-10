@@ -392,6 +392,8 @@ export async function setPref(key, on, settingsFile) {
   }
   if (!found) throw new Error(`no setting ${key}`);
   const input = `.dialog.settings [data-setting="${key}"] input[type=checkbox]`;
+  // Long sections scroll: bring the row into view first.
+  await js(`document.querySelector(arguments[0]).scrollIntoView({ block: 'center' })`, input);
   if ((await js(`return document.querySelector(arguments[0]).checked`, input)) !== on) await click(input);
   if (settingsFile)
     await until(`${key} saved as ${on}`, () => JSON.parse(readFileSync(settingsFile, 'utf8')).prefs[key] === on);

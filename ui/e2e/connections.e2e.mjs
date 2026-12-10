@@ -573,6 +573,66 @@ try {
     await setPref('restore_last_buffer', true, SETTINGS);
   });
 
+  await step('history on this computer: read offline with a note, searched beyond WeeChat, deleted (G19)', async () => {
+    const HISTORY = join(`${config}-data`, 'blether/history.db');
+    const stored = (like) =>
+      Number(
+        sh('python3', [
+          '-c',
+          'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("select count(*) from lines where message like ?", (sys.argv[2],)).fetchone()[0])',
+          HISTORY,
+          like,
+        ]).trim(),
+      );
+    if (existsSync(HISTORY)) throw new Error('history.db exists before the history was turned on');
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Connection');
+    await click('[data-setting="history"] input');
+    await until('saved on the profile', () => settings().profiles.every((p) => p.history));
+    await closeSettings();
+    await selectBuffer('core.after_upgrade');
+    await P.ctl('command /print -buffer core.after_upgrade kept on this computer');
+    await until('line shown', async () => (await text('.timeline .message')).includes('kept on this computer'));
+    await until('stored', () => existsSync(HISTORY) && stored('%kept on this computer%') === 1, 10000);
+    if ((statSync(HISTORY).mode & 0o777) !== 0o600) throw new Error(`history.db mode ${(statSync(HISTORY).mode & 0o777).toString(8)}`);
+    // WeeChat forgets the line; then it is down when Blether starts.
+    await P.ctl('command /buffer clear core.after_upgrade');
+    await until('cleared', async () => !(await text('.timeline .message')).includes('kept on this computer'));
+    await P.ctl('kill');
+    await restartApp();
+    await until('offline note', () => js(`return !!document.querySelector('[data-offline-history]')`), 15000);
+    await selectBuffer('core.after_upgrade');
+    await until('stored line shown offline', async () => (await text('.timeline .message')).includes('kept on this computer'));
+    await shot('13b-offline-history');
+    await P.ctl('restart');
+    await until('connected again', async () => (await statusText()).startsWith('Connected'), 40000);
+    if (await js(`return !!document.querySelector('[data-offline-history]')`)) throw new Error('offline note after the sync');
+    // WeeChat no longer has it (the buffer was made before the restart, as again now);
+    // search still finds it.
+    await P.ctl('command /buffer add after_upgrade');
+    await until('buffer back', () => js(`return !!${sidebarItem('core.after_upgrade')}`));
+    await selectBuffer('core.after_upgrade');
+    await until('after_upgrade selected', async () => (await bufferTitle()) === 'after_upgrade');
+    await click('header [data-search]');
+    await until('search panel', () => js(`return !!document.querySelector('[data-search-panel] [data-search-input]')`));
+    await type('[data-search-panel] [data-search-input]', 'kept on this computer');
+    await until('found in the history', () => js(`return document.querySelectorAll('[data-search-panel] [data-search-hit]').length === 1`));
+    await click('header [data-search]');
+    // Delete, after a confirmation.
+    await openSettings();
+    await clickText('.dialog.settings nav button', 'Connection');
+    // Off first: what is stored stays until deleted.
+    await click('[data-setting="history"] input');
+    await until('history off', () => settings().profiles.every((p) => !p.history));
+    if (stored('%kept on this computer%') !== 1) throw new Error('turning the history off deleted it');
+    await clickText('[data-delete-history] .btn', 'Delete history');
+    await until('confirmation', () => js(`return !!document.querySelector('[role=alertdialog]')`));
+    await clickText('[role=alertdialog] .btn', 'Delete history');
+    await until('deleted', async () => (await text('[data-delete-history] small'))[0] === 'Deleted.');
+    if (stored('%') !== 0) throw new Error(`${stored('%')} lines left after Delete history`);
+    await closeSettings();
+  });
+
   await step('connect on launch off: starts on the connection screen without connecting (F3)', async () => {
     await setPref('connect_on_launch', false, SETTINGS);
     await restartApp();

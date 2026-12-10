@@ -271,6 +271,22 @@
     mentionsDeleted = true;
   }
 
+  let historyDeleted = $state(false);
+  function askDeleteHistory(profileId: string) {
+    app.ask = {
+      title: 'Delete the history of this connection?',
+      message: 'Every message kept on this computer for this connection is deleted. What WeeChat holds stays.',
+      confirmLabel: 'Delete history',
+      danger: true,
+      onConfirm: () => {
+        app
+          .deleteHistory(profileId)
+          .then(() => (historyDeleted = true))
+          .catch(() => {});
+      },
+    };
+  }
+
   async function deleteDrafts() {
     await app.deleteSavedDrafts();
     draftsDeleted = true;
@@ -621,6 +637,38 @@
                   <button class="btn" onclick={() => app.openIrcSetup()}>Set up an IRC network…</button>
                 </div>
               {/if}
+            {/if}
+            {#if app.profile}
+              {@const p = app.profile}
+              <label class="row" data-setting="history">
+                <span
+                  >Keep a history of messages on this computer<small
+                    >For this connection: every message seen is kept in history.db, to read while WeeChat is not reachable, to scroll and
+                    search further back than WeeChat keeps, and to fill the gap after a time away.</small
+                  ></span
+                >
+                <input type="checkbox" checked={!!p.history} onchange={(e) => app.setHistory(p.id, e.currentTarget.checked).catch(() => {})} />
+              </label>
+              <div class="row" data-setting="history_days">
+                <span>Keep history for<small>For every connection. 0 = as long as the file exists.</small></span>
+                <input
+                  class="text num"
+                  type="number"
+                  min="0"
+                  max="36500"
+                  aria-label="Days messages are kept"
+                  value={prefs.history_days}
+                  onchange={(e) => {
+                    const n = Math.round(Number(e.currentTarget.value));
+                    prefs.history_days = Number.isFinite(n) ? Math.max(0, Math.min(36500, n)) : 90;
+                  }}
+                />
+                <span class="val">days</span>
+              </div>
+              <div class="row" data-delete-history>
+                <span>History<small>{historyDeleted ? 'Deleted.' : 'Remove the messages kept for this connection. Turning the history off keeps them.'}</small></span>
+                <button class="btn" onclick={() => askDeleteHistory(p.id)}>Delete history</button>
+              </div>
             {/if}
           </section>
         {/if}

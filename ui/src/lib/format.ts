@@ -1,6 +1,6 @@
 // Formatting and grouping helpers (pure; unit-tested).
 
-import type { BufferMeta, Completion, IrcLink, LineView, Mention, NickGroupView, Nicklist, NickView, Span } from './types';
+import type { Away, BufferMeta, Completion, IrcLink, LineView, Mention, NickGroupView, Nicklist, NickView, Span } from './types';
 
 export const plain = (spans: Span[]): string => spans.map((s) => s.text).join('');
 
@@ -214,19 +214,30 @@ export function topMatch(groups: SidebarGroup[], filter: string): BufferMeta | n
 export type Row =
   | { kind: 'day'; key: string; label: string }
   | { kind: 'unread'; key: string }
+  /** A divider with a text: the lines from the local history end, the gap while away began (G19). */
+  | { kind: 'note'; key: string; text: string }
   | { kind: 'line'; key: string; line: LineView; continued: boolean }
   | { kind: 'events'; key: string; lines: LineView[] };
 
 export const isMessage = (l: LineView): boolean =>
   !!l.nick && !l.event && (l.tags.includes('irc_privmsg') || l.tags.includes('irc_action') || !l.tags.some((t) => t.startsWith('irc_')));
 
+/** Lines from the local history put before WeeChat's get ids of their own, below -1 (G19). */
+export const fromHistory = (l: LineView): boolean => l.id < -1;
+
 /**
  * Turn lines into display rows: day separators, the unread marker, grouping of
  * consecutive messages by the same nick (within 5 minutes), and runs of join/part/quit
- * lines collapsed into one row.
+ * lines collapsed into one row. With the local history (G19): a note where its lines end
+ * and WeeChat's begin, and one where the lines from while Blether was away begin.
  */
-export function buildRows(lines: LineView[], opts: { readMarker: number | null; showEvents: boolean; now?: number }): Row[] {
+export function buildRows(
+  lines: LineView[],
+  opts: { readMarker: number | null; showEvents: boolean; now?: number; away?: Away | null },
+): Row[] {
   const rows: Row[] = [];
+  let stored = false;
+  let awayPlaced = !opts.away;
   let lastDay = '';
   let prev: LineView | null = null;
   let markerPlaced = false;
@@ -242,6 +253,22 @@ export function buildRows(lines: LineView[], opts: { readMarker: number | null; 
   };
   for (const line of lines) {
     if (!line.displayed) continue;
+    if (fromHistory(line)) stored = true;
+    else if (stored) {
+      flushEvents();
+      rows.push({ kind: 'note', key: 'stored', text: 'The messages above come from this computer' });
+      stored = false;
+      prev = null;
+    }
+    if (!awayPlaced && opts.away && line.date > opts.away.after) {
+      flushEvents();
+      const text = opts.away.complete
+        ? 'While you were away'
+        : 'While you were away · earlier messages are no longer in WeeChat';
+      rows.push({ kind: 'note', key: 'away', text });
+      awayPlaced = true;
+      prev = null;
+    }
     const day = dayKey(line.date);
     if (day !== lastDay) {
       flushEvents();

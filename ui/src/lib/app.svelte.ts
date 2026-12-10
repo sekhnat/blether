@@ -56,6 +56,7 @@ export const DEFAULT_PREFS: Prefs = {
   paste_upload_lines: 15,
   mentions_history: true,
   mentions_history_days: 30,
+  history_days: 90,
   watch_join: true,
   watch_message: false,
   watch_quit: false,
@@ -150,7 +151,10 @@ class AppState {
   }
 
   get connected(): boolean {
-    return this.status.state === 'connected' || (this.status.state === 'reconnecting' && this.store.order.length > 0);
+    return (
+      this.status.state === 'connected' ||
+      ((this.status.state === 'reconnecting' || !!this.status.offline_history) && this.store.order.length > 0)
+    );
   }
 
   get profile(): Profile | null {
@@ -460,6 +464,17 @@ class AppState {
     const date = Date.now();
     this.settings = { ...this.settings, mentions_seen: { ...this.settings.mentions_seen, [profileId]: date } };
     invoke('set_mentions_seen', { profileId, date }).catch(() => {});
+  }
+
+  /** Keep, or stop keeping, the history of a profile on this computer (G19). */
+  async setHistory(profileId: string, on: boolean) {
+    const updated = await invoke<Profile>('set_history', { profileId, on });
+    this.settings = { ...this.settings, profiles: this.settings.profiles.map((x) => (x.id === updated.id ? updated : x)) };
+  }
+
+  /** Delete what the history holds for a profile (G19). */
+  async deleteHistory(profileId: string) {
+    await invoke('delete_history', { profileId });
   }
 
   async clearMentionHistory() {

@@ -73,6 +73,7 @@ fn unix_profile(wc: &tk::TestWeechat) -> Profile {
         remember_password: true,
         has_ssh_secret: false,
         onboarded: false,
+        history: false,
     }
 }
 
@@ -353,6 +354,7 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
         has_totp_secret: false,
         has_ssh_secret: false,
         onboarded: false,
+        history: false,
     };
     core.connect(&profile, Credentials::new(tk::PASSWORD)).await.unwrap();
     let connected_count = |evs: &[UiEvent]| {
@@ -848,4 +850,138 @@ async fn many_buffers_sync_without_their_lines_until_shown() {
     let Delta::Reset { buffers, .. } = core.snapshot() else { panic!() };
     let b35 = buffers.iter().find(|b| b.meta.id == b35).unwrap();
     assert!(b35.loaded && b35.lines.len() == 1);
+}
+
+/// A Core keeping its history in `store`, connected to `wc`.
+async fn connected_keeping(wc: &tk::TestWeechat, store: &Arc<blether_store::Store>) -> (Arc<Core>, Arc<Recorder>) {
+    let rec = Arc::new(Recorder::default());
+    let core = Core::new(rec.clone(), Prefs::default());
+    core.set_history(Some(store.clone()));
+    core.connect(&unix_profile(wc), Credentials::new(tk::PASSWORD)).await.unwrap();
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
+        .await;
+    (core, rec)
+}
+
+fn texts(core: &Core, id: BufferId) -> Vec<String> {
+    let Delta::Reset { buffers, .. } = core.snapshot() else { panic!() };
+    buffers.iter().find(|b| b.meta.id == id).map(|b| b.lines.iter().map(|l| l.plain_text()).collect()).unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn history_keeps_lines_for_older_scrollback_search_and_offline_reading() {
+    let Some(mut wc) = tk::Builder::default().script("lines.py").command("/buffer add h").start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(blether_store::Store::open(&dir.path().join("history.db")).unwrap());
+    let (core, rec) = connected_keeping(&wc, &store).await;
+    let h = rec.buffer_id("core.h").await;
+    for i in 0..5 {
+        wc.command(&format!("/tk_print core.h notify_message,nick_bob bob old {i}"));
+    }
+    poll("old lines", || texts(&core, h).len() == 5).await;
+    // WeeChat forgets them; the history does not.
+    wc.input("core.h", "/buffer clear");
+    poll("cleared", || texts(&core, h).is_empty()).await;
+    wc.command("/tk_print core.h notify_message,nick_bob bob new 0");
+    poll("new line", || texts(&core, h).len() == 1).await;
+    store.flush().unwrap();
+    assert_eq!(store.all("test", "core.h", None).unwrap().len(), 6);
+
+    // Scrolling up: WeeChat has nothing older, the history has.
+    assert!(core.load_more(h).await.unwrap(), "older lines in the history");
+    assert!(!core.load_more(h).await.unwrap(), "all five");
+    assert_eq!(texts(&core, h), ["old 0", "old 1", "old 2", "old 3", "old 4", "new 0"]);
+    let Delta::Reset { buffers, .. } = core.snapshot() else { panic!() };
+    let lines = &buffers.iter().find(|b| b.meta.id == h).unwrap().lines;
+    assert!(lines.windows(2).all(|w| w[0].id < w[1].id) && lines[4].id < -1, "ids of their own, below WeeChat's");
+
+    // Search finds what only the history holds.
+    let q = SearchQuery { text: "old 3".into(), ..SearchQuery::default() };
+    let r = core.search(vec![h], q).await.unwrap();
+    assert_eq!(r.hits.len(), 1);
+    assert_eq!(r.hits[0].hit.snippet, "old 3");
+
+    // Offline: another start while WeeChat is down shows the buffers and their last lines.
+    core.disconnect().await;
+    drop(core);
+    wc.kill();
+    let rec = Arc::new(Recorder::default());
+    let core = Core::new(rec.clone(), Prefs::default());
+    core.set_history(Some(store.clone()));
+    core.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.offline_history)).then_some(())).await;
+    let h = rec.buffer_id("core.h").await;
+    assert_eq!(texts(&core, h), ["old 0", "old 1", "old 2", "old 3", "old 4", "new 0"], "the last 300 stored");
+    assert!(core.status().offline_history);
+    assert!(!core.load_more(h).await.unwrap(), "nothing older, offline");
+
+    // WeeChat back: its sync replaces the history.
+    wc.restart();
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
+        .await;
+    assert!(!core.status().offline_history);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconnecting_fills_the_gap_since_the_last_visit() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add g").start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(blether_store::Store::open(&dir.path().join("history.db")).unwrap());
+    let (core, rec) = connected_keeping(&wc, &store).await;
+    let g = rec.buffer_id("core.g").await;
+    wc.command("/tk_print core.g notify_message,nick_bob bob before leaving");
+    poll("seen", || texts(&core, g).len() == 1).await;
+    core.disconnect().await;
+
+    // 700 lines while away: more than the 300 of a sync.
+    wc.input("core.g", "/repeat 700 /print -buffer core.g away ${repeat_index}");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while wc.get("/api/buffers/core.g/lines?lines=-100000").as_array().unwrap().len() < 701 {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let rec2 = Arc::new(Recorder::default());
+    let core = {
+        let core2 = Core::new(rec2.clone(), Prefs::default());
+        core2.set_history(Some(store.clone()));
+        core2.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
+        core2
+    };
+    let g = rec2.buffer_id("core.g").await;
+    let away = rec2
+        .wait(|evs| {
+            evs.iter().find_map(|e| match e {
+                UiEvent::Delta { delta: Delta::BufferAway { buffer_id, away } } if *buffer_id == g => Some(*away),
+                _ => None,
+            })
+        })
+        .await;
+    assert!(away.complete, "WeeChat still held every line since");
+    let t = texts(&core, g);
+    assert!(t.len() >= 701, "{} lines", t.len());
+    assert!(t.contains(&"before leaving".to_owned()) && t.last().unwrap() == "away 700");
+    let lines = {
+        let Delta::Reset { buffers, .. } = core.snapshot() else { panic!() };
+        buffers.into_iter().find(|b| b.meta.id == g).unwrap()
+    };
+    assert_eq!(lines.away, Some(away));
+    let first_away = lines.lines.iter().find(|l| l.plain_text() == "away 1").unwrap();
+    assert!(first_away.date > away.after);
+    drop(rec);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn history_turned_on_after_the_sync_knows_every_buffer() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add late").start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(blether_store::Store::open(&dir.path().join("history.db")).unwrap());
+    let (core, rec) = connected(&wc).await;
+    let late = rec.buffer_id("core.late").await;
+    core.set_history(Some(store.clone()));
+    wc.command("/tk_print core.late notify_message,nick_bob bob kept");
+    poll("line", || texts(&core, late).len() == 1).await;
+    store.flush().unwrap();
+    let names: Vec<String> = store.buffers("test").unwrap().into_iter().map(|b| b.meta.name).collect();
+    assert!(names.contains(&"core.late".to_owned()) && names.contains(&"core.weechat".to_owned()), "{names:?}");
+    assert_eq!(store.all("test", "core.late", None).unwrap().len(), 1);
 }

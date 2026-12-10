@@ -1,0 +1,518 @@
+//! Blether's local history (spec ergonomics-and-history G19): every line seen, per profile
+//! and buffer (by full name, which survives WeeChat restarts), in one SQLite file.
+//!
+//! - One connection, owned by a dedicated thread (SQLite is not async). Writes are queued and
+//!   committed in batches ([`BATCH_LINES`] lines or [`BATCH_DELAY`]); a read first commits
+//!   what is queued, so it always sees every write made before it.
+//! - Lines are kept as WeeChat sent them ([`Line`], colour codes included), keyed by
+//!   `(profile, buffer, date, line id)`: line ids restart with WeeChat, the date makes the key
+//!   unique. Writing a line again replaces it (a line WeeChat changed).
+//! - The file is created with mode 0600 in a 0700 directory; SQLite gives its `-wal` and
+//!   `-shm` files the same mode.
+
+use std::fs::{DirBuilder, OpenOptions};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Utc};
+use rusqlite::{Connection, OptionalExtension, params};
+use weechat_api::{Buffer, Line};
+
+/// Queued lines that trigger a commit.
+pub const BATCH_LINES: usize = 200;
+/// Longest time a queued line waits for its commit.
+pub const BATCH_DELAY: Duration = Duration::from_secs(2);
+
+const SCHEMA_VERSION: i32 = 1;
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS lines (
+    profile TEXT NOT NULL,
+    buffer TEXT NOT NULL,
+    date_us INTEGER NOT NULL,
+    line_id INTEGER NOT NULL,
+    date_printed_us INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    displayed INTEGER NOT NULL,
+    highlight INTEGER NOT NULL,
+    notify_level INTEGER NOT NULL,
+    prefix TEXT NOT NULL,
+    message TEXT NOT NULL,
+    tags TEXT NOT NULL,
+    PRIMARY KEY (profile, buffer, date_us, line_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS buffers (
+    profile TEXT NOT NULL,
+    name TEXT NOT NULL,
+    meta TEXT NOT NULL,
+    seen_ms INTEGER NOT NULL,
+    PRIMARY KEY (profile, name)
+) WITHOUT ROWID;
+";
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("history file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("history database: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("history database is closed")]
+    Closed,
+}
+
+/// A buffer known to the history, with the dates of its oldest and newest stored lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredBuffer {
+    /// As WeeChat last described it, without lines or nicklist.
+    pub meta: Buffer,
+    /// When a line of it was last stored (ms since the epoch).
+    pub seen_ms: i64,
+    pub oldest: Option<DateTime<Utc>>,
+    pub newest: Option<DateTime<Utc>>,
+}
+
+type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+
+enum Op {
+    Write(Write),
+    Run(Job),
+}
+
+enum Write {
+    Buffer { profile: String, meta: Box<Buffer>, seen_ms: i64 },
+    Lines { profile: String, buffer: String, lines: Vec<Line> },
+}
+
+/// Handle to the history file. Cheap to share behind an `Arc`; dropping the last handle
+/// commits what is queued and closes the file.
+pub struct Store {
+    tx: Option<mpsc::Sender<Op>>,
+    thread: Option<JoinHandle<()>>,
+    path: PathBuf,
+}
+
+impl Store {
+    /// Open (or create) the history file.
+    pub fn open(path: &Path) -> Result<Store> {
+        if let Some(dir) = path.parent() {
+            DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        }
+        // Created private before SQLite opens it; SQLite then never widens it.
+        OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)?;
+        let mut conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version < SCHEMA_VERSION {
+            let tx = conn.transaction()?;
+            tx.execute_batch(SCHEMA)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.commit()?;
+        }
+        let (tx, rx) = mpsc::channel();
+        let thread = std::thread::Builder::new().name("blether-store".into()).spawn(move || writer(conn, rx))?;
+        Ok(Store { tx: Some(tx), thread: Some(thread), path: path.to_owned() })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Queue a buffer's description (without its lines and nicklist) for writing; `seen_ms`
+    /// is when it was seen. Never blocks.
+    pub fn write_buffer(&self, profile: &str, meta: &Buffer, seen_ms: i64) {
+        let mut meta = meta.clone();
+        meta.lines = None;
+        meta.nicklist_root = None;
+        self.send(Write::Buffer { profile: profile.to_owned(), meta: Box::new(meta), seen_ms });
+    }
+
+    /// Queue lines of a buffer (by full name) for writing. Never blocks.
+    pub fn write_lines(&self, profile: &str, buffer: &str, lines: &[Line]) {
+        if !lines.is_empty() {
+            self.send(Write::Lines { profile: profile.to_owned(), buffer: buffer.to_owned(), lines: lines.to_vec() });
+        }
+    }
+
+    fn send(&self, w: Write) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Op::Write(w));
+        }
+    }
+
+    /// Run `f` on the writer thread after committing what is queued, and wait for it.
+    fn run<T: Send + 'static>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static) -> Result<T> {
+        let (tx, rx) = mpsc::channel();
+        let job: Job = Box::new(move |c| {
+            let _ = tx.send(f(c));
+        });
+        self.tx.as_ref().ok_or(Error::Closed)?.send(Op::Run(job)).map_err(|_| Error::Closed)?;
+        Ok(rx.recv().map_err(|_| Error::Closed)??)
+    }
+
+    /// Commit everything queued.
+    pub fn flush(&self) -> Result<()> {
+        self.run(|_| Ok(()))
+    }
+
+    /// The buffers of a profile, by name.
+    pub fn buffers(&self, profile: &str) -> Result<Vec<StoredBuffer>> {
+        let profile = profile.to_owned();
+        self.run(move |c| {
+            let mut st = c.prepare_cached(
+                "SELECT b.meta, b.seen_ms,
+                    (SELECT MIN(date_us) FROM lines l WHERE l.profile = b.profile AND l.buffer = b.name),
+                    (SELECT MAX(date_us) FROM lines l WHERE l.profile = b.profile AND l.buffer = b.name)
+                 FROM buffers b WHERE b.profile = ?1 ORDER BY b.name",
+            )?;
+            let rows = st.query_map(params![profile], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<i64>>(3)?))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (meta, seen_ms, oldest, newest) = row?;
+                // A description this version cannot read is skipped, not fatal.
+                let Ok(meta) = serde_json::from_str::<Buffer>(&meta) else { continue };
+                out.push(StoredBuffer {
+                    meta,
+                    seen_ms,
+                    oldest: oldest.and_then(DateTime::from_timestamp_micros),
+                    newest: newest.and_then(DateTime::from_timestamp_micros),
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    /// The newest `n` lines of a buffer, oldest first.
+    pub fn tail(&self, profile: &str, buffer: &str, n: usize) -> Result<Vec<Line>> {
+        let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
+        self.run(move |c| {
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM lines WHERE profile = ?1 AND buffer = ?2 ORDER BY date_us DESC, line_id DESC LIMIT ?3"
+            ))?;
+            let mut lines = st.query_map(params![profile, buffer, n as i64], line_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+            lines.reverse();
+            Ok(lines)
+        })
+    }
+
+    /// Up to `n` lines of a buffer older than `before`, oldest first, and whether there are
+    /// even older ones.
+    pub fn before(&self, profile: &str, buffer: &str, before: DateTime<Utc>, n: usize) -> Result<(Vec<Line>, bool)> {
+        let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
+        self.run(move |c| {
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM lines WHERE profile = ?1 AND buffer = ?2 AND date_us < ?3
+                 ORDER BY date_us DESC, line_id DESC LIMIT ?4"
+            ))?;
+            let mut lines = st
+                .query_map(params![profile, buffer, before.timestamp_micros(), n as i64 + 1], line_from_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let more = lines.len() > n;
+            lines.truncate(n);
+            lines.reverse();
+            Ok((lines, more))
+        })
+    }
+
+    /// Every stored line of a buffer older than `before` (all when `None`), oldest first.
+    pub fn all(&self, profile: &str, buffer: &str, before: Option<DateTime<Utc>>) -> Result<Vec<Line>> {
+        let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
+        let before = before.map_or(i64::MAX, |d| d.timestamp_micros());
+        self.run(move |c| {
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM lines WHERE profile = ?1 AND buffer = ?2 AND date_us < ?3 ORDER BY date_us, line_id"
+            ))?;
+            st.query_map(params![profile, buffer, before], line_from_row)?.collect()
+        })
+    }
+
+    /// The date of the newest stored line of a buffer.
+    pub fn newest(&self, profile: &str, buffer: &str) -> Result<Option<DateTime<Utc>>> {
+        let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
+        self.run(move |c| {
+            let us: Option<i64> = c
+                .query_row("SELECT MAX(date_us) FROM lines WHERE profile = ?1 AND buffer = ?2", params![profile, buffer], |r| r.get(0))
+                .optional()?
+                .flatten();
+            Ok(us.and_then(DateTime::from_timestamp_micros))
+        })
+    }
+
+    /// Number of stored lines of a profile.
+    pub fn count(&self, profile: &str) -> Result<i64> {
+        let profile = profile.to_owned();
+        self.run(move |c| c.query_row("SELECT COUNT(*) FROM lines WHERE profile = ?1", params![profile], |r| r.get(0)))
+    }
+
+    /// Delete lines older than `days` days (0 keeps everything). Returns how many went.
+    pub fn purge(&self, days: u32, now: DateTime<Utc>) -> Result<usize> {
+        if days == 0 {
+            return Ok(0);
+        }
+        let limit = (now - chrono::Duration::days(days.into())).timestamp_micros();
+        self.run(move |c| {
+            let n = c.execute("DELETE FROM lines WHERE date_us < ?1", params![limit])?;
+            // Buffers left without lines, unless seen lately (one just described has none yet).
+            c.execute(
+                "DELETE FROM buffers WHERE seen_ms < ?1
+                 AND NOT EXISTS (SELECT 1 FROM lines l WHERE l.profile = buffers.profile AND l.buffer = buffers.name)",
+                params![limit / 1000],
+            )?;
+            Ok(n)
+        })
+    }
+
+    /// Delete everything stored for a profile, and give the space back.
+    pub fn delete_profile(&self, profile: &str) -> Result<()> {
+        let profile = profile.to_owned();
+        self.run(move |c| {
+            c.execute("DELETE FROM lines WHERE profile = ?1", params![profile])?;
+            c.execute("DELETE FROM buffers WHERE profile = ?1", params![profile])?;
+            c.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+            Ok(())
+        })
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        drop(self.tx.take());
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+const COLUMNS: &str = "line_id, y, date_us, date_printed_us, displayed, highlight, notify_level, prefix, message, tags";
+
+fn line_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Line> {
+    let date = |us: i64| DateTime::from_timestamp_micros(us).unwrap_or_default();
+    Ok(Line {
+        id: r.get(0)?,
+        y: r.get(1)?,
+        date: date(r.get(2)?),
+        date_printed: date(r.get(3)?),
+        displayed: r.get(4)?,
+        highlight: r.get(5)?,
+        notify_level: r.get(6)?,
+        prefix: r.get(7)?,
+        message: r.get(8)?,
+        tags: serde_json::from_str(&r.get::<_, String>(9)?).unwrap_or_default(),
+    })
+}
+
+/// The writer thread: queue writes, commit them in batches, run reads after a commit.
+fn writer(mut conn: Connection, rx: mpsc::Receiver<Op>) {
+    let mut queued: Vec<Write> = Vec::new();
+    let mut queued_lines = 0;
+    let mut since: Option<Instant> = None;
+    loop {
+        let op = match since {
+            Some(t) => match rx.recv_timeout(BATCH_DELAY.saturating_sub(t.elapsed())) {
+                Ok(op) => Some(op),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(op) => Some(op),
+                Err(_) => break,
+            },
+        };
+        match op {
+            Some(Op::Write(w)) => {
+                queued_lines += match &w {
+                    Write::Lines { lines, .. } => lines.len(),
+                    Write::Buffer { .. } => 1,
+                };
+                queued.push(w);
+                since.get_or_insert_with(Instant::now);
+                if queued_lines < BATCH_LINES {
+                    continue;
+                }
+            }
+            Some(Op::Run(job)) => {
+                commit(&mut conn, &mut queued);
+                job(&mut conn);
+                (queued_lines, since) = (0, None);
+                continue;
+            }
+            None => {}
+        }
+        commit(&mut conn, &mut queued);
+        (queued_lines, since) = (0, None);
+    }
+    commit(&mut conn, &mut queued);
+}
+
+fn commit(conn: &mut Connection, queued: &mut Vec<Write>) {
+    if queued.is_empty() {
+        return;
+    }
+    if let Err(e) = write_all(conn, queued) {
+        tracing::warn!("history: writing failed: {e}");
+    }
+    queued.clear();
+}
+
+fn write_all(conn: &mut Connection, queued: &[Write]) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut line = tx.prepare_cached(
+            "INSERT OR REPLACE INTO lines (profile, buffer, date_us, line_id, date_printed_us, y, displayed, highlight,
+                 notify_level, prefix, message, tags)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        )?;
+        let mut buffer = tx.prepare_cached("INSERT OR REPLACE INTO buffers (profile, name, meta, seen_ms) VALUES (?1, ?2, ?3, ?4)")?;
+        for w in queued {
+            let (profile, name, lines) = match w {
+                Write::Buffer { profile, meta, seen_ms } => {
+                    let json = serde_json::to_string(meta).unwrap_or_default();
+                    buffer.execute(params![profile, meta.name, json, seen_ms])?;
+                    continue;
+                }
+                Write::Lines { profile, buffer, lines } => (profile, buffer, lines),
+            };
+            for l in lines {
+                line.execute(params![
+                    profile,
+                    name,
+                    l.date.timestamp_micros(),
+                    l.id,
+                    l.date_printed.timestamp_micros(),
+                    l.y,
+                    l.displayed,
+                    l.highlight,
+                    l.notify_level,
+                    l.prefix,
+                    l.message,
+                    serde_json::to_string(&l.tags).unwrap_or_default(),
+                ])?;
+            }
+        }
+    }
+    tx.commit()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    fn buffer(name: &str) -> Buffer {
+        Buffer { id: 7, name: name.into(), short_name: name.into(), number: 3, lines: Some(vec![]), ..Default::default() }
+    }
+
+    fn line(id: i64, secs: i64, text: &str) -> Line {
+        Line {
+            id,
+            date: DateTime::from_timestamp(secs, 123_456_000).unwrap(),
+            date_printed: DateTime::from_timestamp(secs, 0).unwrap(),
+            displayed: true,
+            highlight: text.contains("me"),
+            notify_level: 1,
+            prefix: "\u{19}F09bob".into(),
+            message: text.into(),
+            tags: vec!["irc_privmsg".into(), "nick_bob".into()],
+            ..Default::default()
+        }
+    }
+
+    fn write(store: &Store, profile: &str, b: &Buffer, lines: &[Line], seen_ms: i64) {
+        store.write_buffer(profile, b, seen_ms);
+        store.write_lines(profile, &b.name, lines);
+    }
+
+    fn mode(p: &Path) -> u32 {
+        std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn lines_round_trip_privately_and_writing_twice_keeps_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("blether/history.db");
+        let store = Store::open(&path).unwrap();
+        let b = buffer("irc.libera.#rust");
+        write(&store, "p", &b, &[line(1, 100, "one"), line(2, 200, "two")], 5);
+        write(&store, "p", &b, &[line(2, 200, "two edited"), line(3, 300, "hi me")], 6);
+        // The same ids after a WeeChat restart, at other dates: other lines.
+        write(&store, "p", &b, &[line(1, 400, "four")], 7);
+        write(&store, "q", &buffer("irc.oftc.#a"), &[line(1, 100, "elsewhere")], 8);
+        assert_eq!(store.count("p").unwrap(), 4);
+
+        let all = store.all("p", "irc.libera.#rust", None).unwrap();
+        assert_eq!(all.iter().map(|l| l.message.as_str()).collect::<Vec<_>>(), ["one", "two edited", "hi me", "four"]);
+        assert_eq!(all[2], line(3, 300, "hi me"), "every field comes back, to the microsecond");
+        assert_eq!(store.tail("p", "irc.libera.#rust", 2).unwrap().iter().map(|l| l.id).collect::<Vec<_>>(), [3, 1]);
+        let (older, more) = store.before("p", "irc.libera.#rust", line(3, 300, "").date, 1).unwrap();
+        assert_eq!((older.iter().map(|l| l.message.as_str()).collect::<Vec<_>>(), more), (vec!["two edited"], true));
+        let (older, more) = store.before("p", "irc.libera.#rust", line(3, 300, "").date, 5).unwrap();
+        assert_eq!((older.len(), more), (2, false));
+        assert_eq!(store.newest("p", "irc.libera.#rust").unwrap(), Some(line(1, 400, "").date));
+        assert_eq!(store.newest("p", "nothing").unwrap(), None);
+
+        let buffers = store.buffers("p").unwrap();
+        assert_eq!(buffers.len(), 1);
+        assert_eq!(buffers[0].meta.name, "irc.libera.#rust");
+        assert_eq!(buffers[0].meta.lines, None, "stored without lines");
+        assert_eq!(buffers[0].seen_ms, 7);
+        assert_eq!(buffers[0].oldest, Some(line(1, 100, "").date));
+
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().unwrap()), 0o700);
+        assert_eq!(mode(&path.with_extension("db-wal")), 0o600);
+        drop(store);
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.count("p").unwrap(), 4, "kept on disk");
+    }
+
+    #[test]
+    fn purges_by_age_and_deletes_a_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        let store = Store::open(&path).unwrap();
+        let now = DateTime::from_timestamp(100 * 86_400, 0).unwrap();
+        let day = |d: i64| d * 86_400;
+        write(&store, "p", &buffer("old"), &[line(1, day(5), "old")], 1);
+        write(&store, "p", &buffer("new"), &[line(1, day(95), "new"), line(2, day(20), "older")], 1);
+        write(&store, "q", &buffer("new"), &[line(1, day(50), "q")], 1);
+        // Described just now, no lines yet: stays.
+        store.write_buffer("p", &buffer("described"), now.timestamp_millis());
+        assert_eq!(store.purge(0, now).unwrap(), 0, "0 days keeps everything");
+        assert_eq!(store.purge(60, now).unwrap(), 2, "days 5 and 20 go, days 50 and 95 stay");
+        assert_eq!(store.buffers("p").unwrap().iter().map(|b| b.meta.name.as_str()).collect::<Vec<_>>(), ["described", "new"]);
+        assert_eq!(store.count("p").unwrap(), 1);
+
+        for i in 0..1000 {
+            write(&store, "q", &buffer("big"), &[line(i, day(99), &"x".repeat(200))], 1);
+        }
+        store.flush().unwrap();
+        let size = || [path.clone(), path.with_extension("db-wal")].iter().map(|p| std::fs::metadata(p).map_or(0, |m| m.len())).sum::<u64>();
+        let full = size();
+        store.delete_profile("q").unwrap();
+        assert_eq!(store.count("q").unwrap(), 0);
+        assert!(store.buffers("q").unwrap().is_empty());
+        assert_eq!(store.count("p").unwrap(), 1, "other profiles stay");
+        assert!(size() < full / 4, "space given back: {} of {full}", size());
+    }
+
+    #[test]
+    fn writes_are_committed_after_the_delay_without_a_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        let store = Store::open(&path).unwrap();
+        write(&store, "p", &buffer("b"), &[line(1, 100, "soon")], 1);
+        std::thread::sleep(BATCH_DELAY + Duration::from_millis(500));
+        // Another connection sees it: committed by the writer on its own.
+        let other = Connection::open(&path).unwrap();
+        let n: i64 = other.query_row("SELECT COUNT(*) FROM lines", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+    }
+}

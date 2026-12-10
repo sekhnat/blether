@@ -25,7 +25,9 @@
 
   const lines = $derived(buffer.lines);
   const visible = $derived(lines.slice(Math.max(0, lines.length - windowSize)));
-  const rows = $derived(buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part }));
+  const rows = $derived(
+    buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part, away: buffer.away }),
+  );
   // Some themes (Cyber, Console, Concrete) always use the IRC grid; their "Cozy" only spaces
   // the rows out.
   const compact = $derived(app.prefs.layout === 'compact' || app.look.ircGrid);
@@ -286,6 +288,8 @@
   {#each rows as row (row.key)}
     {#if row.kind === 'day'}
       <div class="day"><span>{row.label}</span></div>
+    {:else if row.kind === 'note'}
+      <div class="note-marker" data-note={row.key}><span>{row.text}</span></div>
     {:else if row.kind === 'unread'}
       <div class="unread-marker"><span>{unreadLabel ? unreadLabel(unreadCount) : 'New'}</span></div>
     {:else if row.kind === 'events'}
@@ -409,6 +413,22 @@
     padding: calc(3px * var(--k-messages-markers, 1)) calc(10px * var(--k-messages-markers, 1));
     border-radius: calc(999px * var(--k-messages-markers, 1));
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  }
+  .note-marker {
+    display: flex;
+    align-items: center;
+    gap: calc(8px * var(--k-messages-markers, 1));
+    margin: calc(8px * var(--k-messages-markers, 1)) calc(16px * var(--k-messages-markers, 1));
+    color: var(--fg-muted);
+    font-size: calc(0.72em * var(--f-messages-markers, 1));
+    font-weight: 700;
+  }
+  .note-marker::before,
+  .note-marker::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
   }
   .unread-marker {
     display: flex;

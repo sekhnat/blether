@@ -44,6 +44,16 @@ trip of the last keepalive ping and the scripts loaded in WeeChat. While Blether
 reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) or is stopped
 (`/quit`), the status says so instead of showing only a countdown.
 
+**History on this computer** (per connection, off by default; Settings → Connection, or offered
+when setting up IRC on "This computer"): every message Blether sees is also kept in
+`history.db`, for 90 days by default. With it:
+
+- while WeeChat cannot be reached, the buffers and their last messages are shown under an
+  "Offline · history from this computer" note;
+- scrolling up continues past what WeeChat still holds, and search covers those older messages;
+- after a time away, the messages since the last visit are fetched (as far back as WeeChat holds
+  them) and marked "While you were away".
+
 ### Chat
 
 - Buffer list grouped by server, with unread, private-message and highlight counts.
@@ -53,8 +63,8 @@ reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) o
   kept on this computer for 30 days (can be turned off or deleted in Settings → Notifications).
 - **Message search** (the magnifier in a buffer's header, or Ctrl+K → "Search messages") in the
   buffer shown or in every buffer, by words, nick, date or only mentions of you. It covers every
-  line WeeChat still holds (by default 4096 per buffer), not only those loaded; a result opens
-  its buffer at that line.
+  line WeeChat still holds (by default 4096 per buffer), not only those loaded, and, with the
+  history on this computer, older ones too; a result opens its buffer at that line.
 - A **watch list**: "Watch" in a nick's menu stars the nick in member lists and notifies when it
   joins a channel (several channels at once make one notification); optionally also when it
   says something anywhere or leaves IRC (Settings → Notifications, where the list is kept).
@@ -303,6 +313,7 @@ Data that holds what was written is kept in `$XDG_DATA_HOME/blether/` (usually
 |---|---|
 | `drafts.json` | Unsent text and the last 200 sent lines per buffer, while "Keep unsent text and sent lines after a restart" is on (Settings → Messages, where **Delete saved drafts** removes it) |
 | `mentions.jsonl` | Lines that mentioned you (date, buffer, nick, text), kept for 30 days while "Keep a history of mentions on this computer" is on (Settings → Notifications, where **Delete mention history** removes them) |
+| `history.db` | Every message seen on the connections with "Keep a history of messages on this computer" on (SQLite; buffer, date, nick, text), kept for 90 days by default (Settings → Connection, where **Delete history** removes a connection's messages, as does deleting the connection). Created only when the history is first turned on |
 
 Command-line options and environment variables:
 
@@ -326,6 +337,9 @@ Blether contacts only the WeeChat relays that you configure, unless media previe
   the setting off stops writing it; deleting it is a separate button.
 - Lines that mention you are kept on this computer only (`mentions.jsonl`, above), for 30 days
   by default. Turning the setting off stops writing it; deleting it is a separate button.
+- With the history on this computer turned on for a connection (off by default), every message
+  of that connection is kept in `history.db` (above), for 90 days by default. Turning it off
+  stops writing; **Delete history** removes what is kept.
 - Uploaded files are encrypted with a key that is only in the link. The upload server does not
   receive the key.
 - The AppImage and an install made by the install script look for updates on github.com,

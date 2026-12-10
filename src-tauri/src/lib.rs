@@ -4,6 +4,7 @@ mod alerts;
 pub mod core;
 mod custom_css;
 pub mod drafts;
+pub mod history;
 pub mod irc_link;
 pub mod irc_setup;
 pub mod media;
@@ -183,6 +184,13 @@ struct App {
     drafts: Arc<drafts::Drafts>,
     /// An `irc://` link Blether was started with, for the UI once it attaches.
     pending_link: Mutex<Option<irc_link::IrcLink>>,
+    /// The local history file (G19).
+    history: Arc<history::History>,
+}
+
+/// The history store a profile writes to when it connects: open if it keeps its history.
+fn history_for(history: &history::History, profile: &Profile, days: u32) -> Option<Arc<blether_store::Store>> {
+    if profile.history { history.open(days) } else { None }
 }
 
 /// Uploads are on (the commands refuse otherwise).
@@ -376,6 +384,35 @@ async fn setup_irc(app: State<'_, App>, form: irc_setup::IrcSetup) -> Result<Str
     let commands = irc_setup::setup_commands(&form, app.core.has_buffer(&server))?;
     app.core.run_commands("core.weechat", &commands).await?;
     Ok(server)
+}
+
+/// Keep, or stop keeping, a profile's history on this computer (G19). Turning it off keeps
+/// what is stored; [`delete_history`] deletes it.
+#[tauri::command]
+fn set_history(app: State<'_, App>, profile_id: String, on: bool) -> Result<Profile, String> {
+    let (profile, days) = {
+        let mut settings = app.settings.lock().unwrap();
+        let p = settings.profiles.iter_mut().find(|p| p.id == profile_id).ok_or("no such profile")?;
+        p.history = on;
+        let profile = p.clone();
+        settings.save().map_err(|e| e.to_string())?;
+        (profile, settings.prefs.history_days)
+    };
+    if app.core.status().profile_id.as_deref() == Some(&profile_id) {
+        app.core.set_history(history_for(&app.history, &profile, days));
+    }
+    Ok(profile)
+}
+
+/// Delete everything the history holds for a profile.
+#[tauri::command]
+async fn delete_history(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    let days = app.settings.lock().unwrap().prefs.history_days;
+    let Some(store) = app.history.existing(days) else { return Ok(()) };
+    tauri::async_runtime::spawn_blocking(move || store.delete_profile(&profile_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 /// "This computer" was set up from Blether, or the offer skipped: don't offer it again.
@@ -583,6 +620,7 @@ async fn save_profile(
         remember_password: profile.remember_password,
         has_ssh_secret: existing.as_ref().is_some_and(|e| e.has_ssh_secret),
         onboarded: existing.as_ref().is_some_and(|e| e.onboarded),
+        history: existing.as_ref().is_some_and(|e| e.history),
     };
     // Keep a pinned certificate when the URL did not change.
     if let (Some(Profile { target: Target::Remote { url: old_url, pinned_cert: Some(pin) }, .. }), Target::Remote { url, pinned_cert }) =
@@ -639,6 +677,10 @@ async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
         settings.save().map_err(|e| e.to_string())?;
     }
     secrets::delete(&id);
+    let days = app.settings.lock().unwrap().prefs.history_days;
+    if let Some(store) = app.history.existing(days) {
+        let _ = tauri::async_runtime::spawn_blocking(move || store.delete_profile(&id)).await;
+    }
     Ok(())
 }
 
@@ -689,6 +731,9 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Resul
         app.uploads.forget_all();
     }
     app.shell.mentions_on.store(prefs.mentions_history, Ordering::Relaxed);
+    if app.settings.lock().unwrap().prefs.history_days != prefs.history_days {
+        app.history.purge(prefs.history_days);
+    }
     app.core.set_prefs(prefs.clone());
     if indicators_changed {
         app.core.refresh_unread();
@@ -831,6 +876,7 @@ async fn connect(
         settings.last_profile = Some(profile_id.clone());
         let _ = settings.save();
         app.core.set_eager_names(eager_names(&settings, &profile_id));
+        app.core.set_history(history_for(&app.history, &p, settings.prefs.history_days));
         p
     };
     let password = resolve_password(&profile, password, &app.session_password);
@@ -972,6 +1018,7 @@ async fn managed_setup(app: State<'_, App>, autostart: bool) -> Result<Profile, 
     let profile = Profile {
         id,
         onboarded: existing.as_ref().is_some_and(|p| p.onboarded),
+        history: existing.as_ref().is_some_and(|p| p.history),
         name: existing.map_or_else(|| "Local WeeChat".to_owned(), |p| p.name),
         target: Target::Managed { dir: None },
         has_totp_secret: false,
@@ -1125,8 +1172,10 @@ pub fn run() {
             // does not remember its password is never connected automatically: its password
             // prompt is shown instead.
             let last = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned();
+            let history = Arc::new(history::History::new(history::path()));
             if let Some(profile) = last.filter(|_| settings.prefs.connect_on_launch) {
                 core.set_eager_names(eager_names(&settings, &profile.id));
+                core.set_history(history_for(&history, &profile, settings.prefs.history_days));
                 let core = core.clone();
                 tauri::async_runtime::spawn(async move {
                     let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
@@ -1144,6 +1193,17 @@ pub fn run() {
                 asking_close: AtomicBool::new(false),
                 drafts: Arc::new(drafts::Drafts::load(drafts::path())),
                 pending_link: Mutex::new(irc_link::link_in_args(std::env::args().skip(1))),
+                history,
+            });
+            // Old lines leave the history once a day too, for sessions that last.
+            let daily = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
+                    let app = daily.state::<App>();
+                    let days = app.settings.lock().unwrap().prefs.history_days;
+                    app.history.purge(days);
+                }
             });
             let app_state = app.state::<App>();
             let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
@@ -1209,6 +1269,8 @@ pub fn run() {
             irc_setup_info,
             setup_irc,
             set_onboarded,
+            set_history,
+            delete_history,
             set_mentions_seen,
             connect,
             disconnect,

@@ -21,6 +21,8 @@
   let channels = $state('');
   let autoconnect = $state(true);
   let logs = $state(true);
+  // The local history (G19), off by default; offered here as the spec says.
+  let keepHistory = $state(!!app.profile?.history);
   let first = $state<HTMLInputElement>();
 
   onMount(async () => {
@@ -58,7 +60,10 @@
 
   function submit(e: Event) {
     e.preventDefault();
-    if (ready && !busy) app.runIrcSetup(form());
+    if (!ready || busy) return;
+    const p = app.profile;
+    if (p && keepHistory !== !!p.history) app.setHistory(p.id, keepHistory).catch(() => {});
+    app.runIrcSetup(form());
   }
 </script>
 
@@ -121,6 +126,10 @@
       <label class="field"><span>Channels to join</span><input class="input" bind:value={channels} placeholder="#weechat, #linux" data-irc-channels /></label>
       <label class="check"><input type="checkbox" bind:checked={autoconnect} /> Connect when WeeChat starts</label>
       <label class="check"><input type="checkbox" bind:checked={logs} /> Keep channel logs in WeeChat</label>
+      <label class="check"
+        ><input type="checkbox" bind:checked={keepHistory} data-irc-history /> Keep a history of messages on this computer too (for reading
+        offline)</label
+      >
     </fieldset>
 
     {#if s.error}<p class="error" data-irc-setup-error>{s.error}</p>{/if}

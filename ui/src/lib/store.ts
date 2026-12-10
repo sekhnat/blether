@@ -1,6 +1,6 @@
 // Pure reducer applying core deltas to an immutable store (unit-tested with recorded deltas).
 
-import type { BufferMeta, BufferSnapshot, Delta, Hotlist, LineView, Nicklist, Version } from './types';
+import type { Away, BufferMeta, BufferSnapshot, Delta, Hotlist, LineView, Nicklist, Version } from './types';
 
 export interface BufferState {
   meta: BufferMeta;
@@ -10,6 +10,8 @@ export interface BufferState {
   hasMore: boolean;
   /** Lines and nicklist fetched; a buffer synced without them loads when first shown (G24). */
   loaded: boolean;
+  /** The gap filled since the last visit (G19). */
+  away: Away | null;
 }
 
 export interface Store {
@@ -31,6 +33,7 @@ function fromSnapshot(s: BufferSnapshot): BufferState {
     hotlist: s.hotlist ?? EMPTY_HOT,
     hasMore: s.has_more,
     loaded: s.loaded ?? true,
+    away: s.away ?? null,
   };
 }
 
@@ -74,6 +77,8 @@ export function applyDelta(store: Store, d: Delta): Store {
     }
     case 'buffer_loaded':
       return update(store, d.buffer.meta.id, () => fromSnapshot(d.buffer));
+    case 'buffer_away':
+      return update(store, d.buffer_id, (b) => ({ ...b, away: d.away }));
     case 'buffer_order':
       return { ...store, order: d.ids.filter((id) => store.buffers[id]) };
     case 'line_added':

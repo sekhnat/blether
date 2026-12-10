@@ -63,6 +63,25 @@ describe('buildRows (recorded #rust lines)', () => {
     expect(next.kind === 'line' && next.line.nick === 'alice' && !next.continued).toBe(true);
   });
 
+  it('notes where the lines from this computer end and where the time away began (G19)', () => {
+    const lines = rust.lines.filter((l) => !l.event);
+    // The first two as if loaded from the local history: ids of their own, below -1.
+    const stored = lines.slice(0, 2).map((l, i) => ({ ...l, id: -10 + i }));
+    const all = [...stored, ...lines.slice(2)];
+    const after = lines[3].date - 1;
+    const rows = buildRows(all, { readMarker: null, showEvents: true, away: { after, complete: false } });
+    const notes = rows.flatMap((r, i) => (r.kind === 'note' ? [[i, r.key, r.text]] : []));
+    expect(notes.map((n) => n[1])).toEqual(['stored', 'away']);
+    expect(notes[1][2]).toContain('no longer in WeeChat');
+    const afterStored = rows[(notes[0][0] as number) + 1];
+    expect(afterStored.kind === 'line' && afterStored.line.id).toBe(lines[2].id);
+    const afterAway = rows[(notes[1][0] as number) + 1];
+    expect(afterAway.kind === 'line' && afterAway.line.id).toBe(lines[3].id);
+    const plainRows = buildRows(all, { readMarker: null, showEvents: true, away: { after, complete: true } });
+    expect(plainRows.find((r) => r.kind === 'note' && r.key === 'away')).toMatchObject({ text: 'While you were away' });
+    expect(buildRows(lines, { readMarker: null, showEvents: true }).some((r) => r.kind === 'note')).toBe(false);
+  });
+
   it('marks the highlight line', () => {
     expect(rust.lines.filter((l) => l.highlight).map((l) => l.nick)).toEqual(['bob']);
   });

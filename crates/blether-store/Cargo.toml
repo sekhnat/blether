@@ -1,0 +1,16 @@
+[package]
+name = "blether-store"
+description = "Blether's local history: the lines seen, per profile and buffer, in SQLite"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.43", features = ["bundled"] }
+weechat-api.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

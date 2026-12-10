@@ -4,7 +4,7 @@
 //! pipeline (relay → model → UI events, notifications, read state) testable against a
 //! real WeeChat without a GUI.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,9 @@ use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
 use futures_util::StreamExt;
 pub use weechat_model::search::{Hit, SearchQuery};
 use weechat_model::search::search;
-use weechat_model::{Delta, Hotlist, LineView, Model};
+use blether_store::Store;
+use chrono::{DateTime, Utc};
+use weechat_model::{Away, Delta, Hotlist, LineView, Model};
 
 pub use crate::mentions::Mention;
 pub use crate::watch::WatchKind;
@@ -36,6 +38,8 @@ pub const PAGE_LINES: usize = 400;
 /// Buffers, first by number, whose lines come with the sync; the others are fetched when
 /// first shown (G24).
 pub const EAGER_FIRST: usize = 25;
+/// Lines fetched at most per buffer to fill the gap since the last visit (G19).
+pub const CATCH_UP_LINES: usize = weechat_model::MAX_LINES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -90,6 +94,8 @@ pub struct Status {
     /// Round trip of the last keepalive ping; `None` until the first answer and whenever
     /// the state is not `connected`.
     pub latency_ms: Option<u64>,
+    /// The buffers shown come from the local history (G19), until WeeChat is synced.
+    pub offline_history: bool,
 }
 
 /// WeeChat announced the end of the connection.
@@ -244,6 +250,16 @@ pub struct Core {
     /// Buffers (full names) whose lines are fetched with the sync besides the first
     /// [`EAGER_FIRST`]: the pinned ones and the one to reopen (G24).
     eager_names: Mutex<Vec<String>>,
+    /// The local history to keep for the connected profile (G19), if it is on.
+    history: Mutex<Option<Arc<Store>>>,
+    /// Per buffer (full name), the dates (ms) of its oldest and newest stored lines before the
+    /// last sync: what the history held from earlier visits.
+    stored: Mutex<HashMap<String, (i64, i64)>>,
+    /// Buffers whose oldest lines now come from the local history: older ones too.
+    from_store: Mutex<HashSet<BufferId>>,
+    /// Each buffer as WeeChat last described it (without lines), for the history to show it
+    /// offline even when turned on after the sync.
+    descriptions: Mutex<HashMap<BufferId, weechat_api::Buffer>>,
 }
 
 /// A prompt shown to the user and where its answer goes (`None`: cancelled).
@@ -274,6 +290,10 @@ impl Core {
             scripts: AsyncMutex::new(None),
             notify_overrides: Mutex::new(HashMap::new()),
             eager_names: Mutex::new(Vec::new()),
+            history: Mutex::new(None),
+            stored: Mutex::new(HashMap::new()),
+            from_store: Mutex::new(HashSet::new()),
+            descriptions: Mutex::new(HashMap::new()),
             search_cache: AsyncMutex::new(HashMap::new()),
             watch: Mutex::new(HashMap::new()),
             watch_state: Mutex::new(WatchState::default()),
@@ -449,6 +469,7 @@ impl Core {
         self.set_status(|s| {
             *s = Status { state: ConnState::Connecting, profile_id: Some(profile.id.clone()), ..Status::default() }
         });
+        self.show_history().await;
 
         let resolved = match Self::resolve(profile).await {
             Ok(r) => r,
@@ -540,19 +561,30 @@ impl Core {
     /// Search the given buffers (G15): every line WeeChat holds, fetched once per connection
     /// (eight buffers at a time, colours stripped) and joined with the lines that arrived
     /// since. Free-content buffers are skipped (their lines are rows, not messages).
+    ///
+    /// With the local history on (G19), the lines it holds that are older than WeeChat's are
+    /// searched too; offline, only the history and the lines shown.
     pub async fn search(&self, buffer_ids: Vec<BufferId>, q: SearchQuery) -> Result<SearchResults, String> {
-        let conn = self.connection().await?;
+        let history = self.history();
+        let conn = match self.connection().await {
+            Ok(c) => Some(c),
+            Err(e) if history.is_none() => return Err(e),
+            Err(_) => None,
+        };
         let ids: Vec<BufferId> = {
             let model = self.model.lock().unwrap();
             buffer_ids.into_iter().filter(|id| model.meta(*id).is_some_and(|m| !m.free)).collect()
         };
-        let missing: Vec<BufferId> = {
-            let cache = self.search_cache.lock().await;
-            ids.iter().filter(|id| !cache.contains_key(id)).copied().collect()
+        let missing: Vec<BufferId> = match &conn {
+            Some(_) => {
+                let cache = self.search_cache.lock().await;
+                ids.iter().filter(|id| !cache.contains_key(id)).copied().collect()
+            }
+            None => vec![],
         };
         let fetched: Vec<(BufferId, weechat_api::Result<Vec<weechat_api::Line>>)> = futures_util::stream::iter(missing)
             .map(|id| {
-                let conn = conn.clone();
+                let conn = conn.clone().expect("fetched only when connected");
                 async move { (id, conn.all_lines(id, Colors::Strip).await) }
             })
             .buffered(8)
@@ -564,16 +596,32 @@ impl Core {
                 let lines = lines.map_err(|e| e.to_string())?;
                 cache.insert(id, Arc::new(lines.iter().map(LineView::from_line).collect()));
             }
-            ids.iter().filter_map(|id| cache.get(id).map(|l| (*id, l.clone()))).collect()
+            ids.iter().map(|id| (*id, cache.get(id).cloned().unwrap_or_default())).collect()
         };
         let limit = if ids.len() > 1 { SEARCH_LIMIT_ALL } else { SEARCH_LIMIT_ONE };
         let q = SearchQuery { limit: limit + 1, ..q };
         let mut hits = Vec::new();
         for (id, fetched) in cached {
-            // Lines that arrived after the fetch are in the model.
+            // Lines that arrived after the fetch are in the model (all of them, offline).
             let newest = fetched.last().map(|l| l.id);
-            let newer: Vec<LineView> = self.model.lock().unwrap().lines(id).into_iter().filter(|l| newest.is_none_or(|n| l.id > n)).collect();
-            let lines: Vec<LineView> = fetched.iter().cloned().chain(newer).collect();
+            let newer: Vec<LineView> = self
+                .model
+                .lock()
+                .unwrap()
+                .lines(id)
+                .into_iter()
+                .filter(|l| newest.is_none_or(|n| l.id > n))
+                .collect();
+            // Older than all of those: from the local history.
+            let mut lines = Vec::new();
+            if let (Some((store, profile)), Some(name)) = (history.clone(), self.buffer_name(id)) {
+                let first = fetched.first().or(newer.first()).map(|l| l.date);
+                let before = first.and_then(DateTime::from_timestamp_millis);
+                if let Ok(Ok(stored)) = tokio::task::spawn_blocking(move || store.all(&profile, &name, before)).await {
+                    lines.extend(stored.iter().map(LineView::from_line));
+                }
+            }
+            lines.extend(fetched.iter().cloned().chain(newer));
             hits.extend(search(&lines, &q).into_iter().map(|hit| BufferHit { buffer_id: id, hit }));
         }
         hits.sort_by_key(|h| std::cmp::Reverse(h.hit.date));
@@ -625,6 +673,150 @@ impl Core {
         conn.completion(buffer_id, text, Some(position)).await.map_err(|e| e.to_string())
     }
 
+    /// Keep the local history of the connected profile in `store` (`None`: stop writing).
+    /// Set before connecting, for the history to be shown while connecting.
+    pub fn set_history(&self, store: Option<Arc<Store>>) {
+        *self.history.lock().unwrap() = store;
+        // Turned on while connected: the buffers are known from now on.
+        if let Some((store, profile)) = self.history() {
+            let now = Utc::now().timestamp_millis();
+            for b in self.descriptions.lock().unwrap().values() {
+                store.write_buffer(&profile, b, now);
+            }
+        }
+    }
+
+    /// The history store and the profile it is kept for.
+    fn history(&self) -> Option<(Arc<Store>, String)> {
+        let store = self.history.lock().unwrap().clone()?;
+        Some((store, self.status.lock().unwrap().profile_id.clone()?))
+    }
+
+    /// Write lines of a buffer to the local history, if it is kept.
+    fn store_lines(&self, buffer_id: BufferId, lines: &[weechat_api::Line]) {
+        if let Some((store, profile)) = self.history()
+            && let Some(name) = self.buffer_name(buffer_id)
+        {
+            store.write_lines(&profile, &name, lines);
+        }
+    }
+
+    fn store_buffer(&self, buffer: &weechat_api::Buffer) {
+        let mut description = buffer.clone();
+        description.lines = None;
+        description.nicklist_root = None;
+        self.descriptions.lock().unwrap().insert(buffer.id, description);
+        if let Some((store, profile)) = self.history() {
+            store.write_buffer(&profile, buffer, Utc::now().timestamp_millis());
+            if let Some(lines) = &buffer.lines {
+                store.write_lines(&profile, &buffer.name, lines);
+            }
+        }
+    }
+
+    /// While connecting, show the buffers kept in the local history with their last lines
+    /// (G19); the sync replaces them.
+    async fn show_history(&self) {
+        let Some((store, profile)) = self.history() else { return };
+        if !self.model.lock().unwrap().buffer_ids().is_empty() {
+            return;
+        }
+        let read = tokio::task::spawn_blocking(move || -> blether_store::Result<Vec<weechat_api::Buffer>> {
+            let mut buffers = Vec::new();
+            for b in store.buffers(&profile)? {
+                let mut meta = b.meta;
+                meta.lines = Some(store.tail(&profile, &meta.name, INITIAL_LINES.unsigned_abs() as usize)?);
+                buffers.push(meta);
+            }
+            buffers.sort_by_key(|b| b.number);
+            Ok(buffers)
+        })
+        .await;
+        let buffers = match read {
+            Ok(Ok(b)) if !b.is_empty() => b,
+            Ok(Err(e)) => return tracing::warn!("history: {e}"),
+            _ => return,
+        };
+        let delta = {
+            let mut model = self.model.lock().unwrap();
+            // Synced meanwhile: WeeChat's buffers stay.
+            if !model.buffer_ids().is_empty() {
+                return;
+            }
+            model.reset(None, &buffers, &[], INITIAL_LINES)
+        };
+        self.emit_deltas(vec![delta]);
+        self.set_status(|s| s.offline_history = true);
+    }
+
+    /// After a sync, per buffer loaded: fetch the lines since the newest stored one when the
+    /// sync's lines do not reach back to it (catch-up, marked as away), then say whether the
+    /// history has lines older than those loaded.
+    async fn fill_from_history(&self, buffer_id: BufferId) {
+        let Some((store, profile)) = self.history() else { return };
+        let Some(name) = self.buffer_name(buffer_id) else { return };
+        let Some((_, newest)) = self.stored.lock().unwrap().get(&name).copied() else { return };
+        let mut fetched_more = false;
+        loop {
+            let (oldest, more, have) = {
+                let model = self.model.lock().unwrap();
+                (model.oldest(buffer_id), model.has_more(buffer_id), model.line_count(buffer_id))
+            };
+            let Some((_, oldest)) = oldest else { break };
+            if !more || oldest <= newest || have >= CATCH_UP_LINES {
+                break;
+            }
+            let Ok(conn) = self.connection().await else { return };
+            let want = have + PAGE_LINES;
+            let Ok(lines) = conn.lines(buffer_id, -(want as i32), Colors::Weechat).await else { return };
+            store.write_lines(&profile, &name, &lines);
+            let delta = self.model.lock().unwrap().prepend_lines(buffer_id, &lines, want);
+            self.emit_deltas(delta.into_iter().collect());
+            fetched_more = true;
+        }
+        let oldest = self.model.lock().unwrap().oldest(buffer_id);
+        if fetched_more && let Some((_, oldest)) = oldest {
+            let away = Away { after: newest, complete: oldest <= newest };
+            let delta = self.model.lock().unwrap().set_away(buffer_id, away);
+            self.emit_deltas(delta.into_iter().collect());
+        }
+        // Older lines than WeeChat's are in the history: there is more to scroll to.
+        let stored_oldest = self.stored.lock().unwrap().get(&name).map(|(o, _)| *o);
+        let older = match (oldest, stored_oldest) {
+            (Some((_, loaded)), Some(stored)) => stored < loaded,
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        if older && !self.model.lock().unwrap().has_more(buffer_id) {
+            let delta = self.model.lock().unwrap().set_has_more(buffer_id, true);
+            self.from_store.lock().unwrap().insert(buffer_id);
+            self.emit_deltas(delta.into_iter().collect());
+        }
+    }
+
+    /// Older lines from the local history (G19): the page before the oldest loaded line.
+    async fn load_from_history(&self, buffer_id: BufferId) -> Result<bool, String> {
+        let (store, profile) = self.history().ok_or("not connected")?;
+        let name = self.buffer_name(buffer_id).ok_or("unknown buffer")?;
+        let (oldest_id, oldest_ms) = self.model.lock().unwrap().oldest(buffer_id).unwrap_or((0, i64::MAX));
+        let before = DateTime::from_timestamp_millis(oldest_ms).unwrap_or(DateTime::<Utc>::MAX_UTC);
+        let (lines, more) = tokio::task::spawn_blocking(move || store.before(&profile, &name, before, PAGE_LINES))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        // Ids of their own, below every loaded one (and below -1, "no line" for read markers).
+        let base = oldest_id.min(0) - 2 - lines.len() as i64;
+        let views: Vec<LineView> = lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| LineView { id: base + i as i64 + 1, ..LineView::from_line(l) })
+            .collect();
+        let delta = self.model.lock().unwrap().prepend_views(buffer_id, views, more);
+        self.from_store.lock().unwrap().insert(buffer_id);
+        self.emit_deltas(delta.into_iter().collect());
+        Ok(more)
+    }
+
     /// Buffers (full names) to fetch with the sync besides the first ones: pinned buffers
     /// and the one to reopen. Read at the next connection.
     pub fn set_eager_names(&self, names: Vec<String>) {
@@ -640,10 +832,11 @@ impl Core {
         let conn = self.connection().await?;
         let full = conn.buffer(buffer_id, INITIAL_LINES, true, Colors::Weechat).await.map_err(|e| e.to_string())?;
         let delta = self.model.lock().unwrap().load_buffer(&full, INITIAL_LINES);
-        if let Some(Delta::BufferLoaded { buffer }) = &delta {
-            self.record_mentions(buffer_id, &buffer.lines);
-        }
+        let Some(Delta::BufferLoaded { buffer }) = &delta else { return Ok(()) };
+        self.record_mentions(buffer_id, &buffer.lines);
+        self.store_lines(buffer_id, full.lines.as_deref().unwrap_or_default());
         self.emit_deltas(delta.into_iter().collect());
+        self.fill_from_history(buffer_id).await;
         Ok(())
     }
 
@@ -651,14 +844,39 @@ impl Core {
     pub async fn load_more(&self, buffer_id: BufferId) -> Result<bool, String> {
         if !self.model.lock().unwrap().is_loaded(buffer_id) {
             self.ensure_loaded(buffer_id).await?;
-            return Ok(self.model.lock().unwrap().snapshot(buffer_id).is_some_and(|s| s.has_more));
+            return Ok(self.model.lock().unwrap().has_more(buffer_id));
         }
-        let conn = self.connection().await?;
+        let conn = self.connection().await;
+        if self.from_store.lock().unwrap().contains(&buffer_id) || (conn.is_err() && self.history().is_some()) {
+            return self.load_from_history(buffer_id).await;
+        }
+        let conn = conn?;
         let have = self.model.lock().unwrap().line_count(buffer_id);
         let want = have + PAGE_LINES;
         let lines = conn.lines(buffer_id, -(want as i32), Colors::Weechat).await.map_err(|e| e.to_string())?;
-        let delta = self.model.lock().unwrap().prepend_lines(buffer_id, &lines, want);
-        let has_more = matches!(delta, Some(Delta::LinesPrepended { has_more: true, .. }));
+        self.store_lines(buffer_id, &lines);
+        let mut delta = self.model.lock().unwrap().prepend_lines(buffer_id, &lines, want);
+        let mut has_more = matches!(delta, Some(Delta::LinesPrepended { has_more: true, .. }));
+        // WeeChat has nothing older: the local history may.
+        let oldest = self.model.lock().unwrap().oldest(buffer_id);
+        if !has_more
+            && let Some((store, profile)) = self.history()
+            && let Some(name) = self.buffer_name(buffer_id)
+        {
+            // Nothing loaded (a cleared buffer): everything stored is older.
+            let before = oldest.and_then(|(_, d)| DateTime::from_timestamp_millis(d)).unwrap_or(DateTime::<Utc>::MAX_UTC);
+            let older = tokio::task::spawn_blocking(move || store.before(&profile, &name, before, 0))
+                .await
+                .is_ok_and(|r| r.is_ok_and(|(_, more)| more));
+            if older {
+                has_more = true;
+                self.model.lock().unwrap().set_has_more(buffer_id, true);
+                self.from_store.lock().unwrap().insert(buffer_id);
+                if let Some(Delta::LinesPrepended { has_more: h, .. }) = &mut delta {
+                    *h = true;
+                }
+            }
+        }
         self.emit_deltas(delta.into_iter().collect());
         Ok(has_more)
     }
@@ -942,6 +1160,20 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
             SessionUpdate::Synced { version, buffers, hotlist } => {
                 *core.scripts.lock().await = None;
                 core.search_cache.lock().await.clear();
+                core.from_store.lock().unwrap().clear();
+                core.descriptions.lock().unwrap().clear();
+                // What the history held before this sync's lines are written (G19).
+                if let Some((store, profile)) = core.history() {
+                    let stored = tokio::task::spawn_blocking(move || store.buffers(&profile)).await;
+                    let stored: HashMap<String, (i64, i64)> = match stored {
+                        Ok(Ok(b)) => b
+                            .into_iter()
+                            .filter_map(|b| Some((b.meta.name, (b.oldest?.timestamp_millis(), b.newest?.timestamp_millis()))))
+                            .collect(),
+                        _ => HashMap::new(),
+                    };
+                    *core.stored.lock().unwrap() = stored;
+                }
                 let delta = core.model.lock().unwrap().reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
                 // Mentions made while Blether was away arrive here, not as new lines.
                 if let Delta::Reset { buffers, .. } = &delta {
@@ -950,8 +1182,12 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                     }
                 }
                 core.emit_deltas(vec![delta]);
+                for b in &buffers {
+                    core.store_buffer(b);
+                }
                 core.set_status(|s| {
                     s.state = ConnState::Connected;
+                    s.offline_history = false;
                     s.reason = None;
                     s.message = None;
                     s.problem = None;
@@ -962,6 +1198,17 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                 let view = *core.view.lock().unwrap();
                 if let (true, Some(id)) = (view.focused, view.buffer) {
                     core.mark_read(id).await;
+                }
+                if core.history().is_some() {
+                    let ids: Vec<BufferId> =
+                        buffers.iter().filter(|b| b.lines.is_some()).map(|b| b.id).collect();
+                    let weak = Arc::downgrade(&core);
+                    tokio::spawn(async move {
+                        for id in ids {
+                            let Some(core) = weak.upgrade() else { return };
+                            core.fill_from_history(id).await;
+                        }
+                    });
                 }
             }
             SessionUpdate::Event(ev) => {
@@ -977,6 +1224,16 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                     });
                 }
                 let deltas = core.model.lock().unwrap().apply(&ev);
+                match &ev {
+                    Event::LineAdded { buffer_id, line } | Event::LineDataChanged { buffer_id, line } => {
+                        core.store_lines(*buffer_id, std::slice::from_ref(line));
+                    }
+                    Event::BufferOpened(b) | Event::BufferChanged { buffer: b, .. } => core.store_buffer(b),
+                    Event::BufferClosed { buffer_id } => {
+                        core.descriptions.lock().unwrap().remove(buffer_id);
+                    }
+                    _ => {}
+                }
                 for d in &deltas {
                     if let Delta::LinesCleared { buffer_id } | Delta::BufferClosed { buffer_id } = d {
                         core.search_cache.lock().await.remove(buffer_id);

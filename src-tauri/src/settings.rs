@@ -57,6 +57,10 @@ pub struct Profile {
     /// "This computer": an IRC network was set up from Blether, or the offer was skipped (G18).
     #[serde(default)]
     pub onboarded: bool,
+    /// Keep every line seen in `history.db` (data directory) for offline reading, older
+    /// lines and search beyond WeeChat (G19).
+    #[serde(default)]
+    pub history: bool,
 }
 
 fn yes() -> bool {
@@ -185,6 +189,8 @@ pub struct Prefs {
     pub mentions_history: bool,
     /// Days mentions are kept (0 = forever).
     pub mentions_history_days: u32,
+    /// Days lines are kept in `history.db` (0 = forever).
+    pub history_days: u32,
     /// Alerts for watched nicks: joining a channel, a message anywhere, leaving IRC.
     pub watch_join: bool,
     pub watch_message: bool,
@@ -354,6 +360,7 @@ impl Default for Prefs {
             paste_upload_lines: 15,
             mentions_history: true,
             mentions_history_days: 30,
+            history_days: 90,
             watch_join: true,
             watch_message: false,
             watch_quit: false,
@@ -566,6 +573,9 @@ mod tests {
         assert_eq!((p.mentions_history, p.mentions_history_days), (true, 30));
         assert!(s.mentions_seen.is_empty() && s.watch.is_empty());
         assert!(p.watch_join && !p.watch_message && !p.watch_quit);
+        // Phase 4.
+        assert_eq!(p.history_days, 90);
+        assert!(s.profiles.iter().all(|p| !p.history));
 
         assert!(s.migrate());
         fn url(s: &Settings, id: &str) -> String {
@@ -587,6 +597,7 @@ mod tests {
             remember_password: false,
             has_ssh_secret: false,
             onboarded: false,
+            history: false,
         });
         assert!(!s.migrate());
         assert_eq!(url(&s, "n"), "https://example.org/weechat");

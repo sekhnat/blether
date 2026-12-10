@@ -104,6 +104,16 @@ export interface BufferSnapshot {
   has_more: boolean;
   /** Lines and nicklist fetched (absent in older recordings: loaded). */
   loaded?: boolean;
+  /** The gap filled since the last visit (G19). */
+  away?: Away | null;
+}
+
+/** Lines from while Blether was away were fetched (G19). */
+export interface Away {
+  /** Date (ms) of the newest line seen before. */
+  after: number;
+  /** WeeChat still held every line since. */
+  complete: boolean;
 }
 
 export interface Version {
@@ -118,6 +128,7 @@ export type Delta =
   | { type: 'reset'; buffers: BufferSnapshot[]; version: Version | null }
   | { type: 'buffer_opened'; buffer: BufferSnapshot }
   | { type: 'buffer_loaded'; buffer: BufferSnapshot }
+  | { type: 'buffer_away'; buffer_id: number; away: Away }
   | { type: 'buffer_updated'; meta: BufferMeta }
   | { type: 'buffer_closed'; buffer_id: number }
   | { type: 'buffer_order'; ids: number[] }
@@ -155,6 +166,8 @@ export interface Status {
   reason?: 'restarting' | 'stopped' | null;
   /** Round trip of the last keepalive ping, while connected. */
   latency_ms?: number | null;
+  /** The buffers shown come from the local history, until WeeChat is synced (G19). */
+  offline_history?: boolean;
 }
 
 /** A script loaded in WeeChat. */
@@ -237,6 +250,8 @@ export interface Profile {
   has_ssh_secret?: boolean;
   /** "This computer": an IRC network was set up from Blether, or the offer skipped (G18). */
   onboarded?: boolean;
+  /** Keep every line seen in history.db (G19). */
+  history?: boolean;
 }
 
 /** "Set up your IRC" (G18): the networks offered and the nick to suggest. */
@@ -339,6 +354,7 @@ export interface Prefs {
   paste_upload_lines: number;
   mentions_history: boolean;
   mentions_history_days: number;
+  history_days: number;
   watch_join: boolean;
   watch_message: boolean;
   watch_quit: boolean;
