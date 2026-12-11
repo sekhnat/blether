@@ -485,6 +485,10 @@ export interface UploadRecord {
   link: string;
   /** ms since epoch */
   time: number;
+  /** The link that deletes it from the server (src/upload.rs `Share`). */
+  delete_link: string | null;
+  /** When the server deletes it by itself, ms since epoch. */
+  expires: number;
 }
 
 /** A fetched media preview (src/media.rs `Preview`). */

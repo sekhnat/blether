@@ -7,7 +7,7 @@
   import { factor, REGIONS, SIZE_MAX, SIZE_MIN } from '../lib/sizes';
   import { accentOf, look, LOOKS, tuningOf } from '../lib/looks';
   import { PROVIDERS } from '../lib/embeds';
-  import type { Autostart, ConnectionInfo, ImportProfile, Prefs, Tuning, UploadRecord } from '../lib/types';
+  import type { Autostart, ConnectionInfo, ImportProfile, Prefs, Tuning } from '../lib/types';
   import { statusText } from '../lib/status';
   import { ANDROID, ANDROID_ONLY_PREFS, DESKTOP_ONLY_PREFS, DESKTOP_ONLY_SECTIONS, platformText } from '../lib/platform';
   import Icon from './Icon.svelte';
@@ -220,7 +220,8 @@
     ]),
   );
 
-  let section = $state<Section>('Appearance');
+  let section = $state<Section>((SECTIONS as readonly string[]).includes(app.settingsSection ?? '') ? (app.settingsSection as Section) : 'Appearance');
+  app.settingsSection = null;
   $effect(() => {
     if (!sections.includes(section)) section = 'Appearance';
   });
@@ -359,27 +360,6 @@
     draftsDeleted = true;
   }
 
-  // Recent uploads, when the Uploads section shows.
-  let uploads = $state<UploadRecord[]>([]);
-  let uploadError = $state<string | null>(null);
-  $effect(() => {
-    if (section !== 'Uploads') return;
-    void prefs.upload_history;
-    invoke<UploadRecord[]>('upload_history').then((u) => (uploads = u)).catch(() => {});
-  });
-  async function deleteUpload(ident: string) {
-    uploadError = null;
-    try {
-      await invoke('upload_delete', { ident });
-      uploads = uploads.filter((u) => u.ident !== ident);
-    } catch (e) {
-      uploadError = String(e);
-    }
-  }
-  const ago = (ms: number) => {
-    const min = Math.round((Date.now() - ms) / 60_000);
-    return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ${min % 60} min ago`;
-  };
   const RISEUP = 'https://share.riseup.net/';
   const RISEUP_KEY = '59Mnk5nY6eCn4bi9GvfOXhMH54E7Bh6EMJXtyJfs';
 
@@ -989,16 +969,10 @@
             {/if}
           </details>
           {#if prefs.upload_history}
-            <h3>Recent uploads</h3>
-            {#each uploads as u (u.ident)}
-              <div class="row upload" data-upload={u.ident}>
-                <span>{u.name}<small>{ago(u.time)} · {u.link}</small></span>
-                <button class="btn" data-upload-delete onclick={() => deleteUpload(u.ident)}>Delete now</button>
-              </div>
-            {:else}
-              <p class="note muted">None in the last 12 hours.</p>
-            {/each}
-            {#if uploadError}<p class="note error">{uploadError}</p>{/if}
+            <div class="row">
+              <span>Shares<small>Uploads of the last 12 hours, with their links and delete links. Also in the ⋯ menu above the buffer list and in the quick switcher.</small></span>
+              <button class="btn" onclick={() => app.openShares()} data-show-shares>Show shares…</button>
+            </div>
           {/if}
         {/if}
         {#if section === 'Notifications'}
@@ -1505,12 +1479,6 @@
   .advanced summary {
     cursor: pointer;
     padding: 6px 0;
-  }
-  .row.upload small {
-    word-break: break-all;
-  }
-  .note.muted {
-    color: var(--fg-faint);
   }
   .error {
     color: var(--danger) !important;

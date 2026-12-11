@@ -205,6 +205,7 @@
       document.querySelectorAll('[role=dialog], [role=alertdialog], [role=menu]').length,
       app.switcherOpen,
       app.settingsOpen,
+      app.sharesOpen,
       app.searchOpen,
       app.view,
       app.connectOpen,
@@ -234,6 +235,7 @@
     } else if (e.key === 'Escape') {
       if (app.switcherOpen) app.switcherOpen = false;
       else if (app.settingsOpen) app.settingsOpen = false;
+      else if (app.sharesOpen) app.sharesOpen = false;
       else if (layout.closePanels()) e.preventDefault();
       else if (app.connectOpen && app.connected) app.connectOpen = false;
     } else if (showChat && e.altKey && !mod) {
@@ -293,6 +295,9 @@
 
 {#if app.switcherOpen && showChat}<Switcher />{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
+{#if app.sharesOpen}
+  {#await import('./components/SharesDialog.svelte') then shares}<shares.default />{/await}
+{/if}
 {#if app.upload}
   {#await import('./components/UploadSheet.svelte') then sheet}<sheet.default />{/await}
 {/if}

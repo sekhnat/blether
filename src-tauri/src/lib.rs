@@ -333,8 +333,8 @@ async fn upload_start(
 }
 
 #[tauri::command]
-fn upload_history(app: State<'_, App>) -> Vec<upload::Record> {
-    app.uploads.history()
+fn upload_history(app: State<'_, App>) -> Vec<upload::Share> {
+    app.uploads.shares()
 }
 
 #[tauri::command]

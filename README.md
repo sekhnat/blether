@@ -127,6 +127,10 @@ Both features are optional and can be turned off in Settings.
   and camera metadata are removed before upload. Pasted text longer than 15 lines or 10 KB can
   be uploaded the same way and sent as a link (Settings → Uploads; 0 never offers it).
   Uploads are off by default.
+- A **Shares** list (the ⋯ menu above the buffer list, Ctrl+K, or Settings → Uploads) of the
+  files uploaded in the last 12 hours, while "Remember my uploads" is on: each one's link and
+  delete link, to copy or open, when it expires, and **Delete now**, which deletes it from the
+  server through the same proxy.
 
 ### Desktop integration
 
@@ -369,7 +373,7 @@ Blether stores its files in `$XDG_CONFIG_HOME/blether/` (usually `~/.config/blet
 |---|---|
 | `settings.json` | Connection profiles and preferences |
 | `custom.css` | User style sheet, used when "Use custom CSS" is on |
-| `uploads.json` | Delete keys for uploads from the last 12 hours, if "Remember my uploads" is on |
+| `uploads.json` | Links and delete keys for uploads from the last 12 hours (the Shares list), if "Remember my uploads" is on |
 | `secrets.json` | Passwords, only when no keyring is used |
 
 Data that holds what was written is kept in `$XDG_DATA_HOME/blether/` (usually

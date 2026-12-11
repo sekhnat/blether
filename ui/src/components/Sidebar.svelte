@@ -159,6 +159,9 @@
         onSelect: () => (app.prefs.mark_all_read_confirm ? (confirmMarkAll = true) : app.markAllRead()),
       });
     }
+    if (app.uploadsOn && app.prefs.upload_history) {
+      items.push({ id: 'shares', label: 'Shares', icon: 'upload', onSelect: () => app.openShares() });
+    }
     // Hidden buffers are not listed: offer a way to bring them back.
     const hidden = !app.prefs.show_hidden_buffers ? app.allMetas.filter((m) => m.hidden) : [];
     if (hidden.length) {

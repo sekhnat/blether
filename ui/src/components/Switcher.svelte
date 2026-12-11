@@ -39,11 +39,13 @@
     { key: 'mentions', label: 'Mentions' },
     { key: 'search', label: 'Search messages' },
     { key: 'filters', label: 'Reapply WeeChat filters' },
+    ...(app.uploadsOn && app.prefs.upload_history ? [{ key: 'shares', label: 'Shares (uploaded files)' }] : []),
   ];
   const runAction = (key: string) => {
     if (key === 'mentions') app.openMentions();
     else if (key === 'search') app.openSearch();
     else if (key === 'filters') app.refreshFilters();
+    else if (key === 'shares') app.openShares();
   };
 
   const results = $derived(

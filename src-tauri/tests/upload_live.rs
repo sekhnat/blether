@@ -54,9 +54,12 @@ async fn paste_upload_remember_and_delete() {
     assert_eq!((file2.mime.as_str(), file2.name.as_str(), file2.data.as_slice()), ("text/plain", "b.txt", &b"hello"[..]));
     assert_eq!(uploads.history().len(), 1, "history off: not remembered");
 
-    // Delete now.
-    uploads.delete(&done.ident).await.unwrap();
+    // The shares list's delete link works by itself (as opened in a browser)…
+    let link = uploads.shares()[0].delete_link.clone().expect("a delete link");
+    Net::trusted().client().get(&link).send().await.unwrap();
     assert!(matches!(server.download(&Net::trusted().client(), seed).await, Err(up1::Error::NotFound)));
+    // …and Delete now after it still forgets the upload (already gone counts as deleted).
+    uploads.delete(&done.ident).await.unwrap();
     assert!(uploads.history().is_empty());
 
     // Too large: refused while preparing.

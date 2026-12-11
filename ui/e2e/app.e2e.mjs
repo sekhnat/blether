@@ -1072,15 +1072,22 @@ try {
     await until('alice received the link', () => ircLog('alice', '#blether').includes(link));
     UPLOADED.link = link;
 
-    // Remembered with its delete key: "Delete now" removes it from the server.
+    // Remembered with its delete key, in the shares list (from Settings → Uploads): its link,
+    // its delete link, and "Delete now" removes it from the server.
     await openSettings();
     await clickText('.dialog.settings nav button', 'Uploads');
-    await until('recent upload listed', () => js(`return document.querySelectorAll('.dialog.settings [data-upload]').length === 1`));
-    const ident = await js(`return document.querySelector('.dialog.settings [data-upload]').dataset.upload`);
+    await click('[data-show-shares]');
+    await until('shares list, settings closed', () => js(`return !!document.querySelector('[data-shares]') && !document.querySelector('.dialog.settings')`));
+    await until('upload listed', () => js(`return document.querySelectorAll('[data-shares] [data-upload]').length === 1`));
+    const ident = await js(`return document.querySelector('[data-shares] [data-upload]').dataset.upload`);
     if ((await fetch(`${UP1.url}i/${ident}`)).status !== 200) throw new Error('upload not on the server');
-    await shot('05l-recent-uploads');
+    const shown = await js(`const r = document.querySelector('[data-shares] [data-upload]'); return [r.querySelector('[data-share-link]').textContent, r.querySelector('[data-delete-link]').textContent]`);
+    if (shown[0] !== link) throw new Error(`share link: ${shown[0]}`);
+    if (shown[1] !== `${UP1.url}del?delkey=${shown[1].split('delkey=')[1]?.split('&')[0]}&ident=${ident}`) throw new Error(`delete link: ${shown[1]}`);
+    await shot('05l-shares');
+    await type('[data-shares] button', KEY.escape);
+    await until('shares closed', () => js(`return !document.querySelector('[data-shares]')`));
     // Upload a second one first (with the sheet turned off), for the preview step.
-    await closeSettings();
     await setPref('upload_confirm', false, SETTINGS);
     await clearComposer();
     await pastePng();
@@ -1088,13 +1095,16 @@ try {
     UPLOADED.kept = (await composerValue()).trim();
     await clearComposer();
     await setPref('upload_confirm', true, SETTINGS);
-    await openSettings();
-    await clickText('.dialog.settings nav button', 'Uploads');
-    await until('two recent uploads', () => js(`return document.querySelectorAll('.dialog.settings [data-upload]').length === 2`));
-    await click(`.dialog.settings [data-upload="${ident}"] [data-upload-delete]`);
-    await until('gone from the list', () => js(`return !document.querySelector('.dialog.settings [data-upload="${ident}"]')`));
+    // From the ⋯ menu above the buffer list this time.
+    await click('[data-sidebar-menu]');
+    await until('Shares in the menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item="shares"]')`));
+    await click('[role=menu] [data-menu-item="shares"]');
+    await until('two shares', () => js(`return document.querySelectorAll('[data-shares] [data-upload]').length === 2`));
+    await click(`[data-shares] [data-upload="${ident}"] [data-upload-delete]`);
+    await until('gone from the list', () => js(`return !document.querySelector('[data-shares] [data-upload="${ident}"]')`));
     await until('deleted on the server', async () => (await fetch(`${UP1.url}i/${ident}`)).status === 404);
-    await closeSettings();
+    await type('[data-shares] button', KEY.escape);
+    await until('shares closed again', () => js(`return !document.querySelector('[data-shares]')`));
   });
 
   await step('a long paste can go as an encrypted link: the text leaves the box, the link takes its place and previews as text; cancelling puts it back (G14)', async () => {

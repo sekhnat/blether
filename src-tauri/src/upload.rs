@@ -61,6 +61,25 @@ pub struct Record {
     pub time: u64,
 }
 
+/// A remembered upload as the shares list shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Share {
+    #[serde(flatten)]
+    pub record: Record,
+    /// The link that deletes it from the server.
+    pub delete_link: Option<String>,
+    /// When the server deletes it by itself, ms since the epoch.
+    pub expires: u64,
+}
+
+impl Share {
+    fn of(record: Record) -> Share {
+        let delete_link = up1::Server::new(&record.server, "").delete_link(&record.ident, &record.delkey).ok();
+        let expires = record.time + KEEP.as_millis() as u64;
+        Share { record, delete_link, expires }
+    }
+}
+
 pub struct Uploads {
     pending: Mutex<HashMap<String, Pending>>,
     last: tokio::sync::Mutex<Option<Instant>>,
@@ -152,6 +171,11 @@ impl Uploads {
         all.retain(|r| r.time > cutoff);
         all.sort_by_key(|r| std::cmp::Reverse(r.time));
         all
+    }
+
+    /// [`Uploads::history`] with each upload's delete link and expiry, for the shares list.
+    pub fn shares(&self) -> Vec<Share> {
+        self.history().into_iter().map(Share::of).collect()
     }
 
     fn save_history(&self, all: &[Record]) -> std::io::Result<()> {
@@ -350,6 +374,11 @@ mod tests {
         let mode = std::fs::metadata(dir.path().join("uploads.json")).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         assert_eq!(u.history().iter().map(|r| r.ident.as_str()).collect::<Vec<_>>(), ["new"]);
+        let shares = u.shares();
+        assert_eq!(shares[0].delete_link.as_deref(), Some("https://x/del?delkey=k&ident=new"));
+        assert_eq!(shares[0].expires, shares[0].record.time + KEEP.as_millis() as u64);
+        let json = serde_json::to_value(&shares[0]).unwrap();
+        assert_eq!((json["ident"].as_str(), json["link"].as_str()), (Some("new"), Some("https://x/#s")), "the record's fields, flattened");
         u.forget_all();
         assert!(!dir.path().join("uploads.json").exists());
     }

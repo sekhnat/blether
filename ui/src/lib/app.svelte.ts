@@ -104,6 +104,10 @@ class AppState {
 
   switcherOpen = $state(false);
   settingsOpen = $state(false);
+  /** The Settings section to open with (then cleared), else the first. */
+  settingsSection = $state<string | null>(null);
+  /** The shares list (files uploaded from Blether, SharesDialog). */
+  sharesOpen = $state(false);
   /** Show the connection manager even while connected. */
   connectOpen = $state(false);
   /** Text to insert into the composer (consumed by it): a mention (`nick: `) or, raw, as is. */
@@ -321,6 +325,12 @@ class AppState {
     if (!p || p.target.type !== 'managed' || p.onboarded || this.ircSetup) return;
     if (this.allMetas.some((m) => m.plugin === 'irc' && m.kind === 'server')) this.markOnboarded();
     else this.ircSetup = { waiting: null, error: null, slow: false };
+  }
+
+  /** The shares list (closing Settings, from where it can be opened). */
+  openShares() {
+    this.settingsOpen = false;
+    this.sharesOpen = true;
   }
 
   openIrcSetup() {

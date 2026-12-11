@@ -262,13 +262,18 @@ impl Server {
         Ok(resp.bytes().await?.to_vec())
     }
 
-    /// Delete an upload before it expires.
-    pub async fn delete(&self, client: &reqwest::Client, ident: &str, delkey: &str) -> Result<()> {
-        let url_safe = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    /// The link that deletes an upload (what [`Server::delete`] opens; also works in a browser).
+    pub fn delete_link(&self, ident: &str, delkey: &str) -> Result<String> {
+        let url_safe = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         if !url_safe(ident) || !url_safe(delkey) {
             return Err(Error::Protocol("malformed ident or delete key".into()));
         }
-        let resp = client.get(format!("{}del?delkey={delkey}&ident={ident}", self.base)).send().await?;
+        Ok(format!("{}del?delkey={delkey}&ident={ident}", self.base))
+    }
+
+    /// Delete an upload before it expires.
+    pub async fn delete(&self, client: &reqwest::Client, ident: &str, delkey: &str) -> Result<()> {
+        let resp = client.get(self.delete_link(ident, delkey)?).send().await?;
         let body = resp.text().await?;
         // Success redirects (to the web client); failures are a JSON error with HTTP 200.
         match answer(&body) {
@@ -327,6 +332,13 @@ mod tests {
     #[test]
     fn too_large_is_refused_before_encrypting() {
         assert!(matches!(encrypt(&vec![0; MAX_BYTES + 1], "a/b", "x"), Err(Error::TooLarge)));
+    }
+
+    #[test]
+    fn delete_links() {
+        let s = Server::new("https://share.riseup.net", RISEUP_API_KEY);
+        assert_eq!(s.delete_link("abc-_1", "Key9").unwrap(), "https://share.riseup.net/del?delkey=Key9&ident=abc-_1");
+        assert!(s.delete_link("a&b", "k").is_err() && s.delete_link("a", "k?x").is_err() && s.delete_link("", "k").is_err());
     }
 
     #[test]
