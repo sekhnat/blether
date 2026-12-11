@@ -13,7 +13,7 @@ export const DESKTOP_ONLY_PREFS: ReadonlySet<string> = new Set(['close_to_tray',
 
 /** Settings sections Android leaves out (keyboard shortcuts need a keyboard). */
 /** Preferences only Android has. */
-export const ANDROID_ONLY_PREFS: ReadonlySet<string> = new Set(['background_connection']);
+export const ANDROID_ONLY_PREFS: ReadonlySet<string> = new Set(['background_connection', 'swipe_drawer']);
 
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(['Keyboard']);
 

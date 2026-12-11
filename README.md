@@ -293,6 +293,8 @@ What differs from the desktop:
   automatically.
 - The Back button closes the open panel or dialog first; with nothing open it leaves Blether
   running, like the Home button. Long-press opens the menus right-click opens on the desktop.
+- **Swipe right** anywhere on the messages to open the buffer list, and left to close it (Settings
+  → Sidebar; a swipe from the very edge stays Android's Back gesture).
 
 ## Packages
 

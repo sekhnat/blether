@@ -332,6 +332,8 @@ export interface Prefs {
   hide_filtered_lines: boolean;
   /** Clicking a member opens a private chat with them (off: mentions them). */
   nick_click_query: boolean;
+  /** Android: a swipe right across the chat opens the buffer list (left closes it). */
+  swipe_drawer: boolean;
   show_nicklist: boolean;
   close_to_tray: boolean;
   /** The user chose about close_to_tray (asked on first close): don't ask again. */

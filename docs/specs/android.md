@@ -28,7 +28,7 @@
 | Connections | Remote relay, with the existing proxy option (SOCKS works with Orbot for Tor), **and an SSH tunnel in Rust** (`russh`, ring backend) |
 | Background | Opt-in **"Stay connected in the background"** (off by default) runs a foreground service with a persistent notification, so highlights and private messages notify. When it is off, Blether disconnects about a minute after going to the background and catches up on return ("While you were away", G19) |
 | Distribution | A signed APK on GitHub releases and `latest-main`. The app reads the channel's `latest.json` and offers the APK download; Android installs it after the user confirms |
-| Form factor | Phones and tablets. Narrow screens get the single-column layout (buffer drawer and members overlay, both openable by swiping from the edge); wide screens get the desktop Cyber layout |
+| Form factor | Phones and tablets. Narrow screens get the single-column layout (buffer drawer, opened by its button or a swipe right across the messages, and members overlay); wide screens get the desktop Cyber layout |
 | SSH host key | The first connection shows the server's SHA256 fingerprint, which the user must confirm; alternatively the expected one can be pasted when setting up. It is pinned to the profile, and a later mismatch is refused |
 | SSH sign-in | Ed25519 key generated on the phone (Blether shows the public key to copy into `authorized_keys`), an imported OpenSSH private key (optional passphrase), or password / keyboard-interactive |
 | Secrets | Encrypted with an AES-GCM key in the Android Keystore (never in `settings.json`) |
@@ -63,7 +63,7 @@ Uninstalling the app removes all of them.
 
 0. Toolchain: user-local rustup with the Android targets (pacman's `rust` is unchanged), NDK, release keystore (`~/.android/blether-release.jks`).
 1. Builds and connects on the emulator: crate types and mobile entry point, desktop code split out, directories, CA roots, media scheme URL, capabilities, `gen/android`.
-2. Cyber only and the phone layout: touch targets, long press, back button, file picking through content URIs. (Edge swipes for the drawer and members were dropped: with gesture navigation, a swipe from either edge is Android's Back gesture; the top bar's buttons open both.)
+2. Cyber only and the phone layout: touch targets, long press, back button, file picking through content URIs. (Edge swipes were dropped: with gesture navigation, a swipe from either edge is Android's Back gesture. Instead, a sideways swipe that starts anywhere on the messages opens the drawer, and one to the left closes it, decided when the finger lifts so scrolling is untouched: `ui/src/lib/swipe.ts`, setting `swipe_drawer`.)
 3. Android services: Keystore secrets, insets, foreground service, notifications, deep links, update check.
 4. SSH tunnel in Rust (`crates/blether-ssh`).
 5. CI: signed APK in releases and `latest-main`, `latest.json` entry, README.

@@ -25,6 +25,7 @@
   import { accentOf } from './lib/looks';
   import { layout } from './lib/layout.svelte';
   import { ANDROID } from './lib/platform';
+  import { classifySwipe, swipeBlocked } from './lib/swipe';
 
   let initError = $state<string | null>(null);
 
@@ -199,6 +200,26 @@
     (window as { __bletherBack?: () => void }).__bletherBack = () => void onBack();
     return () => void listener.then((l) => l.unregister());
   });
+  // Android (setting `swipe_drawer`): a swipe right across the chat opens the buffer list, a
+  // swipe left closes it. Decided when the finger lifts, so scrolling is untouched.
+  let swipeStart: { x: number; y: number; t: number } | null = null;
+  function onTouchStart(e: TouchEvent) {
+    swipeStart = null;
+    if (!ANDROID || !app.prefs.swipe_drawer || layout.sidebarInline || layout.nicklistOpen || e.touches.length !== 1) return;
+    if (swipeBlocked(e.target)) return;
+    const t = e.touches[0];
+    swipeStart = { x: t.clientX, y: t.clientY, t: e.timeStamp };
+  }
+  function onTouchEnd(e: TouchEvent) {
+    const s = swipeStart;
+    swipeStart = null;
+    const t = e.changedTouches[0];
+    if (!s || !t) return;
+    const swipe = classifySwipe(t.clientX - s.x, t.clientY - s.y, e.timeStamp - s.t);
+    if (swipe === 'open' && !layout.sidebarOpen) layout.sidebarOpen = true;
+    else if (swipe === 'close' && layout.sidebarOpen) layout.sidebarOpen = false;
+  }
+
   /** What is open, to tell whether Back closed something. */
   const openState = () =>
     [
@@ -271,7 +292,16 @@
   {#if app.tuned.bar}
     {#if app.look.bar === 'status'}<StatusLine />{:else if app.look.bar === 'pulse'}<PulseBar />{:else}<TopBar />{/if}
   {/if}
-  <div class="shell" class:drawer={!layout.sidebarInline} class:open={layout.sidebarOpen} class:under-bar={app.tuned.bar}>
+  <!-- svelte-ignore a11y_no_static_element_interactions (the swipe is a shortcut; the drawer has its button) -->
+  <div
+    class="shell"
+    class:drawer={!layout.sidebarInline}
+    class:open={layout.sidebarOpen}
+    class:under-bar={app.tuned.bar}
+    ontouchstart={onTouchStart}
+    ontouchend={onTouchEnd}
+    ontouchcancel={() => (swipeStart = null)}
+  >
     <Sidebar />
     {#if !layout.sidebarInline && layout.sidebarOpen}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

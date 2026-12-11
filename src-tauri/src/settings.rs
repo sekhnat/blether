@@ -116,6 +116,8 @@ pub struct Prefs {
     pub hide_filtered_lines: bool,
     /// Clicking a member opens a private chat with them (off: mentions them).
     pub nick_click_query: bool,
+    /// Android: a swipe right across the chat opens the buffer list (left closes it).
+    pub swipe_drawer: bool,
     pub show_nicklist: bool,
     /// Closing the window keeps Blether running in the tray.
     pub close_to_tray: bool,
@@ -353,6 +355,7 @@ impl Default for Prefs {
             show_join_part: true,
             hide_filtered_lines: true,
             nick_click_query: true,
+            swipe_drawer: true,
             show_nicklist: true,
             close_to_tray: false,
             close_to_tray_asked: false,

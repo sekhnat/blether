@@ -21,6 +21,7 @@ export const DEFAULT_PREFS: Prefs = {
   show_join_part: true,
   hide_filtered_lines: true,
   nick_click_query: true,
+  swipe_drawer: true,
   show_nicklist: true,
   close_to_tray: false,
   close_to_tray_asked: false,

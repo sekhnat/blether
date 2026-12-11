@@ -103,6 +103,7 @@
       { key: 'time_format_24h', label: '24-hour clock' },
     ],
     Sidebar: [
+      { key: 'swipe_drawer', label: 'Swipe right to open the buffer list', help: 'Anywhere on the messages; a swipe left closes it. A swipe from the very edge stays Android\'s Back gesture.' },
       { key: 'sidebar_unread_only', label: 'Only show buffers with unread messages', help: 'The current buffer and pinned buffers stay visible.' },
       { key: 'sidebar_unread_button', label: 'Show the unread filter button', help: 'A button at the top of the sidebar that turns the option above on and off.' },
       { key: 'sidebar_unread_includes_low', label: 'Count joins and parts as unread' },
