@@ -338,3 +338,36 @@ async fn buffers_synced_without_lines_load_later_like_a_full_sync() {
     assert_eq!(names(&a), vec!["alice", "dave"]);
     assert_eq!(names(&a), names(&b));
 }
+
+/// A filter added in WeeChat reaches lines already held once they are fetched again: only the
+/// lines whose `displayed` changed give a delta, and nothing is added or dropped.
+#[tokio::test(flavor = "multi_thread")]
+async fn refetched_lines_take_new_filters() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add fl").start() else { return };
+    let (conn, mut rx) = connect(&wc).await;
+    let mut model = Model::new();
+    let buffers = conn.initial_sync(LINES, Colors::Weechat).await.unwrap();
+    model.reset(None, &buffers, &[], LINES);
+    wc.command("/tk_print core.fl irc_join,nick_bob --> bob has joined");
+    wc.command("/tk_print core.fl irc_privmsg,nick_bob bob hello");
+    wc.command("/print fl-marker-1");
+    drain_until_marker(&mut model, &mut rx, "fl-marker-1").await;
+    let id = model.find_by_name("core.fl").unwrap();
+    let before = model.lines(id);
+    assert!(before.iter().all(|l| l.displayed));
+
+    wc.command("/filter add fljoins core.fl irc_join *");
+    wc.command("/print fl-marker-2");
+    drain_until_marker(&mut model, &mut rx, "fl-marker-2").await;
+    assert!(model.lines(id).iter().all(|l| l.displayed), "no event changed them");
+
+    let count = model.weechat_line_count(id);
+    let fetched = conn.lines(id, -(count as i32), Colors::Weechat).await.unwrap();
+    let deltas = model.refresh_displayed(id, &fetched);
+    assert_eq!(deltas.len(), 1, "{deltas:?}");
+    let Delta::LineUpdated { line, .. } = &deltas[0] else { panic!("{deltas:?}") };
+    assert!(line.tags.iter().any(|t| t == "irc_join") && !line.displayed);
+    let after = model.lines(id);
+    assert_eq!(after.len(), before.len());
+    assert!(model.refresh_displayed(id, &fetched).is_empty(), "nothing changes twice");
+}

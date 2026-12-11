@@ -38,10 +38,12 @@
   const ACTIONS = [
     { key: 'mentions', label: 'Mentions' },
     { key: 'search', label: 'Search messages' },
+    { key: 'filters', label: 'Reapply WeeChat filters' },
   ];
   const runAction = (key: string) => {
     if (key === 'mentions') app.openMentions();
     else if (key === 'search') app.openSearch();
+    else if (key === 'filters') app.refreshFilters();
   };
 
   const results = $derived(

@@ -675,3 +675,51 @@ async fn an_unreachable_proxy_is_named_in_the_error() {
     assert!(fatal.is_none() && retry_in.is_some(), "retries: the proxy may come up");
     session.stop();
 }
+
+/// WeeChat's filters (`/filter`) set a line's `displayed`, but WeeChat tells relay clients
+/// nothing when a filter is added, toggled or removed: lines already sent keep their old
+/// `displayed` until fetched again (Blether refetches them, Core::refresh_filters).
+#[tokio::test(flavor = "multi_thread")]
+async fn filters_change_displayed_without_an_event() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add tkf").start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, mut rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    conn.initial_sync(-10, Colors::Strip).await.unwrap();
+    let id = conn.buffers(0, false, Colors::Strip).await.unwrap().into_iter().find(|b| b.name == "core.tkf").unwrap().id;
+    wc.command("/tk_print core.tkf irc_join,nick_bob --> bob has joined");
+    wc.command("/tk_print core.tkf irc_privmsg,nick_bob bob hello");
+    wait_event(&mut rx, |e| matches!(e, Event::LineAdded { line, .. } if line.message == "hello")).await;
+
+    wc.command("/filter add tkjoins core.tkf irc_join *");
+    // Nothing comes for the lines already there.
+    let quiet = tokio::time::timeout(Duration::from_millis(800), async {
+        loop {
+            match rx.recv().await {
+                Some(Incoming::Event(Event::LineDataChanged { .. })) => return true,
+                Some(_) => continue,
+                None => return false,
+            }
+        }
+    })
+    .await;
+    assert!(quiet.is_err(), "WeeChat sent a line change after /filter add");
+    // The join is filtered when fetched again.
+    let lines = eventually(|| async {
+        let lines = conn.lines(id, -10, Colors::Strip).await.unwrap();
+        lines.iter().any(|l| l.tags.iter().any(|t| t == "irc_join") && !l.displayed).then_some(lines)
+    })
+    .await;
+    assert!(lines.iter().find(|l| l.message == "hello").unwrap().displayed);
+
+    // A new filtered line comes with displayed false.
+    wc.command("/tk_print core.tkf irc_join,nick_al --> al has joined");
+    let Event::LineAdded { line, .. } = wait_event(&mut rx, |e| matches!(e, Event::LineAdded { line, .. } if line.message.contains("al has joined"))).await
+    else {
+        unreachable!()
+    };
+    assert!(!line.displayed);
+
+    // Filters off: every line shown.
+    wc.command("/filter toggle");
+    eventually(|| async { conn.lines(id, -10, Colors::Strip).await.unwrap().iter().all(|l| l.displayed).then_some(()) }).await;
+}

@@ -230,11 +230,12 @@ export const fromHistory = (l: LineView): boolean => l.id < -1;
  * Turn lines into display rows: day separators, the unread marker, grouping of
  * consecutive messages by the same nick (within 5 minutes), and runs of join/part/quit
  * lines collapsed into one row. With the local history (G19): a note where its lines end
- * and WeeChat's begin, and one where the lines from while Blether was away begin.
+ * and WeeChat's begin, and one where the lines from while Blether was away begin. Lines
+ * WeeChat's filters hide are left out, unless `showFiltered`.
  */
 export function buildRows(
   lines: LineView[],
-  opts: { readMarker: number | null; showEvents: boolean; now?: number; away?: Away | null },
+  opts: { readMarker: number | null; showEvents: boolean; now?: number; away?: Away | null; showFiltered?: boolean },
 ): Row[] {
   const rows: Row[] = [];
   let stored = false;
@@ -253,7 +254,7 @@ export function buildRows(
     pendingEvents = [];
   };
   for (const line of lines) {
-    if (!line.displayed) continue;
+    if (!line.displayed && !opts.showFiltered) continue;
     if (fromHistory(line)) stored = true;
     else if (stored) {
       flushEvents();

@@ -975,6 +975,12 @@ async fn send_input(app: State<'_, App>, buffer_id: BufferId, text: String) -> R
     app.core.send_input(buffer_id, &text).await
 }
 
+/// Fetch the lines shown again for what WeeChat's filters hide now (filters changed elsewhere).
+#[tauri::command]
+async fn refresh_filters(app: State<'_, App>) -> Result<(), String> {
+    app.core.refresh_filters().await
+}
+
 #[tauri::command]
 async fn complete(app: State<'_, App>, buffer_id: BufferId, text: String, position: usize) -> Result<Completion, String> {
     app.core.complete(buffer_id, &text, position).await
@@ -1111,6 +1117,7 @@ macro_rules! commands {
             answer_ssh_prompt,
             trust_certificate,
             send_input,
+            refresh_filters,
             complete,
             load_more,
             set_view,

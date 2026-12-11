@@ -49,6 +49,14 @@ describe('buildRows (recorded #rust lines)', () => {
     expect(ev.kind === 'events' && eventSummary(ev.lines)).toBe('2 joined · 1 left');
   });
 
+  it('leaves out lines WeeChat filters, or keeps them when asked (shown dimmed)', () => {
+    const msgs = rust.lines.filter((l) => !l.event);
+    const filtered = msgs.map((l, i) => (i === 1 ? { ...l, displayed: false } : l));
+    const ids = (rows: ReturnType<typeof buildRows>) => rows.flatMap((r) => (r.kind === 'line' ? [r.line.id] : []));
+    expect(ids(buildRows(filtered, { readMarker: null, showEvents: true }))).toEqual(msgs.filter((_, i) => i !== 1).map((l) => l.id));
+    expect(ids(buildRows(filtered, { readMarker: null, showEvents: true, showFiltered: true }))).toEqual(msgs.map((l) => l.id));
+  });
+
   it('hides events when join/part display is off', () => {
     const rows = buildRows(rust.lines, { readMarker: null, showEvents: false });
     expect(rows.some((r) => r.kind === 'events' || (r.kind === 'line' && r.line.event))).toBe(false);
@@ -421,6 +429,12 @@ describe('mentions (G16)', () => {
     const o = { metas: [chan], counts: () => [0, 0, 0, 0] as [number, number, number, number], current: null, people: [], commands: [], actions: [{ key: 'mentions', label: 'Mentions' }] };
     expect(paletteEntries('men', o).map((e) => e.key)).toEqual(['action:mentions']);
     expect(paletteEntries('m', o).some((e) => e.kind === 'action')).toBe(false);
+  });
+  it('a buffer named like a palette action still comes first', () => {
+    const core = meta({ id: 9, number: 1, plugin: 'core', kind: 'server', server: null, name: 'core.weechat', label: 'weechat' });
+    const o = { metas: [core], counts: () => [0, 0, 0, 0] as [number, number, number, number], current: null, people: [], commands: [], actions: [{ key: 'filters', label: 'Reapply WeeChat filters' }] };
+    expect(paletteEntries('weech', o).map((e) => e.key)).toEqual(['buffer:9', 'action:filters']);
+    expect(paletteEntries('filters', o).map((e) => e.key)).toEqual(['action:filters']);
   });
 });
 

@@ -79,6 +79,10 @@ preferences are replaced only when asked.
 - Pinned buffers, an unread-only view and a filter field in the sidebar.
 - WeeChat and mIRC colours, links, day separators and a read marker.
 - Joins, parts and quits collapsed into a single line.
+- Lines hidden by WeeChat's filters (`/filter`) are hidden here too. A `/filter` sent from Blether
+  applies to the lines already shown at once (WeeChat tells clients nothing when filters change);
+  for filters changed elsewhere, Ctrl+K → "Reapply WeeChat filters". With "Hide lines filtered by
+  WeeChat" off (Settings → Messages), filtered lines show dimmed.
 - Scrollback that loads older lines as you scroll.
 - Quick start with many buffers: the last 300 lines of the first 25 buffers, the pinned ones, the
   one to reopen and those with mentions or private messages come with the connection; the others

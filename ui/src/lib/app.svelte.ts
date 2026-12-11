@@ -19,6 +19,7 @@ export const DEFAULT_PREFS: Prefs = {
   layout: 'cozy',
   notifications: true,
   show_join_part: true,
+  hide_filtered_lines: true,
   nick_click_query: true,
   show_nicklist: true,
   close_to_tray: false,
@@ -799,6 +800,11 @@ class AppState {
     if (!srv) return;
     this.pendingJoin = { name, until: Date.now() + 15_000 };
     await invoke('send_input', { bufferId: srv.id, text: `/join ${channel}` });
+  }
+
+  /** Fetch the lines shown again for what WeeChat's filters hide now (changed elsewhere). */
+  refreshFilters() {
+    invoke('refresh_filters').catch(() => {});
   }
 
   /** A private chat with `nick` on `meta`'s server: selected if open, else opened with

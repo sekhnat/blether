@@ -45,7 +45,7 @@ impl Recorder {
             if let Some(v) = f(&self.events.lock().unwrap()) {
                 return v;
             }
-            assert!(tokio::time::Instant::now() < deadline, "timed out; events: {:#?}", self.events.lock().unwrap().len());
+            assert!(tokio::time::Instant::now() < deadline, "timed out; events: {:#?}", self.events.lock().unwrap().iter().map(|e| format!("{e:?}").chars().take(160).collect::<String>()).collect::<Vec<_>>());
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
@@ -210,6 +210,47 @@ async fn buffer_menu_commands_act_on_their_buffer() {
     rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::BufferClosed { buffer_id } } if *buffer_id == id)).then_some(()))
         .await;
     assert!(core.buffer_name(id).is_none());
+}
+
+/// A `/filter` sent from Blether reaches the lines already shown (WeeChat sends no event for
+/// it): they are fetched again and the filtered ones updated.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_filter_command_updates_the_lines_shown() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add filt").start() else { return };
+    let (core, rec) = connected(&wc).await;
+    let id = rec.buffer_id("core.filt").await;
+    wc.command("/tk_print core.filt irc_join,nick_zoe --> zoe has joined");
+    wc.command("/tk_print core.filt notify_message,nick_zoe zoe hello");
+    rec.wait(|evs| {
+        evs.iter()
+            .filter(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { buffer_id, .. } } if *buffer_id == id))
+            .nth(1)
+            .map(|_| ())
+    })
+    .await;
+
+    core.send_input(id, "/filter add zjoins core.filt irc_join *").await.unwrap();
+    let updated = rec
+        .wait(|evs| {
+            evs.iter().find_map(|e| match e {
+                UiEvent::Delta { delta: Delta::LineUpdated { buffer_id, line } } if *buffer_id == id => Some(line.clone()),
+                _ => None,
+            })
+        })
+        .await;
+    assert!(updated.tags.iter().any(|t| t == "irc_join") && !updated.displayed, "{updated:?}");
+
+    rec.events.lock().unwrap().clear();
+    core.send_input(id, "/filter del zjoins").await.unwrap();
+    let shown = rec
+        .wait(|evs| {
+            evs.iter().find_map(|e| match e {
+                UiEvent::Delta { delta: Delta::LineUpdated { buffer_id, line } } if *buffer_id == id => Some(line.clone()),
+                _ => None,
+            })
+        })
+        .await;
+    assert!(shown.displayed);
 }
 
 /// Free-content buffers carry their keys (G4); WeeChat's input line follows the buffer (G5).

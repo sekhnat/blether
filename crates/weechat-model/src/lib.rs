@@ -423,6 +423,30 @@ impl Model {
         self.buffers.get(&id).map_or(0, |b| b.lines.len())
     }
 
+    /// How many of a buffer's lines came from WeeChat (not from the local history), to fetch
+    /// them again with [`Model::refresh_displayed`].
+    pub fn weechat_line_count(&self, id: BufferId) -> usize {
+        self.buffers.get(&id).map_or(0, |b| b.lines.iter().filter(|l| l.id >= 0).count())
+    }
+
+    /// Lines fetched again after WeeChat's filters changed (WeeChat sends no event for that):
+    /// the lines held with the same id take their new `displayed`. No line is added or
+    /// removed, so lines loaded further back stay. A delta for each line that changed.
+    pub fn refresh_displayed(&mut self, id: BufferId, fetched: &[Line]) -> Vec<Delta> {
+        let Some(state) = self.buffers.get_mut(&id) else { return Vec::new() };
+        let shown: HashMap<LineId, bool> = fetched.iter().map(|l| (l.id, l.displayed)).collect();
+        let mut out = Vec::new();
+        for line in state.lines.iter_mut().filter(|l| l.id >= 0) {
+            if let Some(&displayed) = shown.get(&line.id)
+                && line.displayed != displayed
+            {
+                line.displayed = displayed;
+                out.push(Delta::LineUpdated { buffer_id: id, line: Box::new(line.clone()) });
+            }
+        }
+        out
+    }
+
     pub fn find_by_name(&self, name: &str) -> Option<BufferId> {
         self.buffers.values().find(|b| b.meta.name == name).map(|b| b.meta.id)
     }

@@ -26,7 +26,7 @@
   const lines = $derived(buffer.lines);
   const visible = $derived(lines.slice(Math.max(0, lines.length - windowSize)));
   const rows = $derived(
-    buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part, away: buffer.away }),
+    buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part, away: buffer.away, showFiltered: !app.prefs.hide_filtered_lines }),
   );
   // Some themes (Cyber, Console, Concrete) always use the IRC grid; their "Cozy" only spaces
   // the rows out.
@@ -301,7 +301,7 @@
         </button>
         {#if expanded[row.key]}
           {#each row.lines as l (l.id)}
-            <div class="row system">
+            <div class="row system" class:filtered={!l.displayed}>
               <span class="time">{formatTime(l.date, h24)}</span>
               <span class="prefix"><Spans spans={l.prefix} /></span>
               <span class="message"><Spans spans={l.message} context={ctx} /></span>
@@ -314,13 +314,13 @@
       {@const msg = isMessage(l)}
       {@const action = l.tags.includes('irc_action')}
       {#if compact}
-        <div class="row c" class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row c" class:filtered={!l.displayed} class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="time">{formatTime(l.date, h24)}</span>
           <button class="prefix" onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
           <span class="message"><Spans spans={l.message} context={ctx} /><Embeds line={l} meta={buffer.meta} /></span>
         </div>
       {:else if msg && !action}
-        <div class="row msg" class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row msg" class:filtered={!l.displayed} class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           {#if row.continued}
             <span class="gutter-time">{formatTime(l.date, h24)}</span>
           {:else}
@@ -340,7 +340,7 @@
           </div>
         </div>
       {:else if action}
-        <div class="row action" class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row action" class:filtered={!l.displayed} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="gutter-time">{formatTime(l.date, h24)}</span>
           <div class="message">
             <span class="star">∗</span>
@@ -350,7 +350,7 @@
           </div>
         </div>
       {:else}
-        <div class="row system" class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row system" class:filtered={!l.displayed} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
           <span class="time">{formatTime(l.date, h24)}</span>
           {#if plain(l.prefix).trim()}<span class="prefix"><Spans spans={l.prefix} /></span>{/if}
           <span class="message"><Spans spans={l.message} context={ctx} /></span>
@@ -370,6 +370,10 @@
 {/if}
 
 <style>
+  /* Hidden by a WeeChat filter, shown because "Hide lines filtered by WeeChat" is off. */
+  .row.filtered {
+    opacity: 0.45;
+  }
   .timeline {
     position: relative;
     flex: 1;

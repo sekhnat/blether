@@ -770,6 +770,27 @@ try {
     await setPref('show_weechat_input', false, SETTINGS);
   });
 
+  await step('a /filter sent from Blether hides lines already shown; off, they show dimmed', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    const word = `filterme${Date.now()}`;
+    dev('say', 'alice', '#blether', `${word} please`);
+    const row = () => js(`return [...document.querySelectorAll('.timeline [data-line-id]')].find(r => r.textContent.includes(arguments[0]))?.className ?? null`, word);
+    await until('line shown', async () => (await row()) !== null);
+    await clearComposer();
+    await type('.composer textarea', `/filter add e2ef irc.ergo.#blether * ${word}` + KEY.enter);
+    await until('line hidden by the filter', async () => (await row()) === null);
+    await setPref('hide_filtered_lines', false, SETTINGS);
+    await until('shown dimmed', async () => (await row())?.includes('filtered'));
+    await setPref('hide_filtered_lines', true, SETTINGS);
+    await until('hidden again', async () => (await row()) === null);
+    await clearComposer();
+    await type('.composer textarea', '/filter del e2ef' + KEY.enter);
+    await until('shown again once the filter is gone', async () => {
+      const c = await row();
+      return c !== null && !c.includes('filtered');
+    });
+  });
+
   await step('an irc:// link given to a second launch joins and selects the channel (G9)', async () => {
     await openBuffer('core.weechat', 'weechat');
     // As the desktop runs it for a clicked link: the running Blether gets the link.

@@ -158,6 +158,15 @@ pub enum UiEvent {
     AllRead,
 }
 
+/// How long after a `/filter` command its lines are fetched again.
+const FILTER_SETTLE: Duration = Duration::from_millis(300);
+
+/// A WeeChat `/filter` command (any case), whose changes WeeChat does not send to clients.
+fn is_filter_command(input: &str) -> bool {
+    let word = input.split_whitespace().next().unwrap_or("");
+    word.eq_ignore_ascii_case("/filter")
+}
+
 /// What the window layer provides.
 pub trait Shell: Send + Sync + 'static {
     fn emit(&self, event: UiEvent);
@@ -638,12 +647,49 @@ impl Core {
     /// Send text or a command. Multi-line text on buffers without multiline input is sent
     /// line by line, and continuation lines starting with `/` are escaped so they are
     /// sent as text rather than executed.
-    pub async fn send_input(&self, buffer_id: BufferId, text: &str) -> Result<(), String> {
+    ///
+    /// After a `/filter` command, the lines shown are fetched again for their new `displayed`
+    /// (in the background: WeeChat tells clients nothing when its filters change).
+    pub async fn send_input(self: &Arc<Self>, buffer_id: BufferId, text: &str) -> Result<(), String> {
         let conn = self.connection().await?;
         let multiline = self.model.lock().unwrap().meta(buffer_id).is_some_and(|m| m.input_multiline);
+        let mut filters = false;
         for cmd in split_input(text, multiline) {
             conn.input(buffer_id, &cmd).await.map_err(|e| e.to_string())?;
+            filters |= is_filter_command(&cmd);
         }
+        if filters {
+            let core = self.clone();
+            tokio::spawn(async move {
+                // The relay runs input on WeeChat's next main-loop turn, after it answers.
+                tokio::time::sleep(FILTER_SETTLE).await;
+                if let Err(e) = core.refresh_filters().await {
+                    tracing::warn!("reapplying WeeChat's filters: {e}");
+                }
+            });
+        }
+        Ok(())
+    }
+
+    /// Fetch the lines held again for the `displayed` WeeChat's filters give them now, one
+    /// buffer after another (colours stripped: only `displayed` is taken).
+    pub async fn refresh_filters(&self) -> Result<(), String> {
+        let conn = self.connection().await?;
+        let held: Vec<(BufferId, usize)> = {
+            let model = self.model.lock().unwrap();
+            model.buffer_ids().into_iter().map(|id| (id, model.weechat_line_count(id))).filter(|(_, n)| *n > 0).collect()
+        };
+        for (id, count) in held {
+            let count = i32::try_from(count).unwrap_or(i32::MAX);
+            // A buffer closed meanwhile: skip it.
+            let Ok(lines) = conn.lines(id, -count, Colors::Strip).await else { continue };
+            let deltas = self.model.lock().unwrap().refresh_displayed(id, &lines);
+            if !deltas.is_empty() {
+                self.emit_deltas(deltas);
+            }
+        }
+        // Search skips filtered lines: fetch them again next time.
+        self.search_cache.lock().await.clear();
         Ok(())
     }
 
@@ -1555,7 +1601,7 @@ pub fn credentials(profile: &Profile, password: String, totp_code: Option<String
 
 #[cfg(test)]
 mod tests {
-    use super::{ConnState, Status, alerts, split_input};
+    use super::{ConnState, Status, alerts, is_filter_command, split_input};
     use crate::settings::NotifyOverride::{Always, Mute};
     use weechat_model::LineView;
 
@@ -1573,6 +1619,16 @@ mod tests {
             nick: Some("bob".into()),
             self_msg: false,
             event: false,
+        }
+    }
+
+    #[test]
+    fn filter_commands_are_recognised() {
+        for yes in ["/filter add j * irc_join *", "/FILTER toggle", "/filter", "  /filter del j"] {
+            assert!(is_filter_command(yes), "{yes}");
+        }
+        for no in ["/filters", "filter add", "/say /filter", "/fset filter"] {
+            assert!(!is_filter_command(no), "{no}");
         }
     }
 

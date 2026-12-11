@@ -328,6 +328,8 @@ export interface Prefs {
   layout: 'cozy' | 'compact';
   notifications: boolean;
   show_join_part: boolean;
+  /** Lines WeeChat's filters (/filter) hide are hidden here too; off, they show dimmed. */
+  hide_filtered_lines: boolean;
   /** Clicking a member opens a private chat with them (off: mentions them). */
   nick_click_query: boolean;
   show_nicklist: boolean;

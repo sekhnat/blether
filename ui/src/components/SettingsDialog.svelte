@@ -125,6 +125,11 @@
     Messages: [
       { key: 'show_join_part', label: 'Show joins, parts and quits' },
       {
+        key: 'hide_filtered_lines',
+        label: 'Hide lines filtered by WeeChat',
+        help: 'Lines your WeeChat filters (/filter) hide. When off, they show dimmed. Filters changed with /filter here apply at once; for ones changed elsewhere, use "Reapply WeeChat filters" in the quick switcher.',
+      },
+      {
         key: 'nick_click_query',
         label: 'Clicking a member opens a private chat',
         help: 'When off, a click mentions them in the composer and a double-click opens the chat. Mention is also in the right-click menu.',

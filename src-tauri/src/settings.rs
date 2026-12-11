@@ -112,6 +112,8 @@ pub struct Prefs {
     pub layout: String,
     pub notifications: bool,
     pub show_join_part: bool,
+    /// Lines WeeChat's filters (`/filter`) hide are hidden here too; off, they show dimmed.
+    pub hide_filtered_lines: bool,
     /// Clicking a member opens a private chat with them (off: mentions them).
     pub nick_click_query: bool,
     pub show_nicklist: bool,
@@ -349,6 +351,7 @@ impl Default for Prefs {
             layout: "cozy".into(),
             notifications: true,
             show_join_part: true,
+            hide_filtered_lines: true,
             nick_click_query: true,
             show_nicklist: true,
             close_to_tray: false,
