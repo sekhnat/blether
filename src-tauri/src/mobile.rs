@@ -9,7 +9,7 @@
 //!   comes back (the local history and WeeChat's lines fill the gap, G19).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
@@ -18,6 +18,7 @@ use tauri::{AppHandle, Manager, State, Wry};
 use tokio::sync::watch;
 
 use crate::core::{Alert, ConnState, Shell, Status, UiEvent};
+use crate::settings::Prefs;
 use crate::App;
 
 /// How long Blether stays connected off screen without "Stay connected in the background".
@@ -62,15 +63,40 @@ mod bridge {
     /// The default network changed (Native.watchNetwork): reconnect now.
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_io_github_sekhnat_Blether_Native_networkChanged(_env: JNIEnv, _class: JClass) {
-        use tauri::Manager;
-        let Some(app) = APP.get() else { return };
-        let handle = app.clone();
+        let Some(core) = super::current_core() else { return };
         tauri::async_runtime::spawn(async move {
-            if let Some(state) = handle.try_state::<crate::App>() {
-                tracing::info!("network changed: reconnecting");
-                state.core.network_changed().await;
-            }
+            tracing::info!("network changed: reconnecting");
+            core.network_changed().await;
         });
+    }
+
+    /// `Native.bootConnect(config, data, cache)`, from `ConnectionService` when the phone
+    /// started: [`super::boot_connect`]. True if a connection is being made.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_io_github_sekhnat_Blether_Native_bootConnect<'a>(
+        mut env: JNIEnv<'a>,
+        _class: JClass<'a>,
+        config: JString<'a>,
+        data: JString<'a>,
+        cache: JString<'a>,
+    ) -> jni::sys::jboolean {
+        crate::init_logging();
+        let mut path = |s: &JString<'a>| env.get_string(s).map(|s| std::path::PathBuf::from(String::from(s)));
+        let (Ok(config), Ok(data), Ok(runtime)) = (path(&config), path(&data), path(&cache)) else { return 0 };
+        let dirs = weechat_local::Dirs { config, data, runtime };
+        let connecting = tauri::async_runtime::block_on(async move { super::boot_connect(dirs) });
+        u8::from(connecting)
+    }
+
+    pub fn boot_config(on: bool, dirs: &weechat_local::Dirs) -> Result<(), String> {
+        with(|env, class| {
+            let config = string(env, &dirs.config.to_string_lossy())?;
+            let data = string(env, &dirs.data.to_string_lossy())?;
+            let cache = string(env, &dirs.runtime.to_string_lossy())?;
+            let sig = "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V";
+            env.call_static_method(class, "bootConfig", sig, &[JValue::Bool(u8::from(on)), JValue::Object(&config), JValue::Object(&data), JValue::Object(&cache)])?;
+            Ok(())
+        })
     }
 
     #[unsafe(no_mangle)]
@@ -218,12 +244,13 @@ pub(crate) struct Mobile {
 }
 
 impl Mobile {
-    pub(crate) fn new(background: bool) -> Mobile {
+    /// `running`: the service was started already (by Android, when the phone started).
+    pub(crate) fn new(background: bool, running: bool) -> Mobile {
         let (service, mut wanted) = watch::channel::<Option<String>>(None);
         // The service is started and stopped through `bridge`, which works with no activity:
         // the state can change while Blether runs in the background (reconnecting, failing).
         tauri::async_runtime::spawn(async move {
-            let mut running = false;
+            let mut running = running;
             while wanted.changed().await.is_ok() {
                 let want = wanted.borrow_and_update().clone();
                 let result = tauri::async_runtime::spawn_blocking(move || match &want {
@@ -293,6 +320,104 @@ impl Mobile {
     }
 }
 
+/// The process's one [`Mobile`]: the core reports to it from its first start, which may be
+/// before Tauri's (connect on boot).
+static MOBILE: OnceLock<Mobile> = OnceLock::new();
+
+/// Make the [`Mobile`] state (once; later calls keep the first). `service_running`: Android
+/// started the service already (when the phone started).
+pub(crate) fn init(prefs: &Prefs, service_running: bool) -> &'static Mobile {
+    MOBILE.get_or_init(|| Mobile::new(prefs.background_connection, service_running))
+}
+
+pub(crate) fn get() -> Option<&'static Mobile> {
+    MOBILE.get()
+}
+
+/// The [`Mobile`] state, made at start-up.
+fn state() -> &'static Mobile {
+    MOBILE.get().expect("Mobile made at start-up")
+}
+
+/// The preferences were saved: the service and connect on boot follow them.
+pub(crate) fn prefs_changed(prefs: &Prefs) {
+    if let Some(m) = get() {
+        m.prefs_changed(prefs.background_connection);
+    }
+    boot_config(prefs);
+}
+
+/// The app's directories, as Tauri gives them ([`crate::use_app_dirs`]).
+static DIRS: OnceLock<weechat_local::Dirs> = OnceLock::new();
+
+pub(crate) fn remember_dirs(dirs: &weechat_local::Dirs) {
+    let _ = DIRS.set(dirs.clone());
+}
+
+/// Tell Android whether to connect when the phone starts, and with which directories (its
+/// receiver starts Blether before Tauri, which gives them). Kept in SharedPreferences.
+pub(crate) fn boot_config(prefs: &Prefs) {
+    #[cfg(target_os = "android")]
+    {
+        let Some(dirs) = DIRS.get() else { return };
+        let (on, dirs) = (prefs.boots(), dirs.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(e) = bridge::boot_config(on, &dirs) {
+                tracing::warn!("connect on boot: {e}");
+            }
+        });
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = prefs;
+}
+
+/// The core started when the phone started, until Tauri's setup takes it.
+static BOOTED: Mutex<Option<crate::Started>> = Mutex::new(None);
+/// The core started when the phone started, also after Tauri took it (for the network
+/// watcher, which runs either way).
+static BOOT_CORE: OnceLock<std::sync::Arc<crate::core::Core>> = OnceLock::new();
+
+pub(crate) fn take_booted() -> Option<crate::Started> {
+    BOOTED.lock().unwrap().take()
+}
+
+/// The phone started (Kotlin `BootReceiver` → `ConnectionService` → `Native.bootConnect`):
+/// with connect on boot on, start the core and connect to the last used profile, as on launch,
+/// with no window; the activity attaches to it when opened. False if nothing connects (the
+/// service then stops). Must run in the async runtime's context.
+pub(crate) fn boot_connect(dirs: weechat_local::Dirs) -> bool {
+    remember_dirs(&dirs);
+    weechat_local::set_dirs(dirs);
+    if BOOT_CORE.get().is_some() {
+        return true;
+    }
+    let settings = crate::Settings::load();
+    let profile = settings.last_profile.as_ref().and_then(|id| settings.profile(id));
+    if !settings.prefs.boots() {
+        tracing::info!("phone started: connect on boot is off");
+        return false;
+    }
+    let Some(profile) = profile.filter(|p| crate::remembers_password(p)) else {
+        tracing::info!("phone started: no connection to make without a password prompt");
+        return false;
+    };
+    tracing::info!("phone started: connecting to {}", profile.name);
+    init(&settings.prefs, true);
+    let started = crate::start_core(std::sync::Arc::new(crate::TauriShell::new(&settings)), &settings, true);
+    let _ = BOOT_CORE.set(started.core.clone());
+    *BOOTED.lock().unwrap() = Some(started);
+    true
+}
+
+/// The running core: the app's, or the one started when the phone started.
+pub(crate) fn current_core() -> Option<std::sync::Arc<crate::core::Core>> {
+    #[cfg(target_os = "android")]
+    if let Some(app) = bridge::APP.get().and_then(|a| a.try_state::<App>()) {
+        return Some(app.core.clone());
+    }
+    BOOT_CORE.get().cloned()
+}
+
 /// The app's events: Blether outlives its activity while it stays connected in the background
 /// (swiped away from Recents), and gets a new window when it is opened again.
 pub(crate) fn run_event(handle: &AppHandle, event: tauri::RunEvent) {
@@ -300,7 +425,7 @@ pub(crate) fn run_event(handle: &AppHandle, event: tauri::RunEvent) {
         // The activity went away (its window with it): without the background service, that
         // ends Blether as the user meant; with it, the process and the connection stay.
         tauri::RunEvent::ExitRequested { api, code: None, .. } => {
-            if handle.try_state::<Mobile>().is_some_and(|m| m.keeps_running()) {
+            if get().is_some_and(|m| m.keeps_running()) {
                 tracing::info!("activity closed: staying connected in the background");
                 api.prevent_exit();
             }
@@ -351,7 +476,7 @@ pub(crate) async fn app_visible(
     native: State<'_, Native>,
     visible: bool,
 ) -> Result<(), String> {
-    let mobile = handle.state::<Mobile>();
+    let mobile = state();
     let generation = mobile.hidden_generation.fetch_add(1, Ordering::SeqCst) + 1;
     if !visible {
         *mobile.hidden.lock().unwrap() = Some(SystemTime::now());
@@ -361,7 +486,7 @@ pub(crate) async fn app_visible(
         let h = handle.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(BACKGROUND_GRACE).await;
-            let mobile = h.state::<Mobile>();
+            let mobile = state();
             if mobile.hidden_generation.load(Ordering::SeqCst) != generation || mobile.background.load(Ordering::Relaxed) {
                 return;
             }
@@ -419,12 +544,12 @@ pub(crate) async fn app_visible(
 /// A new key for an SSH connection (Ed25519): its public line, to copy into the server's
 /// `~/.ssh/authorized_keys`. It is kept when the connection is saved.
 #[tauri::command]
-pub(crate) async fn ssh_new_key(mobile: State<'_, Mobile>) -> Result<String, String> {
+pub(crate) async fn ssh_new_key() -> Result<String, String> {
     let (private, public) = tauri::async_runtime::spawn_blocking(|| blether_ssh::generate_key("blether@android"))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    mobile.pending_keys.lock().unwrap().insert(public.clone(), private);
+    state().pending_keys.lock().unwrap().insert(public.clone(), private);
     Ok(public)
 }
 
@@ -432,20 +557,20 @@ pub(crate) async fn ssh_new_key(mobile: State<'_, Mobile>) -> Result<String, Str
 /// if it has one: its public line. It is kept, decrypted, in the secret store when the
 /// connection is saved.
 #[tauri::command]
-pub(crate) async fn ssh_import_key(handle: AppHandle, mobile: State<'_, Mobile>, text: Option<String>, path: Option<String>, passphrase: Option<String>) -> Result<String, String> {
+pub(crate) async fn ssh_import_key(handle: AppHandle, text: Option<String>, path: Option<String>, passphrase: Option<String>) -> Result<String, String> {
     let text = match (text, path) {
         (Some(t), _) if !t.trim().is_empty() => t,
         (_, Some(p)) => String::from_utf8(crate::read_chosen(&handle, &p).await?).map_err(|_| "This is not a key file.".to_owned())?,
         _ => return Err("Paste a private key or choose its file.".into()),
     };
     let (private, public) = blether_ssh::import_key(&text, passphrase.as_deref()).map_err(|e| e.to_string())?;
-    mobile.pending_keys.lock().unwrap().insert(public.clone(), private);
+    state().pending_keys.lock().unwrap().insert(public.clone(), private);
     Ok(public)
 }
 
 /// When an SSH profile is saved: keep its new key in the secret store, or forget the key it
 /// no longer has.
-pub(crate) fn keep_ssh_key(handle: &AppHandle, profile_id: &str, target: &crate::settings::Target) -> Result<(), String> {
+pub(crate) fn keep_ssh_key(profile_id: &str, target: &crate::settings::Target) -> Result<(), String> {
     use crate::secrets::{self, Kind};
     let crate::settings::Target::Ssh { public_key, .. } = target else {
         secrets::delete_kind(profile_id, Kind::SshKey);
@@ -453,7 +578,7 @@ pub(crate) fn keep_ssh_key(handle: &AppHandle, profile_id: &str, target: &crate:
     };
     match public_key {
         Some(public) => {
-            if let Some(private) = handle.state::<Mobile>().pending_keys.lock().unwrap().remove(public) {
+            if let Some(private) = state().pending_keys.lock().unwrap().remove(public) {
                 secrets::set(profile_id, Kind::SshKey, &private)?;
             }
         }

@@ -46,7 +46,12 @@ use crate::settings::{NotifyOverride, Prefs, Profile, Settings, Target};
 
 /// Window-layer implementation of [`Shell`].
 struct TauriShell {
+    #[cfg(desktop)]
     app: AppHandle,
+    /// Set once Tauri runs: on Android the core may start before it, when the phone starts
+    /// (connect on boot, [`mobile::boot_connect`]).
+    #[cfg(mobile)]
+    app: std::sync::OnceLock<AppHandle>,
     channel: Mutex<Option<Channel<UiEvent>>>,
     #[cfg(desktop)]
     tray: desktop::Tray,
@@ -73,11 +78,32 @@ impl From<&Prefs> for Indicators {
     }
 }
 
+impl TauriShell {
+    /// For Android, before Tauri may run: no tray or window to drive.
+    #[cfg(mobile)]
+    fn new(settings: &Settings) -> TauriShell {
+        TauriShell {
+            app: std::sync::OnceLock::new(),
+            channel: Mutex::new(None),
+            indicators: Mutex::new(Indicators::from(&settings.prefs)),
+            mentions: Arc::new(mentions::Mentions::open(mentions::path(), settings.prefs.mentions_history_days, now_ms())),
+            mentions_on: AtomicBool::new(settings.prefs.mentions_history),
+        }
+    }
+
+    fn handle(&self) -> Option<&AppHandle> {
+        #[cfg(desktop)]
+        return Some(&self.app);
+        #[cfg(mobile)]
+        return self.app.get();
+    }
+}
+
 impl Shell for TauriShell {
     fn emit(&self, event: UiEvent) {
         #[cfg(mobile)]
         if let UiEvent::Status { status } = &event
-            && let Some(m) = self.app.try_state::<mobile::Mobile>()
+            && let Some(m) = mobile::get()
         {
             m.status_changed(status);
         }
@@ -120,7 +146,7 @@ impl Shell for TauriShell {
     }
 
     fn ssh_secret_saved(&self, profile_id: &str, saved: bool) {
-        let Some(app) = self.app.try_state::<App>() else { return };
+        let Some(app) = self.handle().and_then(|h| h.try_state::<App>()) else { return };
         let profile = {
             let mut settings = app.settings.lock().unwrap();
             let Some(p) = settings.profiles.iter_mut().find(|p| p.id == profile_id) else { return };
@@ -181,6 +207,34 @@ struct App {
     pending_link: Mutex<Option<irc_link::IrcLink>>,
     /// The local history file (G19).
     history: Arc<history::History>,
+}
+
+/// The core and what it reports to, before the window exists.
+struct Started {
+    core: Arc<Core>,
+    shell: Arc<TauriShell>,
+    history: Arc<history::History>,
+}
+
+/// Start the core with the saved settings and, with `connect`, connect to the last used
+/// profile. A profile that does not remember its password is never connected automatically:
+/// its password prompt is shown instead. Must run in the async runtime's context.
+fn start_core(shell: Arc<TauriShell>, settings: &Settings, connect: bool) -> Started {
+    let core = Core::new(shell.clone(), settings.prefs.clone());
+    core.set_notify_overrides(settings.notify_overrides.clone());
+    core.set_watch(settings.watch.clone());
+    let last = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned();
+    let history = Arc::new(history::History::new(history::path()));
+    if let Some(profile) = last.filter(|_| connect) {
+        core.set_eager_names(eager_names(settings, &profile.id));
+        core.set_history(history_for(&history, &profile, settings.prefs.history_days));
+        let core = core.clone();
+        tauri::async_runtime::spawn(async move {
+            let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
+            let _ = connect_profile(&core, &profile, password, None).await;
+        });
+    }
+    Started { core, shell, history }
 }
 
 /// The history store a profile writes to when it connects: open if it keeps its history.
@@ -760,8 +814,7 @@ async fn save_profile(
         None => {}
     }
     #[cfg(mobile)]
-    mobile::keep_ssh_key(&handle, &id, &p.target)?;
-    #[cfg(desktop)]
+    mobile::keep_ssh_key(&id, &p.target)?;
     let _ = &handle;
     if p.has_ssh_secret && (forget_ssh_secret == Some(true) || !matches!(p.target, Target::Ssh { .. })) {
         secrets::delete_kind(&id, Kind::SshPassword);
@@ -824,7 +877,7 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Resul
         app.history.purge(prefs.history_days);
     }
     #[cfg(mobile)]
-    handle.state::<mobile::Mobile>().prefs_changed(prefs.background_connection);
+    mobile::prefs_changed(&prefs);
     app.core.set_prefs(prefs.clone());
     if indicators_changed {
         app.core.refresh_unread();
@@ -1033,6 +1086,12 @@ fn show_main(app: &AppHandle) {
 
 /// Log to stderr (desktop) or logcat (Android: `adb logcat -s blether`).
 fn init_logging() {
+    // On Android the process may have started for connect on boot, which logs already.
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(init_logging_once);
+}
+
+fn init_logging_once() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     #[cfg(not(target_os = "android"))]
     tracing_subscriber::fmt().with_env_filter(filter).init();
@@ -1049,11 +1108,10 @@ fn init_logging() {
 #[cfg(mobile)]
 fn use_app_dirs(handle: &AppHandle) -> tauri::Result<()> {
     let path = handle.path();
-    weechat_local::set_dirs(weechat_local::Dirs {
-        config: path.app_config_dir()?,
-        data: path.app_data_dir()?,
-        runtime: path.app_cache_dir()?,
-    });
+    let dirs = weechat_local::Dirs { config: path.app_config_dir()?, data: path.app_data_dir()?, runtime: path.app_cache_dir()? };
+    // For connect on boot, which starts before Tauri (and its paths): the same directories.
+    mobile::remember_dirs(&dirs);
+    weechat_local::set_dirs(dirs);
     Ok(())
 }
 
@@ -1185,39 +1243,32 @@ pub fn run() {
             #[cfg(desktop)]
             let to_tray = desktop::create_window(&handle, &settings)?;
             #[cfg(mobile)]
-            {
+            let Started { core, shell, history } = {
                 create_mobile_window(&handle, None)?;
-                app.manage(mobile::Mobile::new(settings.prefs.background_connection));
-            }
-            let shell = Arc::new(TauriShell {
-                app: handle.clone(),
-                channel: Mutex::new(None),
-                #[cfg(desktop)]
-                tray: desktop::tray(&handle, to_tray),
-                indicators: Mutex::new(Indicators::from(&settings.prefs)),
-                #[cfg(desktop)]
-                alerter: Arc::new(Alerter::default()),
-                mentions: Arc::new(mentions::Mentions::open(mentions::path(), settings.prefs.mentions_history_days, now_ms())),
-                mentions_on: AtomicBool::new(settings.prefs.mentions_history),
-            });
-            let core = Core::new(shell.clone(), settings.prefs.clone());
-            core.set_notify_overrides(settings.notify_overrides.clone());
-            core.set_watch(settings.watch.clone());
-
-            // Connect to the last used profile on startup, unless turned off. A profile that
-            // does not remember its password is never connected automatically: its password
-            // prompt is shown instead.
-            let last = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned();
-            let history = Arc::new(history::History::new(history::path()));
-            if let Some(profile) = last.filter(|_| settings.prefs.connect_on_launch) {
-                core.set_eager_names(eager_names(&settings, &profile.id));
-                core.set_history(history_for(&history, &profile, settings.prefs.history_days));
-                let core = core.clone();
-                tauri::async_runtime::spawn(async move {
-                    let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
-                    let _ = connect_profile(&core, &profile, password, None).await;
+                mobile::init(&settings.prefs, false);
+                mobile::boot_config(&settings.prefs);
+                // Started when the phone started (connect on boot): the page attaches to it.
+                match mobile::take_booted() {
+                    Some(started) => {
+                        let _ = started.shell.app.set(handle.clone());
+                        started
+                    }
+                    None => start_core(Arc::new(TauriShell::new(&settings)), &settings, settings.prefs.connect_on_launch),
+                }
+            };
+            #[cfg(desktop)]
+            let Started { core, shell, history } = {
+                let shell = Arc::new(TauriShell {
+                    app: handle.clone(),
+                    channel: Mutex::new(None),
+                    tray: desktop::tray(&handle, to_tray),
+                    indicators: Mutex::new(Indicators::from(&settings.prefs)),
+                    alerter: Arc::new(Alerter::default()),
+                    mentions: Arc::new(mentions::Mentions::open(mentions::path(), settings.prefs.mentions_history_days, now_ms())),
+                    mentions_on: AtomicBool::new(settings.prefs.mentions_history),
                 });
-            }
+                start_core(shell, &settings, settings.prefs.connect_on_launch)
+            };
             app.manage(App {
                 core,
                 shell,

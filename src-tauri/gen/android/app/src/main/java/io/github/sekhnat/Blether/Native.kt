@@ -13,7 +13,7 @@ import android.net.Network
 object Native {
   private lateinit var context: Context
 
-  fun init(context: Context) {
+  @Synchronized fun init(context: Context) {
     if (this::context.isInitialized) return
     this.context = context.applicationContext
     System.loadLibrary("blether_lib")
@@ -61,6 +61,17 @@ object Native {
   @JvmStatic fun serviceStart(text: String): Boolean = ConnectionService.start(context, text)
 
   @JvmStatic fun serviceStop() = ConnectionService.stop(context)
+
+  /** Connect when the phone starts ([BootReceiver]): whether to, and the app's directories
+   *  as Tauri gives them (the boot starts Blether before Tauri). Written by Rust. */
+  fun bootPrefs(context: Context) = context.getSharedPreferences("boot", Context.MODE_PRIVATE)
+
+  @JvmStatic fun bootConfig(on: Boolean, config: String, data: String, cache: String) {
+    bootPrefs(context).edit().putBoolean("on", on).putString("config", config).putString("data", data).putString("cache", cache).apply()
+  }
+
+  /** Start Blether's core and connect, with no activity; false if nothing connects. */
+  @JvmStatic external fun bootConnect(config: String, data: String, cache: String): Boolean
 
   @JvmStatic fun secretGet(account: String): String? = Secrets.get(context, account)
 

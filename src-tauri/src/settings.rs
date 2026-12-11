@@ -133,6 +133,9 @@ pub struct Prefs {
     /// Android: keep the connection open in the background (a foreground service with a
     /// persistent notification); off, Blether disconnects a minute after leaving the screen.
     pub background_connection: bool,
+    /// Android: connect to the last connection when the phone starts, in the background
+    /// (only with `background_connection`, whose service keeps Blether running).
+    pub connect_on_boot: bool,
     /// AppImage and install-script installs: download and install updates (see updates.rs).
     pub update_automatically: bool,
     /// What to update to: `releases` or `main`; unset: the channel chosen at install, else
@@ -284,6 +287,11 @@ impl Prefs {
         }
     }
 
+    /// Connect when the phone starts (Android): asked for, and possible.
+    pub fn boots(&self) -> bool {
+        self.connect_on_boot && self.background_connection
+    }
+
     /// The current theme draws its own window buttons (no system title bar).
     pub fn frameless(&self) -> bool {
         self.theme_tuning.get(&self.theme).is_some_and(|t| t.frameless)
@@ -372,6 +380,7 @@ impl Default for Prefs {
             sync_read_state: true,
             connect_on_launch: true,
             background_connection: false,
+            connect_on_boot: false,
             update_automatically: true,
             update_channel: None,
             restore_last_buffer: true,
@@ -552,6 +561,14 @@ pub fn random_token(bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connect_on_boot_needs_the_background_connection() {
+        let p = |connect_on_boot, background_connection| Prefs { connect_on_boot, background_connection, ..Prefs::default() };
+        assert!(!Prefs::default().boots(), "off by default");
+        assert!(p(true, true).boots());
+        assert!(!p(true, false).boots() && !p(false, true).boots());
+    }
 
     #[test]
     fn roundtrip_and_defaults() {

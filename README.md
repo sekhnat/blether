@@ -286,6 +286,9 @@ What differs from the desktop:
   opened again, catching up on what was missed. Settings → Connection → **Stay connected in the
   background** (off by default) keeps the connection instead, with a persistent notification
   that has a Quit button; highlights and private messages then notify while Blether is closed.
+  With it on, **Connect when the phone starts** (off by default) connects to the last connection
+  when the phone starts, in the background, without opening Blether; opening it later shows that
+  connection. A connection that does not remember its password is not connected that way.
 - **Notifications** are Android's: sound, vibration and whether they show at all are set in
   Android's settings for Blether ("Highlights and private messages").
 - **Updates:** Settings → About → **Check now** looks for a newer APK on the chosen channel

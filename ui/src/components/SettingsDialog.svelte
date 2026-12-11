@@ -13,7 +13,8 @@
   import Icon from './Icon.svelte';
 
   type BoolKey = { [K in keyof Prefs]-?: Prefs[K] extends boolean ? K : never }[keyof Prefs];
-  type Toggle = { key: BoolKey; label: string; help?: string };
+  /** `needs`: a switch that does nothing unless another one is on (shown off and disabled). */
+  type Toggle = { key: BoolKey; label: string; help?: string; needs?: BoolKey };
 
   const SECTIONS = ['Appearance', 'Theme', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard', 'About'] as const;
   type Section = (typeof SECTIONS)[number];
@@ -202,6 +203,12 @@
         key: 'background_connection',
         label: 'Stay connected in the background',
         help: 'Blether keeps the connection to WeeChat open while it is not on screen, so highlights and private messages notify you; Android shows a notification meanwhile. Off: Blether disconnects a minute after you leave it, and catches up when you come back.',
+      },
+      {
+        key: 'connect_on_boot',
+        label: 'Connect when the phone starts',
+        help: 'To the last connection, in the background, as "Stay connected in the background" keeps it (which this needs). Connections that do not remember their password are not connected.',
+        needs: 'background_connection',
       },
       { key: 'connect_on_launch', label: 'Connect on launch', help: 'Connections that do not remember their password ask for it instead.' },
       { key: 'restore_last_buffer', label: 'Reopen last buffer' },
@@ -815,9 +822,14 @@
           {/if}
         {/if}
         {#each TOGGLES[section] ?? [] as t (t.key)}
-          <label class="row" data-setting={t.key}>
+          {@const off = !!t.needs && !prefs[t.needs]}
+          <label class="row" class:disabled={off} data-setting={t.key}>
             <span>{t.label}{#if t.help}<small>{t.help}</small>{/if}</span>
-            <input type="checkbox" bind:checked={prefs[t.key]} />
+            {#if off}
+              <input type="checkbox" checked={false} disabled />
+            {:else}
+              <input type="checkbox" bind:checked={prefs[t.key]} />
+            {/if}
           </label>
         {/each}
         {#if section === 'Connection'}

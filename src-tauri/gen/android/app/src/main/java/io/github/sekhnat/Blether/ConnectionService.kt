@@ -25,6 +25,28 @@ class ConnectionService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == ACTION_BOOT) {
+      // The phone started with "Connect when the phone starts" on: start Blether's core here,
+      // with no activity (Native.bootConnect), under the service's notification.
+      Notifications.channels(this)
+      val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+      ServiceCompat.startForeground(this, Notifications.CONNECTION_ID, Notifications.connection(this, "Connecting to WeeChat…"), type)
+      running = true
+      val prefs = Native.bootPrefs(this)
+      val config = prefs.getString("config", null)
+      val data = prefs.getString("data", null)
+      val cache = prefs.getString("cache", null)
+      if (config == null || data == null || cache == null) {
+        stop(this)
+        return START_NOT_STICKY
+      }
+      val app = applicationContext
+      Thread {
+        Native.init(app)
+        if (!Native.bootConnect(config, data, cache)) stop(app)
+      }.start()
+      return START_NOT_STICKY
+    }
     if (intent?.action == ACTION_QUIT) {
       ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
       stopSelf()
@@ -42,6 +64,7 @@ class ConnectionService : Service() {
 
   companion object {
     private const val ACTION_QUIT = "io.github.sekhnat.Blether.QUIT"
+    private const val ACTION_BOOT = "io.github.sekhnat.Blether.BOOT"
     private const val EXTRA_TEXT = "text"
 
     @Volatile private var running = false
@@ -65,6 +88,16 @@ class ConnectionService : Service() {
         true
       } catch (e: Exception) {
         false
+      }
+    }
+
+    /** Start the service when the phone has started, to connect (see [BootReceiver]). */
+    fun boot(context: Context) {
+      val intent = Intent(context, ConnectionService::class.java).setAction(ACTION_BOOT)
+      try {
+        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+      } catch (e: Exception) {
+        // Android refused (it may on some versions): no connection until Blether is opened.
       }
     }
 

@@ -344,6 +344,61 @@ try {
     await attach();
   });
 
+  await step('connects when the phone starts, with no window; opening Blether shows that connection', async () => {
+    const box = `document.querySelector('[data-setting="connect_on_boot"] input')`;
+    await openSettings('Connection');
+    await p.until(box, { what: 'the boot setting' });
+    check(await p.js(`${box}.disabled`), 'connect on boot is offered without staying connected');
+    a.key(4);
+    await a.sleep(300);
+    await setBackground(true);
+    await openSettings('Connection');
+    await p.js(`${box}.click()`);
+    await a.sleep(1000);
+    a.key(4);
+    const bootPrefs = () => a.adb('shell', 'run-as', a.PACKAGE, 'cat', 'shared_prefs/boot.xml');
+    check(/name="on" value="true"/.test(bootPrefs()), `boot prefs: ${bootPrefs()}`);
+    p.close();
+    p = null;
+
+    a.adb('reboot');
+    a.adb('wait-for-device');
+    const until = async (what, f, timeout = 120000) => {
+      const end = Date.now() + timeout;
+      while (Date.now() < end) {
+        try {
+          if (f()) return;
+        } catch {}
+        await a.sleep(1000);
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    };
+    await until('the phone to start', () => a.adb('shell', 'getprop', 'sys.boot_completed').trim() === '1');
+    await until('Blether to start by itself', () => pidOrNone() && serviceRunning(), 60000);
+    check(!foreground(), 'an activity opened when the phone started');
+    const serviceText = () => a.adb('shell', `dumpsys notification --noredact | grep -E 'android\\.text=String \\((Connected|Connecting|Reconnecting)'`);
+    await until('"Connected to WeeChat"', () => serviceText().includes('Connected to WeeChat'), 60000);
+    say('alice', '#blether', 'blether: hello after the restart');
+    await notified('blether: hello after the restart', 20000);
+    check(!foreground(), 'an activity opened for the notification');
+
+    const before = a.pid();
+    a.adb('shell', 'am', 'start', '-W', '-n', `${a.PACKAGE}/.MainActivity`);
+    await attach();
+    check(a.pid() === before, 'opening Blether started a new process');
+    check(!(await p.js(`!!document.querySelector('.kinds')`)), 'the connect screen instead of the connection');
+    await p.until(`[...document.querySelectorAll('.timeline .row.c .message')].some(e => e.innerText.includes('hello after the restart')) ||
+      [...document.querySelectorAll('.sidebar .item')].some(e => e.dataset.buffer === 'irc.ergo.#blether')`, { what: 'the connection in the window' });
+    a.shot('after-boot');
+
+    await openSettings('Connection');
+    await p.js(`${box}.click()`);
+    await a.sleep(1000);
+    a.key(4);
+    await setBackground(false);
+    check(/name="on" value="false"/.test(bootPrefs()), `boot prefs after turning it off: ${bootPrefs()}`);
+  });
+
   await step('connects over SSH, confirming the host key once', async () => {
     const serve = spawn(join(ROOT, 'target/debug/examples/serve'), ['--sshd'], { stdio: ['pipe', 'pipe', 'inherit'] });
     try {

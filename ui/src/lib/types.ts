@@ -349,6 +349,8 @@ export interface Prefs {
   connect_on_launch: boolean;
   /** Android: keep the connection in the background (foreground service). */
   background_connection: boolean;
+  /** Android: connect to the last connection when the phone starts (needs background_connection). */
+  connect_on_boot: boolean;
   /** AppImage: download and install new releases; they take effect on restart. */
   update_automatically: boolean;
   /** `releases` or `main`; unset: the channel chosen at install, else releases. */
