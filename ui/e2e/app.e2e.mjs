@@ -776,15 +776,19 @@ try {
     dev('say', 'alice', '#blether', `${word} please`);
     const row = () => js(`return [...document.querySelectorAll('.timeline [data-line-id]')].find(r => r.textContent.includes(arguments[0]))?.className ?? null`, word);
     await until('line shown', async () => (await row()) !== null);
-    await clearComposer();
-    await type('.composer textarea', `/filter add e2ef irc.ergo.#blether * ${word}` + KEY.enter);
+    // WebDriver typing here drops Shift ('*' and '#' arrive as '8' and '3'): set the text.
+    const command = async (text) => {
+      await clearComposer();
+      await js(`const t = document.querySelector('.composer textarea'); t.value = arguments[0]; t.dispatchEvent(new Event('input', { bubbles: true }));`, text);
+      await type('.composer textarea', KEY.enter);
+    };
+    await command(`/filter add e2ef irc.ergo.#blether * ${word}`);
     await until('line hidden by the filter', async () => (await row()) === null);
     await setPref('hide_filtered_lines', false, SETTINGS);
     await until('shown dimmed', async () => (await row())?.includes('filtered'));
     await setPref('hide_filtered_lines', true, SETTINGS);
     await until('hidden again', async () => (await row()) === null);
-    await clearComposer();
-    await type('.composer textarea', '/filter del e2ef' + KEY.enter);
+    await command('/filter del e2ef');
     await until('shown again once the filter is gone', async () => {
       const c = await row();
       return c !== null && !c.includes('filtered');
