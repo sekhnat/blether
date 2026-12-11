@@ -185,10 +185,20 @@ class AppState {
     if (ANDROID) {
       // Android: being off screen decides about the connection (mobile.rs), and coming back
       // opens the buffer of a notification that was tapped.
-      const visible = () => invoke('app_visible', { visible: !document.hidden }).catch(() => {});
+      const visible = () => {
+        invoke('app_visible', { visible: !document.hidden }).catch(() => {});
+        if (!document.hidden) this.retryIfWaiting();
+      };
       document.addEventListener('visibilitychange', visible);
       visible();
+      // Network changes are Android's to report (the WebView never fires `online`): see
+      // Native.watchNetwork and Core::network_changed.
     }
+  }
+
+  /** Back on screen while waiting to reconnect: try now. */
+  private retryIfWaiting() {
+    if (this.status.state === 'reconnecting') this.retryNow().catch(() => {});
   }
 
   private onEvent(e: UiEvent) {

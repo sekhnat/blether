@@ -267,7 +267,11 @@ What differs from the desktop:
   key (with its passphrase), or sign in with a password. The first connection shows the server's
   host key fingerprint to compare with the server's own
   (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`); once confirmed it is kept with the
-  connection, and a different key is refused.
+  connection, and a different key is refused. The relay's socket is given by its full path (the
+  server does not expand `~`; `/eval -n ${weechat_data_dir}` in WeeChat shows what `%h` is).
+  A server that refuses the key and takes no password says so, rather than asking for one.
+- **Changing networks** (Wi-Fi to mobile data, or back after none): Blether reconnects at once,
+  reopening the SSH tunnel, instead of waiting to notice the old connection is gone.
 - **In the background:** after a minute off screen Blether disconnects, and reconnects when it is
   opened again, catching up on what was missed. Settings → Connection → **Stay connected in the
   background** (off by default) keeps the connection instead, with a persistent notification

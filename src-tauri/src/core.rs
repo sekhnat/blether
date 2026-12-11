@@ -262,6 +262,8 @@ pub struct Core {
     /// Each buffer as WeeChat last described it (without lines), for the history to show it
     /// offline even when turned on after the sync.
     descriptions: Mutex<HashMap<BufferId, weechat_api::Buffer>>,
+    /// Bumped when the device's network changes ([`Core::network_changed`], Android).
+    network: tokio::sync::watch::Sender<u64>,
 }
 
 /// A prompt shown to the user and where its answer goes (`None`: cancelled).
@@ -307,7 +309,18 @@ impl Core {
             search_cache: AsyncMutex::new(HashMap::new()),
             watch: Mutex::new(HashMap::new()),
             watch_state: Mutex::new(WatchState::default()),
+            network: tokio::sync::watch::channel(0).0,
         })
+    }
+
+    /// The device moved to another network, or has one again (Android's network callback):
+    /// connections over the old one are dead even if nothing noticed yet, so reopen Blether's
+    /// SSH tunnel and reconnect now.
+    pub async fn network_changed(&self) {
+        self.network.send_modify(|n| *n += 1);
+        if let Some(a) = self.active.lock().await.as_ref() {
+            a.session.reconnect_now();
+        }
     }
 
     /// Use `program` as ssh's askpass helper (it must call
@@ -1470,9 +1483,18 @@ fn rust_tunnel_problem(login: &SshLogin, e: &blether_ssh::Error) -> Problem {
 /// the desktop's; a refused host key or a cancelled sign-in ends the connection.
 #[cfg(mobile)]
 async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, mut tunnel: blether_ssh::Tunnel, cfg: blether_ssh::Config, login: Arc<SshLogin>) {
+    let Some(mut network) = core.upgrade().map(|c| c.network.subscribe()) else { return };
     let mut backoff = Duration::from_secs(1);
+    // Reopen without waiting: the network changed, so the old session is gone for sure.
+    let mut now = false;
     loop {
-        let err = tunnel.wait_exit().await;
+        let err = tokio::select! {
+            e = tunnel.wait_exit() => e,
+            _ = network.changed() => {
+                now = true;
+                "the network changed".to_owned()
+            }
+        };
         drop(tunnel);
         if let Some(c) = core.upgrade() {
             c.set_status(|s| s.message = Some(format!("SSH tunnel closed: {err}")));
@@ -1480,12 +1502,22 @@ async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, mut tunnel: blether_
             return;
         }
         tunnel = loop {
-            tokio::time::sleep(backoff).await;
+            if !std::mem::take(&mut now) {
+                tokio::select! {
+                    _ = tokio::time::sleep(backoff) => {}
+                    _ = network.changed() => backoff = Duration::from_secs(1),
+                }
+            }
             let opened = blether_ssh::Tunnel::open(&cfg).await;
             login.end_run(opened.is_ok()).await;
             match opened {
                 Ok(t) => {
                     backoff = Duration::from_secs(1);
+                    // The relay connection waits between attempts too: through the new
+                    // tunnel, now.
+                    if let Some(c) = core.upgrade() {
+                        c.retry_now().await;
+                    }
                     break t;
                 }
                 Err(e) => {
@@ -1494,7 +1526,7 @@ async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, mut tunnel: blether_
                     // Asking again every few seconds would not help these: give up.
                     use blether_ssh::Error as E;
                     let fatal = login.cancelled()
-                        || matches!(e, E::UnknownHostKey(_) | E::HostKeyChanged { .. } | E::Cancelled | E::Auth(_) | E::Key(_));
+                        || matches!(e, E::UnknownHostKey(_) | E::HostKeyChanged { .. } | E::Cancelled | E::Auth(_) | E::KeyRefused(_) | E::KeyNeeded(_) | E::Key(_));
                     if fatal {
                         let problem = rust_tunnel_problem(&login, &e);
                         let id = login.profile_id.clone();

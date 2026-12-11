@@ -401,6 +401,28 @@ async fn retry_now_skips_the_wait_between_attempts() {
     session.stop();
 }
 
+/// A network change (Android) drops a live connection and connects again at once, without
+/// waiting for a ping to time out.
+#[tokio::test(flavor = "multi_thread")]
+async fn reconnect_now_drops_a_live_connection_and_connects_again() {
+    let Some(wc) = tk::start() else { return };
+    let cfg = SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds());
+    let (session, mut up) = Session::start(cfg);
+    let mut seen = vec![];
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    session.wait_connected().await.unwrap();
+    let asked = std::time::Instant::now();
+    session.reconnect_now();
+    session_until(&mut up, &mut seen, |u| {
+        matches!(u, SessionUpdate::Disconnected { error: Some(e), retry_in: Some(d), .. } if e == "the network changed" && *d < Duration::from_secs(1))
+    })
+    .await;
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    assert!(asked.elapsed() < Duration::from_secs(5), "took {:?}: {seen:?}", asked.elapsed());
+    session.stop();
+    drop(wc);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn session_reports_fatal_auth_error() {
     let Some(wc) = tk::start() else { return };

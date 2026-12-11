@@ -40,7 +40,11 @@
     <form onsubmit={submit}>
       <h2><Icon name="key" /> {title}</h2>
       <p>
-        <strong>{prompt.profile_name}</strong> connects through <code>{prompt.destination}</code>.
+        {#if prompt.profile_name === prompt.destination}
+          Connecting to <code>{prompt.destination}</code>.
+        {:else}
+          <strong>{prompt.profile_name}</strong> connects through <code>{prompt.destination}</code>.
+        {/if}
         {#if prompt.kind === 'passphrase'}
           Enter the passphrase for the key{#if prompt.key}&nbsp;<code class="path">{prompt.key}</code>{/if}.
         {:else if prompt.kind === 'password'}

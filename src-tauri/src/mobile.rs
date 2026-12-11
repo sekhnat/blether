@@ -59,6 +59,20 @@ mod bridge {
 
     /// `Native.backPressed()`: Back in an activity Tauri's app plugin does not handle; the page
     /// does what its `back-button` listener would (App.svelte).
+    /// The default network changed (Native.watchNetwork): reconnect now.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_io_github_sekhnat_Blether_Native_networkChanged(_env: JNIEnv, _class: JClass) {
+        use tauri::Manager;
+        let Some(app) = APP.get() else { return };
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(state) = handle.try_state::<crate::App>() {
+                tracing::info!("network changed: reconnecting");
+                state.core.network_changed().await;
+            }
+        });
+    }
+
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_io_github_sekhnat_Blether_Native_backPressed(_env: JNIEnv, _class: JClass) {
         use tauri::Manager;

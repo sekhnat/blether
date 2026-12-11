@@ -503,7 +503,9 @@
                 <input class="input" placeholder="SHA256:… — or confirm it when connecting" bind:value={hostKey} autocapitalize="off" data-ssh-host-key />
               </label>
               <small class="hint">
-                On the server: <code>/relay add unix.api %h/relay-api.sock</code> or <code>/relay add api 9000</code>.
+                On the server: <code>/relay add unix.api %h/relay-api.sock</code>, then give the socket's full path above (the
+                server does not expand <code>~</code>; <code>{'/eval -n ${weechat_data_dir}'}</code> in WeeChat shows what
+                <code>%h</code> is), or <code>/relay add api 9000</code>.
               </small>
             {:else}
               <label class="field">

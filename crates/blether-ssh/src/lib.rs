@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use russh::client::{self, Handle, KeyboardInteractiveAuthResponse};
+use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
+use russh::MethodKind;
 use russh::keys::ssh_key::{self, HashAlg, LineEnding};
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use tokio::net::UnixListener;
@@ -53,8 +54,15 @@ pub enum Error {
     HostKeyChanged { expected: String, got: String },
     #[error("SSH sign-in refused for {0}")]
     Auth(String),
+    #[error("{0} refused the SSH key and accepts no password: add the key's public line (Copy public key, in the connection's settings) to ~/.ssh/authorized_keys on the server")]
+    KeyRefused(String),
+    #[error("{0} accepts only SSH keys: make or import one in the connection's settings, then add its public line to ~/.ssh/authorized_keys on the server")]
+    KeyNeeded(String),
     #[error("SSH sign-in cancelled")]
     Cancelled,
+    /// The server refused to open the forwarded connection to the relay.
+    #[error("the SSH server cannot reach the relay at {0} ({1}): check the remote socket (a full path: the server does not expand ~) or port, and that WeeChat listens there (/relay add unix.api … or /relay add api …)")]
+    Remote(String, String),
     #[error("the SSH key cannot be read: {0}")]
     Key(String),
     #[error("cannot reach {0}: {1}")]
@@ -134,6 +142,10 @@ impl Tunnel {
             Err(_) => return Err(Error::Connect(format!("{}:{}", cfg.host, cfg.port), "timed out".into())),
         };
         authenticate(&mut handle, cfg).await?;
+        // One connection to the relay first: a wrong path or port is said now, rather than
+        // as a connection reset on every attempt afterwards.
+        let probe = open_channel(&handle, &cfg.remote).await.map_err(|e| Error::Remote(describe(&cfg.remote), reason(&e)))?;
+        let _ = probe.close().await;
         let listener = bind_private(&cfg.local_socket)?;
         let handle = Arc::new(handle);
         let forward = tokio::spawn(forward(listener, Arc::downgrade(&handle), cfg.remote.clone()));
@@ -193,10 +205,7 @@ async fn forward(listener: UnixListener, handle: std::sync::Weak<Handle<Client>>
         let Some(h) = handle.upgrade() else { return };
         let remote = remote.clone();
         tokio::spawn(async move {
-            let channel = match &remote {
-                RemoteTarget::Unix(path) => h.channel_open_direct_streamlocal(path.clone()).await,
-                RemoteTarget::Tcp { host, port } => h.channel_open_direct_tcpip(host.clone(), u32::from(*port), "127.0.0.1", 0).await,
-            };
+            let channel = open_channel(&h, &remote).await;
             drop(h);
             match channel {
                 Ok(channel) => {
@@ -206,6 +215,31 @@ async fn forward(listener: UnixListener, handle: std::sync::Weak<Handle<Client>>
                 Err(e) => tracing::warn!("SSH tunnel: cannot reach the relay on the server: {e}"),
             }
         });
+    }
+}
+
+/// An SSH channel to the relay on the server.
+async fn open_channel(h: &Handle<Client>, remote: &RemoteTarget) -> Result<russh::Channel<client::Msg>, russh::Error> {
+    match remote {
+        RemoteTarget::Unix(path) => h.channel_open_direct_streamlocal(path.clone()).await,
+        RemoteTarget::Tcp { host, port } => h.channel_open_direct_tcpip(host.clone(), u32::from(*port), "127.0.0.1", 0).await,
+    }
+}
+
+fn describe(remote: &RemoteTarget) -> String {
+    match remote {
+        RemoteTarget::Unix(path) => path.clone(),
+        RemoteTarget::Tcp { host, port } => format!("{host}:{port}"),
+    }
+}
+
+/// Why the server refused a channel, in words.
+fn reason(e: &russh::Error) -> String {
+    use russh::{ChannelOpenFailure as F, Error as E};
+    match e {
+        E::ChannelOpenFailure(F::ConnectFailed) => "nothing there to connect to".into(),
+        E::ChannelOpenFailure(F::AdministrativelyProhibited) => "forwarding is not allowed for this account".into(),
+        other => other.to_string(),
     }
 }
 
@@ -236,17 +270,36 @@ async fn unlock_key(cfg: &Config, text: &str) -> Result<PrivateKey, Error> {
 }
 
 fn ssh(e: russh::Error) -> Error {
-    Error::Ssh(e.to_string())
+    match e {
+        // The session ended under us: what russh calls a failed send to its own task.
+        russh::Error::SendError | russh::Error::Disconnect => Error::Ssh("the SSH server closed the connection".into()),
+        e => Error::Ssh(e.to_string()),
+    }
 }
 
 async fn authenticate(handle: &mut Handle<Client>, cfg: &Config) -> Result<(), Error> {
     let user = cfg.user.clone();
-    if let Some(text) = &cfg.key {
-        let key = unlock_key(cfg, text).await?;
-        let hash = handle.best_supported_rsa_hash().await.map_err(ssh)?.flatten();
-        if handle.authenticate_publickey(&user, PrivateKeyWithHashAlg::new(Arc::new(key), hash)).await.map_err(ssh)?.success() {
-            return Ok(());
+    // What the server will take next: from its answer to the key, or to "none", which also
+    // signs in where nothing is needed.
+    let offered = match &cfg.key {
+        Some(text) => {
+            let key = unlock_key(cfg, text).await?;
+            let hash = handle.best_supported_rsa_hash().await.map_err(ssh)?.flatten();
+            handle.authenticate_publickey(&user, PrivateKeyWithHashAlg::new(Arc::new(key), hash)).await.map_err(ssh)?
         }
+        None => handle.authenticate_none(&user).await.map_err(ssh)?,
+    };
+    // A key accepted but not enough (`AuthenticationMethods publickey,password`) goes on to
+    // the password; a key refused by a server that takes nothing else is said so, without
+    // asking for a password it would never accept.
+    let methods = match &offered {
+        AuthResult::Success => return Ok(()),
+        AuthResult::Failure { remaining_methods, .. } => remaining_methods.clone(),
+    };
+    let interactive = methods.contains(&MethodKind::KeyboardInteractive);
+    let password = methods.contains(&MethodKind::Password);
+    if !interactive && !password {
+        return Err(if cfg.key.is_some() { Error::KeyRefused(cfg.label()) } else { Error::KeyNeeded(cfg.label()) });
     }
     if cfg.prompts.is_none() {
         return Err(Error::Auth(cfg.label()));
@@ -254,15 +307,23 @@ async fn authenticate(handle: &mut Handle<Client>, cfg: &Config) -> Result<(), E
     // The server's own questions first (one-time codes, its password prompt), then a plain
     // password. The same question asked again means the last answer was wrong.
     for _ in 0..3 {
-        match keyboard_interactive(handle, cfg).await? {
-            Some(true) => return Ok(()),
-            Some(false) => continue,
-            None => {}
+        if interactive {
+            match keyboard_interactive(handle, cfg).await? {
+                Some(true) => return Ok(()),
+                Some(false) => continue,
+                None => {}
+            }
+        }
+        if !password {
+            break;
         }
         let prompt = Prompt { text: format!("{}'s password:", cfg.label()), kind: PromptKind::Password };
-        let Some(password) = ask(cfg, prompt).await else { return Err(Error::Cancelled) };
-        if handle.authenticate_password(&user, password).await.map_err(ssh)?.success() {
-            return Ok(());
+        let Some(answer) = ask(cfg, prompt).await else { return Err(Error::Cancelled) };
+        match handle.authenticate_password(&user, answer).await.map_err(ssh)? {
+            AuthResult::Success => return Ok(()),
+            // A server that takes no more passwords on this connection (russh then hangs up).
+            AuthResult::Failure { remaining_methods, .. } if !remaining_methods.contains(&MethodKind::Password) => break,
+            AuthResult::Failure { .. } => {}
         }
     }
     Err(Error::Auth(cfg.label()))
@@ -310,8 +371,13 @@ pub fn generate_key(comment: &str) -> Result<(String, String), Error> {
 /// An imported private key, decrypted with `passphrase` if it has one: the key to keep (no
 /// longer encrypted: it is kept in the platform's secret store) and its public line.
 pub fn import_key(text: &str, passphrase: Option<&str>) -> Result<(String, String), Error> {
-    let key = russh::keys::decode_secret_key(text, passphrase.filter(|p| !p.is_empty())).map_err(|e| match e {
+    let passphrase = passphrase.filter(|p| !p.is_empty());
+    let key = russh::keys::decode_secret_key(text, passphrase).map_err(|e| match e {
         russh::keys::Error::KeyIsEncrypted => Error::Key("it is protected by a passphrase: enter it too".into()),
+        // An encrypted key that does not decrypt: the passphrase, not the key, is wrong.
+        _ if passphrase.is_some() && matches!(russh::keys::decode_secret_key(text, None), Err(russh::keys::Error::KeyIsEncrypted)) => {
+            Error::Key("wrong passphrase".into())
+        }
         e => Error::Key(e.to_string()),
     })?;
     let private = key.to_openssh(LineEnding::LF).map_err(|e| Error::Key(e.to_string()))?.to_string();
@@ -338,6 +404,24 @@ mod tests {
         let (again, public2) = import_key(&private, None).unwrap();
         assert_eq!(public2, public);
         assert_eq!(again, private);
+    }
+
+    /// A key encrypted by ssh-keygen (skipped where it is not installed).
+    #[test]
+    fn a_wrong_passphrase_is_named() {
+        let dir = std::env::temp_dir().join(format!("blether-ssh-key-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("k");
+        let made = std::process::Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "right", "-f"]).arg(&path).status();
+        if !made.is_ok_and(|s| s.success()) {
+            eprintln!("SKIP: no ssh-keygen");
+            return;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(import_key(&text, Some("wrong")), Err(Error::Key(m)) if m == "wrong passphrase"));
+        assert!(matches!(import_key(&text, None), Err(Error::Key(m)) if m.contains("passphrase: enter it")));
+        assert!(import_key(&text, Some("right")).is_ok());
     }
 
     #[test]

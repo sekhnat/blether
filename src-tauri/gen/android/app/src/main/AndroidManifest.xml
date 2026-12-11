@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Network changes, to reconnect at once (Native.watchNetwork). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Highlights and private messages (asked for when notifications are on). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- "Stay connected in the background" (off by default). -->

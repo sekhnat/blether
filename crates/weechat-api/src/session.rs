@@ -92,6 +92,8 @@ pub struct Session {
     conn: watch::Receiver<Option<Connection>>,
     stop: watch::Sender<bool>,
     retry: Arc<Notify>,
+    /// Bumped by [`Session::reconnect_now`]; a change since the attempt began drops the connection.
+    reconnect: watch::Sender<u64>,
 }
 
 impl Session {
@@ -100,8 +102,9 @@ impl Session {
         let (stop_tx, stop_rx) = watch::channel(false);
         let (up_tx, up_rx) = mpsc::unbounded_channel();
         let retry = Arc::new(Notify::new());
-        tokio::spawn(run(config, conn_tx, stop_rx, up_tx, retry.clone()));
-        (Session { conn: conn_rx, stop: stop_tx, retry }, up_rx)
+        let (reconnect, reconnect_rx) = watch::channel(0);
+        tokio::spawn(run(config, conn_tx, stop_rx, up_tx, retry.clone(), reconnect_rx));
+        (Session { conn: conn_rx, stop: stop_tx, retry, reconnect }, up_rx)
     }
 
     /// The current live connection, if synced.
@@ -127,6 +130,14 @@ impl Session {
     /// Waiting between two attempts: try again now (a "Reconnect now" button). Asked while
     /// connected or connecting, the next wait is skipped.
     pub fn retry_now(&self) {
+        self.retry.notify_one();
+    }
+
+    /// The network changed under the connection (a phone moving from Wi-Fi to mobile data):
+    /// drop it and connect again now, rather than wait for a ping to time out; while waiting
+    /// between attempts, try now.
+    pub fn reconnect_now(&self) {
+        self.reconnect.send_modify(|n| *n += 1);
         self.retry.notify_one();
     }
 }
@@ -161,6 +172,7 @@ async fn run(
     mut stop: watch::Receiver<bool>,
     up: mpsc::UnboundedSender<SessionUpdate>,
     retry: Arc<Notify>,
+    mut reconnect: watch::Receiver<u64>,
 ) {
     let mut attempt: u32 = 0;
     loop {
@@ -168,6 +180,7 @@ async fn run(
             return;
         }
         let _ = up.send(SessionUpdate::Connecting { attempt });
+        reconnect.borrow_and_update();
         let result = tokio::select! {
             r = connect_once(&cfg) => r,
             _ = stop.changed() => return,
@@ -212,6 +225,11 @@ async fn run(
                                 Ok(Ok(rtt)) => { let _ = up.send(SessionUpdate::Latency(rtt)); }
                                 _ => { conn.close(); break Some("ping timeout".into()); }
                             }
+                        }
+                        _ = reconnect.changed() => {
+                            immediate_retry = true;
+                            conn.close();
+                            break Some("the network changed".to_owned());
                         }
                         _ = stop.changed() => {
                             conn.close();

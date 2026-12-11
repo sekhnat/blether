@@ -146,9 +146,54 @@ async fn generated_key_signs_in() {
     let (private, public) = blether_ssh::generate_key("blether@test").unwrap();
     let mut cfg = config(&sshd, RemoteTarget::Unix(wc.socket.display().to_string()), &dir);
     cfg.key = Some(private);
-    assert!(matches!(Tunnel::open(&cfg).await, Err(Error::Auth(_))), "not authorized yet");
+    assert!(matches!(Tunnel::open(&cfg).await, Err(Error::KeyRefused(_))), "not authorized yet");
     sshd.authorize(&public);
     let tunnel = Tunnel::open(&cfg).await.unwrap_or_else(|e| panic!("{e}\n{}", sshd.log()));
     let conn = connect_unix(tunnel.local_socket.clone()).await;
     assert!(!conn.version().await.unwrap().weechat_version.is_empty());
+}
+
+/// A server that takes only keys (the test sshd, as many do) is not asked for a password it
+/// would never accept: an unknown key, or none, is reported as such, without a prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn key_only_server_is_not_asked_for_a_password() {
+    let (Some(wc), Some(sshd)) = (tk::start(), tk::TestSshd::start()) else {
+        eprintln!("{SKIP}");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (private, _) = blether_ssh::generate_key("blether@test").unwrap();
+    let mut cfg = config(&sshd, RemoteTarget::Unix(wc.socket.display().to_string()), &dir);
+    let (handler, asked) = answers(vec!["password", "password", "password"]);
+    cfg.prompts = Some(handler);
+
+    cfg.key = Some(private);
+    let refused = Tunnel::open(&cfg).await;
+    assert!(matches!(refused, Err(Error::KeyRefused(_))), "{:?}", refused.err());
+    cfg.key = None;
+    let no_key = Tunnel::open(&cfg).await;
+    assert!(matches!(no_key, Err(Error::KeyNeeded(_))), "{:?}", no_key.err());
+    assert!(asked.lock().unwrap().is_empty(), "asked: {:?}", asked.lock().unwrap());
+}
+
+/// A relay the server cannot reach (a wrong socket path, `~` that the server does not expand,
+/// a port nothing listens on) is reported when the tunnel opens, not as a connection reset
+/// later.
+#[tokio::test(flavor = "multi_thread")]
+async fn unreachable_relay_is_reported() {
+    let (Some(_wc), Some(sshd)) = (tk::start(), tk::TestSshd::start()) else {
+        eprintln!("{SKIP}");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    for remote in [
+        RemoteTarget::Unix("~/.local/share/weechat/relay-api.sock".into()),
+        RemoteTarget::Tcp { host: "localhost".into(), port: 1 },
+    ] {
+        let cfg = config(&sshd, remote, &dir);
+        match Tunnel::open(&cfg).await {
+            Err(Error::Remote(target, _)) => assert!(target.contains("relay-api.sock") || target.contains(":1"), "{target}"),
+            other => panic!("expected Error::Remote, got {:?}", other.err()),
+        }
+    }
 }
