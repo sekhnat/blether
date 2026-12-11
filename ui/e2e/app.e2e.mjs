@@ -376,10 +376,20 @@ try {
     await clearComposer();
   });
 
-  await step('a clicked nick goes into that buffer’s composer only, once', async () => {
+  await step('a clicked member opens a private chat; Mention puts the nick into that buffer’s composer only, once', async () => {
     await openBuffer('irc.ergo.#blether', 'blether');
     await clearComposer();
+    const activeName = () => js(`return document.querySelector('.sidebar .item.active')?.title ?? null`);
     await js(`[...document.querySelectorAll('.nicklist li button')].find(b => b.textContent.replace(/\\s+/g, '') === '@alice').click()`);
+    await until('query with alice selected', async () => (await activeName()) === 'irc.ergo.alice');
+    // Clicked again from the channel: the open chat is selected, not opened twice.
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await js(`[...document.querySelectorAll('.nicklist li button')].find(b => b.textContent.replace(/\\s+/g, '') === '@alice').click()`);
+    await until('query selected again', async () => (await activeName()) === 'irc.ergo.alice');
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await rightClick('.nicklist [data-nick="alice"]');
+    await until('Mention in the menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item="nick-mention"]')`));
+    await click('[role=menu] [data-menu-item="nick-mention"]');
     await until('mention', async () => (await composerValue()) === 'alice: ');
     await openBuffer('irc.ergo.#weechat', '#weechat');
     await expectComposer('#weechat', '');
@@ -1641,7 +1651,7 @@ try {
     await until('saved on', () => settings().prefs.show_nicklist === true);
   });
 
-  await step('a narrow window opens the member list over the chat; picking a nick mentions it and closes it', async () => {
+  await step('a narrow window opens the member list over the chat; picking a nick opens the chat and closes it', async () => {
     await windowSize(880, 640);
     await until('no inline nicklist', () => js(`return !document.querySelector('.nicklist')`));
     await click('[data-members]');
@@ -1649,11 +1659,12 @@ try {
     const nicks = await text('[data-nicklist-overlay] li button');
     if (!nicks.some((t) => t.replace(/\s+/g, '') === '@alice')) throw new Error(`overlay nicks: ${nicks}`);
     await shot('08-members-overlay');
-    await clearComposer();
     await js(`[...document.querySelectorAll('[data-nicklist-overlay] li button')].find(b => b.textContent.replace(/\\s+/g, '') === '@alice').click()`);
-    await until('mentioned', async () => (await composerValue()).startsWith('alice'));
+    await until('query opened', async () => (await bufferTitle())?.includes('alice'));
     await until('overlay closed', () => js(`return !document.querySelector('[data-nicklist-overlay]')`));
     if (settings().prefs.show_nicklist !== true) throw new Error('the overlay changed the saved preference');
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    await until('#blether again', async () => (await bufferTitle())?.includes('blether'));
     // The header stays usable while it is open: Members closes it again.
     await click('[data-members]');
     await until('overlay again', () => js(`return !!document.querySelector('[data-nicklist-overlay]')`));

@@ -83,7 +83,9 @@ preferences are replaced only when asked.
 - Quick start with many buffers: the last 300 lines of the first 25 buffers, the pinned ones, the
   one to reopen and those with mentions or private messages come with the connection; the others
   load when first shown.
-- Nick list grouped by channel mode.
+- Nick list grouped by channel mode. Clicking (or tapping) a member opens a private chat with
+  them and switches to it; with "Clicking a member opens a private chat" off, a click mentions
+  them instead.
 - Right-click menus, all running WeeChat commands:
   - **buffers:** pin, copy the name, notifications here (as in settings, every message, or
     never), clear the messages, close (leaving an IRC channel);

@@ -328,6 +328,8 @@ export interface Prefs {
   layout: 'cozy' | 'compact';
   notifications: boolean;
   show_join_part: boolean;
+  /** Clicking a member opens a private chat with them (off: mentions them). */
+  nick_click_query: boolean;
   show_nicklist: boolean;
   close_to_tray: boolean;
   /** The user chose about close_to_tray (asked on first close): don't ask again. */

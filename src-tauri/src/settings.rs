@@ -112,6 +112,8 @@ pub struct Prefs {
     pub layout: String,
     pub notifications: bool,
     pub show_join_part: bool,
+    /// Clicking a member opens a private chat with them (off: mentions them).
+    pub nick_click_query: bool,
     pub show_nicklist: bool,
     /// Closing the window keeps Blether running in the tray.
     pub close_to_tray: bool,
@@ -347,6 +349,7 @@ impl Default for Prefs {
             layout: "cozy".into(),
             notifications: true,
             show_join_part: true,
+            nick_click_query: true,
             show_nicklist: true,
             close_to_tray: false,
             close_to_tray_asked: false,

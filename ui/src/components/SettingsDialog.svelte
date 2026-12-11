@@ -125,6 +125,11 @@
     Messages: [
       { key: 'show_join_part', label: 'Show joins, parts and quits' },
       {
+        key: 'nick_click_query',
+        label: 'Clicking a member opens a private chat',
+        help: 'When off, a click mentions them in the composer and a double-click opens the chat. Mention is also in the right-click menu.',
+      },
+      {
         key: 'show_buffer_keys',
         label: 'Show the keys of WeeChat tool buffers',
         help: 'Buffers such as /fset and /script have their own keys; they show as buttons under the header, and a click does what the key does in WeeChat.',

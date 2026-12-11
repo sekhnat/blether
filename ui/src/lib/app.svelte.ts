@@ -19,6 +19,7 @@ export const DEFAULT_PREFS: Prefs = {
   layout: 'cozy',
   notifications: true,
   show_join_part: true,
+  nick_click_query: true,
   show_nicklist: true,
   close_to_tray: false,
   close_to_tray_asked: false,
@@ -596,6 +597,7 @@ class AppState {
     };
     const item = { id: `nick-${action}`, label: NICK_LABELS[action], danger: ASKS.has(action) };
     if (action === 'mention') return { ...item, onSelect: () => (this.current === meta.id ? this.insert(nick) : undefined) };
+    if (action === 'query') return { ...item, onSelect: () => this.openQuery(meta, nick).catch(() => {}) };
     if (action === 'watch' || action === 'unwatch') return { ...item, icon: 'eye', onSelect: () => this.setWatched(nick, action === 'watch').catch(() => {}) };
     if (action === 'whois') {
       // WeeChat prints the answer in the server buffer: show it there.
@@ -797,6 +799,16 @@ class AppState {
     if (!srv) return;
     this.pendingJoin = { name, until: Date.now() + 15_000 };
     await invoke('send_input', { bufferId: srv.id, text: `/join ${channel}` });
+  }
+
+  /** A private chat with `nick` on `meta`'s server: selected if open, else opened with
+   *  `/query` (on `meta`) and selected when its buffer opens. */
+  async openQuery(meta: BufferMeta, nick: string) {
+    const name = `irc.${meta.server}.${nick}`.toLowerCase();
+    const open = this.metas.find((m) => m.name.toLowerCase() === name);
+    if (open) return this.select(open.id);
+    this.pendingJoin = { name, until: Date.now() + 15_000 };
+    await this.command(meta.id, `/query ${nick}`);
   }
 
   /** A link that arrived before the buffers did: opened after the next sync. */

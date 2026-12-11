@@ -2,6 +2,7 @@
   import { app } from '../lib/app.svelte';
   import { lastLineOf } from '../lib/menus';
   import { layout } from '../lib/layout.svelte';
+  import { platformText } from '../lib/platform';
   import { cssColor, nickHue } from '../lib/colors';
   import { nickSections } from '../lib/format';
   import type { BufferState } from '../lib/store';
@@ -22,12 +23,39 @@
   const initial = (name: string) => name.replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?';
 
   function query(nick: string) {
-    app.command(buffer.meta.id, `/query ${nick}`).catch(() => {});
+    app.openQuery(buffer.meta, nick).catch(() => {});
+  }
+
+  /** A click opens a private chat (setting `nick_click_query`, IRC buffers, not with myself). */
+  const clickQueries = $derived(app.prefs.nick_click_query && buffer.meta.plugin === 'irc' && !!buffer.meta.server);
+  const isMe = (nick: string) => nick === buffer.meta.nick;
+
+  function onClick(nick: string) {
+    if (pressed) {
+      pressed = false;
+      return;
+    }
+    if (clickQueries && !isMe(nick)) query(nick);
+    else app.insert(nick);
+    layout.nicklistOpen = false;
   }
 
   function nickMenu(e: MouseEvent, nick: string) {
     app.openMenu(e, 'Member', app.nickMenuItems(buffer.meta, nick, lastLineOf(nick, buffer.lines)?.tags));
   }
+
+  // A long press on a touch screen opens the menu (the tap itself opens the chat).
+  let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  let pressed = false;
+  function onPressStart(e: PointerEvent, nick: string) {
+    pressed = false;
+    if (e.pointerType !== 'touch') return;
+    pressTimer = setTimeout(() => {
+      pressed = true;
+      nickMenu(e, nick);
+    }, 500);
+  }
+  const onPressEnd = () => clearTimeout(pressTimer);
 </script>
 
 <aside class="nicklist">
@@ -49,14 +77,21 @@
           {#each s.nicks as n (n.id)}
             <li>
               <button
-                onclick={() => {
-                  app.insert(n.name);
-                  layout.nicklistOpen = false;
+                onclick={() => onClick(n.name)}
+                ondblclick={() => {
+                  if (!clickQueries) query(n.name);
                 }}
-                ondblclick={() => query(n.name)}
                 oncontextmenu={(e) => nickMenu(e, n.name)}
+                onpointerdown={(e) => onPressStart(e, n.name)}
+                onpointerup={onPressEnd}
+                onpointercancel={onPressEnd}
+                onpointerleave={onPressEnd}
                 data-nick={n.name}
-                title="Click to mention · double-click to open a private chat · right-click for more"
+                title={platformText(
+                  clickQueries && !isMe(n.name)
+                    ? 'Click to open a private chat · right-click to mention and more'
+                    : 'Click to mention · double-click to open a private chat · right-click for more',
+                )}
               >
                 <span class="prefix" style={n.prefix_color ? `color:${cssColor(n.prefix_color)}` : ''}
                   >{app.cyber && !n.prefix.trim() ? '·' : n.prefix}</span
