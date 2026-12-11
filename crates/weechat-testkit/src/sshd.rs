@@ -86,6 +86,24 @@ impl TestSshd {
         ]
     }
 
+    /// The client's private key (OpenSSH text), for clients that do not read ssh options.
+    pub fn client_key(&self) -> String {
+        std::fs::read_to_string(self.dir.join("client_key")).unwrap_or_default()
+    }
+
+    /// The host key's fingerprint, as `ssh-keygen -l` shows it (`SHA256:…`).
+    pub fn host_key_fingerprint(&self) -> String {
+        let out = Command::new("ssh-keygen").args(["-l", "-E", "sha256", "-f"]).arg(self.dir.join("host_key.pub")).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).split_whitespace().nth(1).unwrap_or_default().to_owned()
+    }
+
+    /// Let another public key (an `authorized_keys` line) sign in too.
+    pub fn authorize(&self, public_key: &str) {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).open(self.dir.join("authorized_keys")).unwrap();
+        writeln!(f, "{}", public_key.trim()).unwrap();
+    }
+
     /// Kill every live SSH session but keep the server listening (like a network drop).
     pub fn drop_connections(&self) -> usize {
         let pids: Vec<String> = descendants(self.child.id()).iter().map(u32::to_string).collect();

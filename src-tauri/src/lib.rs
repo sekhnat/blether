@@ -1,9 +1,14 @@
 //! Blether — Tauri shell around [`core::Core`].
 
 mod alerts;
+#[cfg(desktop)]
 mod autostart;
 pub mod core;
 mod custom_css;
+#[cfg(desktop)]
+mod desktop;
+#[cfg(mobile)]
+mod mobile;
 pub mod drafts;
 pub mod history;
 pub mod irc_link;
@@ -16,8 +21,11 @@ pub mod secrets;
 pub mod settings;
 pub mod settings_io;
 pub mod ssh_login;
+#[cfg(desktop)]
 mod tray_badge;
+#[cfg(desktop)]
 mod updates;
+mod update_channel;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,29 +34,25 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::image::Image;
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
-use tauri_plugin_opener::OpenerExt;
+use tauri::{AppHandle, Emitter, Manager, State};
 use weechat_api::{BufferId, Completion};
-use weechat_local::headless::{self, Managed};
 use weechat_model::Hotlist;
 
+#[cfg(desktop)]
 use crate::alerts::Alerter;
-use crate::core::{Alert, ConnectionInfo, Core, Problem, Shell, Sound, Status, UiEvent};
+use crate::core::{Alert, ConnectionInfo, Core, Problem, Shell, Status, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{NotifyOverride, Prefs, Profile, Settings, Target};
-use crate::tray_badge::TrayState;
 
 /// Window-layer implementation of [`Shell`].
 struct TauriShell {
     app: AppHandle,
     channel: Mutex<Option<Channel<UiEvent>>>,
-    tray: Mutex<Option<TrayIcon>>,
-    /// Badge shown on the tray icon; read and written on the main thread only.
-    tray_state: Arc<Mutex<TrayState>>,
+    #[cfg(desktop)]
+    tray: desktop::Tray,
+    #[cfg_attr(mobile, allow(dead_code))]
     indicators: Mutex<Indicators>,
+    #[cfg(desktop)]
     alerter: Arc<Alerter>,
     /// Mention history (`mentions.jsonl`), written while `mentions_history` is on.
     mentions: Arc<mentions::Mentions>,
@@ -57,6 +61,7 @@ struct TauriShell {
 
 /// Which unread indicators are on (preferences `tray_badge`, `title_unread_count`).
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(mobile, allow(dead_code))]
 struct Indicators {
     tray_badge: bool,
     title_count: bool,
@@ -70,6 +75,12 @@ impl From<&Prefs> for Indicators {
 
 impl Shell for TauriShell {
     fn emit(&self, event: UiEvent) {
+        #[cfg(mobile)]
+        if let UiEvent::Status { status } = &event
+            && let Some(m) = self.app.try_state::<mobile::Mobile>()
+        {
+            m.status_changed(status);
+        }
         if let Some(ch) = self.channel.lock().unwrap().as_ref() {
             let _ = ch.send(event);
         }
@@ -78,43 +89,22 @@ impl Shell for TauriShell {
     fn alert(&self, alert: Alert) {
         // D-Bus calls and process spawning block: keep them off the core's tasks. The thread
         // also waits for the notification's buttons; it holds no lock meanwhile.
-        let alerter = self.alerter.clone();
-        let app = self.app.clone();
-        let buffer_id = alert.buffer_id;
-        std::thread::spawn(move || alerter.alert(&alert, |action| notification_action(&app, buffer_id, action)));
+        #[cfg(desktop)]
+        {
+            let alerter = self.alerter.clone();
+            let app = self.app.clone();
+            let buffer_id = alert.buffer_id;
+            std::thread::spawn(move || alerter.alert(&alert, |action| notification_action(&app, buffer_id, action)));
+        }
+        #[cfg(mobile)]
+        mobile::alert(alert);
     }
 
     fn unread_changed(&self, total: Hotlist) {
-        let on = *self.indicators.lock().unwrap();
-        let important = total.counts[1] + total.counts[2] + total.counts[3];
-        let title = if on.title_count && important > 0 { format!("({important}) Blether") } else { "Blether".to_owned() };
-        if let Some(w) = self.app.get_webview_window("main") {
-            let _ = w.set_title(&title);
-        }
-        // Tray setters called off the main thread post to it and wait for the result, so no
-        // lock may be held across them: the main thread takes `tray` itself (close requests,
-        // `save_prefs` → `refresh_unread`), and waiting on it while holding one deadlocks the
-        // app. The update runs on the main thread instead, without waiting, in call order.
-        let Some(tray) = self.tray.lock().unwrap().clone() else { return };
-        let tip = match (on.tray_badge, total.counts[3] + total.counts[2], important) {
-            (false, ..) | (true, 0, 0) => "Blether".to_owned(),
-            (true, 0, n) => format!("Blether — {n} unread"),
-            (true, h, n) => format!("Blether — {n} unread, {h} for you"),
-        };
-        let state = if on.tray_badge { TrayState::from_counts(total.counts) } else { TrayState::Idle };
-        let last = self.tray_state.clone();
-        let app = self.app.clone();
-        let _ = self.app.run_on_main_thread(move || {
-            let _ = tray.set_tooltip(Some(&tip));
-            let mut last = last.lock().unwrap();
-            if *last != state {
-                if let Some(icon) = app.default_window_icon() {
-                    let rgba = tray_badge::with_badge(icon.rgba(), icon.width(), icon.height(), state);
-                    let _ = tray.set_icon(Some(Image::new_owned(rgba, icon.width(), icon.height())));
-                }
-                *last = state;
-            }
-        });
+        #[cfg(desktop)]
+        desktop::unread_changed(self, total);
+        #[cfg(mobile)]
+        let _ = total;
     }
 
     fn mention(&self, mention: core::Mention) {
@@ -149,6 +139,7 @@ impl Shell for TauriShell {
 }
 
 /// The user chose an action in a notification (on the alert's thread).
+#[cfg(desktop)]
 fn notification_action(app: &AppHandle, buffer_id: BufferId, action: alerts::Action) {
     let Some(state) = app.try_state::<App>() else { return };
     match action {
@@ -182,6 +173,7 @@ struct App {
     css_watcher: Mutex<Option<custom_css::Watcher>>,
     uploads: upload::Uploads,
     /// The UI is asking whether closing should keep Blether in the tray.
+    #[cfg(desktop)]
     asking_close: AtomicBool,
     /// Unsent text and sent lines per buffer (`drafts.json`).
     drafts: Arc<drafts::Drafts>,
@@ -238,20 +230,91 @@ fn upload_prepare(
     app.uploads.prepare(&cache, &name, header("x-mime").as_deref(), bytes.clone())
 }
 
+/// A file the user chose with the system's dialog: a path on the desktop, on Android a
+/// `content://` URI of the document picker, which only the fs plugin can open.
+#[cfg(mobile)]
+fn chosen_file(chosen: &str) -> tauri_plugin_fs::FilePath {
+    match chosen.parse() {
+        Ok(p) => p,
+        Err(never) => match never {},
+    }
+}
+
+/// The contents of a chosen file.
+async fn read_chosen(handle: &AppHandle, chosen: &str) -> Result<Vec<u8>, String> {
+    #[cfg(desktop)]
+    {
+        let _ = handle;
+        tokio::fs::read(chosen).await.map_err(|e| format!("{chosen}: {e}"))
+    }
+    #[cfg(mobile)]
+    {
+        use tauri_plugin_fs::FsExt;
+        let (h, file) = (handle.clone(), chosen_file(chosen));
+        tauri::async_runtime::spawn_blocking(move || h.fs().read(file)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    }
+}
+
+/// Write a chosen file (on the desktop readable only by the user, as the files Blether keeps).
+async fn write_chosen(handle: &AppHandle, chosen: &str, bytes: Vec<u8>) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        let _ = handle;
+        let path = PathBuf::from(chosen);
+        tauri::async_runtime::spawn_blocking(move || drafts::write_private(&path, &bytes))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(mobile)]
+    {
+        use std::io::Write;
+        use tauri_plugin_fs::FsExt;
+        let (h, file) = (handle.clone(), chosen_file(chosen));
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut opts = tauri_plugin_fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            h.fs().open(file, opts)?.write_all(&bytes)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+    }
+}
+
+/// The name to show for a chosen file: its file name, or the last part of a document URI
+/// (`…/document/image%3A1234` gives `image-1234`, `…/primary%3ADownload%2Fnotes.txt`
+/// `notes.txt`).
+#[cfg(any(mobile, test))]
+fn chosen_name(chosen: &str) -> String {
+    let decoded = percent_decode(chosen);
+    let name = decoded.rsplit('/').next().unwrap_or(&decoded).replace(':', "-");
+    if name.is_empty() { "upload".into() } else { name }
+}
+
 /// Hold a dropped or chosen file for upload.
 #[tauri::command]
 async fn upload_prepare_path(
+    handle: AppHandle,
     app: State<'_, App>,
     cache: State<'_, Arc<media::MediaCache>>,
     path: String,
 ) -> Result<upload::Prepared, String> {
     uploads_on(&app)?;
-    let size = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?.len();
-    if size > up1::MAX_BYTES as u64 {
-        return Err(format!("the file is larger than {} MB", up1::MAX_BYTES / 1_000_000));
+    let too_big = || format!("the file is larger than {} MB", up1::MAX_BYTES / 1_000_000);
+    #[cfg(desktop)]
+    if std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?.len() > up1::MAX_BYTES as u64 {
+        return Err(too_big());
     }
-    let bytes = tokio::fs::read(&path).await.map_err(|e| format!("{path}: {e}"))?;
-    app.uploads.prepare(&cache, &path, None, bytes)
+    let bytes = read_chosen(&handle, &path).await?;
+    if bytes.len() > up1::MAX_BYTES {
+        return Err(too_big());
+    }
+    #[cfg(desktop)]
+    let name = path;
+    #[cfg(mobile)]
+    let name = chosen_name(&path);
+    app.uploads.prepare(&cache, &name, None, bytes)
 }
 
 #[tauri::command]
@@ -374,6 +437,7 @@ fn irc_setup_info() -> IrcSetupInfo {
         .iter()
         .map(|p| serde_json::json!({ "key": p.key, "label": p.label, "host": p.host, "port": p.port }))
         .collect();
+    // No `$USER` on Android: the form's nick starts empty there.
     let user = std::env::var("USER").unwrap_or_default();
     let nick: String = user.chars().filter(|c| c.is_ascii_alphanumeric() || "-_[]{}|^`".contains(*c)).take(16).collect();
     IrcSetupInfo { presets, nick }
@@ -421,39 +485,24 @@ async fn delete_history(app: State<'_, App>, profile_id: String) -> Result<(), S
 /// Write the profiles, pins, overrides, watched nicks and preferences to a file (G22),
 /// never a secret.
 #[tauri::command]
-async fn export_settings(app: State<'_, App>, path: PathBuf) -> Result<(), String> {
+async fn export_settings(handle: AppHandle, app: State<'_, App>, path: String) -> Result<(), String> {
     let file = settings_io::exported(&app.settings.lock().unwrap());
     let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || drafts::write_private(&path, &bytes))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
-}
-
-/// Whether Blether starts at login, and whether in the tray (G25): read from the autostart
-/// entry, which the desktop's own settings can change too.
-#[tauri::command]
-async fn autostart_status() -> autostart::Autostart {
-    autostart::status()
-}
-
-#[tauri::command]
-async fn set_autostart(enabled: bool, tray: bool) -> Result<autostart::Autostart, String> {
-    autostart::set(enabled, tray).map_err(|e| format!("{}: {e}", autostart::path().display()))
+    write_chosen(&handle, &path, bytes).await
 }
 
 /// The profiles of a settings file, and which exist here, before importing it.
 #[tauri::command]
-fn import_preview(app: State<'_, App>, path: PathBuf) -> Result<Vec<settings_io::ImportProfile>, String> {
-    let file = settings_io::read(&path)?;
+async fn import_preview(handle: AppHandle, app: State<'_, App>, path: String) -> Result<Vec<settings_io::ImportProfile>, String> {
+    let file = settings_io::parse(&read_chosen(&handle, &path).await?)?;
     Ok(settings_io::preview(&app.settings.lock().unwrap(), &file))
 }
 
 /// Import a settings file (G22): new profiles are added, those in `replace` replaced, the
 /// others kept; the preferences are replaced when `prefs`. Returns the settings now in use.
 #[tauri::command]
-fn import_settings(handle: AppHandle, app: State<'_, App>, path: PathBuf, replace: Vec<String>, prefs: bool) -> Result<Settings, String> {
-    let file = settings_io::read(&path)?;
+async fn import_settings(handle: AppHandle, app: State<'_, App>, path: String, replace: Vec<String>, prefs: bool) -> Result<Settings, String> {
+    let file = settings_io::parse(&read_chosen(&handle, &path).await?)?;
     let new_prefs = {
         let mut settings = app.settings.lock().unwrap();
         settings_io::merge(&mut settings, file, &replace, prefs);
@@ -654,6 +703,7 @@ fn yes() -> bool {
 /// the main thread (`async`), and never hold the settings lock while they do.
 #[tauri::command]
 async fn save_profile(
+    handle: AppHandle,
     app: State<'_, App>,
     profile: ProfileInput,
     password: Option<String>,
@@ -709,6 +759,10 @@ async fn save_profile(
         }
         None => {}
     }
+    #[cfg(mobile)]
+    mobile::keep_ssh_key(&handle, &id, &p.target)?;
+    #[cfg(desktop)]
+    let _ = &handle;
     if p.has_ssh_secret && (forget_ssh_secret == Some(true) || !matches!(p.target, Target::Ssh { .. })) {
         secrets::delete_kind(&id, Kind::SshPassword);
         secrets::delete_kind(&id, Kind::SshPassphrase);
@@ -745,35 +799,9 @@ async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
     Ok(())
 }
 
-/// The answer to [`UiEvent::CloseAsk`]: keep running in the tray (hide) or quit; `remember`
-/// saves it as the `close_to_tray` setting. `None` (Esc) keeps the window open. Returns the
-/// preferences as saved.
-#[tauri::command]
-fn close_choice(handle: AppHandle, app: State<'_, App>, keep: Option<bool>, remember: bool) -> Result<Prefs, String> {
-    app.asking_close.store(false, Ordering::SeqCst);
-    let prefs = {
-        let mut settings = app.settings.lock().unwrap();
-        if let (Some(keep), true) = (keep, remember) {
-            settings.prefs.close_to_tray = keep;
-            settings.prefs.close_to_tray_asked = true;
-            settings.save().map_err(|e| e.to_string())?;
-        }
-        settings.prefs.clone()
-    };
-    match keep {
-        Some(true) => {
-            if let Some(w) = handle.get_webview_window("main") {
-                let _ = w.hide();
-            }
-        }
-        Some(false) => handle.exit(0),
-        None => {}
-    }
-    Ok(prefs)
-}
-
 #[tauri::command]
 fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Result<(), String> {
+    prefs.for_platform();
     {
         let stored = &app.settings.lock().unwrap().prefs;
         // A choice made in Settings, or one made earlier, means no need to ask on close.
@@ -795,6 +823,8 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Resul
     if app.settings.lock().unwrap().prefs.history_days != prefs.history_days {
         app.history.purge(prefs.history_days);
     }
+    #[cfg(mobile)]
+    handle.state::<mobile::Mobile>().prefs_changed(prefs.background_connection);
     app.core.set_prefs(prefs.clone());
     if indicators_changed {
         app.core.refresh_unread();
@@ -804,47 +834,13 @@ fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Resul
         settings.prefs = prefs;
         settings.save().map_err(|e| e.to_string())
     };
+    #[cfg(desktop)]
     if update_changed {
         updates::nudge(&handle);
     }
+    #[cfg(mobile)]
+    let _ = update_changed;
     saved
-}
-
-/// Whether to update, and the `update_channel` preference: copied out of the settings, whose
-/// lock is never held while an update is checked or installed.
-fn update_prefs(handle: &AppHandle) -> (bool, Option<String>) {
-    let app = handle.state::<App>();
-    let settings = app.settings.lock().unwrap();
-    (settings.prefs.update_automatically, settings.prefs.update_channel.clone())
-}
-
-/// Self-update (updates.rs): how Blether was installed, its version and channel, and a
-/// version waiting for a restart.
-#[tauri::command]
-fn update_status(handle: AppHandle, updates: State<'_, updates::Updates>) -> updates::Status {
-    let (_, channel) = update_prefs(&handle);
-    updates.status(&handle, channel.as_deref())
-}
-
-/// Checks the channel now (Settings → About → Check now): the version installed, or none
-/// when up to date. Off the main thread: a check waits on the network.
-#[tauri::command]
-async fn update_check(handle: AppHandle) -> Result<Option<String>, String> {
-    let (_, pref) = update_prefs(&handle);
-    let updates = handle.state::<updates::Updates>();
-    updates.check(&handle, updates.channel(pref.as_deref())).await
-}
-
-/// Restarts into the installed update.
-#[tauri::command]
-fn update_restart(handle: AppHandle) -> Result<(), String> {
-    updates::restart(&handle)
-}
-
-/// Installed font families, for the font pickers.
-#[tauri::command]
-async fn list_fonts() -> Vec<String> {
-    tauri::async_runtime::spawn_blocking(custom_css::list_fonts).await.unwrap_or_default()
 }
 
 #[derive(Serialize)]
@@ -861,27 +857,6 @@ struct CustomCss {
 fn custom_css() -> CustomCss {
     let disabled_by_env = custom_css::disabled_by_env();
     CustomCss { disabled_by_env, css: (!disabled_by_env).then(|| custom_css::read(&custom_css::path())).flatten() }
-}
-
-/// Create `custom.css` from the template if needed and open it in the user's editor.
-#[tauri::command]
-fn edit_custom_css(handle: AppHandle) -> Result<String, String> {
-    let path = custom_css::ensure(&custom_css::path()).map_err(|e| e.to_string())?;
-    let shown = path.display().to_string();
-    handle.opener().open_path(shown.clone(), None::<&str>).map_err(|e| e.to_string())?;
-    Ok(shown)
-}
-
-/// Play the notification sound once (the settings' "Play" button).
-#[tauri::command]
-fn test_sound(mode: crate::settings::SoundMode, file: Option<String>) -> Result<(), String> {
-    use crate::settings::SoundMode;
-    let sound = match mode {
-        SoundMode::Off => return Ok(()),
-        SoundMode::Theme => Sound::Theme,
-        SoundMode::File => Sound::File(file.filter(|f| !f.is_empty()).ok_or("choose a sound file first")?),
-    };
-    alerts::play_local(&sound).map_err(|e| format!("no sound player found (canberra-gtk-play, pw-play): {e}"))
 }
 
 /// Saved drafts and sent lines of a profile, by buffer full name (none while keeping them is
@@ -931,6 +906,12 @@ async fn connect(
     totp_code: Option<String>,
     password: Option<String>,
 ) -> Result<(), String> {
+    connect_saved(&app, &profile_id, totp_code, password).await
+}
+
+/// Connect to a saved profile (a password typed now, or the one kept for it).
+async fn connect_saved(app: &App, profile_id: &str, totp_code: Option<String>, password: Option<String>) -> Result<(), String> {
+    let profile_id = profile_id.to_owned();
     let profile = {
         let mut settings = app.settings.lock().unwrap();
         let p = settings.profile(&profile_id).cloned().ok_or("unknown profile")?;
@@ -1032,170 +1013,148 @@ async fn set_view(handle: AppHandle, app: State<'_, App>, buffer_id: Option<Buff
     Ok(())
 }
 
-#[derive(Serialize)]
-struct ManagedStatus {
-    weechat_version: Option<String>,
-    provisioned: bool,
-    active: bool,
-    dir: String,
-    socket: String,
-    unit_installed: bool,
-}
-
-#[tauri::command]
-async fn managed_status() -> ManagedStatus {
-    let m = Managed::default_location();
-    ManagedStatus {
-        weechat_version: headless::installed_version().await,
-        provisioned: m.is_provisioned(),
-        active: m.is_active().await,
-        dir: m.dir.display().to_string(),
-        socket: m.socket_path().display().to_string(),
-        unit_installed: m.unit_path().is_file(),
-    }
-}
-
-/// Create (or reuse) the managed local WeeChat and a profile for it.
-#[tauri::command]
-async fn managed_setup(app: State<'_, App>, autostart: bool) -> Result<Profile, String> {
-    let m = Managed::default_location();
-    let existing = app.settings.lock().unwrap().profiles.iter().find(|p| matches!(p.target, Target::Managed { .. })).cloned();
-    let id = existing.as_ref().map_or_else(|| settings::random_token(9), |p| p.id.clone());
-    let have_password = secrets::get(&id, Kind::Password).is_some();
-    if !m.is_provisioned() || !have_password {
-        if m.is_active().await {
-            m.stop().await.map_err(|e| e.to_string())?;
-        }
-        let password = settings::random_token(24);
-        m.provision(&password).await.map_err(|e| e.to_string())?;
-        secrets::set(&id, Kind::Password, &password)?;
-    }
-    m.install_unit().await.map_err(|e| e.to_string())?;
-    if autostart {
-        m.enable_now().await.map_err(|e| e.to_string())?;
-    } else {
-        m.start().await.map_err(|e| e.to_string())?;
-    }
-    let profile = Profile {
-        id,
-        onboarded: existing.as_ref().is_some_and(|p| p.onboarded),
-        history: existing.as_ref().is_some_and(|p| p.history),
-        name: existing.map_or_else(|| "Local WeeChat".to_owned(), |p| p.name),
-        target: Target::Managed { dir: None },
-        has_totp_secret: false,
-        remember_password: true,
-        has_ssh_secret: false,
-    };
-    let mut settings = app.settings.lock().unwrap();
-    settings.upsert(profile.clone());
-    settings.save().map_err(|e| e.to_string())?;
-    Ok(profile)
-}
-
-/// A second launch shows this window instead, and opens the `irc://` link it was given.
-/// `BLETHER_INSTANCE` gives a separate instance name (tests run next to the user's own Blether).
-fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
-    let builder = tauri_plugin_single_instance::Builder::new().callback(|app, args, _cwd| {
-        if let Some(link) = irc_link::link_in_args(args.iter().skip(1))
-            && let Some(state) = app.try_state::<App>()
-        {
-            // Not attached yet (starting up): kept for the UI, as at a cold start.
-            if state.shell.channel.lock().unwrap().is_some() {
-                state.shell.emit(UiEvent::IrcLink { link });
-            } else {
-                *state.pending_link.lock().unwrap() = Some(link);
-            }
-        }
-        show_main(app)
-    });
-    match std::env::var("BLETHER_INSTANCE").ok().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric())) {
-        Some(instance) => builder.dbus_id(format!("io.github.sekhnat.Blether.{instance}")).build(),
-        None => builder.build(),
-    }
-}
-
-fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
-    let show = MenuItem::with_id(app, "show", "Show Blether", true, None::<&str>)?;
-    let read = MenuItem::with_id(app, "mark-all-read", "Mark all as read", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &read, &quit])?;
-    let mut builder = TrayIconBuilder::with_id("main")
-        .title("Blether")
-        .tooltip("Blether")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => show_main(app),
-            // On the main thread here: the work goes to the async runtime.
-            "mark-all-read" => {
-                if let Some(state) = app.try_state::<App>() {
-                    let core = state.core.clone();
-                    tauri::async_runtime::spawn(async move {
-                        if let Err(e) = core.mark_all_read().await {
-                            tracing::warn!("mark all as read: {e}");
-                        }
-                    });
-                }
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            // Left click (StatusNotifierItem Activate) toggles the window; right click is the menu.
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                let app = tray.app_handle();
-                match app.get_webview_window("main") {
-                    Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => {
-                        let _ = w.hide();
-                    }
-                    _ => show_main(app),
-                }
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    builder.build(app)
-}
-
+/// Bring the main window to the front (on Android, the app is brought back by the system).
 fn show_main(app: &AppHandle) {
+    #[cfg(desktop)]
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
+    #[cfg(mobile)]
+    let _ = app;
 }
 
-/// The main window, created here rather than from the config so it gets a new-window
-/// handler: links that embedded players open (target=_blank, window.open) go to the system
-/// browser instead of nowhere. (No navigation filter: WebKitGTK reports the players' own
-/// frame navigations to it too, and the app's links never navigate the main frame.)
-/// `decorated` is false when the Cyber theme's window buttons replace the title bar, so the
-/// title bar does not flash at startup. `visible` is false when started in the tray.
-fn create_main_window(app: &AppHandle, decorated: bool, visible: bool) -> tauri::Result<()> {
-    let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("main window in tauri.conf.json");
-    let opener = app.clone();
-    tauri::WebviewWindowBuilder::from_config(app, &config)?
-        .decorations(decorated)
-        .visible(visible)
-        .on_new_window(move |url, _features| {
-            if matches!(url.scheme(), "http" | "https") {
-                let _ = opener.opener().open_url(url.as_str(), None::<&str>);
-            }
-            tauri::webview::NewWindowResponse::Deny
-        })
-        .build()?;
+/// Log to stderr (desktop) or logcat (Android: `adb logcat -s blether`).
+fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    #[cfg(not(target_os = "android"))]
+    tracing_subscriber::fmt().with_env_filter(filter).init();
+    #[cfg(target_os = "android")]
+    {
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::util::SubscriberInitExt;
+        tracing_subscriber::registry().with(filter).with(paranoid_android::layer("blether").with_ansi(false)).init();
+    }
+}
+
+/// Android apps have no `$HOME`: settings, data and sockets go to the app's private
+/// directories (before anything reads a path).
+#[cfg(mobile)]
+fn use_app_dirs(handle: &AppHandle) -> tauri::Result<()> {
+    let path = handle.path();
+    weechat_local::set_dirs(weechat_local::Dirs {
+        config: path.app_config_dir()?,
+        data: path.app_data_dir()?,
+        runtime: path.app_cache_dir()?,
+    });
     Ok(())
 }
 
+/// The main window (on Android, the activity's only one): for the activity that started the
+/// app, or `activity` when it is opened again while the process was kept running.
+#[cfg(mobile)]
+fn create_mobile_window(handle: &AppHandle, activity: Option<i32>) -> tauri::Result<()> {
+    let config = handle.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("main window in tauri.conf.json");
+    let builder = tauri::WebviewWindowBuilder::from_config(handle, &config)?;
+    #[cfg(target_os = "android")]
+    let builder = match activity {
+        Some(id) => builder.activity_id(id),
+        None => builder,
+    };
+    #[cfg(not(target_os = "android"))]
+    let _ = activity;
+    builder.build()?;
+    Ok(())
+}
+
+/// The commands of both platforms, and those of one (`extra`).
+macro_rules! commands {
+    ($($extra:path),* $(,)?) => {
+        tauri::generate_handler![
+            attach,
+            save_profile,
+            delete_profile,
+            save_prefs,
+            set_pins,
+            drafts,
+            save_drafts,
+            delete_drafts,
+            custom_css,
+            upload_prepare,
+            upload_prepare_path,
+            upload_cancel,
+            upload_start,
+            upload_history,
+            upload_delete,
+            media_preview,
+            media_bytes,
+            set_media_override,
+            set_notify_override,
+            mentions,
+            clear_mentions,
+            search,
+            set_watch,
+            irc_setup_info,
+            setup_irc,
+            set_onboarded,
+            set_history,
+            delete_history,
+            export_settings,
+            import_preview,
+            import_settings,
+            set_mentions_seen,
+            connect,
+            disconnect,
+            connection_info,
+            retry_now,
+            answer_ssh_prompt,
+            trust_certificate,
+            send_input,
+            complete,
+            load_more,
+            set_view,
+            mark_all_read,
+            $($extra,)*
+        ]
+    };
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
+    init_logging();
 
     let media_cache = Arc::new(media::MediaCache::default());
-    tauri::Builder::default()
-        .plugin(single_instance())
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(desktop::single_instance())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
+        .on_window_event(desktop::on_window_event)
+        .invoke_handler(commands![
+            desktop::update_status,
+            desktop::update_check,
+            desktop::update_restart,
+            desktop::close_choice,
+            desktop::test_sound,
+            desktop::list_fonts,
+            desktop::edit_custom_css,
+            desktop::autostart_status,
+            desktop::set_autostart,
+            desktop::managed_status,
+            desktop::managed_setup,
+        ]);
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_fs::init()).plugin(mobile::plugin()).invoke_handler(commands![
+        mobile::to_background,
+        mobile::app_visible,
+        mobile::android_update,
+        mobile::ssh_new_key,
+        mobile::ssh_import_key,
+        mobile::trust_host_key,
+    ]);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(media_cache.clone())
         .manage(Arc::new(media::Media::new(media_cache, blether_net::Net::guarded())))
@@ -1206,35 +1165,34 @@ pub fn run() {
             responder.respond(media.respond(request.uri().path(), range));
         })
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(updates::Updates::default())
         .setup(|app| {
             let handle = app.handle().clone();
+            #[cfg(mobile)]
+            {
+                use_app_dirs(&handle)?;
+                // Secrets kept in a file before the store existed (early Android builds) move
+                // to it (the plugin's setup, which runs first, did not know where files are).
+                tauri::async_runtime::spawn_blocking(secrets::move_fallback_to_store);
+            }
             let settings = Settings::load();
-            // Started at login with "Start in the tray" (G25): hidden until the tray icon is
-            // clicked, or Blether is started again.
-            let to_tray = std::env::args().skip(1).any(|a| a == autostart::TRAY_ARG);
-            create_main_window(&handle, !settings.prefs.frameless(), !to_tray)?;
+            #[cfg(desktop)]
+            let to_tray = desktop::create_window(&handle, &settings)?;
+            #[cfg(mobile)]
+            {
+                create_mobile_window(&handle, None)?;
+                app.manage(mobile::Mobile::new(settings.prefs.background_connection));
+            }
             let shell = Arc::new(TauriShell {
                 app: handle.clone(),
                 channel: Mutex::new(None),
-                tray: Mutex::new(None),
-                tray_state: Arc::new(Mutex::new(TrayState::Idle)),
+                #[cfg(desktop)]
+                tray: desktop::tray(&handle, to_tray),
                 indicators: Mutex::new(Indicators::from(&settings.prefs)),
+                #[cfg(desktop)]
                 alerter: Arc::new(Alerter::default()),
                 mentions: Arc::new(mentions::Mentions::open(mentions::path(), settings.prefs.mentions_history_days, now_ms())),
                 mentions_on: AtomicBool::new(settings.prefs.mentions_history),
             });
-            match build_tray(&handle) {
-                Ok(tray) => *shell.tray.lock().unwrap() = Some(tray),
-                Err(e) => {
-                    tracing::warn!("no system tray: {e}");
-                    // Never hidden with no tray icon to bring the window back.
-                    if to_tray {
-                        show_main(&handle);
-                    }
-                }
-            }
             let core = Core::new(shell.clone(), settings.prefs.clone());
             core.set_notify_overrides(settings.notify_overrides.clone());
             core.set_watch(settings.watch.clone());
@@ -1261,6 +1219,7 @@ pub fn run() {
                 save_generation: Arc::new(AtomicU64::new(0)),
                 css_watcher: Mutex::new(None),
                 uploads: upload::Uploads::new(settings::dir().join("uploads.json")),
+                #[cfg(desktop)]
                 asking_close: AtomicBool::new(false),
                 drafts: Arc::new(drafts::Drafts::load(drafts::path())),
                 pending_link: Mutex::new(irc_link::link_in_args(std::env::args().skip(1))),
@@ -1279,94 +1238,28 @@ pub fn run() {
             let app_state = app.state::<App>();
             let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
             sync_css_watcher(&handle, &app_state.css_watcher, css_on);
-            updates::start(handle.clone(), update_prefs);
-            tauri::async_runtime::spawn_blocking(|| {
-                if let Err(e) = autostart::refresh() {
-                    tracing::warn!("autostart entry: {e}");
-                }
-            });
+            #[cfg(desktop)]
+            desktop::started(&handle);
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                // Closed while still starting up: nothing to ask, just close.
-                let Some(app) = window.app_handle().try_state::<App>() else { return };
-                if app.shell.tray.lock().unwrap().is_none() {
-                    return;
-                }
-                let (to_tray, asked) = {
-                    let prefs = &app.settings.lock().unwrap().prefs;
-                    (prefs.close_to_tray, prefs.close_to_tray_asked)
-                };
-                if to_tray {
-                    api.prevent_close();
-                    let _ = window.hide();
-                } else if !asked
-                    && app.shell.channel.lock().unwrap().is_some()
-                    // Closing again while asked quits: a stuck UI never keeps the window open.
-                    && !app.asking_close.swap(true, Ordering::SeqCst)
-                {
-                    api.prevent_close();
-                    app.shell.emit(UiEvent::CloseAsk);
-                }
-            }
-        })
-        .invoke_handler(tauri::generate_handler![
-            attach,
-            update_status,
-            update_check,
-            update_restart,
-            save_profile,
-            delete_profile,
-            save_prefs,
-            close_choice,
-            set_pins,
-            drafts,
-            save_drafts,
-            delete_drafts,
-            test_sound,
-            list_fonts,
-            custom_css,
-            edit_custom_css,
-            upload_prepare,
-            upload_prepare_path,
-            upload_cancel,
-            upload_start,
-            upload_history,
-            upload_delete,
-            media_preview,
-            media_bytes,
-            set_media_override,
-            set_notify_override,
-            mentions,
-            clear_mentions,
-            search,
-            set_watch,
-            irc_setup_info,
-            setup_irc,
-            set_onboarded,
-            set_history,
-            delete_history,
-            export_settings,
-            import_preview,
-            import_settings,
-            autostart_status,
-            set_autostart,
-            set_mentions_seen,
-            connect,
-            disconnect,
-            connection_info,
-            retry_now,
-            answer_ssh_prompt,
-            trust_certificate,
-            send_input,
-            complete,
-            load_more,
-            set_view,
-            mark_all_read,
-            managed_status,
-            managed_setup,
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running Blether");
+        .build(tauri::generate_context!())
+        .expect("error while building Blether")
+        .run(|handle, event| {
+            #[cfg(mobile)]
+            mobile::run_event(handle, event);
+            #[cfg(desktop)]
+            let _ = (handle, event);
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_chosen_files() {
+        assert_eq!(chosen_name("/home/me/Pictures/cat.png"), "cat.png");
+        assert_eq!(chosen_name("content://com.android.providers.media.documents/document/image%3A1234"), "image-1234");
+        assert_eq!(chosen_name("content://com.android.externalstorage.documents/document/primary%3ADownload%2Fnotes.txt"), "notes.txt");
+    }
 }

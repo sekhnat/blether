@@ -3,7 +3,8 @@
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { onMount, untrack } from 'svelte';
+  import { onBackButtonPress } from '@tauri-apps/api/app';
+  import { onMount, tick, untrack } from 'svelte';
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import PasteSheet from './components/PasteSheet.svelte';
@@ -23,6 +24,7 @@
   import { factor, sizeVars } from './lib/sizes';
   import { accentOf } from './lib/looks';
   import { layout } from './lib/layout.svelte';
+  import { ANDROID } from './lib/platform';
 
   let initError = $state<string | null>(null);
 
@@ -35,6 +37,7 @@
   let updateReady = $state<string | null>(null);
   let updateError = $state<string | null>(null);
   onMount(() => {
+    if (ANDROID) return;
     const off = listen<string>('update-installed', (e) => (updateReady = e.payload));
     invoke<{ installed: string | null }>('update_status')
       .then((s) => (updateReady ??= s.installed))
@@ -185,6 +188,40 @@
   });
 
   const showChat = $derived(app.connected && !app.connectOpen && app.store.order.length > 0);
+
+  // Android's Back button closes what is on top, as Escape does with a keyboard; with nothing
+  // left to close, Blether goes to the background, still connected (as with Home).
+  onMount(() => {
+    if (!ANDROID) return;
+    const listener = onBackButtonPress(() => void onBack());
+    // From MainActivity when Blether was reopened in a process that kept running, where Tauri's
+    // listener is not called (mobile.rs, `Native.backPressed`).
+    (window as { __bletherBack?: () => void }).__bletherBack = () => void onBack();
+    return () => void listener.then((l) => l.unregister());
+  });
+  /** What is open, to tell whether Back closed something. */
+  const openState = () =>
+    [
+      document.querySelectorAll('[role=dialog], [role=alertdialog], [role=menu]').length,
+      app.switcherOpen,
+      app.settingsOpen,
+      app.searchOpen,
+      app.view,
+      app.connectOpen,
+      layout.sidebarOpen,
+      layout.nicklistOpen,
+    ].join();
+  async function onBack() {
+    const before = openState();
+    // An open menu or dialog closes on Escape where it has the focus, the rest in onKey.
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    if (openState() !== before) return;
+    if (app.searchOpen) app.searchOpen = false;
+    else if (app.view === 'mentions') app.view = 'buffer';
+    else if (app.connectOpen && app.connected) app.connectOpen = false;
+    else await invoke('to_background').catch(() => {});
+  }
 
   function onKey(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;

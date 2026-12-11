@@ -5,6 +5,7 @@ import type { MenuEntry } from '../components/ContextMenu.svelte';
 import { isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plain, serverMatches, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
+import { ANDROID } from './platform';
 import { applyDelta, emptyStore, type BufferState, type Store } from './store';
 import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
@@ -26,6 +27,7 @@ export const DEFAULT_PREFS: Prefs = {
   time_format_24h: true,
   sync_read_state: true,
   connect_on_launch: true,
+  background_connection: false,
   update_automatically: true,
   restore_last_buffer: true,
   mark_all_read_menu: true,
@@ -180,6 +182,13 @@ class AppState {
       else if (document.hasFocus()) this.setFocused(true);
     });
     this.focused = document.hasFocus();
+    if (ANDROID) {
+      // Android: being off screen decides about the connection (mobile.rs), and coming back
+      // opens the buffer of a notification that was tapped.
+      const visible = () => invoke('app_visible', { visible: !document.hidden }).catch(() => {});
+      document.addEventListener('visibilitychange', visible);
+      visible();
+    }
   }
 
   private onEvent(e: UiEvent) {

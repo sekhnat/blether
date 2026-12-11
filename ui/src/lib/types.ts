@@ -165,6 +165,8 @@ export type Problem =
   | { type: 'totp_required' }
   | { type: 'totp_invalid' }
   | { type: 'untrusted_certificate'; fingerprint: string }
+  /** Android: the SSH server's host key is not confirmed yet. */
+  | { type: 'unknown_host_key'; fingerprint: string }
   | { type: 'unsupported_version'; version: string }
   | { type: 'no_common_hash_algo' }
   | { type: 'setup'; message: string };
@@ -250,6 +252,10 @@ export type Target =
       remote_port?: number | null;
       /** Extra `ssh -o` options, e.g. "IdentityFile=~/.ssh/irc". */
       options?: string[];
+      /** Android: the server's host key (`SHA256:…`), as confirmed. */
+      host_key?: string | null;
+      /** Android: the public line of the key Blether keeps for this connection. */
+      public_key?: string | null;
     }
   | { type: 'managed'; dir?: string | null };
 
@@ -331,6 +337,8 @@ export interface Prefs {
   time_format_24h: boolean;
   sync_read_state: boolean;
   connect_on_launch: boolean;
+  /** Android: keep the connection in the background (foreground service). */
+  background_connection: boolean;
   /** AppImage: download and install new releases; they take effect on restart. */
   update_automatically: boolean;
   /** `releases` or `main`; unset: the channel chosen at install, else releases. */

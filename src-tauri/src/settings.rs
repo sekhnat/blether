@@ -35,6 +35,14 @@ pub enum Target {
         /// Extra `ssh -o` options, e.g. `IdentityFile=~/.ssh/irc` or `ProxyJump=bastion`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         options: Vec<String>,
+        /// Android, whose tunnel is Blether's own (blether-ssh): the server's host key
+        /// (`SHA256:…`) as the user confirmed it. On the desktop ssh's known_hosts decides.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host_key: Option<String>,
+        /// Android: the public line of the key Blether keeps for this connection, to copy into
+        /// the server's authorized_keys; its private half is in the secret store.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        public_key: Option<String>,
     },
     /// The app-managed `weechat-headless` (systemd user service).
     Managed {
@@ -116,6 +124,9 @@ pub struct Prefs {
     pub sync_read_state: bool,
     /// Connect to the last profile when Blether starts.
     pub connect_on_launch: bool,
+    /// Android: keep the connection open in the background (a foreground service with a
+    /// persistent notification); off, Blether disconnects a minute after leaving the screen.
+    pub background_connection: bool,
     /// AppImage and install-script installs: download and install updates (see updates.rs).
     pub update_automatically: bool,
     /// What to update to: `releases` or `main`; unset: the channel chosen at install, else
@@ -250,6 +261,17 @@ pub struct Tuning {
 }
 
 impl Prefs {
+    /// The theme on Android, the only one its build includes.
+    pub const ANDROID_THEME: &str = "cyber";
+
+    /// What this platform does not offer: Android has only Cyber (a settings file from a
+    /// desktop keeps its other values, which apply there again).
+    pub fn for_platform(&mut self) {
+        if cfg!(target_os = "android") {
+            self.theme = Self::ANDROID_THEME.into();
+        }
+    }
+
     /// The current theme draws its own window buttons (no system title bar).
     pub fn frameless(&self) -> bool {
         self.theme_tuning.get(&self.theme).is_some_and(|t| t.frameless)
@@ -311,7 +333,7 @@ pub enum SoundMode {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
-            theme: "system".into(),
+            theme: if cfg!(target_os = "android") { Self::ANDROID_THEME } else { "system" }.into(),
             theme_accents: BTreeMap::new(),
             cyber_accent: "acid".into(),
             theme_tuning: BTreeMap::new(),
@@ -333,6 +355,7 @@ impl Default for Prefs {
             time_format_24h: true,
             sync_read_state: true,
             connect_on_launch: true,
+            background_connection: false,
             update_automatically: true,
             update_channel: None,
             restore_last_buffer: true,
@@ -446,6 +469,7 @@ impl Settings {
         if s.migrate() || folded {
             let _ = s.save();
         }
+        s.prefs.for_platform();
         s
     }
 

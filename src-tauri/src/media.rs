@@ -13,9 +13,16 @@ pub const CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 pub const SCHEME: &str = "blether-media";
 
+/// Where the webview finds the scheme: `blether-media://localhost/` with WebKitGTK, and
+/// `http://blether-media.localhost/` on Android, whose WebView only intercepts http(s).
+#[cfg(not(target_os = "android"))]
+const URL_PREFIX: &str = "blether-media://localhost/";
+#[cfg(target_os = "android")]
+const URL_PREFIX: &str = "http://blether-media.localhost/";
+
 /// The URL the webview loads a cached entry from.
 pub fn url(key: &str) -> String {
-    format!("{SCHEME}://localhost/{key}")
+    format!("{URL_PREFIX}{key}")
 }
 
 #[derive(Clone)]
@@ -350,7 +357,7 @@ impl Media {
 
     /// The bytes behind a `blether-media:` URL (audio and video, played from a `blob:`).
     pub fn bytes(&self, src: &str) -> Option<(String, Arc<Vec<u8>>)> {
-        let key = src.strip_prefix(&format!("{SCHEME}://localhost/"))?;
+        let key = src.strip_prefix(URL_PREFIX)?;
         self.cache.get(key).map(|e| (e.mime, e.bytes))
     }
 }

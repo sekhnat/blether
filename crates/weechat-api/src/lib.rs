@@ -13,6 +13,7 @@ pub mod error;
 pub mod event;
 pub mod http;
 pub mod proxy;
+pub mod roots;
 pub mod session;
 pub mod transport;
 pub mod types;

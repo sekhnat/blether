@@ -350,6 +350,8 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
             remote_socket: Some(wc.socket.display().to_string()),
             remote_port: None,
             options: sshd.client_options(),
+            host_key: None,
+            public_key: None,
         },
         has_totp_secret: false,
         has_ssh_secret: false,
@@ -1007,4 +1009,43 @@ async fn remote_profiles_connect_through_their_proxy() {
     let status = core.status();
     assert_eq!(status.state, ConnState::Failed);
     assert!(matches!(status.problem, Some(Problem::Setup { .. })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_query_alerts_for_its_message_not_its_backlog() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").start() else {
+        return;
+    };
+    let (core, rec) = connected(&wc).await;
+    let seen = rec.buffer_id("core.seen").await;
+    core.set_view(Some(seen), false).await;
+
+    // As a query from someone: the buffer opens, the logger replays the last lines (tagged
+    // notify_none), then the message comes.
+    wc.command("/buffer add fresh");
+    wc.command("/command -buffer core.fresh * /buffer set localvar_set_type private");
+    for n in 1..=3 {
+        wc.command(&format!("/tk_print core.fresh no_highlight,notify_none,logger_backlog,nick_c c old line {n}"));
+    }
+    wc.command("/tk_print core.fresh notify_private,nick_c c hello from a new query");
+    let fresh = rec.buffer_id("core.fresh").await;
+    poll("the message's notification", || rec.notifications.lock().unwrap().iter().any(|n| n.2 == fresh)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let notes: Vec<_> = rec.notifications.lock().unwrap().iter().filter(|n| n.2 == fresh).map(|n| n.1.clone()).collect();
+    assert_eq!(notes, ["hello from a new query"], "the backlog alerted");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_irc_query_from_someone_new_alerts() {
+    let Some(ergo) = tk::TestErgo::start() else { return };
+    let server = |nick: &str| format!("/server add e 127.0.0.1/{} -notls -nicks={nick} -username={nick}", ergo.port);
+    let Some(wc) = tk::Builder::default().command(server("ada")).command("/connect e").start() else { return };
+    let Some(bob) = tk::Builder::default().command(server("bob")).command("/connect e").start() else { return };
+    let (core, rec) = connected(&wc).await;
+    let srv = rec.buffer_id("irc.server.e").await;
+    core.set_view(Some(srv), false).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    bob.command("/msg -server e ada hello from bob");
+    poll("bob's query notified", || rec.notifications.lock().unwrap().iter().any(|n| n.1 == "hello from bob")).await;
 }

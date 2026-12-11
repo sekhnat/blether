@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
+  import { ANDROID, platformText } from '../lib/platform';
   import { applyCompletion, cpLen, pasteSheet } from '../lib/format';
   import type { BufferMeta, Completion } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -29,7 +30,8 @@
     });
     tick().then(() => {
       autosize();
-      ta?.focus();
+      // On Android focusing raises the keyboard over half the screen: only when tapped.
+      if (!ANDROID) ta?.focus();
     });
     return () => {
       clearTimeout(draftTimer);
@@ -306,6 +308,7 @@
         bind:value={text}
         rows="1"
         {placeholder}
+        enterkeyhint={ANDROID ? 'send' : undefined}
         spellcheck="true"
         oninput={() => {
           autosize();
@@ -315,12 +318,25 @@
         onkeydown={onKey}
         onpaste={onPaste}
       ></textarea>
+      {#if ANDROID}
+        <!-- No Tab key on a touch keyboard: complete the nick or command here (the keyboard stays). -->
+        <button
+          class="attach complete"
+          onpointerdown={(e) => e.preventDefault()}
+          onclick={() => void complete()}
+          title="Complete nick or command"
+          aria-label="Complete nick or command"
+          data-complete
+        >
+          <Icon name="at" size={17} />
+        </button>
+      {/if}
       {#if app.uploadsOn}
         <button class="attach" onclick={attach} title="Upload a file" data-attach>
           <Icon name="paperclip" size={17} />
         </button>
       {/if}
-      <button class="send" onclick={() => send()} disabled={!text.trim() || sending} title="Send (Enter)">
+      <button class="send" onclick={() => send()} disabled={!text.trim() || sending} title={platformText('Send (Enter)')}>
         {#if app.cyber}<span class="send-label">Send</span><Icon name="arrowRight" size={15} stroke={2.2} />{:else}<Icon
             name="send"
             size={17}

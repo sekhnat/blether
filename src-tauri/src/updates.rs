@@ -32,36 +32,12 @@ const FIRST_CHECK: Duration = Duration::from_secs(20);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// After the channel or the toggle changed: a short wait, so a quick back-and-forth checks once.
 const NUDGED: Duration = Duration::from_secs(3);
-const RELEASES_URL: &str = "https://github.com/sekhnat/blether/releases/latest/download/latest.json";
-const MAIN_URL: &str = "https://github.com/sekhnat/blether/releases/download/latest-main/latest.json";
 /// The `latest.json` entry for the tarball that script installs update from.
 const TARBALL_TARGET: &str = "linux-x86_64-tarball";
 /// Written by scripts/install.sh beside the program: `prefix=` and `channel=` lines.
 const MARKER: &str = ".blether-install";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Channel {
-    Releases,
-    Main,
-}
-
-impl Channel {
-    fn parse(s: &str) -> Option<Channel> {
-        match s.trim() {
-            "releases" => Some(Channel::Releases),
-            "main" => Some(Channel::Main),
-            _ => None,
-        }
-    }
-
-    fn url(self) -> &'static str {
-        match self {
-            Channel::Releases => RELEASES_URL,
-            Channel::Main => MAIN_URL,
-        }
-    }
-}
+pub use crate::update_channel::Channel;
 
 /// How this Blether was installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -337,6 +313,7 @@ pub fn restart(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::update_channel::{MAIN_URL, RELEASES_URL};
 
     fn script_install(channel: &str) -> (tempfile::TempDir, PathBuf) {
         let prefix = tempfile::tempdir().unwrap();

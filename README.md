@@ -1,6 +1,7 @@
 # Blether
 
 Blether is a desktop client for [WeeChat](https://weechat.org/), built for Linux with Tauri 2 and Svelte 5.
+It also runs on Android ([below](#android)).
 
 WeeChat runs on a server or on the local machine and holds the IRC connections and logs. Blether
 connects to it through the WeeChat relay `api` protocol (HTTP and WebSocket with JSON), which
@@ -15,6 +16,7 @@ requires WeeChat 4.4 or later.
 - [Requirements](#requirements)
 - [Installing](#installing)
 - [Updates](#updates)
+- [Android](#android)
 - [Packages](#packages)
 - [Building and installing](#building-and-installing)
 - [Setting up the relay](#setting-up-the-relay)
@@ -249,6 +251,35 @@ Settings → About shows the version and how Blether was installed, and has:
   the next release. The install script's `--channel` sets the starting choice.
 - **Check now.**
 
+## Android
+
+Blether also runs on Android phones and tablets (Android 8 or later, arm64), in the Cyber theme
+only. Every release and the `latest-main` prerelease have `blether-<version>-arm64.apk`: open it
+on the phone and allow the browser or file manager to install apps when Android asks. Later
+versions install over it, keeping the connections.
+
+What differs from the desktop:
+
+- **Connections:** remote relays (with a proxy if needed, such as Orbot's `socks5h://127.0.0.1:9050`)
+  and relays reached over SSH. "This computer" and local socket connections are not offered.
+- **SSH** is built in (no `ssh` program): Blether can make a key on the phone and show its
+  public key to add to the server's `~/.ssh/authorized_keys`, use an imported OpenSSH private
+  key (with its passphrase), or sign in with a password. The first connection shows the server's
+  host key fingerprint to compare with the server's own
+  (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`); once confirmed it is kept with the
+  connection, and a different key is refused.
+- **In the background:** after a minute off screen Blether disconnects, and reconnects when it is
+  opened again, catching up on what was missed. Settings → Connection → **Stay connected in the
+  background** (off by default) keeps the connection instead, with a persistent notification
+  that has a Quit button; highlights and private messages then notify while Blether is closed.
+- **Notifications** are Android's: sound, vibration and whether they show at all are set in
+  Android's settings for Blether ("Highlights and private messages").
+- **Updates:** Settings → About → **Check now** looks for a newer APK on the chosen channel
+  (Releases or Main) and offers to download it; Android installs it. Nothing is checked
+  automatically.
+- The Back button closes the open panel or dialog first; with nothing open it leaves Blether
+  running, like the Home button. Long-press opens the menus right-click opens on the desktop.
+
 ## Packages
 
 GitHub Actions ([`.github/workflows/packages.yml`](.github/workflows/packages.yml)) builds the
@@ -260,6 +291,10 @@ prerelease, which installs following Main update from. Pushing a tag `vX.Y.Z` th
 version in `src-tauri/tauri.conf.json` publishes them as a GitHub release. Both carry the
 `latest.json` the updater reads (`linux-x86_64` is the AppImage, `linux-x86_64-tarball` the
 archive), signed in CI with the `TAURI_SIGNING_PRIVATE_KEY` secret.
+
+The same workflow builds the Android APK (arm64). It is signed with the `ANDROID_KEYSTORE`
+(the keystore, base64) and `ANDROID_KEYSTORE_PASSWORD` secrets; without them the APK is built
+unsigned and kept only as a workflow artifact. `latest.json` lists it as `android-aarch64`.
 
 ## Building and installing
 
@@ -284,6 +319,20 @@ an Arch package from this tree:
 cd packaging/arch
 makepkg -si
 ```
+
+The Android app needs, in addition, the Android SDK (`ANDROID_HOME`, by default `~/Android/Sdk`)
+with an NDK, Java 17 or later, and Rust from rustup with the Android targets
+(`rustup target add aarch64-linux-android x86_64-linux-android`).
+[`scripts/android.sh`](scripts/android.sh) runs `cargo tauri android` with them:
+
+```sh
+scripts/android.sh dev                              # on a running emulator or a connected phone
+scripts/android.sh build --apk --target aarch64     # the APK, in src-tauri/gen/android/app/build/outputs/apk
+```
+
+A release build is signed when `BLETHER_KEYSTORE` and `BLETHER_KEYSTORE_PASSWORD` (and
+optionally `BLETHER_KEY_ALIAS`, default `blether`) name a keystore, or when
+`~/.android/blether-release.jks` and `~/.android/blether-release.pass` exist.
 
 ## Setting up the relay
 
@@ -329,6 +378,10 @@ Command-line options and environment variables:
 | `--no-custom-css` or `BLETHER_NO_CUSTOM_CSS=1` | Ignore `custom.css`, for example if it hides the settings |
 | `BLETHER_SECRETS=file` | Store passwords in `secrets.json` instead of the keyring |
 
+On Android the same files are in the app's private storage, which other apps cannot read and
+which is left out of Android's backups. Passwords, TOTP secrets and SSH keys are encrypted with
+a key kept in the Android Keystore.
+
 ## Privacy and network access
 
 Blether contacts only the WeeChat relays that you configure, unless media previews or uploads are used, or it looks for updates (below).
@@ -355,7 +408,8 @@ Blether contacts only the WeeChat relays that you configure, unless media previe
 - Uploaded files are encrypted with a key that is only in the link. The upload server does not
   receive the key.
 - The AppImage and an install made by the install script look for updates on github.com,
-  unless Settings → About → Update automatically is off.
+  unless Settings → About → Update automatically is off. On Android, github.com is contacted
+  only for Settings → About → Check now, and for the download it offers.
 
 ## Development
 
@@ -405,6 +459,16 @@ scripts/dev-relay.sh stop
 node ui/e2e/connections.e2e.mjs   # authentication, TLS, TOTP, UNIX and SSH, proxy, notifications, tray
 node ui/e2e/managed.e2e.mjs       # "This computer" with the systemd user session
 node ui/e2e/update.e2e.mjs        # install script, self-update (and a refused tampered one), uninstall
+```
+
+The Android app is tested on an emulator (or a phone with USB debugging) through the WebView's
+DevTools, against the same relay, which the emulator reaches as `10.0.2.2`. It clears the app's
+data on the device first:
+
+```sh
+scripts/dev-relay.sh start
+scripts/android.sh build --debug --apk --target x86_64
+node ui/e2e/android.e2e.mjs       # connect, composer, settings, Back, notifications, background, SSH
 ```
 
 The README screenshots come from `ui/e2e/screenshots.mjs`. It stages a conversation over real IRC

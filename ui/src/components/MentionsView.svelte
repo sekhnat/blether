@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformText } from '../lib/platform';
   // Catching up (spec ergonomics-and-history G16): every line that mentioned the user, from the
   // mention history and the loaded buffers, and the private messages of the last day, grouped
   // by buffer with the newest last. A click opens the buffer at that line.
@@ -29,7 +30,7 @@
   function clear() {
     app.ask = {
       title: 'Delete the mention history?',
-      message: 'Mentions kept on this computer (mentions.jsonl) are deleted. What the open buffers still hold stays listed here.',
+      message: platformText('Mentions kept on this computer (mentions.jsonl) are deleted. What the open buffers still hold stays listed here.'),
       confirmLabel: 'Delete',
       danger: true,
       onConfirm: () => app.clearMentionHistory().catch(() => {}),
@@ -43,7 +44,7 @@
     <h1>Mentions</h1>
     <span class="sub">
       {count} · {app.prefs.mentions_history
-        ? `kept on this computer for ${app.prefs.mentions_history_days ? `${app.prefs.mentions_history_days} days` : 'ever'}`
+        ? platformText(`kept on this computer for ${app.prefs.mentions_history_days ? `${app.prefs.mentions_history_days} days` : 'ever'}`)
         : 'this session only'}
     </span>
     <span class="fill"></span>

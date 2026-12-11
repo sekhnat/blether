@@ -234,13 +234,11 @@ impl Resolve for PublicOnly {
 
 /// rustls with the ring provider (as in weechat-api: aws-lc-sys does not link in the Tauri
 /// binary with the system toolchain; rustls deprecates ring's provider only for lacking
-/// post-quantum key exchange) and the system's root certificates.
+/// post-quantum key exchange) and the system's root certificates (Android's too, see
+/// [`weechat_api::roots`]).
 #[allow(deprecated)]
 fn tls_config() -> rustls::ClientConfig {
-    let mut roots = rustls::RootCertStore::empty();
-    for cert in rustls_native_certs::load_native_certs().certs {
-        let _ = roots.add(cert);
-    }
+    let roots = weechat_api::roots::system_roots();
     rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .expect("ring supports the default TLS versions")

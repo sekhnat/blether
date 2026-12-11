@@ -16,7 +16,7 @@
 - **Message search.** Glowing Bear doesn't have it either; it stays on Blether's own roadmap.
 - **Emoji images** (Glowing Bear used Emoji One). Linux desktops ship a colour emoji font, which WebKitGTK already uses.
 - **Older WeeChat (the legacy `weechat` relay protocol).** Glowing Bear supports WeeChat 2.9+; Blether keeps requiring the `api` relay (WeeChat 4.4+). Not needed (decision 2026-12-08).
-- **Phones (Android, iOS) and a phone layout.** No mobile app for now (decision 2026-12-08). Glowing Bear covers phones through the browser.
+- **Phones (Android, iOS) and a phone layout.** No mobile app for now (decision 2026-12-08). Glowing Bear covers phones through the browser. *Superseded for Android on 2026-12-11 by [`android.md`](android.md).*
 
 ## 2. Rules that apply to every feature
 

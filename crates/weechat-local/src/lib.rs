@@ -9,6 +9,7 @@ pub mod headless;
 pub mod ssh;
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -24,24 +25,54 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// `$XDG_DATA_HOME` or `~/.local/share`.
+/// Directories set by the app, replacing the XDG ones (Android, where apps have no
+/// `$HOME` and get private directories from the system instead).
+#[derive(Debug, Clone)]
+pub struct Dirs {
+    /// Replaces `$XDG_CONFIG_HOME`: `blether/` is created inside it.
+    pub config: PathBuf,
+    /// Replaces `$XDG_DATA_HOME`.
+    pub data: PathBuf,
+    /// Replaces `$XDG_RUNTIME_DIR` (sockets).
+    pub runtime: PathBuf,
+}
+
+static DIRS: OnceLock<Dirs> = OnceLock::new();
+
+/// Use these directories instead of the XDG ones, for the rest of the process. Call it before
+/// anything reads a path; only the first call counts (returns false for later ones).
+pub fn set_dirs(dirs: Dirs) -> bool {
+    DIRS.set(dirs).is_ok()
+}
+
+/// `$XDG_DATA_HOME` or `~/.local/share` (or the directory given to [`set_dirs`]).
 pub fn data_home() -> PathBuf {
+    if let Some(d) = DIRS.get() {
+        return d.data.clone();
+    }
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home().join(".local/share"))
 }
 
-/// `$XDG_CONFIG_HOME` or `~/.config`.
+/// `$XDG_CONFIG_HOME` or `~/.config` (or the directory given to [`set_dirs`]).
 pub fn config_home() -> PathBuf {
+    if let Some(d) = DIRS.get() {
+        return d.config.clone();
+    }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home().join(".config"))
 }
 
-/// `$XDG_RUNTIME_DIR`, falling back to a private directory under `/tmp`.
+/// `$XDG_RUNTIME_DIR`, falling back to a private directory under `/tmp` (or the directory
+/// given to [`set_dirs`]).
 pub fn runtime_dir() -> PathBuf {
+    if let Some(d) = DIRS.get() {
+        return d.runtime.clone();
+    }
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join(format!("blether-{}", uid_hint())))

@@ -10,6 +10,13 @@
 # AppImage, `linux-x86_64-tarball` the archive. Both are signed with the
 # TAURI_SIGNING_PRIVATE_KEY secret, whose public key is in tauri.conf.json (plugins.updater);
 # without the secret they are built unsigned, and nothing is published.
+#
+# The Android app (docs/specs/android.md) is built too: an APK for arm64 phones, signed with
+# the ANDROID_KEYSTORE secret (the base64 of the keystore; its password in
+# ANDROID_KEYSTORE_PASSWORD, key alias "blether"). Its versionCode is the run number, which
+# only grows across pull requests, main and tags. latest.json gets an `android-aarch64`
+# entry (with an empty signature: Android checks the APK's own); the app offers it in
+# Settings → About. Without the keystore the APK is built unsigned and not published.
 name: Packages
 
 on:
@@ -150,10 +157,75 @@ jobs:
             target/release/bundle/appimage/*.AppImage.sig
           if-no-files-found: error
 
+  android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - name: Install the NDK
+        run: |
+          sdkmanager --install "ndk;30.0.16248370" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version '^2' --locked
+      - name: Install UI dependencies
+        run: pnpm -C ui install --frozen-lockfile
+
+      - name: Build
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          BLETHER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/blether-release.jks"
+            export BLETHER_KEYSTORE="$RUNNER_TEMP/blether-release.jks"
+          fi
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          if [ "$MAIN" = true ]; then version=$(scripts/main-version.sh "$GITHUB_RUN_NUMBER"); fi
+          config=$(jq -nc --arg v "$version" --argjson code "$GITHUB_RUN_NUMBER" '{version: $v, bundle: {android: {versionCode: $code}}}')
+          echo "config: $config"
+          cargo tauri android build --apk --target aarch64 --config "$config"
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
+          mkdir -p dist
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            cp "$apk" "dist/blether-$version-arm64.apk"
+          else
+            cp "$apk" "dist/blether-$version-arm64-unsigned.apk"
+          fi
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: dist/*.apk
+          if-no-files-found: error
+
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: linux
+    needs: [linux, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -176,15 +248,23 @@ jobs:
               exit 1
             fi
           done
+          apk=$(cd dist && ls *-arm64.apk 2>/dev/null || true)
+          if [ -z "$apk" ]; then
+            echo "::error::no signed APK: are the ANDROID_KEYSTORE secrets set?"
+            exit 1
+          fi
+          rm -f dist/*-unsigned.apk
           url="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME"
           jq -n \
             --arg version "${GITHUB_REF_NAME#v}" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg appimage "$url/$appimage" --arg appimage_sig "$(cat "dist/$appimage.sig")" \
             --arg tarball "$url/blether-x86_64.tar.gz" --arg tarball_sig "$(cat dist/blether-x86_64.tar.gz.sig)" \
+            --arg apk "$url/$apk" \
             '{version: $version, pub_date: $date, platforms: {
               "linux-x86_64": {url: $appimage, signature: $appimage_sig},
-              "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig}}}' > dist/latest.json
+              "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig},
+              "android-aarch64": {url: $apk, signature: ""}}}' > dist/latest.json
           cat dist/latest.json
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
             --title "Blether ${GITHUB_REF_NAME#v}"
@@ -192,7 +272,7 @@ jobs:
   main-build:
     name: Publish latest-main
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: linux
+    needs: [linux, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -226,15 +306,24 @@ jobs:
           cp dist/blether-x86_64.tar.gz dist/blether-x86_64.tar.gz.sig out/
           version=$(tar -xzOf out/blether-x86_64.tar.gz blether/VERSION)
           url="https://github.com/$GH_REPO/releases/download/$TAG"
+          # The APK only when signed (an unsigned one cannot be installed or updated).
+          android='{}'
+          if apk=$(cd dist && ls *-arm64.apk 2>/dev/null); then
+            cp "dist/$apk" out/Blether_main_arm64.apk
+            android=$(jq -nc --arg u "$url/Blether_main_arm64.apk" '{"android-aarch64": {url: $u, signature: ""}}')
+          else
+            echo "::warning::no signed APK (ANDROID_KEYSTORE not set): the Android app is not published"
+          fi
           jq -n \
             --arg version "$version" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg notes "Built from $GITHUB_SHA" \
             --arg appimage "$url/Blether_main_amd64.AppImage" --arg appimage_sig "$(cat out/Blether_main_amd64.AppImage.sig)" \
             --arg tarball "$url/blether-x86_64.tar.gz" --arg tarball_sig "$(cat out/blether-x86_64.tar.gz.sig)" \
-            '{version: $version, notes: $notes, pub_date: $date, platforms: {
+            --argjson android "$android" \
+            '{version: $version, notes: $notes, pub_date: $date, platforms: ({
               "linux-x86_64": {url: $appimage, signature: $appimage_sig},
-              "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig}}}' > out/latest.json
+              "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig}} + $android)}' > out/latest.json
           cat out/latest.json
 
           notes="Built from every push to main: $version ($GITHUB_SHA). Not a tested release. Installs that follow Main (Settings → About → Updates from) update to it."

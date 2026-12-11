@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformText } from '../lib/platform';
   // Message search (spec ergonomics-and-history G15): every line WeeChat holds for this buffer
   // or every buffer, matched in Blether (the relay has no search). A result opens its buffer at
   // the line; Older and Newer walk the results of the buffer shown.
@@ -96,10 +97,10 @@
       {hits.length}{app.searchResults.truncated ? '+' : ''} result{hits.length === 1 ? '' : 's'}{app.searchResults.truncated ? ` (the first ${hits.length})` : ''}
     {/if}
     <span class="fill"></span>
-    <button class="icon-btn" title="Newer (Shift+Enter)" disabled={!here.length} onclick={() => step(-1)} data-search-newer
+    <button class="icon-btn" title={platformText('Newer (Shift+Enter)')} disabled={!here.length} onclick={() => step(-1)} data-search-newer
       ><Icon name="chevron" size={14} stroke={2.2} /></button
     >
-    <button class="icon-btn down" title="Older (Enter)" disabled={!here.length} onclick={() => step(1)} data-search-older
+    <button class="icon-btn down" title={platformText('Older (Enter)')} disabled={!here.length} onclick={() => step(1)} data-search-older
       ><Icon name="chevron" size={14} stroke={2.2} /></button
     >
   </div>

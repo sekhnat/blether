@@ -33,7 +33,12 @@ pub fn exported(s: &Settings) -> Settings {
 /// Read an exported (or any `settings.json`) file, upgraded like settings on start.
 pub fn read(path: &Path) -> Result<Settings, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "This is not a Blether settings file.".to_owned())?;
+    parse(&bytes)
+}
+
+/// A settings file's contents (as [`read`]).
+pub fn parse(bytes: &[u8]) -> Result<Settings, String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "This is not a Blether settings file.".to_owned())?;
     if !value.get("profiles").is_some_and(|p| p.is_array()) && !value.get("prefs").is_some_and(|p| p.is_object()) {
         return Err("This is not a Blether settings file.".into());
     }

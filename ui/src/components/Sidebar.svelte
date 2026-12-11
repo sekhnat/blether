@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformText } from '../lib/platform';
   import { badge as badgeOf, heat } from '../lib/activity';
   import { app } from '../lib/app.svelte';
   import { kindGlyph, shortLabel, sidebarGroups, topMatch } from '../lib/format';
@@ -227,7 +228,7 @@
         <Icon name="more" size={app.cyber ? 16 : 18} stroke={2.6} />
       </button>
     {/if}
-    <button class="icon-btn" title="Settings (Ctrl+,)" onclick={() => (app.settingsOpen = true)}>
+    <button class="icon-btn" title={platformText('Settings (Ctrl+,)')} onclick={() => (app.settingsOpen = true)}>
       <Icon name="settings" size={app.cyber ? 14 : 17} />
     </button>
   </header>

@@ -207,10 +207,7 @@ struct PinningVerifier {
 impl PinningVerifier {
     fn new(pinned: Option<String>, rejected: Arc<Mutex<Option<String>>>) -> Result<Self> {
         let provider = Arc::new(crypto_provider());
-        let mut roots = rustls::RootCertStore::empty();
-        for cert in rustls_native_certs::load_native_certs().certs {
-            let _ = roots.add(cert);
-        }
+        let roots = crate::roots::system_roots();
         let webpki = if roots.is_empty() {
             None
         } else {

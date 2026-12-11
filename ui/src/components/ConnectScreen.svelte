@@ -1,10 +1,23 @@
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
   import { app } from '../lib/app.svelte';
   import { formatFingerprint } from '../lib/format';
+  import { ANDROID, platformText } from '../lib/platform';
   import type { ManagedStatus, Profile, Target } from '../lib/types';
   import Icon from './Icon.svelte';
 
   type Kind = 'remote' | 'ssh' | 'unix' | 'managed';
+  const KINDS: [Kind, string, string, string][] = [
+    ['remote', 'globe', 'Remote relay', 'WeeChat on a server, over HTTPS'],
+    ['ssh', 'terminal', 'Over SSH', 'Tunnel to a relay through ssh'],
+    ['unix', 'socket', 'Local socket', 'An existing unix.api relay'],
+    ['managed', 'laptop', 'This computer', 'Blether runs WeeChat for you'],
+  ];
+  /** What this platform can connect to: Android has no local WeeChat or relay socket (its SSH
+   *  tunnel is Blether's own, blether-ssh). */
+  const kinds = KINDS.filter(([k]) => !ANDROID || k === 'remote' || k === 'ssh');
+  /** Where saved passwords and secrets go (Android: the app's Keystore-protected storage). */
+  const STORE = ANDROID ? 'on this device' : 'in your keyring';
 
   let editing = $state<Profile | null>(null);
   let creating = $state(app.settings.profiles.length === 0);
@@ -18,6 +31,14 @@
   let remoteSocket = $state('');
   let remotePort = $state('9000');
   let sshOptions = $state('');
+  // Android: the key Blether keeps (its public line) and the server's confirmed host key.
+  let publicKey = $state<string | null>(null);
+  let hostKey = $state('');
+  let importing = $state(false);
+  let keyText = $state('');
+  let keyPassphrase = $state('');
+  let keyError = $state<string | null>(null);
+  let copied = $state(false);
   let forgetSsh = $state(false);
   let password = $state('');
   let rememberPassword = $state(true);
@@ -45,6 +66,10 @@
     rememberPassword = true;
     forgetSsh = false;
     error = null;
+    publicKey = null;
+    hostKey = keyText = keyPassphrase = '';
+    importing = false;
+    keyError = null;
   }
 
   function edit(p: Profile) {
@@ -68,6 +93,8 @@
       remoteSocket = t.remote_socket ?? '';
       remotePort = t.remote_port ? String(t.remote_port) : '9000';
       sshOptions = (t.options ?? []).join(', ');
+      publicKey = t.public_key ?? null;
+      hostKey = t.host_key ?? '';
     }
   }
 
@@ -96,6 +123,8 @@
             .split(/[,\n]/)
             .map((o) => o.trim())
             .filter(Boolean),
+          host_key: hostKey.trim() || null,
+          public_key: publicKey,
         };
       case 'managed':
         return { type: 'managed', dir: null };
@@ -150,6 +179,41 @@
     if (!app.settings.profiles.length) startNew();
   }
 
+  async function newKey() {
+    keyError = null;
+    try {
+      publicKey = await invoke<string>('ssh_new_key');
+    } catch (e) {
+      keyError = String(e);
+    }
+  }
+  async function importKey(path: string | null = null) {
+    keyError = null;
+    try {
+      publicKey = await invoke<string>('ssh_import_key', { text: path ? null : keyText, path, passphrase: keyPassphrase || null });
+      importing = false;
+      keyText = keyPassphrase = '';
+    } catch (e) {
+      keyError = String(e);
+    }
+  }
+  async function chooseKeyFile() {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const path = await open({ title: 'SSH private key', multiple: false, directory: false });
+    if (typeof path === 'string') await importKey(path);
+  }
+  async function copyKey() {
+    if (!publicKey) return;
+    await navigator.clipboard.writeText(publicKey).catch(() => {});
+    copied = true;
+    setTimeout(() => (copied = false), 2000);
+  }
+
+  async function trustHostKey() {
+    if (problem?.type !== 'unknown_host_key' || !failedProfile) return;
+    await invoke('trust_host_key', { profileId: failedProfile.id, fingerprint: problem.fingerprint }).catch(() => {});
+  }
+
   async function trust() {
     if (problem?.type !== 'untrusted_certificate' || !failedProfile) return;
     await app.trustCertificate(failedProfile.id, problem.fingerprint);
@@ -195,7 +259,7 @@
       <div class="logo"><span>#</span></div>
       <div>
         <h1>Blether</h1>
-        <p>A modern desktop for WeeChat</p>
+        <p>{ANDROID ? 'A modern client for WeeChat' : 'A modern desktop for WeeChat'}</p>
       </div>
       {#if app.connected}
         <button class="icon-btn close" onclick={() => (app.connectOpen = false)} aria-label="Close"><Icon name="x" /></button>
@@ -216,6 +280,19 @@
             <button class="btn" onclick={() => app.disconnect()}>Cancel</button>
             <button class="btn primary" onclick={trust}>Trust and connect</button>
           </div>
+        {:else if problem.type === 'unknown_host_key'}
+          <div class="ptitle"><Icon name="shield" /> Confirm the SSH server</div>
+          <p>
+            This is the first connection to <strong>{failedProfile.target.type === 'ssh' ? failedProfile.target.destination : failedProfile.name}</strong>.
+            Check that its host key is this one, for example with <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> on
+            the server:
+          </p>
+          <code class="fp" data-host-key>{problem.fingerprint}</code>
+          <p class="hint">Blether remembers it and refuses the connection if the server's key ever changes.</p>
+          <div class="actions">
+            <button class="btn" onclick={() => app.disconnect()}>Cancel</button>
+            <button class="btn primary" onclick={trustHostKey} data-trust-host-key>It matches: connect</button>
+          </div>
         {:else if problem.type === 'password_required'}
           <div class="ptitle"><Icon name="key" /> Relay password</div>
           <p>
@@ -231,7 +308,7 @@
           <div class="ptitle danger"><Icon name="key" /> Two-factor code rejected</div>
           <p>
             The code generated from the stored TOTP secret was not accepted. Check that the secret matches
-            <code>relay.network.totp_secret</code> and that this computer's clock is correct.
+            <code>relay.network.totp_secret</code> and that {platformText("this computer's clock")} is correct.
           </p>
           <div class="actions"><button class="btn" onclick={() => edit(failedProfile)}>Edit connection</button></div>
         {:else if problem.type === 'totp_required' || problem.type === 'totp_invalid'}
@@ -246,7 +323,7 @@
             <input class="input" inputmode="numeric" maxlength="6" placeholder="123456" bind:value={totpCode} autofocus />
             <button class="btn primary" disabled={!/^\d{6}$/.test(totpCode)}>Connect</button>
           </form>
-          <p class="hint">To skip this, edit the connection and store the TOTP secret in your keyring.</p>
+          <p class="hint">To skip this, edit the connection and store the TOTP secret {STORE}.</p>
         {:else if problem.type === 'auth'}
           <div class="ptitle danger"><Icon name="key" /> Authentication failed</div>
           <p>{problem.message || 'The relay rejected the password.'}</p>
@@ -310,10 +387,10 @@
           <button class="btn" onclick={() => (creating = false)}>Back</button>
         {/if}
       </div>
-      {#if !editing}
+      {#if !editing && kinds.length > 1}
         <div class="kinds">
-          {#each [['remote', 'globe', 'Remote relay', 'WeeChat on a server, over HTTPS'], ['ssh', 'terminal', 'Over SSH', 'Tunnel to a relay through ssh'], ['unix', 'socket', 'Local socket', 'An existing unix.api relay'], ['managed', 'laptop', 'This computer', 'Blether runs WeeChat for you']] as [k, ic, title, sub] (k)}
-            <button class="kind" class:on={kind === k} onclick={() => (kind = k as Kind)}>
+          {#each kinds as [k, ic, title, sub] (k)}
+            <button class="kind" class:on={kind === k} onclick={() => (kind = k)}>
               <Icon name={ic} size={20} />
               <strong>{title}</strong>
               <small>{sub}</small>
@@ -370,7 +447,14 @@
             <div class="grid2">
               <label class="field">
                 <span>SSH host</span>
-                <input class="input" placeholder="me@server or a Host from ~/.ssh/config" bind:value={destination} required />
+                <input
+                  class="input"
+                  placeholder={ANDROID ? 'me@server' : 'me@server or a Host from ~/.ssh/config'}
+                  bind:value={destination}
+                  autocapitalize="off"
+                  required
+                  pattern={ANDROID ? '[^@\\s]+@[^@\\s]+' : undefined}
+                />
               </label>
               <label class="field small">
                 <span>SSH port</span>
@@ -387,14 +471,50 @@
                 <input class="input" bind:value={remotePort} inputmode="numeric" disabled={!!remoteSocket.trim()} />
               </label>
             </div>
-            <label class="field">
-              <span>Extra ssh options <em>(optional)</em></span>
-              <input class="input" placeholder="IdentityFile=~/.ssh/irc, ProxyJump=bastion" bind:value={sshOptions} />
-            </label>
-            <small class="hint">
-              Uses your ssh config, agent and keys, and asks for a key passphrase or password when ssh needs one. On the
-              server: <code>/relay add unix.api %h/relay-api.sock</code> or <code>/relay add api 9000</code>.
-            </small>
+            {#if ANDROID}
+              <div class="field" data-ssh-key>
+                <span>Key</span>
+                {#if publicKey}
+                  <textarea class="input pubkey" readonly rows="3" data-public-key>{publicKey}</textarea>
+                  <div class="actions">
+                    <button type="button" class="btn" onclick={copyKey}>{copied ? 'Copied' : 'Copy public key'}</button>
+                    <button type="button" class="btn" onclick={() => (publicKey = null)} data-ssh-key-remove>Remove key</button>
+                  </div>
+                  <small class="hint">Add this line to <code>~/.ssh/authorized_keys</code> on the server. The private key stays on this device.</small>
+                {:else if importing}
+                  <textarea class="input pubkey" rows="4" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" bind:value={keyText} autocapitalize="off"></textarea>
+                  <input class="input" type="password" placeholder="Passphrase, if it has one" bind:value={keyPassphrase} autocomplete="off" />
+                  <div class="actions">
+                    <button type="button" class="btn" onclick={() => (importing = false)}>Cancel</button>
+                    <button type="button" class="btn" onclick={chooseKeyFile}>Choose a file…</button>
+                    <button type="button" class="btn primary" onclick={() => importKey()} disabled={!keyText.trim()}>Use this key</button>
+                  </div>
+                {:else}
+                  <div class="actions">
+                    <button type="button" class="btn" onclick={newKey} data-ssh-key-new>Make a new key</button>
+                    <button type="button" class="btn" onclick={() => (importing = true)} data-ssh-key-import>Use an existing key…</button>
+                  </div>
+                  <small class="hint">Without a key (or if the server refuses it), Blether asks for the password when connecting.</small>
+                {/if}
+                {#if keyError}<small class="hint error">{keyError}</small>{/if}
+              </div>
+              <label class="field">
+                <span>Server's host key <em>(optional)</em></span>
+                <input class="input" placeholder="SHA256:… — or confirm it when connecting" bind:value={hostKey} autocapitalize="off" data-ssh-host-key />
+              </label>
+              <small class="hint">
+                On the server: <code>/relay add unix.api %h/relay-api.sock</code> or <code>/relay add api 9000</code>.
+              </small>
+            {:else}
+              <label class="field">
+                <span>Extra ssh options <em>(optional)</em></span>
+                <input class="input" placeholder="IdentityFile=~/.ssh/irc, ProxyJump=bastion" bind:value={sshOptions} />
+              </label>
+              <small class="hint">
+                Uses your ssh config, agent and keys, and asks for a key passphrase or password when ssh needs one. On the
+                server: <code>/relay add unix.api %h/relay-api.sock</code> or <code>/relay add api 9000</code>.
+              </small>
+            {/if}
             {#if editing?.has_ssh_secret}
               <div class="ssh-saved" data-ssh-saved>
                 <Icon name="key" size={15} />
@@ -433,7 +553,7 @@
                 class="input"
                 type="password"
                 bind:value={totpSecret}
-                placeholder={editing?.has_totp_secret ? 'Stored in keyring' : 'Base32, if 2FA is enabled'}
+                placeholder={editing?.has_totp_secret ? (ANDROID ? 'Stored on this device' : 'Stored in keyring') : 'Base32, if 2FA is enabled'}
                 autocomplete="off"
               />
               <small>Without it you'll be asked for a code each time.</small>
@@ -441,7 +561,7 @@
           </div>
           <label class="check">
             <input type="checkbox" bind:checked={rememberPassword} data-setting="remember_password" />
-            <span>Remember password <small>(in your keyring; otherwise asked for when connecting)</small></span>
+            <span>Remember password <small>({STORE}; otherwise asked for when connecting)</small></span>
           </label>
           <label class="field">
             <span>Name</span>
@@ -468,6 +588,8 @@
     height: 100%;
     overflow-y: auto;
     display: grid;
+    /* One column as wide as the screen at most, whatever the content's longest line. */
+    grid-template-columns: minmax(0, 1fr);
     place-items: start center;
     padding: 8vh 20px 40px;
     background:
@@ -572,6 +694,19 @@
       grid-template-columns: repeat(2, 1fr);
     }
   }
+  /* Phones: the card fills the screen. */
+  @media (max-width: 560px) {
+    .screen {
+      padding: 12px 8px 24px;
+    }
+    .card {
+      padding: 18px 14px;
+      border-radius: 12px;
+    }
+    .card :global(code) {
+      overflow-wrap: anywhere;
+    }
+  }
   .kind {
     display: flex;
     flex-direction: column;
@@ -609,11 +744,17 @@
   }
   .grid2 {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;
   }
   .grid2:has(.small) {
-    grid-template-columns: 1fr 120px;
+    grid-template-columns: minmax(0, 1fr) 120px;
+  }
+  /* A phone: one field per row (a port still fits beside its host). */
+  @media (max-width: 480px) {
+    .grid2:not(:has(.small)) {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   em {
     font-weight: 400;
@@ -701,6 +842,13 @@
   }
   .problem p.bad {
     color: var(--danger);
+  }
+  .pubkey {
+    width: 100%;
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    resize: vertical;
+    word-break: break-all;
   }
   .fp {
     display: block;

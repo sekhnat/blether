@@ -1255,3 +1255,47 @@
 :root[data-theme='cyber'] .texture {
   background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0px, rgba(255, 255, 255, 0.022) 1px, transparent 1px, transparent 3px);
 }
+
+/* ---------- Phones and touch (the Android app; also narrow windows and touch screens) ---------- */
+
+/* Phone width: the message gets most of the row, and the top bar keeps what matters (the
+   phone's own status bar has the time). */
+@media (max-width: 560px) {
+  :root[data-theme='cyber'] .timeline .row,
+  :root[data-theme='cyber'] .timeline.compact .events-toggle {
+    padding-left: calc(10px * var(--k-messages, 1));
+    padding-right: calc(10px * var(--k-messages, 1));
+  }
+  :root[data-theme='cyber'] .timeline .row.c,
+  :root[data-theme='cyber'] .timeline.compact .row.system,
+  :root[data-theme='cyber'] .timeline.compact .events-toggle {
+    grid-template-columns: calc(38px * var(--k-messages-time, 1)) min(var(--cy-nick-col, 124px), 24%) minmax(0, 1fr);
+    gap: 0 calc(8px * var(--k-messages, 1));
+  }
+  :root[data-theme='cyber'] .timeline .time {
+    font-size: calc(10.5px * var(--k-messages-time, 1));
+  }
+  :root[data-theme='cyber'] .topbar .sep,
+  :root[data-theme='cyber'] .topbar .sub,
+  :root[data-theme='cyber'] .topbar .clock {
+    display: none;
+  }
+  :root[data-theme='cyber'] .topbar {
+    gap: calc(12px * var(--k-topbar, 1));
+  }
+}
+
+/* Touch: targets a finger can hit, and no keyboard hints. */
+@media (pointer: coarse) {
+  :root[data-theme='cyber'] .composer-wrap .hints,
+  :root[data-theme='cyber'] .sidebar kbd,
+  :root[data-theme='cyber'] .switcher kbd {
+    display: none;
+  }
+  :root[data-theme='cyber'] .sidebar .item {
+    min-height: calc(44px * var(--k-sidebar-names, 1));
+  }
+  :root[data-theme='cyber'] .topbar {
+    height: calc(44px * var(--k-topbar, 1));
+  }
+}

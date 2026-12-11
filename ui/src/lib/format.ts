@@ -1,6 +1,7 @@
 // Formatting and grouping helpers (pure; unit-tested).
 
 import type { Away, BufferMeta, Completion, IrcLink, LineView, Mention, NickGroupView, Nicklist, NickView, Span } from './types';
+import { platformText } from './platform';
 
 export const plain = (spans: Span[]): string => spans.map((s) => s.text).join('');
 
@@ -256,7 +257,7 @@ export function buildRows(
     if (fromHistory(line)) stored = true;
     else if (stored) {
       flushEvents();
-      rows.push({ kind: 'note', key: 'stored', text: 'The messages above come from this computer' });
+      rows.push({ kind: 'note', key: 'stored', text: platformText('The messages above come from this computer') });
       stored = false;
       prev = null;
     }

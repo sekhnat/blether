@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import { app } from '../lib/app.svelte';
   import type { SshPrompt } from '../lib/types';
+  import { ANDROID } from '../lib/platform';
 
   let { prompt }: { prompt: SshPrompt } = $props();
 
@@ -65,13 +66,18 @@
       {#if prompt.can_save}
         <label class="check">
           <input type="checkbox" bind:checked={save} data-ssh-save />
-          <span>Save {what}{prompt.storage === 'keyring' ? ' in keyring' : ''}</span>
+          <span>Save {what}{ANDROID ? ' on this device' : prompt.storage === 'keyring' ? ' in keyring' : ''}</span>
         </label>
         {#if save}
           <div class="warning" role="note" data-ssh-warning>
             <Icon name="shield" size={16} />
             <div>
-              {#if prompt.kind === 'passphrase'}
+              {#if ANDROID}
+                <p>
+                  It is encrypted with a key kept in Android's Keystore, readable only by Blether. Anyone who can use this phone
+                  unlocked could still connect with it{prompt.kind === 'passphrase' ? ', and the key works on every server that accepts it' : ''}.
+                </p>
+              {:else if prompt.kind === 'passphrase'}
                 <p>
                   Anyone who can unlock your keyring, or any program running as you while it is unlocked, can read this
                   passphrase and use your SSH key on every server that accepts it, not only this one. Loading the key into an
@@ -83,7 +89,7 @@
                   and log in to <code>{prompt.destination}</code> as you.
                 </p>
               {/if}
-              {#if prompt.storage === 'file'}
+              {#if prompt.storage === 'file' && !ANDROID}
                 <p class="strong" data-ssh-file-storage>
                   No keyring is available: it will be saved <em>unencrypted</em> in <code>~/.config/blether/secrets.json</code>
                   (readable only by your user).

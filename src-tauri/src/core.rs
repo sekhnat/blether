@@ -61,6 +61,8 @@ pub enum Problem {
     TotpRequired,
     TotpInvalid,
     UntrustedCertificate { fingerprint: String },
+    /// Android: the SSH server's host key is not confirmed yet (`SHA256:…`).
+    UnknownHostKey { fingerprint: String },
     UnsupportedVersion { version: String },
     NoCommonHashAlgo,
     Setup { message: String },
@@ -268,7 +270,15 @@ type PendingPrompt = (SshPrompt, oneshot::Sender<Option<SshAnswer>>);
 /// Endpoint plus any SSH tunnel that must live as long as the connection.
 struct Resolved {
     endpoint: Endpoint,
-    tunnel: Option<TunnelConfig>,
+    tunnel: Option<TunnelPlan>,
+}
+
+/// How an SSH profile's tunnel is opened: the system's `ssh` (desktop), or Blether's own
+/// (blether-ssh: Android has no ssh program).
+enum TunnelPlan {
+    Ssh(TunnelConfig),
+    #[cfg(mobile)]
+    Rust(blether_ssh::Config),
 }
 
 impl Core {
@@ -422,6 +432,16 @@ impl Core {
     }
 
     async fn resolve(profile: &Profile) -> Result<Resolved, String> {
+        // Android has no local WeeChat to manage and no relay socket of its own: such profiles
+        // come only from a settings file exported on a desktop.
+        #[cfg(target_os = "android")]
+        if let Some(what) = match &profile.target {
+            Target::Remote { .. } | Target::Ssh { .. } => None,
+            Target::Unix { .. } => Some("Local socket connections"),
+            Target::Managed { .. } => Some("\u{201c}This computer\u{201d} connections"),
+        } {
+            return Err(format!("{what} are not available on Android."));
+        }
         Ok(match &profile.target {
             Target::Remote { url, pinned_cert, proxy } => {
                 let proxy = proxy.as_deref().filter(|p| !p.trim().is_empty()).map(Proxy::parse).transpose()?;
@@ -443,13 +463,36 @@ impl Core {
                 m.wait_ready(Duration::from_secs(20)).await.map_err(|e| e.to_string())?;
                 Resolved { endpoint: Endpoint::Unix { path: m.socket_path() }, tunnel: None }
             }
-            Target::Ssh { destination, port, remote_socket, remote_port, options } => {
+            Target::Ssh { destination, port, remote_socket, remote_port, options, host_key, .. } => {
                 let remote = match (remote_socket.as_deref().filter(|s| !s.is_empty()), remote_port) {
                     (Some(path), _) => RemoteTarget::Unix(path.to_owned()),
                     (None, Some(p)) => RemoteTarget::Tcp { host: "localhost".into(), port: *p },
                     (None, None) => return Err("SSH profile needs a remote socket path or port".into()),
                 };
                 let local_socket = ssh::local_socket_for(&profile.id);
+                #[cfg(mobile)]
+                {
+                    let _ = options;
+                    let (user, host) = destination
+                        .split_once('@')
+                        .filter(|(u, h)| !u.is_empty() && !h.is_empty())
+                        .ok_or("On Android, the SSH server is written as user@host.")?;
+                    let id = profile.id.clone();
+                    let key = tokio::task::spawn_blocking(move || crate::secrets::get(&id, crate::secrets::Kind::SshKey)).await.ok().flatten();
+                    let cfg = blether_ssh::Config {
+                        host: host.to_owned(),
+                        port: port.unwrap_or(22),
+                        user: user.to_owned(),
+                        host_key: host_key.clone(),
+                        key,
+                        remote,
+                        local_socket: local_socket.clone(),
+                        prompts: None,
+                    };
+                    return Ok(Resolved { endpoint: Endpoint::Unix { path: local_socket }, tunnel: Some(TunnelPlan::Rust(cfg)) });
+                }
+                #[cfg(desktop)]
+                let _ = host_key;
                 let cfg = TunnelConfig {
                     destination: destination.clone(),
                     port: *port,
@@ -458,7 +501,7 @@ impl Core {
                     options: options.clone(),
                     askpass: None,
                 };
-                Resolved { endpoint: Endpoint::Unix { path: local_socket }, tunnel: Some(cfg) }
+                Resolved { endpoint: Endpoint::Unix { path: local_socket }, tunnel: Some(TunnelPlan::Ssh(cfg)) }
             }
         })
     }
@@ -492,7 +535,32 @@ impl Core {
         };
 
         let mut tasks = Vec::new();
-        if let Some(mut tcfg) = resolved.tunnel {
+        #[cfg(mobile)]
+        if let Some(TunnelPlan::Rust(mut rcfg)) = resolved.tunnel {
+            let login = SshLogin::new(Arc::downgrade(self), profile);
+            rcfg.prompts = Some(login.handler());
+            let opened = blether_ssh::Tunnel::open(&rcfg).await;
+            login.end_run(opened.is_ok()).await;
+            let tunnel = opened.map_err(|e| {
+                let problem = rust_tunnel_problem(&login, &e);
+                let message = match &problem {
+                    Problem::Setup { message } => message.clone(),
+                    _ => e.to_string(),
+                };
+                self.set_status(|s| {
+                    s.state = ConnState::Failed;
+                    s.problem = Some(problem);
+                    s.message = Some(message.clone());
+                });
+                message
+            })?;
+            tasks.push(tokio::spawn(supervise_rust_tunnel(Arc::downgrade(self), tunnel, rcfg, login)));
+        }
+        #[cfg(mobile)]
+        let resolved_tunnel: Option<TunnelConfig> = None;
+        #[cfg(desktop)]
+        let resolved_tunnel = resolved.tunnel.map(|TunnelPlan::Ssh(cfg)| cfg);
+        if let Some(mut tcfg) = resolved_tunnel {
             let login = SshLogin::new(Arc::downgrade(self), profile);
             let program = self.askpass_program.lock().unwrap().clone();
             // Without a helper (or its socket), ssh runs in batch mode as before.
@@ -1114,8 +1182,12 @@ impl Core {
 
 /// Whether a new line (not one's own, not in the buffer being read) alerts: highlights and
 /// private messages do, unless the buffer is muted; in an "always" buffer, ordinary messages
-/// (notify level *message*) do too.
+/// (notify level *message*) do too. Lines WeeChat tags `notify_none` never do: the backlog
+/// the logger replays into a query it opens is tagged so.
 pub fn alerts(line: &LineView, kind: &str, over: Option<NotifyOverride>) -> bool {
+    if line.notify_level < 0 {
+        return false;
+    }
     let private = line.notify_level == 2 || kind == "private";
     match over {
         Some(NotifyOverride::Mute) => false,
@@ -1379,6 +1451,66 @@ async fn supervise_tunnel(
     }
 }
 
+/// What the user is told when Blether's own SSH tunnel did not open (Android).
+#[cfg(mobile)]
+fn rust_tunnel_problem(login: &SshLogin, e: &blether_ssh::Error) -> Problem {
+    use blether_ssh::Error;
+    match e {
+        Error::UnknownHostKey(fingerprint) => Problem::UnknownHostKey { fingerprint: fingerprint.clone() },
+        Error::HostKeyChanged { .. } => Problem::Setup {
+            message: format!("{e}. If the server's key really changed, edit the connection to confirm the new one."),
+        },
+        _ if login.cancelled() => Problem::Setup { message: SSH_CANCELLED.to_owned() },
+        Error::Cancelled => Problem::Setup { message: SSH_CANCELLED.to_owned() },
+        _ => Problem::Setup { message: e.to_string() },
+    }
+}
+
+/// Reopen Blether's own SSH tunnel when it drops (Android), as [`supervise_tunnel`] does for
+/// the desktop's; a refused host key or a cancelled sign-in ends the connection.
+#[cfg(mobile)]
+async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, mut tunnel: blether_ssh::Tunnel, cfg: blether_ssh::Config, login: Arc<SshLogin>) {
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        let err = tunnel.wait_exit().await;
+        drop(tunnel);
+        if let Some(c) = core.upgrade() {
+            c.set_status(|s| s.message = Some(format!("SSH tunnel closed: {err}")));
+        } else {
+            return;
+        }
+        tunnel = loop {
+            tokio::time::sleep(backoff).await;
+            let opened = blether_ssh::Tunnel::open(&cfg).await;
+            login.end_run(opened.is_ok()).await;
+            match opened {
+                Ok(t) => {
+                    backoff = Duration::from_secs(1);
+                    break t;
+                }
+                Err(e) => {
+                    backoff = (backoff * 2).min(Duration::from_secs(60));
+                    let Some(c) = core.upgrade() else { return };
+                    // Asking again every few seconds would not help these: give up.
+                    use blether_ssh::Error as E;
+                    let fatal = login.cancelled()
+                        || matches!(e, E::UnknownHostKey(_) | E::HostKeyChanged { .. } | E::Cancelled | E::Auth(_) | E::Key(_));
+                    if fatal {
+                        let problem = rust_tunnel_problem(&login, &e);
+                        let id = login.profile_id.clone();
+                        tokio::spawn(async move {
+                            c.disconnect().await;
+                            c.fail(&id, problem);
+                        });
+                        return;
+                    }
+                    c.set_status(|s| s.message = Some(format!("SSH: {e}")));
+                }
+            }
+        };
+    }
+}
+
 /// Build credentials for a profile from stored secrets plus an optional typed TOTP code.
 pub fn credentials(profile: &Profile, password: String, totp_code: Option<String>) -> Credentials {
     let totp = match (totp_code.filter(|c| !c.trim().is_empty()), profile.has_totp_secret) {
@@ -1419,6 +1551,10 @@ mod tests {
         assert!(alerts(&highlight, "channel", None) && alerts(&private, "channel", None));
         assert!(!alerts(&message, "channel", None) && !alerts(&low, "channel", None));
         assert!(alerts(&low, "private", None), "anything in a query, as before");
+        let backlog = line(false, -1);
+        for over in [None, Some(Always)] {
+            assert!(!alerts(&backlog, "private", over), "the logger's backlog in a new query");
+        }
         // Muted: nothing, not even highlights or queries.
         for l in [&highlight, &private, &message] {
             assert!(!alerts(l, "channel", Some(Mute)));

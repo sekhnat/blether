@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformText } from '../lib/platform';
   // Confirmation before a file leaves the computer. Loaded only when uploads are used.
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { onMount } from 'svelte';
@@ -53,7 +54,7 @@
       <p class="where">
         {host} · deleted after 12 hours · anyone with the link can open it.
         {#if app.prefs.upload_strip_metadata}Location and camera data are removed first.{/if}
-        The file is encrypted before it leaves this computer; the key is in the link only.
+        {platformText('The file is encrypted before it leaves this computer; the key is in the link only.')}
       </p>
       {#if riseup}
         <p class="thanks">share.riseup.net is run by <a

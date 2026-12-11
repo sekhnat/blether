@@ -7,7 +7,8 @@ default-run = "blether"
 
 [lib]
 name = "blether_lib"
-crate-type = ["rlib"]
+# staticlib/cdylib: the Android app loads the library (`tauri android build`).
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -15,8 +16,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png", "linux-ksni"] }
 tauri-plugin-dialog = "2"
-notify-rust = "4.19"
-zbus = "6"
 notify = "8"
 img-parts = "0.4"
 infer = "0.22"
@@ -25,8 +24,6 @@ imagesize = "0.15"
 sha2.workspace = true
 hex.workspace = true
 tauri-plugin-opener = "2"
-tauri-plugin-single-instance = "2"
-keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 weechat-api.workspace = true
 weechat-model.workspace = true
 weechat-local.workspace = true
@@ -41,9 +38,30 @@ serde_json.workspace = true
 base64.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Desktop only: notifications and do-not-disturb over D-Bus, the keyring (Secret Service),
+# one instance per session, and the self-updater. (Cargo cannot use Tauri's `desktop` cfg.)
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+notify-rust = "4.19"
+zbus = "6"
+tauri-plugin-single-instance = "2"
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 tauri-plugin-updater = "2"
 flate2 = "1"
 tar = "0.4"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Logs to logcat (`adb logcat -s blether`).
+paranoid-android = "0.2"
+# Calls into the app's Kotlin code that work without an activity (mobile.rs); the version
+# Tauri uses.
+jni = "0.21"
+# Files chosen with the system's picker are content:// URIs, which only it can open.
+tauri-plugin-fs = "2"
+# The update check compares the channel's version with this one.
+semver = "1"
+# SSH tunnels without an ssh program.
+blether-ssh.workspace = true
 
 [dev-dependencies]
 httparse.workspace = true

@@ -12,7 +12,7 @@
 
 **Goal:** make Blether the client people stay in all day. The parity work made it look good and connect anywhere; this spec is about what a regular IRC user does between reading and typing: acting on buffers, nicks and messages; finding a conversation; catching up on mentions; keeping history; and using more than one relay.
 
-**Non-goals** (those of the predecessor stay: keyboard shortcuts, a phone app, older WeeChat, emoji images):
+**Non-goals** (those of the predecessor stay: keyboard shortcuts, a phone app, older WeeChat, emoji images; the phone app is since covered by [`android.md`](android.md)):
 
 - **Two-way sync of the input line.** The relay reports WeeChat's input but offers no way to set it; G5 is read-only.
 - **Server-side search.** The relay has no filter or search parameters; G15 fetches and matches in Rust.

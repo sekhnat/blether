@@ -1,0 +1,19 @@
+[package]
+name = "blether-ssh"
+description = "SSH tunnel to a WeeChat relay in Rust (russh), for platforms without an ssh program (Android)"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+russh = { version = "0.66", default-features = false, features = ["ring", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "cipher-aes-ctr", "cipher-aes-gcm"] }
+tokio.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+weechat-local.workspace = true
+# Random seeds for new keys (already in the tree through rustls and russh).
+ring = "0.17"
+
+[dev-dependencies]
+weechat-testkit.workspace = true
+weechat-api.workspace = true
+tempfile.workspace = true

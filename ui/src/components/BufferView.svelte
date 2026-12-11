@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformText } from '../lib/platform';
   import { app } from '../lib/app.svelte';
   import { keyLabel, kindGlyph, pace, plain, shortLabel } from '../lib/format';
   import { layout } from '../lib/layout.svelte';
@@ -164,8 +165,8 @@
       {/if}
       <div class="actions">
         {#if app.status.offline_history}
-          <span class="pill warn" data-offline-history title="WeeChat is not connected: these messages were kept on this computer">
-            Offline · history from this computer
+          <span class="pill warn" data-offline-history title={platformText('WeeChat is not connected: these messages were kept on this computer')}>
+            {platformText('Offline · history from this computer')}
           </span>
         {:else if app.status.state === 'reconnecting'}
           <span class="pill warn">Reconnecting…</span>

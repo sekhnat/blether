@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformText } from '../lib/platform';
   // The Console theme's status line above the shell, like WeeChat's own: the connection, lag,
   // the buffers with activity by number (as Alt+1–9 counts), and a clock.
   import { active } from '../lib/activity';
@@ -38,7 +39,7 @@
     <span>lag <b>{app.latency}ms</b></span>
   {/if}
   <span class="act" aria-label="Activity">
-    act:{#each act as a, i (a.id)}{#if i},{/if}<button class={a.cls} title="{a.label} (Alt+{a.n <= 9 ? a.n : '…'})" onclick={() => app.select(a.id)}
+    act:{#each act as a, i (a.id)}{#if i},{/if}<button class={a.cls} title={platformText(`${a.label} (Alt+${a.n <= 9 ? a.n : '…'})`)} onclick={() => app.select(a.id)}
         >{a.n}</button
       >{:else}<span class="none">–</span>{/each}
   </span>

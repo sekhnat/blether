@@ -1,8 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Main window permissions",
-  "windows": ["main"],
+  "identifier": "desktop",
+  "description": "Main window permissions (desktop)",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "linux"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-set-title",

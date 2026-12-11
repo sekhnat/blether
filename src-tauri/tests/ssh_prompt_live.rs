@@ -109,6 +109,8 @@ async fn ssh_prompts_ask_retry_save_reuse_cancel() {
             remote_socket: Some(wc.socket.display().to_string()),
             remote_port: None,
             options: sshd.client_options(),
+            host_key: None,
+            public_key: None,
         },
         has_totp_secret: false,
         remember_password: true,

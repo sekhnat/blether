@@ -1,10 +1,11 @@
 //! Secret storage: the desktop keyring (Secret Service — KWallet on Plasma 6, GNOME
 //! Keyring elsewhere), with a 0600 file fallback when no keyring daemon is available.
+//!
+//! On Android the store is the app's own, encrypted with a key in the Android Keystore
+//! (`mobile::secrets`); the fallback file is only used while it cannot be reached.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-
-const SERVICE: &str = "blether";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -14,6 +15,8 @@ pub enum Kind {
     SshPassword,
     /// Passphrase of the SSH key (SSH profiles).
     SshPassphrase,
+    /// Android: the private key Blether keeps for an SSH profile (OpenSSH text).
+    SshKey,
 }
 
 impl Kind {
@@ -23,17 +26,47 @@ impl Kind {
             Kind::TotpSecret => "totp",
             Kind::SshPassword => "ssh-password",
             Kind::SshPassphrase => "ssh-passphrase",
+            Kind::SshKey => "ssh-key",
         }
     }
 }
 
-/// `BLETHER_SECRETS=file` skips the keyring (development, or desktops without Secret Service).
-fn entry(acct: &str) -> keyring::Result<keyring::Entry> {
-    if std::env::var("BLETHER_SECRETS").is_ok_and(|v| v == "file") {
-        return Err(keyring::Error::NoStorageAccess("disabled by BLETHER_SECRETS=file".into()));
+/// The platform's secret store (the keyring on the desktop).
+#[cfg(desktop)]
+mod store {
+    const SERVICE: &str = "blether";
+
+    /// `BLETHER_SECRETS=file` skips the keyring (development, or desktops without Secret Service).
+    fn entry(acct: &str) -> keyring::Result<keyring::Entry> {
+        if std::env::var("BLETHER_SECRETS").is_ok_and(|v| v == "file") {
+            return Err(keyring::Error::NoStorageAccess("disabled by BLETHER_SECRETS=file".into()));
+        }
+        keyring::Entry::new(SERVICE, acct)
     }
-    keyring::Entry::new(SERVICE, acct)
+
+    pub fn set(acct: &str, value: &str) -> Result<(), String> {
+        entry(acct).and_then(|e| e.set_password(value)).map_err(|e| e.to_string())
+    }
+
+    pub fn get(acct: &str) -> Option<String> {
+        entry(acct).and_then(|e| e.get_password()).ok()
+    }
+
+    /// Whether the store can be reached now.
+    pub fn available() -> bool {
+        matches!(entry("probe:none").and_then(|e| e.get_password()), Ok(_) | Err(keyring::Error::NoEntry))
+    }
+
+    pub fn delete(acct: &str) {
+        if let Ok(e) = entry(acct) {
+            let _ = e.delete_credential();
+        }
+    }
 }
+
+/// The Android Keystore-backed store.
+#[cfg(mobile)]
+use crate::mobile::secrets as store;
 
 fn account(profile_id: &str, kind: Kind) -> String {
     format!("{profile_id}:{}", kind.suffix())
@@ -65,7 +98,7 @@ pub enum Backend {
 
 pub fn set(profile_id: &str, kind: Kind, value: &str) -> Result<Backend, String> {
     let acct = account(profile_id, kind);
-    match entry(&acct).and_then(|e| e.set_password(value)) {
+    match store::set(&acct, value) {
         Ok(()) => {
             // Remove any stale fallback copy.
             let mut map = read_fallback();
@@ -75,7 +108,7 @@ pub fn set(profile_id: &str, kind: Kind, value: &str) -> Result<Backend, String>
             Ok(Backend::Keyring)
         }
         Err(e) => {
-            tracing::warn!("keyring unavailable ({e}); storing secret in {}", fallback_path().display());
+            tracing::warn!("secret store unavailable ({e}); storing secret in {}", fallback_path().display());
             let mut map = read_fallback();
             map.insert(acct, value.to_owned());
             write_fallback(&map).map_err(|e| e.to_string())?;
@@ -86,7 +119,7 @@ pub fn set(profile_id: &str, kind: Kind, value: &str) -> Result<Backend, String>
 
 pub fn get(profile_id: &str, kind: Kind) -> Option<String> {
     let acct = account(profile_id, kind);
-    if let Ok(v) = entry(&acct).and_then(|e| e.get_password()) {
+    if let Some(v) = store::get(&acct) {
         return Some(v);
     }
     read_fallback().get(&acct).cloned()
@@ -94,25 +127,33 @@ pub fn get(profile_id: &str, kind: Kind) -> Option<String> {
 
 /// Where [`set`] would store a secret now: the keyring if it can be reached.
 pub fn probe() -> Backend {
-    match entry("probe:none").and_then(|e| e.get_password()) {
-        Ok(_) | Err(keyring::Error::NoEntry) => Backend::Keyring,
-        Err(_) => Backend::File,
-    }
+    if store::available() { Backend::Keyring } else { Backend::File }
 }
 
 pub fn delete(profile_id: &str) {
-    for kind in [Kind::Password, Kind::TotpSecret, Kind::SshPassword, Kind::SshPassphrase] {
+    for kind in [Kind::Password, Kind::TotpSecret, Kind::SshPassword, Kind::SshPassphrase, Kind::SshKey] {
         delete_kind(profile_id, kind);
     }
 }
 
 pub fn delete_kind(profile_id: &str, kind: Kind) {
     let acct = account(profile_id, kind);
-    if let Ok(e) = entry(&acct) {
-        let _ = e.delete_credential();
-    }
+    store::delete(&acct);
     let mut map = read_fallback();
     if map.remove(&acct).is_some() {
         let _ = write_fallback(&map);
+    }
+}
+
+/// Move the secrets kept in the fallback file into the store, where it can be reached now.
+#[cfg_attr(desktop, allow(dead_code))]
+pub fn move_fallback_to_store() {
+    let mut map = read_fallback();
+    if map.is_empty() || !store::available() {
+        return;
+    }
+    map.retain(|acct, value| store::set(acct, value).is_err());
+    if let Err(e) = write_fallback(&map) {
+        tracing::warn!("cannot rewrite {}: {e}", fallback_path().display());
     }
 }

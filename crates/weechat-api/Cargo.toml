@@ -9,7 +9,6 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 tokio-rustls.workspace = true
 rustls.workspace = true
-rustls-native-certs.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -25,6 +24,15 @@ httparse.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-native-certs.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs = "1"
+
 [dev-dependencies]
+webpki-root-certs = "1"
+tempfile.workspace = true
 weechat-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

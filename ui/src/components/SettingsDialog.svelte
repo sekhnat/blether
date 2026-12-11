@@ -9,6 +9,7 @@
   import { PROVIDERS } from '../lib/embeds';
   import type { Autostart, ConnectionInfo, ImportProfile, Prefs, Tuning, UploadRecord } from '../lib/types';
   import { statusText } from '../lib/status';
+  import { ANDROID, ANDROID_ONLY_PREFS, DESKTOP_ONLY_PREFS, DESKTOP_ONLY_SECTIONS, platformText } from '../lib/platform';
   import Icon from './Icon.svelte';
 
   type BoolKey = { [K in keyof Prefs]-?: Prefs[K] extends boolean ? K : never }[keyof Prefs];
@@ -30,10 +31,32 @@
   let update = $state<UpdateStatus | null>(null);
   let checking = $state(false);
   let checkResult = $state<{ text: string; error?: boolean } | null>(null);
-  invoke<UpdateStatus>('update_status')
-    .then((s) => (update = s))
-    .catch(() => {});
-  const channel = $derived(prefs.update_channel === 'main' || prefs.update_channel === 'releases' ? prefs.update_channel : (update?.channel ?? 'releases'));
+  if (!ANDROID)
+    invoke<UpdateStatus>('update_status')
+      .then((s) => (update = s))
+      .catch(() => {});
+  // Android: no self-update; the channel's newest APK is offered for download (mobile.rs).
+  type AndroidUpdate = { version: string; channel: 'releases' | 'main'; newer: string | null; url: string | null };
+  let androidUpdate = $state<AndroidUpdate | null>(null);
+  if (ANDROID)
+    invoke<AndroidUpdate>('android_update', { check: false })
+      .then((u) => (androidUpdate = u))
+      .catch(() => {});
+  async function checkAndroid() {
+    checking = true;
+    checkResult = null;
+    try {
+      androidUpdate = await invoke<AndroidUpdate>('android_update', { check: true });
+      if (!androidUpdate.newer) checkResult = { text: 'Up to date.' };
+    } catch (e) {
+      checkResult = { text: String(e), error: true };
+    } finally {
+      checking = false;
+    }
+  }
+  const channel = $derived(
+    prefs.update_channel === 'main' || prefs.update_channel === 'releases' ? prefs.update_channel : (update?.channel ?? androidUpdate?.channel ?? 'releases'),
+  );
   const installedHow = $derived(
     !update
       ? ''
@@ -57,7 +80,7 @@
       checking = false;
     }
   }
-  const sections = SECTIONS;
+  const sections = SECTIONS.filter((s) => !ANDROID || !DESKTOP_ONLY_SECTIONS.has(s));
   // The Theme section is named after the current theme ("River settings" in Appearance opens it).
   const current = $derived(look(prefs.theme));
   const tuned = $derived(tuningOf(prefs));
@@ -74,7 +97,7 @@
   };
   const sectionName = (s: Section) => (s === 'Theme' ? current.name : s);
 
-  const TOGGLES: Partial<Record<Section, Toggle[]>> = {
+  const ALL_TOGGLES: Partial<Record<Section, Toggle[]>> = {
     Appearance: [
       { key: 'monospace', label: 'Monospace messages' },
       { key: 'time_format_24h', label: '24-hour clock' },
@@ -164,6 +187,11 @@
         label: 'Keep running in the system tray when the window is closed',
         help: 'You stay connected and get notifications. Click the tray icon to bring the window back; right-click it to quit.',
       },
+      {
+        key: 'background_connection',
+        label: 'Stay connected in the background',
+        help: 'Blether keeps the connection to WeeChat open while it is not on screen, so highlights and private messages notify you; Android shows a notification meanwhile. Off: Blether disconnects a minute after you leave it, and catches up when you come back.',
+      },
       { key: 'connect_on_launch', label: 'Connect on launch', help: 'Connections that do not remember their password ask for it instead.' },
       { key: 'restore_last_buffer', label: 'Reopen last buffer' },
       {
@@ -173,6 +201,14 @@
       },
     ],
   };
+
+  // On Android: without the switches that do nothing there, and with help worded for touch.
+  const TOGGLES: Partial<Record<Section, Toggle[]>> = Object.fromEntries(
+    Object.entries(ALL_TOGGLES).map(([sec, list]) => [
+      sec,
+      list.filter((t) => (ANDROID ? !DESKTOP_ONLY_PREFS.has(t.key) : !ANDROID_ONLY_PREFS.has(t.key))).map((t) => ({ ...t, label: platformText(t.label), help: t.help && platformText(t.help) })),
+    ]),
+  );
 
   let section = $state<Section>('Appearance');
   $effect(() => {
@@ -236,7 +272,7 @@
   let cssPath = $state<string | null>(null);
   let cssError = $state<string | null>(null);
   $effect(() => {
-    if (section !== 'Appearance' || cssInfo) return;
+    if (section !== 'Appearance' || cssInfo || ANDROID) return;
     invoke<string[]>('list_fonts').then((f) => (fonts = f)).catch(() => {});
     invoke<{ disabled_by_env: boolean }>('custom_css').then((r) => (cssInfo = r)).catch(() => {});
   });
@@ -270,7 +306,7 @@
   let autostart = $state<Autostart | null>(null);
   let autostartError = $state<string | null>(null);
   $effect(() => {
-    if (section !== 'Connection') return;
+    if (section !== 'Connection' || ANDROID) return;
     invoke<Autostart>('autostart_status')
       .then((a) => (autostart = a))
       .catch((e) => (autostartError = String(e)));
@@ -296,7 +332,7 @@
   function askDeleteHistory(profileId: string) {
     app.ask = {
       title: 'Delete the history of this connection?',
-      message: 'Every message kept on this computer for this connection is deleted. What WeeChat holds stays.',
+      message: platformText('Every message kept on this computer for this connection is deleted. What WeeChat holds stays.'),
       confirmLabel: 'Delete history',
       danger: true,
       onConfirm: () => {
@@ -346,7 +382,8 @@
     if (!path) return;
     try {
       await app.exportSettings(path);
-      transferNote = `Exported to ${path}. Passwords are not in the file.`;
+      // Android's picker gives a content:// URI, which says nothing to the reader.
+      transferNote = ANDROID ? 'Exported. Passwords are not in the file.' : `Exported to ${path}. Passwords are not in the file.`;
     } catch (e) {
       transferNote = String(e);
     }
@@ -450,7 +487,7 @@
       </nav>
       <div class="body" data-section={section}>
         <h3>{sectionName(section)}</h3>
-        {#if section === 'Appearance'}
+        {#if section === 'Appearance' && !ANDROID}
           <div class="looks-block" data-setting="theme">
             <span class="looks-label" id="theme-label">Theme</span>
             <div class="looks" role="radiogroup" aria-labelledby="theme-label">
@@ -476,19 +513,27 @@
               {/each}
             </div>
           </div>
-          {#if prefs.theme !== 'cyber'}
-            <div class="row" data-setting="layout">
-              <span>Message layout</span>
-              <div class="seg">
-                <button class:on={prefs.layout === 'cozy'} onclick={() => (prefs.layout = 'cozy')}>Cozy</button>
-                <button class:on={prefs.layout === 'compact'} onclick={() => (prefs.layout = 'compact')}>Classic IRC</button>
-              </div>
+        {/if}
+        {#if section === 'Appearance' && !ANDROID && prefs.theme !== 'cyber'}
+          <div class="row" data-setting="layout">
+            <span>Message layout</span>
+            <div class="seg">
+              <button class:on={prefs.layout === 'cozy'} onclick={() => (prefs.layout = 'cozy')}>Cozy</button>
+              <button class:on={prefs.layout === 'compact'} onclick={() => (prefs.layout = 'compact')}>Classic IRC</button>
             </div>
-          {/if}
+          </div>
+        {/if}
+        {#if section === 'Appearance'}
           <div class="row" data-setting="theme_more">
-            <span>{current.accents.length || current.id === 'cyber' ? 'Accent, sizes' : 'Text size'}, layout, bar and window frame<small>Each theme keeps its own.</small></span>
+            {#if ANDROID}
+              <span>Accent, sizes, layout and bar<small>Blether's Cyber look.</small></span>
+            {:else}
+              <span>{current.accents.length || current.id === 'cyber' ? 'Accent, sizes' : 'Text size'}, layout, bar and window frame<small>Each theme keeps its own.</small></span>
+            {/if}
             <button class="btn" onclick={() => (section = 'Theme')}>{current.name} settings</button>
           </div>
+        {/if}
+        {#if section === 'Appearance' && !ANDROID}
           <div class="row" data-setting="font_family">
             <span>Interface font</span>
             <input
@@ -571,13 +616,15 @@
               onchange={(e) => tune({ bar: e.currentTarget.checked === current.defaults.bar ? null : e.currentTarget.checked })}
             />
           </label>
-          <div class="row" data-setting="frameless">
-            <span>Window frame<small>Built in: minimize, maximize and close in the top bar, which also moves the window.</small></span>
-            <div class="seg">
-              <button class:on={!tuned.frameless} data-value="system" onclick={() => tune({ frameless: false })}>System</button>
-              <button class:on={tuned.frameless} data-value="built-in" onclick={() => tune({ frameless: true })}>Built in</button>
+          {#if !ANDROID}
+            <div class="row" data-setting="frameless">
+              <span>Window frame<small>Built in: minimize, maximize and close in the top bar, which also moves the window.</small></span>
+              <div class="seg">
+                <button class:on={!tuned.frameless} data-value="system" onclick={() => tune({ frameless: false })}>System</button>
+                <button class:on={tuned.frameless} data-value="built-in" onclick={() => tune({ frameless: true })}>Built in</button>
+              </div>
             </div>
-          </div>
+          {/if}
 
           <p class="group">Text size</p>
           <div class="row size" data-setting="font_scale">
@@ -649,7 +696,7 @@
           <div class="row" data-setting="upload_target">
             <span
               >Upload pasted and dropped files<small
-                >Encrypted on this computer, then stored for at most 12 hours. Anyone with the link can open it.</small
+                >{platformText('Encrypted on this computer, then stored for at most 12 hours. Anyone with the link can open it.')}</small
               ></span
             >
             <div class="seg">
@@ -707,7 +754,7 @@
               {@const p = app.profile}
               <label class="row" data-setting="history">
                 <span
-                  >Keep a history of messages on this computer<small
+                  >{platformText('Keep a history of messages on this computer')}<small
                     >For this connection: every message seen is kept in history.db, to read while WeeChat is not reachable, to scroll and
                     search further back than WeeChat keeps, and to fill the gap after a time away.</small
                   ></span
@@ -804,7 +851,7 @@
             </section>
           {/if}
         {/if}
-        {#if section === 'Appearance'}
+        {#if section === 'Appearance' && !ANDROID}
           <label class="row" data-setting="custom_css">
             <span
               >Use custom CSS<small
@@ -945,37 +992,39 @@
           {/if}
         {/if}
         {#if section === 'Notifications'}
-          <div class="row" data-setting="sound">
-            <span
-              >Play a sound<small
-                >For highlights and private messages, also with notifications off. When the desktop can play it with the notification, it does,
-                so do-not-disturb applies.</small
-              ></span
-            >
-            <div class="seg">
-              {#each [['off', 'Off'], ['theme', 'Sound theme'], ['file', 'Custom file']] as [v, label] (v)}
-                <button class:on={prefs.sound === v} data-value={v} onclick={() => (prefs.sound = v as Prefs['sound'])}>{label}</button>
-              {/each}
+          {#if !ANDROID}
+            <div class="row" data-setting="sound">
+              <span
+                >Play a sound<small
+                  >For highlights and private messages, also with notifications off. When the desktop can play it with the notification, it does,
+                  so do-not-disturb applies.</small
+                ></span
+              >
+              <div class="seg">
+                {#each [['off', 'Off'], ['theme', 'Sound theme'], ['file', 'Custom file']] as [v, label] (v)}
+                  <button class:on={prefs.sound === v} data-value={v} onclick={() => (prefs.sound = v as Prefs['sound'])}>{label}</button>
+                {/each}
+              </div>
             </div>
-          </div>
-          {#if prefs.sound === 'file'}
-            <div class="row" data-setting="sound_file">
-              <input
-                class="text"
-                type="text"
-                placeholder="/path/to/sound.oga"
-                aria-label="Sound file"
-                value={prefs.sound_file ?? ''}
-                onchange={(e) => (prefs.sound_file = e.currentTarget.value.trim() || null)}
-              />
-              <button class="btn" onclick={chooseSound}>Choose…</button>
-            </div>
-          {/if}
-          {#if prefs.sound !== 'off'}
-            <div class="row">
-              <span>{#if soundError}<small class="error">{soundError}</small>{/if}</span>
-              <button class="btn" data-play-sound onclick={playSound} disabled={prefs.sound === 'file' && !prefs.sound_file}>Play</button>
-            </div>
+            {#if prefs.sound === 'file'}
+              <div class="row" data-setting="sound_file">
+                <input
+                  class="text"
+                  type="text"
+                  placeholder="/path/to/sound.oga"
+                  aria-label="Sound file"
+                  value={prefs.sound_file ?? ''}
+                  onchange={(e) => (prefs.sound_file = e.currentTarget.value.trim() || null)}
+                />
+                <button class="btn" onclick={chooseSound}>Choose…</button>
+              </div>
+            {/if}
+            {#if prefs.sound !== 'off'}
+              <div class="row">
+                <span>{#if soundError}<small class="error">{soundError}</small>{/if}</span>
+                <button class="btn" data-play-sound onclick={playSound} disabled={prefs.sound === 'file' && !prefs.sound_file}>Play</button>
+              </div>
+            {/if}
           {/if}
           <div class="row" data-setting="mentions_history_days">
             <span>Keep mentions for<small>0 = as long as the file exists.</small></span>
@@ -996,7 +1045,7 @@
           <div class="row" data-watch-list>
             <span
               >Watched nicks<small
-                >{app.watchList.length ? 'For this connection. At most one notification per nick a minute.' : 'None yet: right-click a nick and choose Watch.'}</small
+                >{app.watchList.length ? 'For this connection. At most one notification per nick a minute.' : platformText('None yet: right-click a nick and choose Watch.')}</small
               ></span
             >
             <span class="watch-list">
@@ -1012,7 +1061,31 @@
             <button class="btn" onclick={deleteMentions} disabled={!app.status.profile_id}>Delete mention history</button>
           </div>
         {/if}
-        {#if section === 'About'}
+        {#if section === 'About' && ANDROID}
+          <div class="row" data-about-version>
+            <span>Blether {androidUpdate?.version ?? ''}<small>The Android app, from GitHub.</small></span>
+            <button class="btn" data-about-readme onclick={() => openUrl(README).catch(() => {})}>Read me</button>
+          </div>
+          <div class="row" data-setting="update_channel">
+            <span>Updates from<small>Releases: tested versions. Main: a build of every change as it lands; newer, less tested.</small></span>
+            <div class="seg">
+              <button class:on={channel === 'releases'} data-value="releases" onclick={() => (prefs.update_channel = 'releases')}>Releases</button>
+              <button class:on={channel === 'main'} data-value="main" onclick={() => (prefs.update_channel = 'main')}>Main</button>
+            </div>
+          </div>
+          <div class="row">
+            <span
+              >{#if androidUpdate?.newer}<small data-update-result>Blether {androidUpdate.newer} is out: download and open it to install.</small
+                >{:else if checkResult}<small class:error={checkResult.error} data-update-result>{checkResult.text}</small>{/if}</span
+            >
+            {#if androidUpdate?.url}
+              <button class="btn primary" data-update-download onclick={() => openUrl(androidUpdate!.url!).catch(() => {})}>Download</button>
+            {:else}
+              <button class="btn" data-update-check disabled={checking} onclick={checkAndroid}>{checking ? 'Checking…' : 'Check now'}</button>
+            {/if}
+          </div>
+        {/if}
+        {#if section === 'About' && !ANDROID}
           <div class="row" data-about-version>
             <span>Blether {update?.version ?? ''}<small>{installedHow}</small></span>
             <button class="btn" data-about-readme onclick={() => openUrl(README).catch(() => {})}>Read me</button>
