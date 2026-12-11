@@ -167,10 +167,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      # The runner image has the Android SDK (ANDROID_HOME, licences accepted); only the NDK
+      # is added.
       - name: Install the NDK
         run: |
-          sdkmanager --install "ndk;30.0.16248370" > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
