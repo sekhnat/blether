@@ -676,6 +676,16 @@
                 <span>Nicks beside the time<small>Short nicks start right after the time instead of at the right of their column; messages still line up.</small></span>
                 <input type="checkbox" checked={tuned.nick_left} onchange={(e) => tune({ nick_left: e.currentTarget.checked || null })} />
               </label>
+              <div class="row size" data-setting="nick_gap">
+                <span
+                  >Space before the message<small>{tuned.nick_gap == null ? "The theme's." : 'Between the nick column and the message.'}</small></span
+                >
+                <input type="range" min="0" max="24" step="1" value={tuned.nick_gap ?? 8} oninput={(e) => tune({ nick_gap: +e.currentTarget.value })} aria-label="Space before the message" />
+                <span class="val">{tuned.nick_gap ?? 8}px</span>
+                <button class="reset" title="Back to the theme's spacing" aria-label="Reset space before the message" disabled={tuned.nick_gap == null} onclick={() => tune({ nick_gap: null })}
+                  >↺</button
+                >
+              </div>
             {/if}
           {/if}
           <div class="row size" data-setting="row_pad">

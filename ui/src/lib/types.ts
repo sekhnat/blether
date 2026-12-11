@@ -308,6 +308,8 @@ export interface Tuning {
   row_pad?: number | null;
   /** Space in px between the time and the nick (IRC grid); null = the theme's. */
   time_gap?: number | null;
+  /** Space in px between the nick column and the message (IRC grid); null = the theme's. */
+  nick_gap?: number | null;
   /** Nicks left-aligned, beside the time, rather than right-aligned in their column. */
   nick_left?: boolean | null;
   /** The theme's texture overlay (Cyber: scanlines). */

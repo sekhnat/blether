@@ -71,7 +71,7 @@ describe('looks', () => {
 
   it("keeps Cyber's defaults: 264 / 232 px panels, a 124 px nick column, scanlines on", () => {
     const t = tuningOf({ theme: 'cyber', theme_tuning: {} });
-    expect(t).toEqual({ text: {}, sidebar_w: 264, nicklist_w: 232, nick_col: 124, row_pad: null, time_gap: null, nick_left: false, texture: true, bar: true, frameless: false });
+    expect(t).toEqual({ text: {}, sidebar_w: 264, nicklist_w: 232, nick_col: 124, row_pad: null, time_gap: null, nick_gap: null, nick_left: false, texture: true, bar: true, frameless: false });
   });
 
   it("tunes each theme on its own: stored values over the theme's defaults", () => {
@@ -83,6 +83,7 @@ describe('looks', () => {
       nick_col: null,
       row_pad: null,
       time_gap: null,
+      nick_gap: null,
       nick_left: false,
       texture: true,
       bar: false,
@@ -92,10 +93,10 @@ describe('looks', () => {
     expect(tuningOf({ theme: 'dark', theme_tuning })).toMatchObject({ row_pad: 4, bar: false, texture: false });
   });
 
-  it('keeps the space after the time and nick alignment (Android) per theme', () => {
-    const theme_tuning = { cyber: { time_gap: 2, nick_left: true } };
-    expect(tuningOf({ theme: 'cyber', theme_tuning })).toMatchObject({ time_gap: 2, nick_left: true });
-    expect(tuningOf({ theme: 'river', theme_tuning })).toMatchObject({ time_gap: null, nick_left: false });
+  it('keeps the spaces around the nick and its alignment (Android) per theme', () => {
+    const theme_tuning = { cyber: { time_gap: 2, nick_gap: 4, nick_left: true } };
+    expect(tuningOf({ theme: 'cyber', theme_tuning })).toMatchObject({ time_gap: 2, nick_gap: 4, nick_left: true });
+    expect(tuningOf({ theme: 'river', theme_tuning })).toMatchObject({ time_gap: null, nick_gap: null, nick_left: false });
   });
 
   it('shows the bar whenever the window frame is built in, and no texture where the look has none', () => {

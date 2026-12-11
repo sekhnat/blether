@@ -210,22 +210,30 @@ try {
     if (await p.js(open)) await click('button[aria-label="Buffers"]');
   });
 
-  await step('the space after the time shrinks, and nicks can sit beside it', async () => {
+  await step('the spaces after the time and before the message change, and nicks can sit beside the time', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     // From the time's text to the nick's, in the newest row with a nick.
     const gap = () =>
       p.js(`(() => { const r = [...document.querySelectorAll('.timeline .row.c')].reverse().find(r => r.querySelector('.prefix')?.innerText.trim());
         if (!r) return null; const box = (e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
         return box(r.querySelector('.prefix')).left - box(r.querySelector('.time')).right; })()`);
+    // From the nick column to the message, in every row with a nick.
+    const msgGaps = () =>
+      p.js(`[...document.querySelectorAll('.timeline .row.c:not(.hl)')].filter(r => r.querySelector('.prefix + .message'))
+        .map(r => r.querySelector('.message').getBoundingClientRect().left - r.querySelector('.prefix').getBoundingClientRect().right)`);
     const before = await gap();
     check(before > 20, `the theme's gap: ${before}`);
+    const msgBefore = await msgGaps();
     await openSettings('Theme');
     await p.until(`document.querySelector('[data-setting="time_gap"] input')`, { what: 'the time gap slider' });
     await p.js(`(() => { const i = document.querySelector('[data-setting="time_gap"] input'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
+    await p.js(`(() => { const i = document.querySelector('[data-setting="nick_gap"] input'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await a.sleep(500);
     a.key(4);
     await a.sleep(500);
+    const msgAfter = await msgGaps();
+    check(msgAfter.length && msgAfter.every((g) => Math.abs(g - 2) <= 1), `2 px before the message: ${msgAfter} (was ${msgBefore})`);
     const after = await gap();
     check(after >= 0 && after <= 6, `with 2 px and nicks beside the time: ${after} (was ${before})`);
     a.shot('time-gap');
@@ -234,11 +242,13 @@ try {
     check(starts.length === 1, `messages start at ${starts}`);
     await openSettings('Theme');
     await p.js(`document.querySelector('[data-setting="time_gap"] button.reset').click()`);
+    await p.js(`document.querySelector('[data-setting="nick_gap"] button.reset').click()`);
     await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
     await a.sleep(500);
     a.key(4);
     await a.sleep(500);
     check(Math.abs((await gap()) - before) < 2, 'the reset did not bring the theme\'s gap back');
+    check(JSON.stringify((await msgGaps()).map(Math.round)) === JSON.stringify(msgBefore.map(Math.round)), 'the reset did not bring the space before the message back');
   });
 
   await step('Settings hide what Android does not have', async () => {

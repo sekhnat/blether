@@ -261,6 +261,9 @@ pub struct Tuning {
     /// Space in px between the time and the nick (IRC grid; `None` = the theme's).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time_gap: Option<u8>,
+    /// Space in px between the nick column and the message (IRC grid; `None` = the theme's).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nick_gap: Option<u8>,
     /// Nicks left-aligned, beside the time, rather than right-aligned in their column.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nick_left: Option<bool>,

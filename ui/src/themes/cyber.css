@@ -641,6 +641,13 @@
 :root[data-theme='cyber'][data-time-gap] .timeline.compact .events-toggle > .time {
   margin-right: calc(var(--cy-time-gap) - var(--cy-gap));
 }
+/* "Space before the message" set: the message moves into (or away from) the column gap; the
+   columns themselves stay, so the time and nick do not move. */
+:root[data-theme='cyber'][data-nick-gap] .timeline .row.c .prefix + .message,
+:root[data-theme='cyber'][data-nick-gap] .timeline.compact .row.system .prefix + .message,
+:root[data-theme='cyber'][data-nick-gap] .timeline.compact .events-toggle .marker + .summary {
+  margin-left: calc(var(--cy-nick-gap) - var(--cy-gap));
+}
 /* "Nicks beside the time": left-aligned in their column (messages still line up after it). */
 :root[data-theme='cyber'][data-nick-left] .timeline .row.c .prefix,
 :root[data-theme='cyber'][data-nick-left] .timeline.compact .row.system .prefix {
