@@ -167,6 +167,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            src-tauri/gen/android/**/*.gradle*
+            src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
       # The runner image has the Android SDK (ANDROID_HOME, licences accepted); only the NDK
       # is added.
       - name: Install the NDK

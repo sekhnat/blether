@@ -1,6 +1,7 @@
 buildscript {
     repositories {
         google()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") // see buildSrc/settings.gradle.kts
         mavenCentral()
     }
     dependencies {
@@ -12,6 +13,7 @@ buildscript {
 allprojects {
     repositories {
         google()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") // see buildSrc/settings.gradle.kts
         mavenCentral()
     }
 }
