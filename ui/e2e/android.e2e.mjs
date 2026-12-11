@@ -224,22 +224,31 @@ try {
     const before = await gap();
     check(before > 20, `the theme's gap: ${before}`);
     const msgBefore = await msgGaps();
+    const starts = () => p.js(`[...new Set([...document.querySelectorAll('.timeline .row.c .prefix + .message')].map(m => Math.round(m.getBoundingClientRect().left)))]`);
+    // 2 px after the time and before the message: the nick column stays, so messages line up.
     await openSettings('Theme');
     await p.until(`document.querySelector('[data-setting="time_gap"] input')`, { what: 'the time gap slider' });
     await p.js(`(() => { const i = document.querySelector('[data-setting="time_gap"] input'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
     await p.js(`(() => { const i = document.querySelector('[data-setting="nick_gap"] input'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await a.sleep(500);
     a.key(4);
     await a.sleep(500);
-    const msgAfter = await msgGaps();
-    check(msgAfter.length && msgAfter.every((g) => Math.abs(g - 2) <= 1), `2 px before the message: ${msgAfter} (was ${msgBefore})`);
+    const msgColumn = await msgGaps();
+    check(msgColumn.length && msgColumn.every((g) => Math.abs(g - 2) <= 1), `2 px before the message: ${msgColumn} (was ${msgBefore})`);
+    check((await starts()).length === 1, `messages start at ${await starts()}`);
+    // Nicks beside the time: each nick right after the time, each message right after its nick.
+    await openSettings('Theme');
+    await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
+    await a.sleep(500);
+    a.key(4);
+    await a.sleep(500);
     const after = await gap();
     check(after >= 0 && after <= 6, `with 2 px and nicks beside the time: ${after} (was ${before})`);
+    const msgAfter = await msgGaps();
+    check(msgAfter.length && msgAfter.every((g) => Math.abs(g - 2) <= 1), `2 px after each nick: ${msgAfter}`);
+    const nicks = await p.js(`[...new Set([...document.querySelectorAll('.timeline .row.c:not(.hl) .prefix')].map(e => e.innerText.trim()).filter(Boolean))]`);
+    if (nicks.length > 1) check((await starts()).length > 1, `messages still line up with nicks ${nicks}: ${await starts()}`);
     a.shot('time-gap');
-    // The messages still line up: every message starts at the same x.
-    const starts = await p.js(`[...new Set([...document.querySelectorAll('.timeline .row.c .message')].map(m => Math.round(m.getBoundingClientRect().left)))]`);
-    check(starts.length === 1, `messages start at ${starts}`);
     await openSettings('Theme');
     await p.js(`document.querySelector('[data-setting="time_gap"] button.reset').click()`);
     await p.js(`document.querySelector('[data-setting="nick_gap"] button.reset').click()`);

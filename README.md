@@ -305,6 +305,7 @@ What differs from the desktop:
   → Sidebar; a swipe from the very edge stays Android's Back gesture).
 - Settings → Cyber → Layout has **Space after the time**, **Nicks beside the time** and **Space
   before the message**, to tighten (or loosen) the time, nick and message on a narrow screen.
+  With nicks beside the time, each message follows its own nick, as in a classic IRC client.
 
 ## Packages
 

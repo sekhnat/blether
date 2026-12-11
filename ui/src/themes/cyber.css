@@ -626,7 +626,10 @@
 :root[data-theme='cyber'] .timeline.compact .events-toggle {
   --cy-gap: calc(14px * var(--k-messages, 1));
   --cy-nick-max: 35%;
-  grid-template-columns: calc(44px * var(--k-messages-time, 1)) min(var(--cy-nick-col, 124px), var(--cy-nick-max)) minmax(0, 1fr);
+  /* Time, nick and message; the Layout settings below change the first two. */
+  --cy-time-track: calc(44px * var(--k-messages-time, 1));
+  --cy-nick-track: min(var(--cy-nick-col, 124px), var(--cy-nick-max));
+  grid-template-columns: var(--cy-time-track) var(--cy-nick-track) minmax(0, 1fr);
   gap: 0 var(--cy-gap);
 }
 /* "Space after the time" set: the time column is as wide as the time (the same in every row:
@@ -634,7 +637,7 @@
 :root[data-theme='cyber'][data-time-gap] .timeline .row.c,
 :root[data-theme='cyber'][data-time-gap] .timeline.compact .row.system,
 :root[data-theme='cyber'][data-time-gap] .timeline.compact .events-toggle {
-  grid-template-columns: max-content min(var(--cy-nick-col, 124px), var(--cy-nick-max)) minmax(0, 1fr);
+  --cy-time-track: max-content;
 }
 :root[data-theme='cyber'][data-time-gap] .timeline .row.c > .time,
 :root[data-theme='cyber'][data-time-gap] .timeline.compact .row.system > .time,
@@ -648,7 +651,18 @@
 :root[data-theme='cyber'][data-nick-gap] .timeline.compact .events-toggle .marker + .summary {
   margin-left: calc(var(--cy-nick-gap) - var(--cy-gap));
 }
-/* "Nicks beside the time": left-aligned in their column (messages still line up after it). */
+/* "Nicks beside the time": each row's nick track is as wide as its nick (up to the column's
+   width, past which it is cut short as before), so the nick starts after the time and the
+   message right after the nick; messages no longer line up. */
+:root[data-theme='cyber'][data-nick-left] .timeline .row.c,
+:root[data-theme='cyber'][data-nick-left] .timeline.compact .row.system,
+:root[data-theme='cyber'][data-nick-left] .timeline.compact .events-toggle {
+  --cy-nick-track: fit-content(min(var(--cy-nick-col, 124px), var(--cy-nick-max)));
+}
+/* A system line with no prefix: its message would land in the nick's (now narrow) track. */
+:root[data-theme='cyber'][data-nick-left] .timeline.compact .row.system > .time + .message {
+  grid-column: 2 / -1;
+}
 :root[data-theme='cyber'][data-nick-left] .timeline .row.c .prefix,
 :root[data-theme='cyber'][data-nick-left] .timeline.compact .row.system .prefix {
   text-align: left;
@@ -1300,7 +1314,7 @@
   :root[data-theme='cyber'] .timeline.compact .events-toggle {
     --cy-gap: calc(8px * var(--k-messages, 1));
     --cy-nick-max: 24%;
-    grid-template-columns: calc(38px * var(--k-messages-time, 1)) min(var(--cy-nick-col, 124px), var(--cy-nick-max)) minmax(0, 1fr);
+    --cy-time-track: calc(38px * var(--k-messages-time, 1));
   }
   :root[data-theme='cyber'] .timeline .time {
     font-size: calc(10.5px * var(--k-messages-time, 1));

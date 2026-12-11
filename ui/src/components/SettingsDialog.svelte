@@ -679,12 +679,12 @@
                 >
               </div>
               <label class="row" data-setting="nick_left">
-                <span>Nicks beside the time<small>Short nicks start right after the time instead of at the right of their column; messages still line up.</small></span>
+                <span>Nicks beside the time<small>Short nicks start right after the time, and each message right after its nick (messages no longer line up).</small></span>
                 <input type="checkbox" checked={tuned.nick_left} onchange={(e) => tune({ nick_left: e.currentTarget.checked || null })} />
               </label>
               <div class="row size" data-setting="nick_gap">
                 <span
-                  >Space before the message<small>{tuned.nick_gap == null ? "The theme's." : 'Between the nick column and the message.'}</small></span
+                  >Space before the message<small>{tuned.nick_gap == null ? "The theme's." : tuned.nick_left ? 'Between the nick and the message.' : 'Between the nick column and the message.'}</small></span
                 >
                 <input type="range" min="0" max="24" step="1" value={tuned.nick_gap ?? 8} oninput={(e) => tune({ nick_gap: +e.currentTarget.value })} aria-label="Space before the message" />
                 <span class="val">{tuned.nick_gap ?? 8}px</span>
