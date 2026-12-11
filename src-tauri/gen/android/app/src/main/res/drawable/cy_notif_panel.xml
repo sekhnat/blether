@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notifications' panel: Cyber's chamfered box (top-left and bottom-right corners cut),
+     dark, with a thin cyan edge. Built from pieces so it stretches without bending the cuts. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:top="10dp" android:bottom="10dp">
+        <shape><solid android:color="@color/cy_panel" /></shape>
+    </item>
+    <item android:gravity="top|fill_horizontal" android:height="10dp" android:left="10dp">
+        <shape><solid android:color="@color/cy_panel" /></shape>
+    </item>
+    <item android:gravity="bottom|fill_horizontal" android:height="10dp" android:right="10dp">
+        <shape><solid android:color="@color/cy_panel" /></shape>
+    </item>
+    <item android:gravity="top|left" android:width="10dp" android:height="10dp" android:drawable="@drawable/cy_notif_cut_tl" />
+    <item android:gravity="bottom|right" android:width="10dp" android:height="10dp" android:drawable="@drawable/cy_notif_cut_br" />
+    <!-- The edge. -->
+    <item android:gravity="top|fill_horizontal" android:height="1dp" android:left="10dp">
+        <shape><solid android:color="#9902D7F2" /></shape>
+    </item>
+    <item android:gravity="bottom|fill_horizontal" android:height="1dp" android:right="10dp">
+        <shape><solid android:color="#9902D7F2" /></shape>
+    </item>
+    <item android:gravity="left|fill_vertical" android:width="1dp" android:top="10dp">
+        <shape><solid android:color="#9902D7F2" /></shape>
+    </item>
+    <item android:gravity="right|fill_vertical" android:width="1dp" android:bottom="10dp">
+        <shape><solid android:color="#9902D7F2" /></shape>
+    </item>
+</layer-list>

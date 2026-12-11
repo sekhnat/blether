@@ -289,8 +289,9 @@ What differs from the desktop:
   With it on, **Connect when the phone starts** (off by default) connects to the last connection
   when the phone starts, in the background, without opening Blether; opening it later shows that
   connection. A connection that does not remember its password is not connected that way.
-- **Notifications** are Android's: sound, vibration and whether they show at all are set in
-  Android's settings for Blether ("Highlights and private messages").
+- **Notifications** are drawn in Cyber's style (a dark chamfered panel, the title in yellow
+  capitals, the persistent one with a status light); sound, vibration and whether they show at
+  all are set in Android's settings for Blether ("Highlights and private messages").
 - **Updates:** Settings → About → **Check now** looks for a newer APK on the chosen channel
   (Releases or Main) and offers to download it; Android installs it. Nothing is checked
   automatically.

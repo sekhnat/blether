@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notifications' accent: a yellow bar with a pink edge, as the icon's outline. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="@color/cy_pink" /></shape></item>
+    <item android:right="1dp"><shape><solid android:color="@color/cy_yellow" /></shape></item>
+</layer-list>
