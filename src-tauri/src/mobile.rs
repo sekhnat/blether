@@ -127,6 +127,10 @@ mod bridge {
         env.new_string(s).map(JObject::from)
     }
 
+    pub fn service_highlights(on: bool) -> Result<(), String> {
+        with(|env, class| env.call_static_method(class, "serviceHighlights", "(Z)V", &[JValue::Bool(u8::from(on))]).map(drop))
+    }
+
     pub fn notify_message(buffer: i64, title: &str, body: &str) -> Result<(), String> {
         with(|env, class| {
             let (title, body) = (string(env, title)?, string(env, body)?);
@@ -339,12 +343,12 @@ fn state() -> &'static Mobile {
     MOBILE.get().expect("Mobile made at start-up")
 }
 
-/// The preferences were saved: the service and connect on boot follow them.
+/// The preferences were saved: the service, its notification and connect on boot follow them.
 pub(crate) fn prefs_changed(prefs: &Prefs) {
     if let Some(m) = get() {
         m.prefs_changed(prefs.background_connection);
     }
-    boot_config(prefs);
+    android_config(prefs);
 }
 
 /// The app's directories, as Tauri gives them ([`crate::use_app_dirs`]).
@@ -354,15 +358,21 @@ pub(crate) fn remember_dirs(dirs: &weechat_local::Dirs) {
     let _ = DIRS.set(dirs.clone());
 }
 
-/// Tell Android whether to connect when the phone starts, and with which directories (its
-/// receiver starts Blether before Tauri, which gives them). Kept in SharedPreferences.
-pub(crate) fn boot_config(prefs: &Prefs) {
+/// Tell Android the settings its own code acts on, kept in SharedPreferences: whether to list
+/// highlights in the service's notification, and whether to connect when the phone starts,
+/// with which directories (its receiver starts Blether before Tauri, which gives them).
+pub(crate) fn android_config(prefs: &Prefs) {
     #[cfg(target_os = "android")]
     {
-        let Some(dirs) = DIRS.get() else { return };
-        let (on, dirs) = (prefs.boots(), dirs.clone());
+        let highlights = prefs.service_highlights();
+        let boot = DIRS.get().map(|dirs| (prefs.boots(), dirs.clone()));
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(e) = bridge::boot_config(on, &dirs) {
+            if let Err(e) = bridge::service_highlights(highlights) {
+                tracing::warn!("highlights in the notification: {e}");
+            }
+            if let Some((on, dirs)) = boot
+                && let Err(e) = bridge::boot_config(on, &dirs)
+            {
                 tracing::warn!("connect on boot: {e}");
             }
         });

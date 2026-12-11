@@ -55,6 +55,9 @@ object Native {
   /** How many activities this process has created, this one included. */
   fun activityCreated(): Int = ++activities
 
+  /** "Show highlights in the connection notification", from Rust (`android_config`). */
+  @JvmStatic fun serviceHighlights(on: Boolean) = Notifications.highlightsInService(context, on)
+
   @JvmStatic fun notifyMessage(buffer: Long, title: String, body: String) = Notifications.message(context, buffer, title, body)
 
   /** Start the background service, or update its notification; false if Android refused. */

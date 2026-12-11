@@ -32,6 +32,7 @@ export const DEFAULT_PREFS: Prefs = {
   connect_on_launch: true,
   background_connection: false,
   connect_on_boot: false,
+  highlights_in_service: false,
   update_automatically: true,
   restore_last_buffer: true,
   mark_all_read_menu: true,

@@ -210,6 +210,12 @@
         help: 'To the last connection, in the background, as "Stay connected in the background" keeps it (which this needs). Connections that do not remember their password are not connected.',
         needs: 'background_connection',
       },
+      {
+        key: 'highlights_in_service',
+        label: 'Show highlights in the connection notification',
+        help: 'The dark "Stay connected" notification also lists the latest highlights and private messages (expand it; tap one to open its buffer), until you open Blether. Their own notifications still show as before. Android lets only this notification have a dark background.',
+        needs: 'background_connection',
+      },
       { key: 'connect_on_launch', label: 'Connect on launch', help: 'Connections that do not remember their password ask for it instead.' },
       { key: 'restore_last_buffer', label: 'Reopen last buffer' },
       {

@@ -289,6 +289,10 @@ What differs from the desktop:
   With it on, **Connect when the phone starts** (off by default) connects to the last connection
   when the phone starts, in the background, without opening Blether; opening it later shows that
   connection. A connection that does not remember its password is not connected that way.
+  **Show highlights in the connection notification** (off by default) lists the latest
+  highlights and private messages in that notification too, until Blether is opened; tapping
+  one opens its buffer. Its card is dark whatever the system theme, which Android allows only
+  for this notification, so highlights' own notifications follow the system theme.
 - **Notifications** are drawn in Cyber's style (a dark chamfered panel, the title in yellow
   capitals, the persistent one with a status light); sound, vibration and whether they show at
   all are set in Android's settings for Blether ("Highlights and private messages").

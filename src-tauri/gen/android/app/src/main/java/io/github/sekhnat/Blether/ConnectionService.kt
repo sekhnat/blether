@@ -21,6 +21,7 @@ class ConnectionService : Service() {
 
   override fun onDestroy() {
     running = false
+    Notifications.serviceStopped()
     super.onDestroy()
   }
 

@@ -1246,7 +1246,7 @@ pub fn run() {
             let Started { core, shell, history } = {
                 create_mobile_window(&handle, None)?;
                 mobile::init(&settings.prefs, false);
-                mobile::boot_config(&settings.prefs);
+                mobile::android_config(&settings.prefs);
                 // Started when the phone started (connect on boot): the page attaches to it.
                 match mobile::take_booted() {
                     Some(started) => {

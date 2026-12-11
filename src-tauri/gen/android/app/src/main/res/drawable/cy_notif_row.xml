@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A highlight listed in the connection's notification: a thin pink rule on its left. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:gravity="left|fill_vertical" android:width="2dp">
+        <shape><solid android:color="@color/cy_pink" /></shape>
+    </item>
+</layer-list>

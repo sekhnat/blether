@@ -38,6 +38,12 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    // Blether is on screen: the highlights listed in the connection notification are seen.
+    Notifications.seen(this)
+  }
+
   companion object {
     /** The Cyber theme's darkest background (its top bar). */
     private val BARS = Color.rgb(0x05, 0x06, 0x08)

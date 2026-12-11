@@ -353,6 +353,8 @@ export interface Prefs {
   background_connection: boolean;
   /** Android: connect to the last connection when the phone starts (needs background_connection). */
   connect_on_boot: boolean;
+  /** Android: the background connection's notification also lists the latest highlights. */
+  highlights_in_service: boolean;
   /** AppImage: download and install new releases; they take effect on restart. */
   update_automatically: boolean;
   /** `releases` or `main`; unset: the channel chosen at install, else releases. */

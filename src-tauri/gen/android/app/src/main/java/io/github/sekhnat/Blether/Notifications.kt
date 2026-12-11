@@ -16,6 +16,10 @@ import androidx.core.app.NotificationManagerCompat
  * Blether's notifications: highlights and private messages, and the connection kept open.
  * Both are drawn in Cyber's style (res/layout/notif_*.xml) inside Android's own frame; the
  * title and text are also set the usual way, for the lock screen, accessibility and watches.
+ *
+ * Android gives only the connection's notification (a foreground service's) a dark card; with
+ * "Show highlights in the connection notification" it also lists the latest highlights, until
+ * Blether is opened ([seen]).
  */
 object Notifications {
   const val MESSAGES = "messages"
@@ -51,6 +55,7 @@ object Notifications {
   /** A highlight or private message; one notification per buffer, replaced by the next. */
   fun message(context: Context, buffer: Long, title: String, body: String) {
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    remember(context, buffer, title, body)
     val n = NotificationCompat.Builder(context, MESSAGES)
       .setSmallIcon(R.drawable.ic_stat_blether)
       .setColor(ContextCompat.getColor(context, R.color.cy_pink))
@@ -71,30 +76,108 @@ object Notifications {
     }
   }
 
-  fun connection(context: Context, text: String): android.app.Notification {
-    // The status light: cyan when connected, yellow on the way, pink otherwise.
-    val light = when {
-      text.startsWith("Connected") -> R.color.cy_cyan
-      text.startsWith("Connecting") || text.startsWith("Reconnecting") -> R.color.cy_yellow
-      else -> R.color.cy_pink
+  /** The connection notification's status (the service's text), while the service runs. */
+  private var status: String? = null
+
+  /** A highlight shown in the connection notification. */
+  private class Recent(val buffer: Long, val title: String, val body: String)
+
+  /** The latest highlights, newest first, at most [RECENT]. */
+  private val recent = ArrayDeque<Recent>()
+  private const val RECENT = 4
+  private val ROWS = intArrayOf(R.id.row0, R.id.row1, R.id.row2, R.id.row3)
+  private val ROW_TITLES = intArrayOf(R.id.row0_title, R.id.row1_title, R.id.row2_title, R.id.row3_title)
+  private val ROW_BODIES = intArrayOf(R.id.row0_body, R.id.row1_body, R.id.row2_body, R.id.row3_body)
+
+  private fun prefs(context: Context) = context.getSharedPreferences("notifications", Context.MODE_PRIVATE)
+
+  /** "Show highlights in the connection notification" (written by Rust, `android_config`). */
+  fun highlightsInService(context: Context, on: Boolean) {
+    prefs(context).edit().putBoolean("in_service", on).apply()
+    if (!on) seen(context)
+  }
+
+  /** A highlight, for the connection notification if it lists them and is showing. */
+  @Synchronized private fun remember(context: Context, buffer: Long, title: String, body: String) {
+    if (status == null || !prefs(context).getBoolean("in_service", false)) return
+    recent.removeAll { it.buffer == buffer }
+    recent.addFirst(Recent(buffer, title, body))
+    while (recent.size > RECENT) recent.removeLast()
+    refresh(context)
+  }
+
+  /** Blether is on screen, or the list was turned off: the listed highlights are gone. */
+  @Synchronized fun seen(context: Context) {
+    if (recent.isEmpty()) return
+    recent.clear()
+    refresh(context)
+  }
+
+  /** The service stopped: its notification is gone. */
+  @Synchronized fun serviceStopped() {
+    status = null
+    recent.clear()
+  }
+
+  private fun refresh(context: Context) {
+    val text = status ?: return
+    try {
+      NotificationManagerCompat.from(context).notify(CONNECTION_ID, connection(context, text))
+    } catch (e: SecurityException) {
+      // Notifications not allowed.
     }
-    val view = panel(context, R.layout.notif_connection, null, text)
-    view.setInt(R.id.dot, "setColorFilter", ContextCompat.getColor(context, light))
-    return NotificationCompat.Builder(context, CONNECTION)
+  }
+
+  @Synchronized fun connection(context: Context, text: String): android.app.Notification {
+    status = text
+    // The status light: cyan when connected, yellow on the way, pink otherwise.
+    val light = ContextCompat.getColor(
+      context,
+      when {
+        text.startsWith("Connected") -> R.color.cy_cyan
+        text.startsWith("Connecting") || text.startsWith("Reconnecting") -> R.color.cy_yellow
+        else -> R.color.cy_pink
+      },
+    )
+    val count = recent.size
+    val line = when (count) {
+      0 -> text
+      1 -> "$text · 1 highlight"
+      else -> "$text · $count highlights"
+    }
+    val view = panel(context, R.layout.notif_connection, null, line)
+    view.setInt(R.id.dot, "setColorFilter", light)
+    val builder = NotificationCompat.Builder(context, CONNECTION)
       .setSmallIcon(R.drawable.ic_stat_blether)
       // A foreground service's notification may be coloured: the whole card goes dark.
       .setColor(ContextCompat.getColor(context, R.color.cy_bg))
       .setColorized(true)
       .setContentTitle("Blether")
-      .setContentText(text)
+      .setContentText(line)
       .setStyle(NotificationCompat.DecoratedCustomViewStyle())
       .setCustomContentView(view)
       .setOngoing(true)
       .setShowWhen(false)
+      .setOnlyAlertOnce(true)
       .setCategory(NotificationCompat.CATEGORY_SERVICE)
       .setContentIntent(openApp(context, null, 0))
       .addAction(0, "Quit", ConnectionService.quitIntent(context))
-      .build()
+    if (count > 0) {
+      // Expanded: the status, then the highlights; each opens its buffer.
+      val big = panel(context, R.layout.notif_connection_big, null, text)
+      big.setInt(R.id.dot, "setColorFilter", light)
+      for (i in ROWS.indices) {
+        val r = recent.elementAtOrNull(i)
+        big.setViewVisibility(ROWS[i], if (r == null) View.GONE else View.VISIBLE)
+        if (r == null) continue
+        big.setTextViewText(ROW_TITLES[i], r.title)
+        big.setTextViewText(ROW_BODIES[i], r.body)
+        big.setViewVisibility(ROW_BODIES[i], if (r.body.isEmpty()) View.GONE else View.VISIBLE)
+        big.setOnClickPendingIntent(ROWS[i], openApp(context, r.buffer, r.buffer.toInt()))
+      }
+      builder.setCustomBigContentView(big)
+    }
+    return builder.build()
   }
 
   /** One of the res/layout/notif_*.xml panels, with its title (if it has one) and text. */

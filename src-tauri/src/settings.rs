@@ -136,6 +136,9 @@ pub struct Prefs {
     /// Android: connect to the last connection when the phone starts, in the background
     /// (only with `background_connection`, whose service keeps Blether running).
     pub connect_on_boot: bool,
+    /// Android: the background connection's notification also lists the latest highlights
+    /// and private messages (only with `background_connection`, whose notification it is).
+    pub highlights_in_service: bool,
     /// AppImage and install-script installs: download and install updates (see updates.rs).
     pub update_automatically: bool,
     /// What to update to: `releases` or `main`; unset: the channel chosen at install, else
@@ -295,6 +298,12 @@ impl Prefs {
         self.connect_on_boot && self.background_connection
     }
 
+    /// Highlights in the background connection's notification (Android): asked for, and
+    /// possible.
+    pub fn service_highlights(&self) -> bool {
+        self.highlights_in_service && self.background_connection
+    }
+
     /// The current theme draws its own window buttons (no system title bar).
     pub fn frameless(&self) -> bool {
         self.theme_tuning.get(&self.theme).is_some_and(|t| t.frameless)
@@ -384,6 +393,7 @@ impl Default for Prefs {
             connect_on_launch: true,
             background_connection: false,
             connect_on_boot: false,
+            highlights_in_service: false,
             update_automatically: true,
             update_channel: None,
             restore_last_buffer: true,
@@ -571,6 +581,10 @@ mod tests {
         assert!(!Prefs::default().boots(), "off by default");
         assert!(p(true, true).boots());
         assert!(!p(true, false).boots() && !p(false, true).boots());
+        let h = |highlights_in_service, background_connection| Prefs { highlights_in_service, background_connection, ..Prefs::default() };
+        assert!(!Prefs::default().service_highlights(), "off by default");
+        assert!(h(true, true).service_highlights());
+        assert!(!h(true, false).service_highlights() && !h(false, true).service_highlights());
     }
 
     #[test]

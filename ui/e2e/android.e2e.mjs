@@ -354,6 +354,45 @@ try {
     await attach();
   });
 
+  await step('the dark connection notification lists highlights when asked, until Blether is opened', async () => {
+    const box = `document.querySelector('[data-setting="highlights_in_service"] input')`;
+    await openSettings('Connection');
+    await p.until(box, { what: 'the highlights setting' });
+    check(await p.js(`${box}.disabled`), 'highlights in the notification offered without staying connected');
+    a.key(4);
+    await a.sleep(300);
+    await setBackground(true);
+    await openSettings('Connection');
+    await p.js(`${box}.click()`);
+    await a.sleep(1000);
+    a.key(4);
+    const prefs = () => a.adb('shell', 'run-as', a.PACKAGE, 'cat', 'shared_prefs/notifications.xml');
+    check(/name="in_service" value="true"/.test(prefs()), `notification prefs: ${prefs()}`);
+    const serviceText = () => a.adb('shell', `dumpsys notification --noredact | grep -E 'android\\.text=String \\(Connected'`);
+    const waitText = async (text) => {
+      for (let i = 0; i < 30 && !serviceText().includes(text); i++) await a.sleep(300);
+      check(serviceText().includes(text), `connection notification: ${serviceText().trim()}, not "${text}"`);
+    };
+    a.key(3);
+    await a.sleep(800);
+    say('alice', '#blether', 'blether: listed in the dark card');
+    await notified('blether: listed in the dark card');
+    await waitText('Connected to WeeChat · 1 highlight)');
+    say('bob', 'blether', 'listed too');
+    await notified('listed too');
+    await waitText('Connected to WeeChat · 2 highlights)');
+    // Opening Blether: they are seen.
+    a.adb('shell', 'am', 'start', '-W', '-n', `${a.PACKAGE}/.MainActivity`);
+    await attach();
+    await waitText('Connected to WeeChat)');
+    await openSettings('Connection');
+    await p.js(`${box}.click()`);
+    await a.sleep(1000);
+    a.key(4);
+    await setBackground(false);
+    check(/name="in_service" value="false"/.test(prefs()), `notification prefs after turning it off: ${prefs()}`);
+  });
+
   await step('connects when the phone starts, with no window; opening Blether shows that connection', async () => {
     const box = `document.querySelector('[data-setting="connect_on_boot"] input')`;
     await openSettings('Connection');
