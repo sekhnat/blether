@@ -450,6 +450,7 @@ cargo tauri dev
 | `src-tauri` | Tauri application: connection core, settings, keyring, notifications, tray, media, uploads |
 | `ui` | Svelte 5 and TypeScript interface |
 | `packaging` | Arch `PKGBUILD` and desktop entry |
+| `assets` | The icon's SVG sources; [`scripts/icons.sh`](scripts/icons.sh) renders every desktop, tray and Android icon from them |
 | `docs/specs` | Feature specifications |
 
 ## Testing

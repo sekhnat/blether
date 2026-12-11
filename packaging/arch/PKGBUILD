@@ -47,7 +47,7 @@ package() {
   cd "$_root"
   install -Dm755 "$srcdir/target/release/blether" "$pkgdir/usr/bin/blether"
   install -Dm644 packaging/linux/blether.desktop "$pkgdir/usr/share/applications/blether.desktop"
-  for size in 32x32 128x128; do
+  for size in 32x32 64x64 128x128; do
     install -Dm644 "src-tauri/icons/$size.png" "$pkgdir/usr/share/icons/hicolor/$size/apps/blether.png"
   done
   install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/blether.png"

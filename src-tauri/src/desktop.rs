@@ -60,15 +60,13 @@ pub(crate) fn unread_changed(shell: &TauriShell, total: Hotlist) {
     };
     let state = if on.tray_badge { TrayState::from_counts(total.counts) } else { TrayState::Idle };
     let last = shell.tray.state.clone();
-    let app = shell.app.clone();
     let _ = shell.app.run_on_main_thread(move || {
         let _ = tray.set_tooltip(Some(&tip));
         let mut last = last.lock().unwrap();
         if *last != state {
-            if let Some(icon) = app.default_window_icon() {
-                let rgba = tray_badge::with_badge(icon.rgba(), icon.width(), icon.height(), state);
-                let _ = tray.set_icon(Some(Image::new_owned(rgba, icon.width(), icon.height())));
-            }
+            let icon = tray_image();
+            let rgba = tray_badge::with_badge(icon.rgba(), icon.width(), icon.height(), state);
+            let _ = tray.set_icon(Some(Image::new_owned(rgba, icon.width(), icon.height())));
             *last = state;
         }
     });
@@ -324,7 +322,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let read = MenuItem::with_id(app, "mark-all-read", "Mark all as read", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &read, &quit])?;
-    let mut builder = TrayIconBuilder::with_id("main")
+    let builder = TrayIconBuilder::with_id("main")
         .title("Blether")
         .tooltip("Blether")
         .menu(&menu)
@@ -357,10 +355,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
                 }
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    builder.build(app)
+    builder.icon(tray_image()).build(app)
+}
+
+/// The tray's icon: the app icon's bolder small variant (assets/icon-small.svg, rendered
+/// by scripts/icons.sh), which stays legible at panel sizes.
+fn tray_image() -> Image<'static> {
+    Image::from_bytes(include_bytes!("../icons/tray.png")).expect("icons/tray.png is a PNG")
 }
 
 
@@ -386,3 +387,13 @@ fn create_main_window(app: &AppHandle, decorated: bool, visible: bool) -> tauri:
     Ok(())
 }
 
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tray_image_decodes() {
+        let icon = super::tray_image();
+        assert_eq!((icon.width(), icon.height()), (64, 64));
+        assert_eq!(icon.rgba().len(), 64 * 64 * 4);
+    }
+}

@@ -1,0 +1,13 @@
+<!-- For 32 and 64 px and the tray: the bubble alone, bolder, with 7 bars. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+  <path d="M80,0 L1024,0 L1024,944 L944,1024 L0,1024 L0,80 Z" fill="#0a0e14"/>
+  <g transform="translate(512 512) scale(1.24) translate(-512 -533)">
+  <path d="M200,330 L270,260 L470,260 L495,285 L750,285 L824,359 L824,610 L764,670 L420,670 L296,806 L326,670 L250,670 L200,620 Z" fill="#0d1219"/>
+  <path d="M200,330 L270,260 L470,260 L495,285 L750,285 L824,359 L824,610 L764,670 L420,670 L296,806 L326,670 L250,670 L200,620 Z" transform="translate(-16 16)" fill="none" stroke="#ff2a6d" stroke-width="20.8" stroke-linejoin="miter" filter="url(#g)"/>
+  <path d="M200,330 L270,260 L470,260 L495,285 L750,285 L824,359 L824,610 L764,670 L420,670 L296,806 L326,670 L250,670 L200,620 Z" fill="none" stroke="#f3e600" stroke-width="28.6" stroke-linejoin="miter" filter="url(#g)"/>
+  <path d="M254,352 L294,312 L448,312 L473,337 L726,337 L772,383 L772,586 L740,618 L398,618 L352,690 L366,618 L274,618 L254,598 Z" fill="none" stroke="#02d7f2" stroke-width="16" stroke-linejoin="miter" filter="url(#g)"/>
+  <path d="M326,430 L326,510 M388,380 L388,560 M450,410 L450,530 M512,360 L512,580 M574,400 L574,540 M636,374 L636,566 M698,426 L698,514" stroke="#02d7f2" stroke-width="30" stroke-linecap="round" filter="url(#g)"/>
+  <path d="M326,452 L326,488 M388,430 L388,510 M450,443 L450,497 M512,420 L512,520 M574,438 L574,502 M636,427 L636,513 M698,450 L698,490" stroke="#f3e600" stroke-width="12" stroke-linecap="round"/>
+  </g>
+</svg>
