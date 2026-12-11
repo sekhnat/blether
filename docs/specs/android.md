@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted 2026-12-11; Phases 0–5 implemented and checked on the emulator (API 36, x86_64); not yet run on an arm64 phone or in CI |
+| Status | Accepted 2026-12-11; Phases 0–5 implemented (0.11.0) and checked on the emulator (API 36, x86_64); CI builds and signs the arm64 APK; not yet run on an arm64 phone |
 | Date | 2026-12-11 |
 | Baseline | Blether `119331f` (0.10.0) |
 | Predecessors | [`glowing-bear-parity.md`](glowing-bear-parity.md) and [`ergonomics-and-history.md`](ergonomics-and-history.md) listed a phone app as a non-goal. This spec lifts that for Android only (decision 2026-12-11); their other rules (§2 of each) apply here too |
