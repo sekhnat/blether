@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,11 @@ use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 
 /// Lines fetched per buffer on (re)connection.
 pub const INITIAL_LINES: i32 = -300;
+
+/// How often the relay is pinged while Blether is on screen (the session's default)…
+pub const PING_ON_SCREEN: Duration = Duration::from_secs(30);
+/// …and while it is off screen (Android, [`Core::set_off_screen`]).
+pub const PING_OFF_SCREEN: Duration = Duration::from_secs(120);
 /// Lines fetched per "load more" step.
 pub const PAGE_LINES: usize = 400;
 /// Buffers, first by number, whose lines come with the sync; the others are fetched when
@@ -148,14 +153,22 @@ pub enum UiEvent {
     /// Window layer: the window is being closed for the first time; ask whether to keep
     /// running in the tray (answered with the `close_choice` command).
     CloseAsk,
-    /// A notification's "Open" (or a click on it): show this buffer.
-    OpenBuffer { buffer_id: BufferId },
+    /// A notification's "Open" (or a click on it): show this buffer, with `text` in its
+    /// composer (Android: a reply from the notification that could not be sent).
+    OpenBuffer {
+        buffer_id: BufferId,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     /// A notification's "Mark read": the buffer was marked read.
     MarkRead { buffer_id: BufferId },
     /// An `irc://` link to open (Blether is the desktop's handler for them).
     IrcLink { link: crate::irc_link::IrcLink },
     /// Everything was marked read (from the window or the tray): mentions count as seen.
     AllRead,
+    /// Android's font size changed (its scale, 1 = default): the page's text follows it.
+    #[cfg(mobile)]
+    SystemFontScale { scale: f32 },
 }
 
 /// How long after a `/filter` command its lines are fetched again.
@@ -195,6 +208,8 @@ pub struct Alert {
     pub title: String,
     pub body: String,
     pub buffer_id: BufferId,
+    /// Who wrote it (Android lists the buffer's last lines with their nicks).
+    pub nick: Option<String>,
     /// Show a desktop notification (preference `notifications`).
     pub notify: bool,
     /// Play a sound (preference `sound`), at most one every [`SOUND_INTERVAL`].
@@ -271,8 +286,12 @@ pub struct Core {
     /// Each buffer as WeeChat last described it (without lines), for the history to show it
     /// offline even when turned on after the sync.
     descriptions: Mutex<HashMap<BufferId, weechat_api::Buffer>>,
-    /// Bumped when the device's network changes ([`Core::network_changed`], Android).
+    /// Bumped when the device's network changes ([`Core::network_changed`], Android), or
+    /// when the relay stopped answering through Blether's own SSH tunnel: either way the
+    /// tunnel is reopened.
     network: tokio::sync::watch::Sender<u64>,
+    /// Blether is off screen (Android): the relay is pinged less often ([`PING_OFF_SCREEN`]).
+    off_screen: AtomicBool,
 }
 
 /// A prompt shown to the user and where its answer goes (`None`: cancelled).
@@ -319,6 +338,7 @@ impl Core {
             watch: Mutex::new(HashMap::new()),
             watch_state: Mutex::new(WatchState::default()),
             network: tokio::sync::watch::channel(0).0,
+            off_screen: AtomicBool::new(false),
         })
     }
 
@@ -329,6 +349,27 @@ impl Core {
         self.network.send_modify(|n| *n += 1);
         if let Some(a) = self.active.lock().await.as_ref() {
             a.session.reconnect_now();
+        }
+    }
+
+    /// Blether went off screen or came back (Android): off screen the relay is pinged every
+    /// [`PING_OFF_SCREEN`] instead of every [`PING_ON_SCREEN`], to wake the phone's radio less.
+    pub async fn set_off_screen(&self, off: bool) {
+        self.off_screen.store(off, Ordering::Relaxed);
+        if let Some(a) = self.active.lock().await.as_ref() {
+            a.session.set_ping_interval(self.ping_interval());
+        }
+    }
+
+    fn ping_interval(&self) -> Duration {
+        if self.off_screen.load(Ordering::Relaxed) { PING_OFF_SCREEN } else { PING_ON_SCREEN }
+    }
+
+    /// Check the connection now (a ping with a short timeout): one that died while Blether
+    /// was off screen is replaced at once rather than at the next keepalive.
+    pub async fn check_now(&self) {
+        if let Some(a) = self.active.lock().await.as_ref() {
+            a.session.ping_now();
         }
     }
 
@@ -413,6 +454,24 @@ impl Core {
     /// Ask the hotlist reconciler to run soon (instead of within a minute).
     pub fn reconcile_hotlist_soon(&self) {
         self.hotlist_kick.notify_one();
+    }
+
+    /// A notification's "Mark read" (or a reply sent from it): the buffer is read, in WeeChat
+    /// too with read-state sync, and the page drops its "new" marker there.
+    pub async fn mark_read_from_notification(&self, buffer_id: BufferId) {
+        self.mark_read(buffer_id).await;
+        self.reconcile_hotlist_soon();
+        self.shell.emit(UiEvent::MarkRead { buffer_id });
+    }
+
+    /// Commit the lines queued for the local history (before Blether ends).
+    pub fn flush_history(&self) {
+        let store = self.history.lock().unwrap().clone();
+        if let Some(store) = store
+            && let Err(e) = store.flush()
+        {
+            tracing::warn!("history: {e}");
+        }
     }
 
     /// Report a problem that stops connecting before any attempt (e.g. no password).
@@ -616,6 +675,7 @@ impl Core {
         cfg.initial_lines = INITIAL_LINES;
         cfg.colors = Colors::Weechat;
         cfg.eager = Some(Eager { first: EAGER_FIRST, names: self.eager_names.lock().unwrap().clone() });
+        cfg.ping_interval = self.ping_interval();
         let (session, rx) = Session::start(cfg);
         tasks.push(tokio::spawn(pump(Arc::downgrade(self), rx)));
         tasks.push(tokio::spawn(hotlist_reconciler(Arc::downgrade(self))));
@@ -1157,6 +1217,7 @@ impl Core {
             title: crate::watch::title(nick, kind, &labels),
             body,
             buffer_id: buffers[0].0,
+            nick: Some(nick.to_owned()),
             notify,
             sound,
             kind: AlertKind::Watch(kind),
@@ -1206,12 +1267,12 @@ impl Core {
             return viewing;
         }
         let nick = line.nick.clone().unwrap_or_else(|| line.prefix.iter().map(|s| s.text.as_str()).collect());
-        let title = if private && !line.highlight { nick } else { format!("{nick} in {label}") };
+        let title = if private && !line.highlight { nick.clone() } else { format!("{nick} in {label}") };
         let mut body = line.plain_text();
         if body.chars().count() > 300 {
             body = body.chars().take(300).collect::<String>() + "…";
         }
-        self.shell.alert(Alert { title, body, buffer_id, notify, sound, kind: AlertKind::Line });
+        self.shell.alert(Alert { title, body, buffer_id, nick: Some(nick), notify, sound, kind: AlertKind::Line });
         viewing
     }
 
@@ -1400,33 +1461,49 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                     s.latency_ms = Some(d.as_millis() as u64);
                 }
             }),
-            SessionUpdate::Disconnected { error, fatal, retry_in } => core.set_status(|s| {
-                s.state = if fatal.is_some() { ConnState::Failed } else { ConnState::Reconnecting };
-                s.latency_ms = None;
-                if fatal.is_some() {
-                    s.reason = None;
+            SessionUpdate::Disconnected { error, fatal, retry_in } => {
+                // The relay stopped answering: through Blether's own SSH tunnel, the tunnel is
+                // likely dead too (its own keepalive is off: the relay's ping covers both), so
+                // reopen it rather than reconnect into it.
+                #[cfg(mobile)]
+                if error.as_deref() == Some(weechat_api::session::PING_TIMEOUT) {
+                    core.network.send_modify(|n| *n += 1);
                 }
-                s.message = match s.reason {
-                    Some(reason) => Some(reason.message(retry_in)),
-                    None => error,
-                };
-                s.problem = fatal.map(Problem::from);
-                s.retry_in_ms = retry_in.map(|d| d.as_millis() as u64);
-            }),
+                core.set_status(|s| {
+                    s.state = if fatal.is_some() { ConnState::Failed } else { ConnState::Reconnecting };
+                    s.latency_ms = None;
+                    if fatal.is_some() {
+                        s.reason = None;
+                    }
+                    s.message = match s.reason {
+                        Some(reason) => Some(reason.message(retry_in)),
+                        None => error,
+                    };
+                    s.problem = fatal.map(Problem::from);
+                    s.retry_in_ms = retry_in.map(|d| d.as_millis() as u64);
+                });
+            }
         }
     }
 }
 
-/// Keep local hotlist counts equal to WeeChat's: shortly after bursts of lines, and every minute.
+/// Keep local hotlist counts equal to WeeChat's: shortly after bursts of lines, and every minute
+/// (every [`PING_OFF_SCREEN`] off screen, to wake a phone less). WeeChat sends no event when its
+/// hotlist changes (a buffer read in another client), so this is how Blether learns of it.
 async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
     let kick = match core.upgrade() {
         Some(c) => c.hotlist_kick.clone(),
         None => return,
     };
     loop {
+        let every = match core.upgrade() {
+            Some(c) if c.off_screen.load(Ordering::Relaxed) => PING_OFF_SCREEN,
+            Some(_) => Duration::from_secs(60),
+            None => return,
+        };
         tokio::select! {
             _ = kick.notified() => tokio::time::sleep(Duration::from_millis(800)).await,
-            _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+            _ = tokio::time::sleep(every) => {}
         }
         let Some(core) = core.upgrade() else { return };
         let Ok(conn) = core.connection().await else { continue };

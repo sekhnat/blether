@@ -263,10 +263,16 @@ Settings → About shows the version and how Blether was installed, and has:
 
 ## Android
 
-Blether also runs on Android phones and tablets (Android 8 or later, arm64), in the Cyber theme
-only. Every release and the `latest-main` prerelease have `blether-<version>-arm64.apk`: open it
-on the phone and allow the browser or file manager to install apps when Android asks. Later
-versions install over it, keeping the connections.
+Blether also runs on Android phones and tablets (Android 8 or later), in the Cyber theme only.
+Every release and the `latest-main` prerelease have `blether-<version>-arm64.apk` for phones and
+`blether-<version>-x86_64.apk` for Chromebooks and emulators: open it on the device and allow the
+browser or file manager to install apps when Android asks. Later versions install over it,
+keeping the connections, and so does an APK built yourself with `scripts/android.sh build` (it
+gets the release's version code).
+
+[Obtainium](https://github.com/ImranR98/Obtainium) can install and update it from the GitHub
+repository too: add the repository's URL, and filter the APKs with `arm64` (or `x86_64`). Turn
+on prereleases to follow `latest-main`.
 
 What differs from the desktop:
 
@@ -282,10 +288,16 @@ What differs from the desktop:
   A server that refuses the key and takes no password says so, rather than asking for one.
 - **Changing networks** (Wi-Fi to mobile data, or back after none): Blether reconnects at once,
   reopening the SSH tunnel, instead of waiting to notice the old connection is gone.
-- **In the background:** after a minute off screen Blether disconnects, and reconnects when it is
-  opened again, catching up on what was missed. Settings → Connection → **Stay connected in the
+- **In the background:** after five minutes off screen Blether disconnects, and reconnects when
+  it is opened again, catching up on what was missed; back sooner, it checks the connection at
+  once and replaces it if it died meanwhile. Off screen it checks on the relay every two minutes
+  instead of every 30 seconds, to wake the phone's radio less; over SSH that check is the only
+  one (it goes through the tunnel, which is reopened when it goes unanswered). Settings → Connection → **Stay connected in the
   background** (off by default) keeps the connection instead, with a persistent notification
-  that has a Quit button; highlights and private messages then notify while Blether is closed.
+  that has a Quit button (which closes the connection and writes the local history first);
+  highlights and private messages then notify while Blether is closed. If that connection fails
+  (a changed password, the relay gone) or Android will not keep it, a **Disconnected**
+  notification says why, with **Reconnect**.
   With it on, **Connect when the phone starts** (off by default) connects to the last connection
   when the phone starts, in the background, without opening Blether; opening it later shows that
   connection. A connection that does not remember its password is not connected that way.
@@ -295,12 +307,18 @@ What differs from the desktop:
   for this notification, so highlights' own notifications follow the system theme.
 - **Notifications** are drawn in Cyber's style (a dark chamfered panel, the title in yellow
   capitals, the persistent one with a status light); sound, vibration and whether they show at
-  all are set in Android's settings for Blether ("Highlights and private messages").
+  all are set in Android's settings for Blether ("Highlights and private messages", "Connection
+  problems"). One per buffer, expanded it shows the buffer's last lines, with **Reply** (sent at
+  once; if Blether is not connected, tapping the notification puts the reply in the message box)
+  and **Mark read**. It goes once the buffer is read, in Blether, in another client or in
+  WeeChat (Blether checks WeeChat's unread list every minute, and soon after new lines).
+- **Text size** follows Android's font size, times Blether's own setting.
 - **Updates:** Settings → About → **Check now** looks for a newer APK on the chosen channel
   (Releases or Main) and offers to download it; Android installs it. Nothing is checked
   automatically.
 - The Back button closes the open panel or dialog first; with nothing open it leaves Blether
-  running, like the Home button. Long-press opens the menus right-click opens on the desktop.
+  running, like the Home button. Long-press opens the menus right-click opens on the desktop,
+  with a short vibration.
 - **Swipe right** anywhere on the messages to open the buffer list, and left to close it (Settings
   → Sidebar; a swipe from the very edge stays Android's Back gesture).
 - Settings → Cyber → Layout has **Space after the time**, **Nicks beside the time** and **Space
@@ -319,9 +337,12 @@ version in `src-tauri/tauri.conf.json` publishes them as a GitHub release. Both 
 `latest.json` the updater reads (`linux-x86_64` is the AppImage, `linux-x86_64-tarball` the
 archive), signed in CI with the `TAURI_SIGNING_PRIVATE_KEY` secret.
 
-The same workflow builds the Android APK (arm64). It is signed with the `ANDROID_KEYSTORE`
-(the keystore, base64) and `ANDROID_KEYSTORE_PASSWORD` secrets; without them the APK is built
-unsigned and kept only as a workflow artifact. `latest.json` lists it as `android-aarch64`.
+The same workflow builds the Android APKs (arm64 and x86_64). They are signed with the
+`ANDROID_KEYSTORE` (the keystore, base64) and `ANDROID_KEYSTORE_PASSWORD` secrets; without them
+they are built unsigned and kept only as workflow artifacts. `latest.json` lists them as
+`android-aarch64` and `android-x86_64`. Their version code comes from the version
+([`scripts/android-version-code.sh`](scripts/android-version-code.sh)): a release's ends in 999,
+a build of main's in its run number, so each installs over the ones before it.
 
 ## Building and installing
 

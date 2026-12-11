@@ -1,8 +1,10 @@
 package io.github.sekhnat.Blether
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -10,6 +12,24 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  /** Back is handled here ([back]), in every activity, rather than by Wry. */
+  override val handleBackNavigation: Boolean = false
+
+  /** The page has something open that Back closes ([setBackWanted]). */
+  private var backWanted = false
+
+  /**
+   * Back: with something open in the page, the page closes it ([Native.backPressed]);
+   * otherwise Blether goes to the background, still running, as with Home. Android's own Back
+   * would finish the activity instead (also for a task started from the launcher, on Android
+   * 16), ending Blether, so this callback is always on.
+   */
+  private val back = object : OnBackPressedCallback(true) {
+    override fun handleOnBackPressed() {
+      if (backWanted) Native.backPressed() else moveTaskToBack(true)
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Before Rust starts (in super.onCreate): its startup reads secrets through Native.
     Native.init(this)
@@ -28,20 +48,34 @@ class MainActivity : TauriActivity() {
       view.setPadding(free.left, free.top, free.right, free.bottom)
       WindowInsetsCompat.CONSUMED
     }
-    // Tauri's Back handling (its app plugin) belongs to the process's first activity. Opened
-    // again in a process that kept running (swiped away while staying connected), this one
-    // hands Back to the page itself: otherwise Android would close it.
-    if (Native.activityCreated() > 1) {
-      onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-        override fun handleOnBackPressed() = Native.backPressed()
-      })
-    }
+    // In every activity of the process (Blether reopened after a swipe-away gets a new one,
+    // whose Back Tauri does not handle).
+    onBackPressedDispatcher.addCallback(this, back)
+  }
+
+  /** From the page (`set_back_wanted`): whether Back has something to close there. */
+  fun setBackWanted(wanted: Boolean) {
+    runOnUiThread { backWanted = wanted }
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    // The page scales its text, and the columns around it, by Android's font size itself
+    // (`system_font_scale`); the WebView's own text zoom would grow the text alone.
+    webView.settings.textZoom = 100
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    // fontScale is in the manifest's configChanges: the page follows without a restart.
+    Native.fontScaleChanged(newConfig.fontScale)
   }
 
   override fun onResume() {
     super.onResume()
-    // Blether is on screen: the highlights listed in the connection notification are seen.
+    // Blether is on screen: the highlights listed in the connection notification are seen,
+    // and a connection problem shows in the page itself.
     Notifications.seen(this)
+    Notifications.clearProblem(this)
   }
 
   companion object {

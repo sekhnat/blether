@@ -131,7 +131,7 @@ pub struct Prefs {
     /// Connect to the last profile when Blether starts.
     pub connect_on_launch: bool,
     /// Android: keep the connection open in the background (a foreground service with a
-    /// persistent notification); off, Blether disconnects a minute after leaving the screen.
+    /// persistent notification); off, Blether disconnects five minutes after leaving the screen.
     pub background_connection: bool,
     /// Android: connect to the last connection when the phone starts, in the background
     /// (only with `background_connection`, whose service keeps Blether running).

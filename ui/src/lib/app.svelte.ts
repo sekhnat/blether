@@ -123,6 +123,8 @@ class AppState {
 
   /** The open context menu (one at a time; drawn by App.svelte). */
   menu = $state<{ x: number; y: number; label: string; items: MenuEntry[] } | null>(null);
+  /** Android's font size (1 = default; always 1 on the desktop): the text is scaled by it. */
+  systemFontScale = $state(1);
   /** A question before a destructive action (drawn by App.svelte). */
   ask = $state<Ask | null>(null);
   /** Text that would become several messages is about to be sent (PasteSheet). */
@@ -192,6 +194,9 @@ class AppState {
     });
     this.focused = document.hasFocus();
     if (ANDROID) {
+      invoke<number>('system_font_scale')
+        .then((s) => (this.systemFontScale = s > 0 ? s : 1))
+        .catch(() => {});
       // Android: being off screen decides about the connection (mobile.rs), and coming back
       // opens the buffer of a notification that was tapped.
       const visible = () => {
@@ -219,6 +224,7 @@ class AppState {
         break;
       case 'delta':
         this.onDelta(e.delta);
+        if (this.pendingOpen && this.store.buffers[this.pendingOpen.buffer_id]) this.openFromNotification(this.pendingOpen);
         break;
       case 'ssh_prompt':
         if (!this.sshPrompts.some((p) => p.id === e.prompt.id)) this.sshPrompts = [...this.sshPrompts, e.prompt];
@@ -236,8 +242,13 @@ class AppState {
         this.markMentionsSeen();
         break;
       case 'open_buffer':
-        // From a notification: the window is shown by the backend.
-        if (this.store.buffers[e.buffer_id]) this.select(e.buffer_id);
+        // From a notification: the window is shown by the backend. Blether may still be
+        // connecting (after a while off screen): then once the buffer is there.
+        if (this.store.buffers[e.buffer_id]) this.openFromNotification(e);
+        else this.pendingOpen = e;
+        break;
+      case 'system_font_scale':
+        this.systemFontScale = e.scale;
         break;
       case 'mark_read': {
         // From a notification: no "new" marker left there.
@@ -591,11 +602,24 @@ class AppState {
     await invoke('send_input', { bufferId, text });
   }
 
+  /** A notification's buffer to open once it is known (Blether was still connecting). */
+  private pendingOpen: { buffer_id: number; text?: string } | null = null;
+
+  /** Show a notification's buffer; with text (a reply that could not be sent from it), that
+   *  goes into its message box. */
+  private openFromNotification(e: { buffer_id: number; text?: string }) {
+    this.pendingOpen = null;
+    this.select(e.buffer_id);
+    if (e.text) this.insert(e.text, true);
+  }
+
   /** Open a context menu at the pointer. */
   openMenu(e: MouseEvent, label: string, items: MenuEntry[]) {
     e.preventDefault();
     e.stopPropagation();
     this.menu = { x: e.clientX, y: e.clientY, label, items };
+    // A long press (not a tap on a ⋯ button): the vibration Android's own long presses give.
+    if (ANDROID && e.type !== 'click') invoke('haptic').catch(() => {});
   }
 
   /** The nick menu (nicklist row, nick or avatar in a message). `tags`: of a line by the nick,

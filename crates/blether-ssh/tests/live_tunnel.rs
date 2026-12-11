@@ -71,7 +71,10 @@ async fn tunnel_to_remote_unix_socket() {
 
     // The server going away is noticed.
     drop(sshd);
+    let asked = std::time::Instant::now();
     tokio::time::timeout(Duration::from_secs(90), tunnel.wait_exit()).await.expect("the tunnel should end");
+    // Told by the session, not found by a keepalive or a poll.
+    assert!(asked.elapsed() < Duration::from_secs(2), "noticed after {:?}", asked.elapsed());
     assert!(!tunnel.is_alive());
     drop(conn);
 }

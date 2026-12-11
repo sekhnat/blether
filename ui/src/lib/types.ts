@@ -227,7 +227,8 @@ export type UiEvent =
   | { kind: 'ssh_prompt_done'; id: number }
   | { kind: 'profile'; profile: Profile }
   | { kind: 'close_ask' }
-  | { kind: 'open_buffer'; buffer_id: number }
+  | { kind: 'open_buffer'; buffer_id: number; text?: string }
+  | { kind: 'system_font_scale'; scale: number }
   | { kind: 'mark_read'; buffer_id: number }
   | { kind: 'irc_link'; link: IrcLink }
   | { kind: 'all_read' };

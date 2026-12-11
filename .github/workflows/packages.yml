@@ -11,12 +11,14 @@
 # TAURI_SIGNING_PRIVATE_KEY secret, whose public key is in tauri.conf.json (plugins.updater);
 # without the secret they are built unsigned, and nothing is published.
 #
-# The Android app (docs/specs/android.md) is built too: an APK for arm64 phones, signed with
-# the ANDROID_KEYSTORE secret (the base64 of the keystore; its password in
-# ANDROID_KEYSTORE_PASSWORD, key alias "blether"). Its versionCode is the run number, which
-# only grows across pull requests, main and tags. latest.json gets an `android-aarch64`
-# entry (with an empty signature: Android checks the APK's own); the app offers it in
-# Settings → About. Without the keystore the APK is built unsigned and not published.
+# The Android app (docs/specs/android.md) is built too: an APK for arm64 phones and one for
+# x86_64 (Chromebooks, emulators), signed with the ANDROID_KEYSTORE secret (the base64 of the
+# keystore; its password in ANDROID_KEYSTORE_PASSWORD, key alias "blether"). Their versionCode
+# comes from the version (scripts/android-version-code.sh), so releases, builds of main and
+# builds made by hand install over each other in order. latest.json gets `android-aarch64` and
+# `android-x86_64` entries (with an empty signature: Android checks the APK's own); the app
+# offers its own in Settings → About. Without the keystore the APKs are built unsigned and not
+# published.
 name: Packages
 
 on:
@@ -180,7 +182,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
           key: android
@@ -209,16 +211,20 @@ jobs:
           fi
           version=$(jq -r .version src-tauri/tauri.conf.json)
           if [ "$MAIN" = true ]; then version=$(scripts/main-version.sh "$GITHUB_RUN_NUMBER"); fi
-          config=$(jq -nc --arg v "$version" --argjson code "$GITHUB_RUN_NUMBER" '{version: $v, bundle: {android: {versionCode: $code}}}')
+          code=$(scripts/android-version-code.sh "$version")
+          config=$(jq -nc --arg v "$version" --argjson code "$code" '{version: $v, bundle: {android: {versionCode: $code}}}')
           echo "config: $config"
-          cargo tauri android build --apk --target aarch64 --config "$config"
-          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
+          cargo tauri android build --apk --split-per-abi --target aarch64 --target x86_64 --config "$config"
           mkdir -p dist
-          if [ -n "$ANDROID_KEYSTORE" ]; then
-            cp "$apk" "dist/blether-$version-arm64.apk"
-          else
-            cp "$apk" "dist/blether-$version-arm64-unsigned.apk"
-          fi
+          for abi in arm64 x86_64; do
+            apk=$(find src-tauri/gen/android/app/build/outputs/apk -name "*$abi*release*.apk" | head -n 1)
+            [ -n "$apk" ] || { echo "::error::no $abi APK"; exit 1; }
+            if [ -n "$ANDROID_KEYSTORE" ]; then
+              cp "$apk" "dist/blether-$version-$abi.apk"
+            else
+              cp "$apk" "dist/blether-$version-$abi-unsigned.apk"
+            fi
+          done
           ls -l dist
 
       - uses: actions/upload-artifact@v7
@@ -254,8 +260,9 @@ jobs:
             fi
           done
           apk=$(cd dist && ls *-arm64.apk 2>/dev/null || true)
-          if [ -z "$apk" ]; then
-            echo "::error::no signed APK: are the ANDROID_KEYSTORE secrets set?"
+          apk_x86=$(cd dist && ls *-x86_64.apk 2>/dev/null || true)
+          if [ -z "$apk" ] || [ -z "$apk_x86" ]; then
+            echo "::error::no signed APKs: are the ANDROID_KEYSTORE secrets set?"
             exit 1
           fi
           rm -f dist/*-unsigned.apk
@@ -265,11 +272,12 @@ jobs:
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg appimage "$url/$appimage" --arg appimage_sig "$(cat "dist/$appimage.sig")" \
             --arg tarball "$url/blether-x86_64.tar.gz" --arg tarball_sig "$(cat dist/blether-x86_64.tar.gz.sig)" \
-            --arg apk "$url/$apk" \
+            --arg apk "$url/$apk" --arg apk_x86 "$url/$apk_x86" \
             '{version: $version, pub_date: $date, platforms: {
               "linux-x86_64": {url: $appimage, signature: $appimage_sig},
               "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig},
-              "android-aarch64": {url: $apk, signature: ""}}}' > dist/latest.json
+              "android-aarch64": {url: $apk, signature: ""},
+              "android-x86_64": {url: $apk_x86, signature: ""}}}' > dist/latest.json
           cat dist/latest.json
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
             --title "Blether ${GITHUB_REF_NAME#v}"
@@ -313,11 +321,13 @@ jobs:
           url="https://github.com/$GH_REPO/releases/download/$TAG"
           # The APK only when signed (an unsigned one cannot be installed or updated).
           android='{}'
-          if apk=$(cd dist && ls *-arm64.apk 2>/dev/null); then
+          if apk=$(cd dist && ls *-arm64.apk 2>/dev/null) && apk_x86=$(cd dist && ls *-x86_64.apk 2>/dev/null); then
             cp "dist/$apk" out/Blether_main_arm64.apk
-            android=$(jq -nc --arg u "$url/Blether_main_arm64.apk" '{"android-aarch64": {url: $u, signature: ""}}')
+            cp "dist/$apk_x86" out/Blether_main_x86_64.apk
+            android=$(jq -nc --arg u "$url/Blether_main_arm64.apk" --arg x "$url/Blether_main_x86_64.apk" \
+              '{"android-aarch64": {url: $u, signature: ""}, "android-x86_64": {url: $x, signature: ""}}')
           else
-            echo "::warning::no signed APK (ANDROID_KEYSTORE not set): the Android app is not published"
+            echo "::warning::no signed APKs (ANDROID_KEYSTORE not set): the Android app is not published"
           fi
           jq -n \
             --arg version "$version" \

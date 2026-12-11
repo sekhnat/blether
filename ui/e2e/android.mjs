@@ -29,11 +29,12 @@ export function install(apk) {
   adb('install', '-r', '-t', apk);
 }
 
-/** Start the app from scratch (data kept unless `clear`). */
+/** Start the app from scratch (data kept unless `clear`), as the home screen does (its task
+ *  is then a launcher task, which Android's own Back moves to the background). */
 export function launch({ clear = false } = {}) {
   adb('shell', 'am', 'force-stop', PACKAGE);
   if (clear) adb('shell', 'pm', 'clear', PACKAGE);
-  adb('shell', 'am', 'start', '-W', '-n', ACTIVITY);
+  adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-n', ACTIVITY);
 }
 
 export function pid() {

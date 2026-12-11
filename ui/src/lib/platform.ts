@@ -11,10 +11,10 @@ export const ANDROID: boolean = PLATFORM === 'android';
  *  file the user can edit. */
 export const DESKTOP_ONLY_PREFS: ReadonlySet<string> = new Set(['close_to_tray', 'tray_badge', 'title_unread_count', 'sound_when_focused', 'custom_css']);
 
-/** Settings sections Android leaves out (keyboard shortcuts need a keyboard). */
 /** Preferences only Android has. */
 export const ANDROID_ONLY_PREFS: ReadonlySet<string> = new Set(['background_connection', 'connect_on_boot', 'highlights_in_service', 'swipe_drawer']);
 
+/** Settings sections Android leaves out (keyboard shortcuts need a keyboard). */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(['Keyboard']);
 
 /** Text worded for the platform: on Android menus open with a long press, Blether's files

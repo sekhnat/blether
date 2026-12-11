@@ -423,6 +423,59 @@ async fn reconnect_now_drops_a_live_connection_and_connects_again() {
     drop(wc);
 }
 
+/// A phone off screen pings less often, back on screen more often: a new interval applies
+/// at once, not after the old one ran out.
+#[tokio::test(flavor = "multi_thread")]
+async fn ping_interval_changes_while_connected() {
+    let Some(wc) = tk::start() else { return };
+    let cfg = SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds());
+    let (session, mut up) = Session::start(cfg);
+    let mut seen = vec![];
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    let asked = std::time::Instant::now();
+    session.set_ping_interval(Duration::from_millis(300));
+    for _ in 0..3 {
+        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Latency(_))).await;
+    }
+    assert!(asked.elapsed() < Duration::from_secs(5), "three pings took {:?}", asked.elapsed());
+    session.stop();
+    drop(wc);
+}
+
+/// `ping_now` notices a relay that stopped answering (here: WeeChat stopped with SIGSTOP)
+/// within the probe timeout, rather than at the next keepalive, and the session connects
+/// again once it answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn ping_now_replaces_a_connection_that_stopped_answering() {
+    let Some(wc) = tk::start() else { return };
+    let mut cfg = SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds());
+    cfg.probe_timeout = Duration::from_secs(2);
+    let (session, mut up) = Session::start(cfg);
+    let mut seen = vec![];
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    session.ping_now();
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Latency(_))).await;
+
+    let signal = |sig: &str| {
+        let ok = std::process::Command::new("kill").args([sig, &wc.pid().to_string()]).status().unwrap().success();
+        assert!(ok, "kill {sig}");
+    };
+    signal("-STOP");
+    let asked = std::time::Instant::now();
+    session.ping_now();
+    let dropped = std::panic::AssertUnwindSafe(session_until(&mut up, &mut seen, |u| {
+        matches!(u, SessionUpdate::Disconnected { error: Some(e), .. } if e == "ping timeout")
+    }));
+    // WeeChat continues even if this fails, or it would outlive the test stopped.
+    let dropped = futures_util::FutureExt::catch_unwind(dropped).await;
+    signal("-CONT");
+    dropped.unwrap_or_else(|p| std::panic::resume_unwind(p));
+    assert!(asked.elapsed() < Duration::from_secs(4), "noticed after {:?}", asked.elapsed());
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    session.stop();
+    drop(wc);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn session_reports_fatal_auth_error() {
     let Some(wc) = tk::start() else { return };

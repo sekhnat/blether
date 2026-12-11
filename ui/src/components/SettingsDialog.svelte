@@ -202,7 +202,7 @@
       {
         key: 'background_connection',
         label: 'Stay connected in the background',
-        help: 'Blether keeps the connection to WeeChat open while it is not on screen, so highlights and private messages notify you; Android shows a notification meanwhile. Off: Blether disconnects a minute after you leave it, and catches up when you come back.',
+        help: 'Blether keeps the connection to WeeChat open while it is not on screen, so highlights and private messages notify you; Android shows a notification meanwhile. Off: Blether disconnects five minutes after you leave it, and catches up when you come back.',
       },
       {
         key: 'connect_on_boot',

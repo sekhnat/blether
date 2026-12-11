@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted 2026-12-11; Phases 0–5 implemented (0.11.0) and checked on the emulator (API 36, x86_64); CI builds and signs the arm64 APK; not yet run on an arm64 phone |
+| Status | Accepted 2026-12-11; Phases 0–5 implemented (0.11.0) and checked on the emulator (API 36, x86_64); CI builds and signs the arm64 and x86_64 APKs; not yet run on an arm64 phone. §6 (review follow-ups) implemented 2026-12-12 |
 | Date | 2026-12-11 |
 | Baseline | Blether `119331f` (0.10.0) |
 | Predecessors | [`glowing-bear-parity.md`](glowing-bear-parity.md) and [`ergonomics-and-history.md`](ergonomics-and-history.md) listed a phone app as a non-goal. This spec lifts that for Android only (decision 2026-12-11); their other rules (§2 of each) apply here too |
@@ -26,8 +26,8 @@
 | Question | Decision |
 |---|---|
 | Connections | Remote relay, with the existing proxy option (SOCKS works with Orbot for Tor), **and an SSH tunnel in Rust** (`russh`, ring backend) |
-| Background | Opt-in **"Stay connected in the background"** (off by default) runs a foreground service with a persistent notification, so highlights and private messages notify. When it is off, Blether disconnects about a minute after going to the background and catches up on return ("While you were away", G19). With it on, opt-in **"Connect when the phone starts"**: `BootReceiver` starts `ConnectionService`, which starts the Rust core with no activity (`Native.bootConnect` → `mobile::boot_connect`, Tauri needing an activity) and connects to the last profile; the activity adopts that core when opened. Rust mirrors the choice and the app's directories into SharedPreferences `boot` |
-| Distribution | A signed APK on GitHub releases and `latest-main`. The app reads the channel's `latest.json` and offers the APK download; Android installs it after the user confirms |
+| Background | Opt-in **"Stay connected in the background"** (off by default) runs a foreground service with a persistent notification, so highlights and private messages notify. When it is off, Blether disconnects five minutes after going to the background and catches up on return ("While you were away", G19). With it on, opt-in **"Connect when the phone starts"**: `BootReceiver` starts `ConnectionService`, which starts the Rust core with no activity (`Native.bootConnect` → `mobile::boot_connect`, Tauri needing an activity) and connects to the last profile; the activity adopts that core when opened. Rust mirrors the choice and the app's directories into SharedPreferences `boot` |
+| Distribution | Signed APKs (arm64 and x86_64) on GitHub releases and `latest-main`. The app reads the channel's `latest.json` and offers the APK for its own architecture; Android installs it after the user confirms. Version codes come from the version (`scripts/android-version-code.sh`) |
 | Form factor | Phones and tablets. Narrow screens get the single-column layout (buffer drawer, opened by its button or a swipe right across the messages, and members overlay); wide screens get the desktop Cyber layout |
 | SSH host key | The first connection shows the server's SHA256 fingerprint, which the user must confirm; alternatively the expected one can be pasted when setting up. It is pinned to the profile, and a later mismatch is refused |
 | SSH sign-in | Ed25519 key generated on the phone (Blether shows the public key to copy into `authorized_keys`), an imported OpenSSH private key (optional passphrase), or password / keyboard-interactive |
@@ -67,3 +67,24 @@ Uninstalling the app removes all of them.
 3. Android services: Keystore secrets, insets, foreground service, notifications, deep links, update check.
 4. SSH tunnel in Rust (`crates/blether-ssh`).
 5. CI: signed APK in releases and `latest-main`, `latest.json` entry, README.
+
+## 6. Review follow-ups (2026-12-12)
+
+From a review of the Android app; the user chose which to do, and these answers:
+
+| Question | Decision |
+|---|---|
+| Message notifications | **Keep the Cyber panels** (no MessagingStyle, so no Conversations section): one per buffer, the expanded panel lists its last lines (nick in yellow), with **Reply** (`RemoteInput`) and **Mark read** (`NotificationActions`) |
+| Off screen without "Stay connected" | Disconnect after **5 minutes** (was 1); back sooner than that but after 30 s, an immediate ping (5 s timeout, `Session::ping_now`) replaces a connection that died meanwhile |
+| Keepalives | Off screen the relay is pinged every 2 min (`Core::set_off_screen`, `PING_OFF_SCREEN`) and WeeChat's hotlist checked as often; Blether's SSH tunnel has no keepalive of its own: the relay's ping goes through it, and a ping timeout reopens it. Timers do not run while the phone sleeps, so this saves battery only while it is awake |
+
+What else changed:
+
+- **Reading clears notifications.** A buffer whose hotlist empties (read in Blether, in another client or in WeeChat; Blether learns of the last two from its hotlist check, every minute or soon after new lines, as WeeChat sends no event) or that closes loses its notification; a sync keeps only those of buffers still unread (`read_notices.rs`).
+- **Reply.** Sent with `Core::send_input`, then the buffer is marked read. Android keeps a notification replied to from the shade and ignores the app's cancel until the app updates it, so Blether posts it once more (quietly) and cancels it again a moment later. Not connected: the notification says "Not sent", and tapping it opens the buffer with the reply in the message box (the page waits for the buffer if Blether is still connecting).
+- **Disconnected · Reconnect.** With "Stay connected" on and Blether off screen, a connection that fails (or a service Android refuses to start) is told on the "Connection problems" channel; Reconnect starts `ConnectionService` (a notification's action may) and connects with the app's core, the one started with no window, or a new one.
+- **Quit** closes the connection and commits the local history (`Core::flush_history`) before the process ends; the composer writes a waiting draft as soon as the page is hidden.
+- **Font size.** The WebView's text zoom stays at 100 %; the page multiplies its own text size by Android's (`system_font_scale`, followed live through `configChanges="fontScale"`), so the columns grow with the text.
+- **Long press** vibrates (`performHapticFeedback`, no permission).
+- **Back.** One callback in MainActivity for every activity (Wry's is off): the page closes what is open (`set_back_wanted` says whether anything is), otherwise Blether moves to the background. Android's own Back (and its predictive back-to-home animation) was tried and finishes the activity, ending Blether, even for a task started from the launcher (Android 16 emulator), so the callback stays on.
+- **JNI** is checked when Blether starts: Kotlin's `external fun`s are bound with `RegisterNatives`, and each method Rust calls is looked up; a mismatch logs `bridge: …` at error level, which the e2e test fails on.

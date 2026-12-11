@@ -35,4 +35,13 @@ if [ -z "${BLETHER_KEYSTORE:-}" ] && [ -f "$HOME/.android/blether-release.jks" ]
 fi
 
 cd "$(dirname "$0")/.."
+
+# A build made here gets the release's versionCode (scripts/android-version-code.sh), so it
+# installs over the CI build of the same version, unless a --config was given.
+if [ "${1:-}" = build ] && ! printf '%s\n' "$@" | grep -q -e '^--config'; then
+    version=$(jq -r .version src-tauri/tauri.conf.json)
+    code=$(scripts/android-version-code.sh "$version")
+    shift
+    exec cargo tauri android build --config "{\"bundle\":{\"android\":{\"versionCode\":$code}}}" "$@"
+fi
 exec cargo tauri android "$@"

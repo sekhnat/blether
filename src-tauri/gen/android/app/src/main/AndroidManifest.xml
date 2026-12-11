@@ -22,7 +22,7 @@
         android:theme="@style/Theme.blether"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|fontScale"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
             android:name=".MainActivity"
@@ -49,6 +49,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the user's connection to their WeeChat relay (an IRC client) open while the app is in the background, so that highlights and private messages are notified, at the user's request." />
         </service>
+
+        <!-- A message notification's Reply and Mark read. -->
+        <receiver
+            android:name=".NotificationActions"
+            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

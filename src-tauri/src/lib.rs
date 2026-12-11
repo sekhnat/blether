@@ -15,6 +15,8 @@ pub mod irc_link;
 pub mod irc_setup;
 pub mod media;
 pub mod mentions;
+#[cfg(any(mobile, test))]
+mod read_notices;
 pub mod upload;
 pub mod watch;
 pub mod secrets;
@@ -102,10 +104,18 @@ impl TauriShell {
 impl Shell for TauriShell {
     fn emit(&self, event: UiEvent) {
         #[cfg(mobile)]
-        if let UiEvent::Status { status } = &event
-            && let Some(m) = mobile::get()
-        {
-            m.status_changed(status);
+        match &event {
+            UiEvent::Status { status } => {
+                if let Some(m) = mobile::get() {
+                    m.status_changed(status);
+                }
+            }
+            UiEvent::Delta { delta } => {
+                if let Some(read) = read_notices::read_notices(delta) {
+                    mobile::read_notices(read);
+                }
+            }
+            _ => {}
         }
         if let Some(ch) = self.channel.lock().unwrap().as_ref() {
             let _ = ch.send(event);
@@ -170,18 +180,13 @@ fn notification_action(app: &AppHandle, buffer_id: BufferId, action: alerts::Act
     let Some(state) = app.try_state::<App>() else { return };
     match action {
         alerts::Action::Open => {
-            state.shell.emit(UiEvent::OpenBuffer { buffer_id });
+            state.shell.emit(UiEvent::OpenBuffer { buffer_id, text: None });
             show_main(app);
         }
         alerts::Action::MarkRead => {
             // Done here, so it works with the window hidden in the tray.
             let core = state.core.clone();
-            let shell = state.shell.clone();
-            tauri::async_runtime::spawn(async move {
-                core.mark_read(buffer_id).await;
-                core.reconcile_hotlist_soon();
-                shell.emit(UiEvent::MarkRead { buffer_id });
-            });
+            tauri::async_runtime::spawn(async move { core.mark_read_from_notification(buffer_id).await });
         }
     }
 }
@@ -223,18 +228,25 @@ fn start_core(shell: Arc<TauriShell>, settings: &Settings, connect: bool) -> Sta
     let core = Core::new(shell.clone(), settings.prefs.clone());
     core.set_notify_overrides(settings.notify_overrides.clone());
     core.set_watch(settings.watch.clone());
-    let last = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned();
     let history = Arc::new(history::History::new(history::path()));
-    if let Some(profile) = last.filter(|_| connect) {
-        core.set_eager_names(eager_names(settings, &profile.id));
-        core.set_history(history_for(&history, &profile, settings.prefs.history_days));
-        let core = core.clone();
-        tauri::async_runtime::spawn(async move {
-            let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
-            let _ = connect_profile(&core, &profile, password, None).await;
-        });
+    if connect {
+        connect_last(&core, settings, &history);
     }
     Started { core, shell, history }
+}
+
+/// Connect to the last used profile (in the background), as on launch: a profile that does
+/// not remember its password gets its password prompt instead. Must run in the async
+/// runtime's context.
+fn connect_last(core: &Arc<Core>, settings: &Settings, history: &history::History) {
+    let Some(profile) = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned() else { return };
+    core.set_eager_names(eager_names(settings, &profile.id));
+    core.set_history(history_for(history, &profile, settings.prefs.history_days));
+    let core = core.clone();
+    tauri::async_runtime::spawn(async move {
+        let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
+        let _ = connect_profile(&core, &profile, password, None).await;
+    });
 }
 
 /// The history store a profile writes to when it connects: open if it keeps its history.
@@ -1218,6 +1230,9 @@ pub fn run() {
         mobile::ssh_new_key,
         mobile::ssh_import_key,
         mobile::trust_host_key,
+        mobile::system_font_scale,
+        mobile::haptic,
+        mobile::set_back_wanted,
     ]);
     builder
         .plugin(tauri_plugin_dialog::init())
@@ -1245,7 +1260,7 @@ pub fn run() {
             #[cfg(mobile)]
             let Started { core, shell, history } = {
                 create_mobile_window(&handle, None)?;
-                mobile::init(&settings.prefs, false);
+                mobile::init(&settings.prefs);
                 mobile::android_config(&settings.prefs);
                 // Started when the phone started (connect on boot): the page attaches to it.
                 match mobile::take_booted() {

@@ -1,12 +1,14 @@
 //! The Android shell: Blether's own Kotlin plugin (`BletherPlugin.kt` in the Android project),
 //! called from Rust only, through app commands (whose access the page already has).
 //!
-//! * Alerts become Android notifications (channel "Highlights and private messages"); a tap
-//!   opens the buffer.
+//! * Alerts become Android notifications (channel "Highlights and private messages"), with the
+//!   buffer's last lines, Reply and Mark read; a tap opens the buffer, and reading the buffer
+//!   anywhere removes them.
 //! * "Stay connected in the background" runs `ConnectionService` (a foreground service with a
-//!   persistent notification) while a connection is open or being opened.
-//! * Without it, Blether disconnects a minute after leaving the screen and reconnects when it
-//!   comes back (the local history and WeeChat's lines fill the gap, G19).
+//!   persistent notification) while a connection is open or being opened; a connection that
+//!   fails meanwhile is told in a "Disconnected" notification with Reconnect.
+//! * Without it, Blether disconnects five minutes after leaving the screen and reconnects when
+//!   it comes back (the local history and WeeChat's lines fill the gap, G19).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -17,12 +19,22 @@ use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Manager, State, Wry};
 use tokio::sync::watch;
 
-use crate::core::{Alert, ConnState, Shell, Status, UiEvent};
+use crate::core::{Alert, AlertKind, ConnState, Problem, Shell, Status, UiEvent};
+use crate::read_notices::ReadNotices;
 use crate::settings::Prefs;
 use crate::App;
 
 /// How long Blether stays connected off screen without "Stay connected in the background".
-const BACKGROUND_GRACE: Duration = Duration::from_secs(60);
+const BACKGROUND_GRACE: Duration = Duration::from_secs(5 * 60);
+/// Back on screen after this long away, the connection is checked at once (a ping with a short
+/// timeout): it may have died while Android froze the app.
+const CHECK_AFTER: Duration = Duration::from_secs(30);
+/// How long a reply from a notification may take (Android allows its receiver about 10 s).
+const REPLY_TIMEOUT: Duration = Duration::from_secs(8);
+/// How long quitting waits for the connection to close and the history to be written.
+const QUIT_TIMEOUT: Duration = Duration::from_secs(3);
+/// Why a reply from a notification was not sent, when there is no connection.
+const NOT_CONNECTED: &str = "Blether is not connected";
 
 /// The Kotlin side of [`plugin`].
 #[derive(Clone)]
@@ -37,32 +49,95 @@ impl Native {
     }
 }
 
-/// Calls into the app's Kotlin `Native` object (Native.kt), which work from any thread and
-/// without an activity, unlike the plugin's: Blether may run in the background with none.
+/// The JNI bridge with the app's Kotlin `Native` object (Native.kt), both ways. Its calls work
+/// from any thread and without an activity, unlike the plugin's: Blether may run in the
+/// background with none.
+///
+/// Both directions are checked when Blether starts (`register`): Kotlin's `external fun`s are
+/// bound with `RegisterNatives` rather than found by symbol name, and every method Rust calls
+/// is looked up. A mismatch is logged as `bridge: …` (the Android e2e test fails on it)
+/// instead of failing the first time the call is made.
 #[cfg(target_os = "android")]
 mod bridge {
+    use std::ffi::c_void;
     use std::sync::OnceLock;
 
-    use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
-    use jni::{JNIEnv, JavaVM};
+    use jni::objects::{GlobalRef, JClass, JObject, JString, JValue, JValueOwned};
+    use jni::sys::{jboolean, jfloat, jlong, jstring};
+    use jni::{JNIEnv, JavaVM, NativeMethod};
 
     static NATIVE: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
-
-    /// `Native.register()`, from `Native.init` before the app starts.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_io_github_sekhnat_Blether_Native_register(env: JNIEnv, class: JClass) {
-        let (Ok(vm), Ok(class)) = (env.get_java_vm(), env.new_global_ref(class)) else { return };
-        let _ = NATIVE.set((vm, class));
-    }
 
     /// The app, for calls from Android that are not answers to Rust's (`backPressed`).
     pub static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
-    /// `Native.backPressed()`: Back in an activity Tauri's app plugin does not handle; the page
-    /// does what its `back-button` listener would (App.svelte).
-    /// The default network changed (Native.watchNetwork): reconnect now.
+    /// A static method of `Native` that Rust calls: its name and JNI signature.
+    type Method = (&'static str, &'static str);
+    const SERVICE_HIGHLIGHTS: Method = ("serviceHighlights", "(Z)V");
+    const NOTIFY_MESSAGE: Method = ("notifyMessage", "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V");
+    const CANCEL_MESSAGES: Method = ("cancelMessages", "([J)V");
+    const KEEP_MESSAGES: Method = ("keepMessages", "([J)V");
+    const SERVICE_START: Method = ("serviceStart", "(Ljava/lang/String;I)Z");
+    const SERVICE_STOP: Method = ("serviceStop", "()V");
+    const PROBLEM: Method = ("problem", "(Ljava/lang/String;Ljava/lang/String;)V");
+    const CLEAR_PROBLEM: Method = ("clearProblem", "()V");
+    const BOOT_CONFIG: Method = ("bootConfig", "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+    const FONT_SCALE: Method = ("fontScale", "()F");
+    const SECRET_GET: Method = ("secretGet", "(Ljava/lang/String;)Ljava/lang/String;");
+    const SECRET_SET: Method = ("secretSet", "(Ljava/lang/String;Ljava/lang/String;)Z");
+    const SECRET_DELETE: Method = ("secretDelete", "(Ljava/lang/String;)V");
+    const METHODS: &[Method] = &[
+        SERVICE_HIGHLIGHTS,
+        NOTIFY_MESSAGE,
+        CANCEL_MESSAGES,
+        KEEP_MESSAGES,
+        SERVICE_START,
+        SERVICE_STOP,
+        PROBLEM,
+        CLEAR_PROBLEM,
+        BOOT_CONFIG,
+        FONT_SCALE,
+        SECRET_GET,
+        SECRET_SET,
+        SECRET_DELETE,
+    ];
+
+    fn native(name: &str, sig: &str, fn_ptr: *mut c_void) -> NativeMethod {
+        NativeMethod { name: name.into(), sig: sig.into(), fn_ptr }
+    }
+
+    /// `Native.register()`, from `Native.init` before the app starts: binds Kotlin's
+    /// `external fun`s and checks the methods Rust calls.
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_io_github_sekhnat_Blether_Native_networkChanged(_env: JNIEnv, _class: JClass) {
+    pub extern "system" fn Java_io_github_sekhnat_Blether_Native_register(mut env: JNIEnv, class: JClass) {
+        crate::init_logging();
+        let natives = [
+            native("networkChanged", "()V", network_changed as *mut c_void),
+            native("backPressed", "()V", back_pressed as *mut c_void),
+            native("bootConnect", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", boot_connect as *mut c_void),
+            native("reconnect", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", reconnect as *mut c_void),
+            native("quit", "()V", quit as *mut c_void),
+            native("reply", "(JLjava/lang/String;)Ljava/lang/String;", reply as *mut c_void),
+            native("markRead", "(J)V", mark_read as *mut c_void),
+            native("fontScaleChanged", "(F)V", font_scale_changed as *mut c_void),
+        ];
+        if let Err(e) = env.register_native_methods(&class, &natives) {
+            let _ = env.exception_clear();
+            tracing::error!("bridge: Native's external functions: {e}");
+        }
+        for (name, sig) in METHODS {
+            if env.get_static_method_id(&class, name, sig).is_err() {
+                let _ = env.exception_clear();
+                tracing::error!("bridge: Native.{name}{sig} is missing");
+            }
+        }
+        let (Ok(vm), Ok(class)) = (env.get_java_vm(), env.new_global_ref(class)) else { return };
+        let _ = NATIVE.set((vm, class));
+    }
+
+    /// `Native.networkChanged()`: the default network changed (Native.watchNetwork), so
+    /// reconnect now.
+    extern "system" fn network_changed(_env: JNIEnv, _class: JClass) {
         let Some(core) = super::current_core() else { return };
         tauri::async_runtime::spawn(async move {
             tracing::info!("network changed: reconnecting");
@@ -70,40 +145,63 @@ mod bridge {
         });
     }
 
-    /// `Native.bootConnect(config, data, cache)`, from `ConnectionService` when the phone
-    /// started: [`super::boot_connect`]. True if a connection is being made.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_io_github_sekhnat_Blether_Native_bootConnect<'a>(
-        mut env: JNIEnv<'a>,
-        _class: JClass<'a>,
-        config: JString<'a>,
-        data: JString<'a>,
-        cache: JString<'a>,
-    ) -> jni::sys::jboolean {
-        crate::init_logging();
-        let mut path = |s: &JString<'a>| env.get_string(s).map(|s| std::path::PathBuf::from(String::from(s)));
-        let (Ok(config), Ok(data), Ok(runtime)) = (path(&config), path(&data), path(&cache)) else { return 0 };
-        let dirs = weechat_local::Dirs { config, data, runtime };
-        let connecting = tauri::async_runtime::block_on(async move { super::boot_connect(dirs) });
-        u8::from(connecting)
-    }
-
-    pub fn boot_config(on: bool, dirs: &weechat_local::Dirs) -> Result<(), String> {
-        with(|env, class| {
-            let config = string(env, &dirs.config.to_string_lossy())?;
-            let data = string(env, &dirs.data.to_string_lossy())?;
-            let cache = string(env, &dirs.runtime.to_string_lossy())?;
-            let sig = "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V";
-            env.call_static_method(class, "bootConfig", sig, &[JValue::Bool(u8::from(on)), JValue::Object(&config), JValue::Object(&data), JValue::Object(&cache)])?;
-            Ok(())
-        })
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_io_github_sekhnat_Blether_Native_backPressed(_env: JNIEnv, _class: JClass) {
+    /// `Native.backPressed()`: Back with something open in the page (MainActivity's callback,
+    /// enabled through `set_back_wanted`); the page closes it (App.svelte, `onBack`).
+    extern "system" fn back_pressed(_env: JNIEnv, _class: JClass) {
         use tauri::Manager;
         if let Some(window) = APP.get().and_then(|app| app.get_webview_window("main")) {
             let _ = window.eval("window.__bletherBack?.()");
+        }
+    }
+
+    fn dirs<'a>(env: &mut JNIEnv<'a>, config: &JString<'a>, data: &JString<'a>, cache: &JString<'a>) -> Option<weechat_local::Dirs> {
+        let mut path = |s: &JString<'a>| env.get_string(s).map(|s| std::path::PathBuf::from(String::from(s))).ok();
+        Some(weechat_local::Dirs { config: path(config)?, data: path(data)?, runtime: path(cache)? })
+    }
+
+    /// `Native.bootConnect(config, data, cache)`, from `ConnectionService` when the phone
+    /// started: [`super::boot_connect`]. True if a connection is being made.
+    extern "system" fn boot_connect<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, config: JString<'a>, data: JString<'a>, cache: JString<'a>) -> jboolean {
+        let Some(dirs) = dirs(&mut env, &config, &data, &cache) else { return 0 };
+        u8::from(tauri::async_runtime::block_on(async move { super::boot_connect(dirs, false) }))
+    }
+
+    /// `Native.reconnect(config, data, cache)`: the "Disconnected" notification's Reconnect
+    /// ([`super::reconnect`]). True if a connection is being made.
+    extern "system" fn reconnect<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, config: JString<'a>, data: JString<'a>, cache: JString<'a>) -> jboolean {
+        let Some(dirs) = dirs(&mut env, &config, &data, &cache) else { return 0 };
+        u8::from(super::reconnect(dirs))
+    }
+
+    /// `Native.quit()`: the connection notification's Quit, before the process ends.
+    extern "system" fn quit(_env: JNIEnv, _class: JClass) {
+        super::quit();
+    }
+
+    /// `Native.reply(buffer, text)`: a reply typed into a notification. Null if it was sent,
+    /// else why not.
+    extern "system" fn reply<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, buffer: jlong, text: JString<'a>) -> jstring {
+        let result = match env.get_string(&text) {
+            Ok(text) => super::reply(buffer, String::from(text)),
+            Err(e) => Err(e.to_string()),
+        };
+        match result {
+            Ok(()) => std::ptr::null_mut(),
+            Err(why) => env.new_string(why).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut()),
+        }
+    }
+
+    /// `Native.markRead(buffer)`: a notification's Mark read.
+    extern "system" fn mark_read(_env: JNIEnv, _class: JClass, buffer: jlong) {
+        super::mark_read(buffer);
+    }
+
+    /// `Native.fontScaleChanged(scale)`: Android's font size changed.
+    extern "system" fn font_scale_changed(_env: JNIEnv, _class: JClass, scale: jfloat) {
+        use crate::core::Shell;
+        use tauri::Manager;
+        if let Some(app) = APP.get().and_then(|a| a.try_state::<crate::App>()) {
+            app.shell.emit(crate::core::UiEvent::SystemFontScale { scale });
         }
     }
 
@@ -123,38 +221,91 @@ mod bridge {
         result.map_err(|e| e.to_string())
     }
 
+    /// Call one of [`METHODS`].
+    fn call<'a>(env: &mut JNIEnv<'a>, class: &JClass, (name, sig): Method, args: &[JValue]) -> jni::errors::Result<JValueOwned<'a>> {
+        env.call_static_method(class, name, sig, args)
+    }
+
     fn string<'a>(env: &mut JNIEnv<'a>, s: &str) -> jni::errors::Result<JObject<'a>> {
         env.new_string(s).map(JObject::from)
     }
 
-    pub fn service_highlights(on: bool) -> Result<(), String> {
-        with(|env, class| env.call_static_method(class, "serviceHighlights", "(Z)V", &[JValue::Bool(u8::from(on))]).map(drop))
+    fn longs<'a>(env: &mut JNIEnv<'a>, values: &[i64]) -> jni::errors::Result<JObject<'a>> {
+        let array = env.new_long_array(values.len() as i32)?;
+        env.set_long_array_region(&array, 0, values)?;
+        Ok(JObject::from(array))
     }
 
-    pub fn notify_message(buffer: i64, title: &str, body: &str) -> Result<(), String> {
+    pub fn boot_config(on: bool, dirs: &weechat_local::Dirs) -> Result<(), String> {
         with(|env, class| {
-            let (title, body) = (string(env, title)?, string(env, body)?);
-            let sig = "(JLjava/lang/String;Ljava/lang/String;)V";
-            env.call_static_method(class, "notifyMessage", sig, &[JValue::Long(buffer), JValue::Object(&title), JValue::Object(&body)])?;
-            Ok(())
+            let config = string(env, &dirs.config.to_string_lossy())?;
+            let data = string(env, &dirs.data.to_string_lossy())?;
+            let cache = string(env, &dirs.runtime.to_string_lossy())?;
+            let args = [JValue::Bool(u8::from(on)), JValue::Object(&config), JValue::Object(&data), JValue::Object(&cache)];
+            call(env, class, BOOT_CONFIG, &args).map(drop)
         })
     }
 
-    pub fn service_start(text: &str) -> Result<bool, String> {
+    pub fn service_highlights(on: bool) -> Result<(), String> {
+        with(|env, class| call(env, class, SERVICE_HIGHLIGHTS, &[JValue::Bool(u8::from(on))]).map(drop))
+    }
+
+    pub fn notify_message(buffer: i64, title: &str, body: &str, nick: Option<&str>, reply: bool) -> Result<(), String> {
+        with(|env, class| {
+            let (title, body) = (string(env, title)?, string(env, body)?);
+            let nick = match nick {
+                Some(n) => string(env, n)?,
+                None => JObject::null(),
+            };
+            let args = [JValue::Long(buffer), JValue::Object(&title), JValue::Object(&body), JValue::Object(&nick), JValue::Bool(u8::from(reply))];
+            call(env, class, NOTIFY_MESSAGE, &args).map(drop)
+        })
+    }
+
+    pub fn cancel_messages(buffers: &[i64]) -> Result<(), String> {
+        with(|env, class| {
+            let ids = longs(env, buffers)?;
+            call(env, class, CANCEL_MESSAGES, &[JValue::Object(&ids)]).map(drop)
+        })
+    }
+
+    pub fn keep_messages(buffers: &[i64]) -> Result<(), String> {
+        with(|env, class| {
+            let ids = longs(env, buffers)?;
+            call(env, class, KEEP_MESSAGES, &[JValue::Object(&ids)]).map(drop)
+        })
+    }
+
+    pub fn service_start(text: &str, level: i32) -> Result<bool, String> {
         with(|env, class| {
             let text = string(env, text)?;
-            env.call_static_method(class, "serviceStart", "(Ljava/lang/String;)Z", &[JValue::Object(&text)])?.z()
+            call(env, class, SERVICE_START, &[JValue::Object(&text), JValue::Int(level)])?.z()
         })
     }
 
     pub fn service_stop() -> Result<(), String> {
-        with(|env, class| env.call_static_method(class, "serviceStop", "()V", &[]).map(drop))
+        with(|env, class| call(env, class, SERVICE_STOP, &[]).map(drop))
+    }
+
+    pub fn problem(title: &str, text: &str) -> Result<(), String> {
+        with(|env, class| {
+            let (title, text) = (string(env, title)?, string(env, text)?);
+            call(env, class, PROBLEM, &[JValue::Object(&title), JValue::Object(&text)]).map(drop)
+        })
+    }
+
+    pub fn clear_problem() -> Result<(), String> {
+        with(|env, class| call(env, class, CLEAR_PROBLEM, &[]).map(drop))
+    }
+
+    pub fn font_scale() -> Result<f32, String> {
+        with(|env, class| call(env, class, FONT_SCALE, &[])?.f())
     }
 
     pub fn secret_get(account: &str) -> Result<Option<String>, String> {
         with(|env, class| {
             let account = string(env, account)?;
-            let value = env.call_static_method(class, "secretGet", "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&account)])?.l()?;
+            let value = call(env, class, SECRET_GET, &[JValue::Object(&account)])?.l()?;
             if value.is_null() {
                 return Ok(None);
             }
@@ -167,15 +318,14 @@ mod bridge {
     pub fn secret_set(account: &str, value: &str) -> Result<bool, String> {
         with(|env, class| {
             let (account, value) = (string(env, account)?, string(env, value)?);
-            env.call_static_method(class, "secretSet", "(Ljava/lang/String;Ljava/lang/String;)Z", &[JValue::Object(&account), JValue::Object(&value)])?
-                .z()
+            call(env, class, SECRET_SET, &[JValue::Object(&account), JValue::Object(&value)])?.z()
         })
     }
 
     pub fn secret_delete(account: &str) -> Result<(), String> {
         with(|env, class| {
             let account = string(env, account)?;
-            env.call_static_method(class, "secretDelete", "(Ljava/lang/String;)V", &[JValue::Object(&account)]).map(drop)
+            call(env, class, SECRET_DELETE, &[JValue::Object(&account)]).map(drop)
         })
     }
 }
@@ -225,15 +375,37 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
         .build()
 }
 
+/// A JNI call off the core's tasks (it may wait for Android's main thread), logged if it fails.
+fn in_background(what: &'static str, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = f() {
+            tracing::warn!("{what}: {e}");
+        }
+    });
+}
+
+/// The connection notification's status light (`Notifications.connection`).
+const LEVEL_ON_THE_WAY: i32 = 0;
+const LEVEL_CONNECTED: i32 = 1;
+
+/// Show a notification about the background connection (`title`, and `text` saying why),
+/// with Reconnect.
+fn problem(title: &'static str, text: String) {
+    tracing::info!("background connection: {title}: {text}");
+    in_background("problem notification", move || bridge::problem(title, &text));
+}
+
 /// What the Android shell keeps track of.
 pub(crate) struct Mobile {
     /// The preference `background_connection`.
     background: AtomicBool,
     /// The connection state last seen.
     state: Mutex<ConnState>,
-    /// What the background service should show (`None`: not running); its worker applies
-    /// the latest value, in order.
-    service: watch::Sender<Option<String>>,
+    /// What the background service should show, and its status light (`None`: not running);
+    /// its worker applies the latest value, in order.
+    service: watch::Sender<Option<(String, i32)>>,
+    /// The page is on screen.
+    visible: AtomicBool,
     /// Off screen since (wall clock: a frozen process does not run timers, so the time away
     /// is checked when Blether comes back), and which time that was.
     hidden: Mutex<Option<SystemTime>>,
@@ -248,24 +420,33 @@ pub(crate) struct Mobile {
 }
 
 impl Mobile {
-    /// `running`: the service was started already (by Android, when the phone started).
-    pub(crate) fn new(background: bool, running: bool) -> Mobile {
-        let (service, mut wanted) = watch::channel::<Option<String>>(None);
+    pub(crate) fn new(background: bool) -> Mobile {
+        let (service, mut wanted) = watch::channel::<Option<(String, i32)>>(None);
         // The service is started and stopped through `bridge`, which works with no activity:
         // the state can change while Blether runs in the background (reconnecting, failing).
+        // Kotlin starts it too (when the phone starts, for Reconnect), so it is always stopped
+        // when not wanted (stopping one that does not run does nothing).
         tauri::async_runtime::spawn(async move {
-            let mut running = running;
             while wanted.changed().await.is_ok() {
                 let want = wanted.borrow_and_update().clone();
+                let starting = want.is_some();
                 let result = tauri::async_runtime::spawn_blocking(move || match &want {
-                    Some(text) => bridge::service_start(text).and_then(|ok| if ok { Ok(true) } else { Err("Android refused to start it".into()) }),
-                    None if running => bridge::service_stop().map(|()| false),
-                    None => Ok(false),
+                    Some((text, level)) => {
+                        bridge::service_start(text, *level).and_then(|ok| if ok { Ok(()) } else { Err("Android refused to start it".into()) })
+                    }
+                    None => bridge::service_stop(),
                 })
                 .await;
                 match result {
-                    Ok(Ok(on)) => running = on,
-                    Ok(Err(e)) => tracing::warn!("background connection: {e}"),
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        tracing::warn!("background connection: {e}");
+                        // Android 12 and later refuse to start it from the background: say so,
+                        // with Reconnect (a notification's button may start it).
+                        if starting {
+                            problem("Not staying connected", "Android did not let Blether keep the connection in the background".into());
+                        }
+                    }
                     Err(e) => tracing::warn!("background connection: {e}"),
                 }
             }
@@ -274,6 +455,7 @@ impl Mobile {
             background: AtomicBool::new(background),
             state: Mutex::new(ConnState::Idle),
             service,
+            visible: AtomicBool::new(false),
             hidden: Mutex::new(None),
             hidden_generation: AtomicU64::new(0),
             parked: Mutex::new(None),
@@ -283,14 +465,14 @@ impl Mobile {
     }
 
     /// The service's notification for a connection state, while it should run.
-    fn service_text(&self, state: ConnState) -> Option<String> {
+    fn service_text(&self, state: ConnState) -> Option<(String, i32)> {
         if !self.background.load(Ordering::Relaxed) {
             return None;
         }
         match state {
-            ConnState::Connecting => Some("Connecting to WeeChat…".into()),
-            ConnState::Connected => Some("Connected to WeeChat".into()),
-            ConnState::Reconnecting => Some("Reconnecting to WeeChat…".into()),
+            ConnState::Connecting => Some(("Connecting to WeeChat…".into(), LEVEL_ON_THE_WAY)),
+            ConnState::Connected => Some(("Connected to WeeChat".into(), LEVEL_CONNECTED)),
+            ConnState::Reconnecting => Some(("Reconnecting to WeeChat…".into(), LEVEL_ON_THE_WAY)),
             ConnState::Idle | ConnState::Failed => None,
         }
     }
@@ -305,10 +487,26 @@ impl Mobile {
         });
     }
 
-    /// A status the core sent to the UI.
+    /// A status the core sent to the UI. With "Stay connected in the background" on and
+    /// Blether off screen, a connection that fails is told in a notification (the service's
+    /// own one goes with the service), gone again once Blether connects.
     pub(crate) fn status_changed(&self, status: &Status) {
-        *self.state.lock().unwrap() = status.state;
+        let previous = std::mem::replace(&mut *self.state.lock().unwrap(), status.state);
         self.update_service();
+        if previous == status.state {
+            return;
+        }
+        match status.state {
+            ConnState::Failed if self.background.load(Ordering::Relaxed) && !self.visible.load(Ordering::Relaxed) => {
+                let why = match &status.problem {
+                    Some(Problem::PasswordRequired | Problem::TotpRequired) => "open Blether to sign in".to_owned(),
+                    _ => status.message.clone().unwrap_or_else(|| "the connection failed".into()),
+                };
+                problem("Disconnected", why);
+            }
+            ConnState::Connecting | ConnState::Connected => in_background("problem notification", bridge::clear_problem),
+            _ => {}
+        }
     }
 
     /// Whether the background service should be running now (the process must then outlive
@@ -328,10 +526,9 @@ impl Mobile {
 /// before Tauri's (connect on boot).
 static MOBILE: OnceLock<Mobile> = OnceLock::new();
 
-/// Make the [`Mobile`] state (once; later calls keep the first). `service_running`: Android
-/// started the service already (when the phone started).
-pub(crate) fn init(prefs: &Prefs, service_running: bool) -> &'static Mobile {
-    MOBILE.get_or_init(|| Mobile::new(prefs.background_connection, service_running))
+/// Make the [`Mobile`] state (once; later calls keep the first).
+pub(crate) fn init(prefs: &Prefs) -> &'static Mobile {
+    MOBILE.get_or_init(|| Mobile::new(prefs.background_connection))
 }
 
 pub(crate) fn get() -> Option<&'static Mobile> {
@@ -362,23 +559,15 @@ pub(crate) fn remember_dirs(dirs: &weechat_local::Dirs) {
 /// highlights in the service's notification, and whether to connect when the phone starts,
 /// with which directories (its receiver starts Blether before Tauri, which gives them).
 pub(crate) fn android_config(prefs: &Prefs) {
-    #[cfg(target_os = "android")]
-    {
-        let highlights = prefs.service_highlights();
-        let boot = DIRS.get().map(|dirs| (prefs.boots(), dirs.clone()));
-        tauri::async_runtime::spawn_blocking(move || {
-            if let Err(e) = bridge::service_highlights(highlights) {
-                tracing::warn!("highlights in the notification: {e}");
-            }
-            if let Some((on, dirs)) = boot
-                && let Err(e) = bridge::boot_config(on, &dirs)
-            {
-                tracing::warn!("connect on boot: {e}");
-            }
-        });
-    }
-    #[cfg(not(target_os = "android"))]
-    let _ = prefs;
+    let highlights = prefs.service_highlights();
+    let boot = DIRS.get().map(|dirs| (prefs.boots(), dirs.clone()));
+    in_background("Android settings", move || {
+        bridge::service_highlights(highlights)?;
+        if let Some((on, dirs)) = boot {
+            bridge::boot_config(on, &dirs)?;
+        }
+        Ok(())
+    });
 }
 
 /// The core started when the phone started, until Tauri's setup takes it.
@@ -391,11 +580,12 @@ pub(crate) fn take_booted() -> Option<crate::Started> {
     BOOTED.lock().unwrap().take()
 }
 
-/// The phone started (Kotlin `BootReceiver` → `ConnectionService` → `Native.bootConnect`):
-/// with connect on boot on, start the core and connect to the last used profile, as on launch,
-/// with no window; the activity attaches to it when opened. False if nothing connects (the
-/// service then stops). Must run in the async runtime's context.
-pub(crate) fn boot_connect(dirs: weechat_local::Dirs) -> bool {
+/// Start the core with no window and connect to the last used profile, as on launch: when
+/// the phone started (Kotlin `BootReceiver` → `ConnectionService` → `Native.bootConnect`,
+/// with connect on boot on), or for Reconnect in a process that has no core (`force`, which
+/// skips that setting). The activity attaches to it when opened. False if nothing connects
+/// (the service then stops). Must run in the async runtime's context.
+pub(crate) fn boot_connect(dirs: weechat_local::Dirs, force: bool) -> bool {
     remember_dirs(&dirs);
     weechat_local::set_dirs(dirs);
     if BOOT_CORE.get().is_some() {
@@ -403,23 +593,87 @@ pub(crate) fn boot_connect(dirs: weechat_local::Dirs) -> bool {
     }
     let settings = crate::Settings::load();
     let profile = settings.last_profile.as_ref().and_then(|id| settings.profile(id));
-    if !settings.prefs.boots() {
+    if !force && !settings.prefs.boots() {
         tracing::info!("phone started: connect on boot is off");
         return false;
     }
     let Some(profile) = profile.filter(|p| crate::remembers_password(p)) else {
-        tracing::info!("phone started: no connection to make without a password prompt");
+        tracing::info!("no connection to make without a password prompt");
         return false;
     };
-    tracing::info!("phone started: connecting to {}", profile.name);
-    init(&settings.prefs, true);
+    tracing::info!("connecting to {} with no window", profile.name);
+    init(&settings.prefs);
     let started = crate::start_core(std::sync::Arc::new(crate::TauriShell::new(&settings)), &settings, true);
     let _ = BOOT_CORE.set(started.core.clone());
     *BOOTED.lock().unwrap() = Some(started);
     true
 }
 
-/// The running core: the app's, or the one started when the phone started.
+/// The "Disconnected" notification's Reconnect (`ConnectionService`, which runs again):
+/// connect to the profile last used, with the app's core, the one started with no window, or
+/// a new one if the process has none. False if nothing connects.
+fn reconnect(dirs: weechat_local::Dirs) -> bool {
+    use crate::core::ConnState::Failed;
+    #[cfg(target_os = "android")]
+    if let Some(app) = bridge::APP.get().and_then(|a| a.try_state::<App>()) {
+        let last = app.settings.lock().unwrap().last_profile.clone();
+        let Some(profile) = app.core.status().profile_id.or(last) else { return false };
+        tracing::info!("reconnecting from the notification");
+        let connected = tauri::async_runtime::block_on(crate::connect_saved(&app, &profile, None, None));
+        return connected.is_ok() && app.core.status().state != Failed;
+    }
+    if let Some(core) = BOOT_CORE.get() {
+        let history = BOOTED.lock().unwrap().as_ref().map(|s| s.history.clone());
+        let Some(history) = history else { return false };
+        let settings = crate::Settings::load();
+        if !settings.last_profile.as_ref().and_then(|id| settings.profile(id)).is_some_and(crate::remembers_password) {
+            return false;
+        }
+        tracing::info!("reconnecting from the notification, with no window");
+        tauri::async_runtime::block_on(async { crate::connect_last(core, &settings, &history) });
+        return true;
+    }
+    tauri::async_runtime::block_on(async move { boot_connect(dirs, true) })
+}
+
+/// Quit from the connection notification: close the connection and write what is queued for
+/// the local history, before Kotlin ends the process.
+fn quit() {
+    let Some(core) = current_core() else { return };
+    tracing::info!("quitting");
+    tauri::async_runtime::block_on(async move {
+        let _ = tokio::time::timeout(QUIT_TIMEOUT, async {
+            core.disconnect().await;
+            let _ = tauri::async_runtime::spawn_blocking(move || core.flush_history()).await;
+        })
+        .await;
+    });
+}
+
+/// A reply typed into a notification: sent to its buffer, which is then read (its
+/// notification goes with that).
+fn reply(buffer_id: i64, text: String) -> Result<(), String> {
+    let core = current_core().ok_or(NOT_CONNECTED)?;
+    tauri::async_runtime::block_on(async move {
+        match tokio::time::timeout(REPLY_TIMEOUT, core.send_input(buffer_id, &text)).await {
+            Err(_) => return Err("it took too long".to_owned()),
+            Ok(Err(e)) if e == "not connected" => return Err(NOT_CONNECTED.to_owned()),
+            Ok(Err(e)) => return Err(e),
+            Ok(Ok(())) => {}
+        }
+        tracing::info!("replied from a notification");
+        core.mark_read_from_notification(buffer_id).await;
+        Ok(())
+    })
+}
+
+/// A notification's Mark read.
+fn mark_read(buffer_id: i64) {
+    let Some(core) = current_core() else { return };
+    tauri::async_runtime::block_on(async move { core.mark_read_from_notification(buffer_id).await });
+}
+
+/// The running core: the app's, or the one started with no window.
 pub(crate) fn current_core() -> Option<std::sync::Arc<crate::core::Core>> {
     #[cfg(target_os = "android")]
     if let Some(app) = bridge::APP.get().and_then(|a| a.try_state::<App>()) {
@@ -465,15 +719,20 @@ pub(crate) fn run_event(handle: &AppHandle, event: tauri::RunEvent) {
 }
 
 /// A highlight or private message: an Android notification (sounds and vibration are the
-/// channel's, in Android's settings).
+/// channel's, in Android's settings), with Reply for lines.
 pub(crate) fn alert(alert: Alert) {
     if !alert.notify {
         return;
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        if let Err(e) = bridge::notify_message(alert.buffer_id, &alert.title, &alert.body) {
-            tracing::warn!("notification: {e}");
-        }
+    let reply = alert.kind == AlertKind::Line;
+    in_background("notification", move || bridge::notify_message(alert.buffer_id, &alert.title, &alert.body, alert.nick.as_deref(), reply));
+}
+
+/// Buffers were read (or WeeChat synced): their notifications go.
+pub(crate) fn read_notices(read: ReadNotices) {
+    in_background("clearing notifications", move || match read {
+        ReadNotices::Cancel(ids) => bridge::cancel_messages(&ids),
+        ReadNotices::KeepOnly(ids) => bridge::keep_messages(&ids),
     });
 }
 
@@ -487,9 +746,11 @@ pub(crate) async fn app_visible(
     visible: bool,
 ) -> Result<(), String> {
     let mobile = state();
+    mobile.visible.store(visible, Ordering::Relaxed);
     let generation = mobile.hidden_generation.fetch_add(1, Ordering::SeqCst) + 1;
     if !visible {
         *mobile.hidden.lock().unwrap() = Some(SystemTime::now());
+        app.core.set_off_screen(true).await;
         if mobile.background.load(Ordering::Relaxed) {
             return Ok(());
         }
@@ -502,7 +763,7 @@ pub(crate) async fn app_visible(
             }
             let app = h.state::<App>();
             if let Some(profile) = app.core.status().profile_id.filter(|_| app.core.status().state != ConnState::Idle) {
-                tracing::info!("off screen for a minute: disconnecting until Blether is back");
+                tracing::info!("off screen for {} minutes: disconnecting until Blether is back", BACKGROUND_GRACE.as_secs() / 60);
                 *mobile.parked.lock().unwrap() = Some(profile);
                 app.core.disconnect().await;
             }
@@ -511,6 +772,7 @@ pub(crate) async fn app_visible(
     }
 
     // Back on screen.
+    app.core.set_off_screen(false).await;
     let away = mobile.hidden.lock().unwrap().take().and_then(|t| t.elapsed().ok());
     let parked = mobile.parked.lock().unwrap().take();
     let stale = !mobile.background.load(Ordering::Relaxed) && away.is_some_and(|a| a >= BACKGROUND_GRACE);
@@ -529,6 +791,9 @@ pub(crate) async fn app_visible(
         if let Err(e) = crate::connect_saved(&app, &profile, None, None).await {
             tracing::warn!("reconnecting: {e}");
         }
+    } else if away.is_some_and(|a| a >= CHECK_AFTER) && app.core.status().state == ConnState::Connected {
+        tracing::info!("back on screen: checking the connection");
+        app.core.check_now().await;
     }
 
     if !mobile.asked_notifications.swap(true, Ordering::SeqCst) && app.settings.lock().unwrap().prefs.notifications {
@@ -538,17 +803,46 @@ pub(crate) async fn app_visible(
     #[derive(Deserialize)]
     struct OpenRequest {
         buffer: Option<i64>,
+        text: Option<String>,
     }
     match native.call(&webview, "takeOpenRequest", serde_json::Value::Null).await.map(serde_json::from_value::<OpenRequest>) {
-        Ok(Ok(OpenRequest { buffer: Some(buffer_id) })) => {
+        Ok(Ok(OpenRequest { buffer: Some(buffer_id), text })) => {
             tracing::info!("opening buffer {buffer_id} from a notification");
-            app.shell.emit(UiEvent::OpenBuffer { buffer_id });
+            app.shell.emit(UiEvent::OpenBuffer { buffer_id, text });
         }
         Ok(Ok(_)) => {}
         Ok(Err(e)) => tracing::warn!("takeOpenRequest: {e}"),
         Err(e) => tracing::warn!("{e}"),
     }
     Ok(())
+}
+
+/// Android's font size (1 = default): the page's text is scaled by it (MainActivity keeps the
+/// WebView's own text zoom at 100 %, which would grow the text but not the columns around it).
+#[tauri::command]
+pub(crate) async fn system_font_scale() -> f32 {
+    tauri::async_runtime::spawn_blocking(bridge::font_scale)
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
+        .unwrap_or_else(|e| {
+            tracing::warn!("font scale: {e}");
+            1.0
+        })
+}
+
+/// A menu opened with a long press: a short vibration (as Android's own long presses give,
+/// following the system's haptics setting).
+#[tauri::command]
+pub(crate) async fn haptic(webview: tauri::Webview, native: State<'_, Native>) -> Result<(), String> {
+    native.call(&webview, "haptic", serde_json::Value::Null).await.map(drop)
+}
+
+/// Whether Back has something to close in the page. Without, MainActivity moves Blether to
+/// the background at once (as Home does), with no round trip through the page.
+#[tauri::command]
+pub(crate) async fn set_back_wanted(webview: tauri::Webview, native: State<'_, Native>, wanted: bool) -> Result<(), String> {
+    native.call(&webview, "setBackWanted", serde_json::json!({ "wanted": wanted })).await.map(drop)
 }
 
 /// A new key for an SSH connection (Ed25519): its public line, to copy into the server's
@@ -612,8 +906,11 @@ pub(crate) async fn trust_host_key(app: State<'_, App>, profile_id: String, fing
     crate::connect_saved(&app, &profile_id, None, None).await
 }
 
-/// The `latest.json` entry of the Android app (written by the packages workflow).
-const ANDROID_TARGET: &str = "android-aarch64";
+/// The `latest.json` entry of this build of the Android app (written by the packages
+/// workflow): `android-aarch64` or `android-x86_64`.
+fn android_target() -> String {
+    format!("android-{}", std::env::consts::ARCH)
+}
 
 /// Settings → About on Android: this version, and a newer one on the channel if there is one.
 #[derive(serde::Serialize)]
@@ -651,7 +948,7 @@ pub(crate) async fn android_update(handle: AppHandle, app: State<'_, App>, check
     let latest: Latest = serde_json::from_slice(&response.bytes().await.map_err(|e| e.to_string())?).map_err(|e| format!("latest.json: {e}"))?;
     let newer = semver::Version::parse(latest.version.trim_start_matches('v')).map_err(|e| format!("version {}: {e}", latest.version))?;
     if newer > current
-        && let Some(p) = latest.platforms.get(ANDROID_TARGET)
+        && let Some(p) = latest.platforms.get(&android_target())
     {
         info.newer = Some(newer.to_string());
         info.url = Some(p.url.clone());

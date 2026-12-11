@@ -53,11 +53,27 @@
 
   // While typing, the draft is kept too (so it survives quitting without leaving the buffer).
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingDraft: (() => void) | null = null;
   function keepDraft() {
     clearTimeout(draftTimer);
     const [name, value] = [meta.name, text];
-    draftTimer = setTimeout(() => app.setDraft(name, value), 500);
+    pendingDraft = () => {
+      pendingDraft = null;
+      app.setDraft(name, value);
+    };
+    draftTimer = setTimeout(pendingDraft, 500);
   }
+  // Leaving the screen, a draft still waiting is kept at once: Android may end Blether in
+  // the background, or Quit end it from the notification.
+  $effect(() => {
+    const flush = () => {
+      if (!document.hidden || !pendingDraft) return;
+      clearTimeout(draftTimer);
+      pendingDraft();
+    };
+    document.addEventListener('visibilitychange', flush);
+    return () => document.removeEventListener('visibilitychange', flush);
+  });
 
   // A theme, text size or font change (or a web font finishing loading) changes the line
   // height: fit the box again, or it scrolls by a pixel or two.

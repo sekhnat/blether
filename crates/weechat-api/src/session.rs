@@ -16,6 +16,9 @@ use crate::transport::Endpoint;
 use crate::types::{Buffer, Colors, HotlistEntry, Version};
 use crate::{MIN_RELAY_API_VERSION, http};
 
+/// The error of a connection dropped because a ping went unanswered.
+pub const PING_TIMEOUT: &str = "ping timeout";
+
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
     pub endpoint: Endpoint,
@@ -30,6 +33,8 @@ pub struct SessionConfig {
     pub hash_algos: Vec<HashAlgo>,
     pub ping_interval: Duration,
     pub ping_timeout: Duration,
+    /// How long a ping asked for with [`Session::ping_now`] may take.
+    pub probe_timeout: Duration,
     pub max_backoff: Duration,
 }
 
@@ -45,6 +50,7 @@ impl SessionConfig {
             hash_algos: HashAlgo::ALL.to_vec(),
             ping_interval: Duration::from_secs(30),
             ping_timeout: Duration::from_secs(15),
+            probe_timeout: Duration::from_secs(5),
             max_backoff: Duration::from_secs(60),
         }
     }
@@ -94,6 +100,10 @@ pub struct Session {
     retry: Arc<Notify>,
     /// Bumped by [`Session::reconnect_now`]; a change since the attempt began drops the connection.
     reconnect: watch::Sender<u64>,
+    /// The keepalive ping's interval ([`Session::set_ping_interval`]).
+    ping_interval: watch::Sender<Duration>,
+    /// Asks for a ping now ([`Session::ping_now`]).
+    probe: Arc<Notify>,
 }
 
 impl Session {
@@ -103,8 +113,11 @@ impl Session {
         let (up_tx, up_rx) = mpsc::unbounded_channel();
         let retry = Arc::new(Notify::new());
         let (reconnect, reconnect_rx) = watch::channel(0);
-        tokio::spawn(run(config, conn_tx, stop_rx, up_tx, retry.clone(), reconnect_rx));
-        (Session { conn: conn_rx, stop: stop_tx, retry, reconnect }, up_rx)
+        let (ping_interval, ping_rx) = watch::channel(config.ping_interval);
+        let probe = Arc::new(Notify::new());
+        let control = Control { stop: stop_rx, retry: retry.clone(), reconnect: reconnect_rx, ping_interval: ping_rx, probe: probe.clone() };
+        tokio::spawn(run(config, conn_tx, up_tx, control));
+        (Session { conn: conn_rx, stop: stop_tx, retry, reconnect, ping_interval, probe }, up_rx)
     }
 
     /// The current live connection, if synced.
@@ -140,6 +153,27 @@ impl Session {
         self.reconnect.send_modify(|n| *n += 1);
         self.retry.notify_one();
     }
+
+    /// Ping every `interval` from now on (a phone off screen pings less often).
+    pub fn set_ping_interval(&self, interval: Duration) {
+        self.ping_interval.send_if_modified(|i| std::mem::replace(i, interval) != interval);
+    }
+
+    /// Ping now, allowing [`SessionConfig::probe_timeout`] for the answer: a connection that
+    /// may have died unnoticed (a phone back on screen) is replaced at once if it did. Asked
+    /// while not connected, the next connection is pinged as soon as it is made.
+    pub fn ping_now(&self) {
+        self.probe.notify_one();
+    }
+}
+
+/// What a [`Session`] handle asks of its task.
+struct Control {
+    stop: watch::Receiver<bool>,
+    retry: Arc<Notify>,
+    reconnect: watch::Receiver<u64>,
+    ping_interval: watch::Receiver<Duration>,
+    probe: Arc<Notify>,
 }
 
 impl Drop for Session {
@@ -166,14 +200,19 @@ async fn connect_once(
     Ok((conn, rx, version, buffers, hotlist))
 }
 
-async fn run(
-    cfg: SessionConfig,
-    conn_tx: watch::Sender<Option<Connection>>,
-    mut stop: watch::Receiver<bool>,
-    up: mpsc::UnboundedSender<SessionUpdate>,
-    retry: Arc<Notify>,
-    mut reconnect: watch::Receiver<u64>,
-) {
+/// One keepalive ping; false if it got no answer within `timeout`.
+async fn ping(conn: &Connection, timeout: Duration, up: &mpsc::UnboundedSender<SessionUpdate>) -> bool {
+    match tokio::time::timeout(timeout, conn.ping()).await {
+        Ok(Ok(rtt)) => {
+            let _ = up.send(SessionUpdate::Latency(rtt));
+            true
+        }
+        _ => false,
+    }
+}
+
+async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up: mpsc::UnboundedSender<SessionUpdate>, control: Control) {
+    let Control { mut stop, retry, mut reconnect, ping_interval: mut ping_every, probe } = control;
     let mut attempt: u32 = 0;
     loop {
         if *stop.borrow() {
@@ -198,8 +237,8 @@ async fn run(
                 attempt = 0;
                 conn_tx.send_replace(Some(conn.clone()));
                 let _ = up.send(SessionUpdate::Synced { version, buffers, hotlist });
-                let mut ping = tokio::time::interval(cfg.ping_interval);
-                ping.tick().await;
+                let every = *ping_every.borrow_and_update();
+                let mut ping_timer = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
                 let reason = loop {
                     tokio::select! {
                         msg = rx.recv() => match msg {
@@ -220,11 +259,22 @@ async fn run(
                             Some(Incoming::Closed(r)) => break r.or_else(|| Some("connection closed".into())),
                             None => break Some("connection closed".into()),
                         },
-                        _ = ping.tick() => {
-                            match tokio::time::timeout(cfg.ping_timeout, conn.ping()).await {
-                                Ok(Ok(rtt)) => { let _ = up.send(SessionUpdate::Latency(rtt)); }
-                                _ => { conn.close(); break Some("ping timeout".into()); }
+                        _ = ping_timer.tick() => {
+                            if !ping(&conn, cfg.ping_timeout, &up).await {
+                                conn.close();
+                                break Some(PING_TIMEOUT.into());
                             }
+                        }
+                        _ = probe.notified() => {
+                            ping_timer.reset();
+                            if !ping(&conn, cfg.probe_timeout, &up).await {
+                                conn.close();
+                                break Some(PING_TIMEOUT.into());
+                            }
+                        }
+                        Ok(()) = ping_every.changed() => {
+                            let every = *ping_every.borrow_and_update();
+                            ping_timer = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
                         }
                         _ = reconnect.changed() => {
                             immediate_retry = true;

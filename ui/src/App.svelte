@@ -3,7 +3,6 @@
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { onBackButtonPress } from '@tauri-apps/api/app';
   import { onMount, tick, untrack } from 'svelte';
   import BufferView from './components/BufferView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
@@ -54,6 +53,9 @@
     }
   }
 
+  /** The text size: the setting, times Android's font size (1 on the desktop). */
+  const fontScale = () => (app.prefs.font_scale || 1) * app.systemFontScale;
+
   // The theme's font stacks (app.css), before any user font is put in front of them.
   const rootStyle = getComputedStyle(document.documentElement);
   const STACKS = { ui: rootStyle.getPropertyValue('--font-ui').trim(), mono: rootStyle.getPropertyValue('--font-mono').trim() };
@@ -80,7 +82,7 @@
     const scheme = app.look.scheme;
     if (p.theme !== 'system' && scheme) root.dataset.scheme = scheme;
     else delete root.dataset.scheme;
-    root.style.setProperty('--scale', String(p.font_scale || 1));
+    root.style.setProperty('--scale', String(fontScale()));
     document.body.classList.toggle('mono', p.monospace);
   });
 
@@ -94,11 +96,11 @@
     for (const name of sizeProps) root.style.removeProperty(name);
     const nickCol = t.nick_col ?? 124;
     const vars: Record<string, string> = {
-      ...sizeVars(t.text, p.font_scale),
+      ...sizeVars(t.text, fontScale()),
       // Panels grow with their text too, but never take more than about half the window.
       '--sidebar-w': `min(calc(${t.sidebar_w != null ? `${t.sidebar_w}px` : 'var(--sidebar-w-base)'} * var(--k-sidebar, 1)), 45vw)`,
       '--nicklist-w': `min(calc(${t.nicklist_w != null ? `${t.nicklist_w}px` : 'var(--nicklist-w-base)'} * var(--k-members, 1)), 40vw)`,
-      '--cy-nick-col': `${Math.round(nickCol * (p.font_scale || 1) * factor(t.text, 'messages') * factor(t.text, 'messages.nick'))}px`,
+      '--cy-nick-col': `${Math.round(nickCol * fontScale() * factor(t.text, 'messages') * factor(t.text, 'messages.nick'))}px`,
       '--dialog-zoom': String(factor(t.text, 'dialogs')),
     };
     if (t.nick_col != null) vars['--nick-col-track'] = `min(${vars['--cy-nick-col']}, 35%)`;
@@ -198,15 +200,35 @@
 
   const showChat = $derived(app.connected && !app.connectOpen && app.store.order.length > 0);
 
-  // Android's Back button closes what is on top, as Escape does with a keyboard; with nothing
-  // left to close, Blether goes to the background, still connected (as with Home).
+  // Android's Back button closes what is on top, as Escape does with a keyboard. MainActivity
+  // asks the page only while something is open (`set_back_wanted`); with nothing left to close,
+  // it moves Blether to the background itself, still connected (as with Home).
+  /** Menus and dialogs in the page (not all have state here): kept up to date by an observer. */
+  let overlays = $state(0);
+  const OVERLAYS = '[role=dialog], [role=alertdialog], [role=menu]';
   onMount(() => {
     if (!ANDROID) return;
-    const listener = onBackButtonPress(() => void onBack());
-    // From MainActivity when Blether was reopened in a process that kept running, where Tauri's
-    // listener is not called (mobile.rs, `Native.backPressed`).
+    // From MainActivity (mobile.rs, `Native.backPressed`).
     (window as { __bletherBack?: () => void }).__bletherBack = () => void onBack();
-    return () => void listener.then((l) => l.unregister());
+    const count = () => (overlays = document.querySelectorAll(OVERLAYS).length);
+    const observer = new MutationObserver(count);
+    observer.observe(document.body, { childList: true, subtree: true });
+    count();
+    return () => observer.disconnect();
+  });
+  const backWanted = $derived(
+    overlays > 0 ||
+      app.switcherOpen ||
+      app.settingsOpen ||
+      app.sharesOpen ||
+      app.searchOpen ||
+      app.view === 'mentions' ||
+      (app.connectOpen && app.connected) ||
+      (layout.sidebarOpen && !layout.sidebarInline) ||
+      (layout.nicklistOpen && !layout.nicklistInline),
+  );
+  $effect(() => {
+    if (ANDROID) invoke('set_back_wanted', { wanted: backWanted }).catch(() => {});
   });
   // Android (setting `swipe_drawer`): a swipe right across the chat opens the buffer list, a
   // swipe left closes it. Decided when the finger lifts, so scrolling is untouched.

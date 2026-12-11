@@ -5,10 +5,14 @@ import android.net.ConnectivityManager
 import android.net.Network
 
 /**
- * Calls Rust makes from any thread, also while Blether runs in the background with no activity
- * (swiped away from Recents, the connection kept by [ConnectionService]): unlike the plugin's,
- * these use the application's context. Registered with Rust before the app starts
- * (`Java_io_github_sekhnat_Blether_Native_register` in src-tauri/src/mobile.rs).
+ * The JNI bridge with Rust (src-tauri/src/mobile.rs, `bridge`), both ways, from any thread and
+ * also while Blether runs in the background with no activity (swiped away from Recents, the
+ * connection kept by [ConnectionService]): unlike the plugin's calls, these use the
+ * application's context.
+ *
+ * [register] binds the `external fun`s below and checks that Rust finds every `@JvmStatic fun`
+ * it calls: a mismatch is logged as "bridge: …" when Blether starts. Change a name or a
+ * signature here and in mobile.rs together.
  */
 object Native {
   private lateinit var context: Context
@@ -47,34 +51,63 @@ object Native {
     })
   }
 
-  /** Back in an activity Tauri's app plugin does not handle (MainActivity): for the page. */
+  /** Back with something open in the page (MainActivity): the page closes it. */
   @JvmStatic external fun backPressed()
 
-  private var activities = 0
+  /** Connect when the phone starts ([BootReceiver]): start Blether's core and connect, with
+   *  no activity; false if nothing connects. */
+  @JvmStatic external fun bootConnect(config: String, data: String, cache: String): Boolean
 
-  /** How many activities this process has created, this one included. */
-  fun activityCreated(): Int = ++activities
+  /** The "Disconnected" notification's Reconnect; false if nothing connects. */
+  @JvmStatic external fun reconnect(config: String, data: String, cache: String): Boolean
+
+  /** Quit: close the connection and write the local history, before the process ends. */
+  @JvmStatic external fun quit()
+
+  /** A reply typed into a notification: null if it was sent, else why not. */
+  @JvmStatic external fun reply(buffer: Long, text: String): String?
+
+  /** A notification's Mark read. */
+  @JvmStatic external fun markRead(buffer: Long)
+
+  /** Android's font size changed (MainActivity). */
+  @JvmStatic external fun fontScaleChanged(scale: Float)
+
+  // Called from Rust.
 
   /** "Show highlights in the connection notification", from Rust (`android_config`). */
   @JvmStatic fun serviceHighlights(on: Boolean) = Notifications.highlightsInService(context, on)
 
-  @JvmStatic fun notifyMessage(buffer: Long, title: String, body: String) = Notifications.message(context, buffer, title, body)
+  @JvmStatic fun notifyMessage(buffer: Long, title: String, body: String, nick: String?, reply: Boolean) =
+    Notifications.message(context, buffer, title, body, nick, reply)
 
-  /** Start the background service, or update its notification; false if Android refused. */
-  @JvmStatic fun serviceStart(text: String): Boolean = ConnectionService.start(context, text)
+  /** These buffers were read: their notifications go. */
+  @JvmStatic fun cancelMessages(buffers: LongArray) = Notifications.cancel(context, buffers)
+
+  /** WeeChat synced: only these buffers have anything unread. */
+  @JvmStatic fun keepMessages(buffers: LongArray) = Notifications.keepOnly(context, buffers)
+
+  /** Start the background service, or update its notification (`level`: its status light);
+   *  false if Android refused. */
+  @JvmStatic fun serviceStart(text: String, level: Int): Boolean = ConnectionService.start(context, text, level)
 
   @JvmStatic fun serviceStop() = ConnectionService.stop(context)
 
-  /** Connect when the phone starts ([BootReceiver]): whether to, and the app's directories
-   *  as Tauri gives them (the boot starts Blether before Tauri). Written by Rust. */
+  @JvmStatic fun problem(title: String, text: String) = Notifications.problem(context, title, text)
+
+  @JvmStatic fun clearProblem() = Notifications.clearProblem(context)
+
+  /** Android's font size (1 = default). */
+  @JvmStatic fun fontScale(): Float = context.resources.configuration.fontScale
+
+  /** Connect when the phone starts ([BootReceiver]) and Reconnect: whether to connect on
+   *  boot, and the app's directories as Tauri gives them (both start Blether before Tauri).
+   *  Written by Rust. */
   fun bootPrefs(context: Context) = context.getSharedPreferences("boot", Context.MODE_PRIVATE)
 
   @JvmStatic fun bootConfig(on: Boolean, config: String, data: String, cache: String) {
     bootPrefs(context).edit().putBoolean("on", on).putString("config", config).putString("data", data).putString("cache", cache).apply()
   }
-
-  /** Start Blether's core and connect, with no activity; false if nothing connects. */
-  @JvmStatic external fun bootConnect(config: String, data: String, cache: String): Boolean
 
   @JvmStatic fun secretGet(account: String): String? = Secrets.get(context, account)
 

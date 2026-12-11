@@ -5,17 +5,29 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 
 /**
- * Blether's notifications: highlights and private messages, and the connection kept open.
- * Both are drawn in Cyber's style (res/layout/notif_*.xml) inside Android's own frame; the
- * title and text are also set the usual way, for the lock screen, accessibility and watches.
+ * Blether's notifications: highlights and private messages, the connection kept open, and
+ * problems with that connection. All are drawn in Cyber's style (res/layout/notif_*.xml)
+ * inside Android's own frame; the title and text are also set the usual way, for the lock
+ * screen, accessibility and watches.
+ *
+ * A buffer's notification lists its last lines and has Reply and Mark read
+ * ([NotificationActions]); it goes once the buffer is read, in Blether or elsewhere (Rust
+ * tells, [cancel] and [keepOnly]).
  *
  * Android gives only the connection's notification (a foreground service's) a dark card; with
  * "Show highlights in the connection notification" it also lists the latest highlights, until
@@ -24,9 +36,20 @@ import androidx.core.app.NotificationManagerCompat
 object Notifications {
   const val MESSAGES = "messages"
   const val CONNECTION = "connection"
+  const val PROBLEMS = "problems"
   const val CONNECTION_ID = 1
-  /** Extra of the intent a message notification opens: the buffer to show. */
+  private const val PROBLEM_ID = 2
+  /** Extra of the intents a message notification sends: its buffer. */
   const val EXTRA_BUFFER = "io.github.sekhnat.Blether.BUFFER"
+  /** Extra of the intent a notification opens: text for the buffer's message box (a reply
+   *  that was not sent). */
+  const val EXTRA_TEXT = "io.github.sekhnat.Blether.TEXT"
+  /** The reply typed into a notification ([RemoteInput]). */
+  const val KEY_REPLY = "reply"
+
+  /** The connection notification's status light: cyan when connected, yellow on the way. */
+  const val LEVEL_ON_THE_WAY = 0
+  const val LEVEL_CONNECTED = 1
 
   fun channels(context: Context) {
     if (Build.VERSION.SDK_INT < 26) return
@@ -42,42 +65,198 @@ object Notifications {
         setShowBadge(false)
       },
     )
+    manager.createNotificationChannel(
+      NotificationChannel(PROBLEMS, "Connection problems", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = "When Blether, staying connected in the background, loses the connection to WeeChat."
+      },
+    )
   }
 
-  /** Opens Blether, at `buffer` if given. */
-  fun openApp(context: Context, buffer: Long?, request: Int): PendingIntent {
+  /** Each buffer's intents are told apart by this (extras do not count). */
+  private fun bufferUri(buffer: Long): Uri = Uri.parse("blether://buffer/$buffer")
+
+  private fun tag(buffer: Long) = "buffer:$buffer"
+
+  /** Opens Blether, at `buffer` if given, with `text` in its message box if given. */
+  fun openApp(context: Context, buffer: Long?, text: String? = null): PendingIntent {
     val intent = Intent(context, MainActivity::class.java)
       .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    if (buffer != null) intent.putExtra(EXTRA_BUFFER, buffer)
-    return PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    if (buffer != null) intent.putExtra(EXTRA_BUFFER, buffer).setData(bufferUri(buffer))
+    if (text != null) intent.putExtra(EXTRA_TEXT, text)
+    return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
-  /** A highlight or private message; one notification per buffer, replaced by the next. */
-  fun message(context: Context, buffer: Long, title: String, body: String) {
-    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-    remember(context, buffer, title, body)
-    val n = NotificationCompat.Builder(context, MESSAGES)
-      .setSmallIcon(R.drawable.ic_stat_blether)
-      .setColor(ContextCompat.getColor(context, R.color.cy_pink))
-      .setContentTitle(title)
-      .setContentText(body)
-      .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-      .setCustomContentView(panel(context, R.layout.notif_message, title, body))
-      .setCustomBigContentView(panel(context, R.layout.notif_message_big, title, body))
-      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setAutoCancel(true)
-      .setContentIntent(openApp(context, buffer, buffer.toInt()))
-      .build()
+  /** A line of a buffer's notification. */
+  private class Line(val nick: String?, val text: String)
+
+  /** What a buffer's notification shows: its title, its last lines, whether it has Reply. */
+  private class Chat(var title: String, var reply: Boolean) {
+    val lines = ArrayDeque<Line>()
+  }
+
+  /** The buffers with a notification (empty again when the process restarts). */
+  private val chats = HashMap<Long, Chat>()
+  private const val LINES = 5
+  /** About what the expanded panel's 8 lines hold: older lines are left out past it. */
+  private const val LINES_CHARS = 360
+
+  private fun enabled(context: Context) = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+  private fun post(context: Context, id: Int, tag: String?, n: android.app.Notification) {
     try {
-      NotificationManagerCompat.from(context).notify("buffer", buffer.toInt(), n)
+      NotificationManagerCompat.from(context).notify(tag, id, n)
     } catch (e: SecurityException) {
       // Notifications not allowed (Android 13+ asks first).
     }
   }
 
-  /** The connection notification's status (the service's text), while the service runs. */
-  private var status: String? = null
+  /** A highlight or private message: its buffer's notification, with the new line. */
+  @Synchronized fun message(context: Context, buffer: Long, title: String, body: String, nick: String?, reply: Boolean) {
+    if (!enabled(context)) return
+    remember(context, buffer, title, body)
+    val chat = chats.getOrPut(buffer) { Chat(title, reply) }
+    chat.title = title
+    chat.reply = chat.reply || reply
+    // A watched nick joining has no text: the title says it.
+    if (body.isNotEmpty()) {
+      chat.lines.addLast(Line(nick, body))
+      while (chat.lines.size > LINES) chat.lines.removeFirst()
+    }
+    show(context, buffer, chat, null, null)
+  }
+
+  /**
+   * A reply from the notification was sent: it goes. Android keeps a notification replied to
+   * from the shade ("lifetime extended") and ignores the app's cancel until the app updates it,
+   * so it is posted once more, quietly, with the reply, and then cancelled (again a moment
+   * later, by [NotificationActions], as Android may handle this cancel before the update).
+   */
+  @Synchronized fun replied(context: Context, buffer: Long, text: String) {
+    val chat = chats[buffer]
+    if (chat != null) {
+      chat.lines.addLast(Line("you", text))
+      show(context, buffer, chat, null, null, quiet = true)
+    } else {
+      // Its lines went already (Rust saw the buffer read): post what is shown, quietly.
+      val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == tag(buffer) }
+      if (shown != null) {
+        val n = shown.notification
+        n.flags = n.flags or android.app.Notification.FLAG_ONLY_ALERT_ONCE
+        post(context, 0, tag(buffer), n)
+      }
+    }
+    cancel(context, longArrayOf(buffer))
+  }
+
+  /** A reply from the notification could not be sent: said in it, and tapping it opens the
+   *  buffer with the text in its message box. */
+  @Synchronized fun notSent(context: Context, buffer: Long, text: String, why: String) {
+    val chat = chats.getOrPut(buffer) { Chat("Blether", true) }
+    show(context, buffer, chat, "Not sent: $why", text)
+  }
+
+  private fun show(context: Context, buffer: Long, chat: Chat, note: String?, unsent: String?, quiet: Boolean = note != null) {
+    val newest = note ?: chat.lines.lastOrNull()?.text ?: ""
+    val pink = ContextCompat.getColor(context, R.color.cy_pink)
+    val builder = NotificationCompat.Builder(context, MESSAGES)
+      .setSmallIcon(R.drawable.ic_stat_blether)
+      .setColor(pink)
+      .setContentTitle(chat.title)
+      .setContentText(newest)
+      .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+      .setCustomContentView(panel(context, R.layout.notif_message, chat.title, newest))
+      .setCustomBigContentView(panel(context, R.layout.notif_message_big, chat.title, transcript(context, chat, note)))
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setAutoCancel(true)
+      // Saying a reply was or was not sent is no new message.
+      .setSilent(quiet)
+      .setContentIntent(openApp(context, buffer, unsent))
+    if (chat.reply) builder.addAction(replyAction(context, buffer))
+    builder.addAction(
+      NotificationCompat.Action.Builder(0, "Mark read", action(context, NotificationActions.ACTION_MARK_READ, buffer, 1, PendingIntent.FLAG_IMMUTABLE))
+        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+        .setShowsUserInterface(false)
+        .build(),
+    )
+    post(context, 0, tag(buffer), builder.build())
+  }
+
+  /** The buffer's last lines, oldest first, each after its nick (unless the title is that
+   *  nick: a private message), as many as the expanded panel holds; then `note`. */
+  private fun transcript(context: Context, chat: Chat, note: String?): CharSequence {
+    var budget = LINES_CHARS
+    val shown = ArrayDeque<Line>()
+    for (line in chat.lines.reversed()) {
+      if (shown.isNotEmpty() && budget - line.text.length < 0) break
+      budget -= line.text.length + (line.nick?.length ?: 0)
+      shown.addFirst(line)
+    }
+    val yellow = ContextCompat.getColor(context, R.color.cy_yellow)
+    val out = SpannableStringBuilder()
+    for (line in shown) {
+      if (out.isNotEmpty()) out.append('\n')
+      if (line.nick != null && line.nick != chat.title) {
+        val start = out.length
+        out.append(line.nick)
+        out.setSpan(ForegroundColorSpan(yellow), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        out.append("  ")
+      }
+      out.append(line.text)
+    }
+    if (note != null) {
+      if (out.isNotEmpty()) out.append('\n')
+      val start = out.length
+      out.append(note)
+      out.setSpan(ForegroundColorSpan(ContextCompat.getColor(context, R.color.cy_pink)), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    return out
+  }
+
+  /** An intent for [NotificationActions], for `buffer`. */
+  private fun action(context: Context, action: String, buffer: Long, request: Int, mutability: Int): PendingIntent {
+    val intent = Intent(context, NotificationActions::class.java)
+      .setAction(action)
+      .setData(bufferUri(buffer))
+      .putExtra(EXTRA_BUFFER, buffer)
+    return PendingIntent.getBroadcast(context, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutability)
+  }
+
+  private fun replyAction(context: Context, buffer: Long): NotificationCompat.Action {
+    val input = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()
+    // The reply is added to the intent, so it must be mutable (Android 12 and later ask).
+    val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+    return NotificationCompat.Action.Builder(0, "Reply", action(context, NotificationActions.ACTION_REPLY, buffer, 0, mutable))
+      .addRemoteInput(input)
+      .setAllowGeneratedReplies(false)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .setShowsUserInterface(false)
+      .build()
+  }
+
+  /** These buffers were read (or closed): their notifications go. */
+  @Synchronized fun cancel(context: Context, buffers: LongArray) {
+    val manager = NotificationManagerCompat.from(context)
+    for (b in buffers) {
+      manager.cancel(tag(b), 0)
+      chats.remove(b)
+    }
+    if (recent.removeAll { it.buffer in buffers }) refresh(context)
+  }
+
+  /** WeeChat synced and only these buffers have anything unread: the others' notifications go. */
+  @Synchronized fun keepOnly(context: Context, buffers: LongArray) {
+    val keep = buffers.toHashSet()
+    val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
+      .mapNotNull { it.tag?.removePrefix("buffer:")?.takeIf { t -> t != it.tag }?.toLongOrNull() }
+    cancel(context, (shown + chats.keys).filter { it !in keep }.distinct().toLongArray())
+    if (recent.removeAll { it.buffer !in keep }) refresh(context)
+  }
+
+  /** The connection notification's status (the service's text and light), while the service
+   *  runs. */
+  private var status: Pair<String, Int>? = null
 
   /** A highlight shown in the connection notification. */
   private class Recent(val buffer: Long, val title: String, val body: String)
@@ -120,22 +299,17 @@ object Notifications {
   }
 
   private fun refresh(context: Context) {
-    val text = status ?: return
-    try {
-      NotificationManagerCompat.from(context).notify(CONNECTION_ID, connection(context, text))
-    } catch (e: SecurityException) {
-      // Notifications not allowed.
-    }
+    val (text, level) = status ?: return
+    post(context, CONNECTION_ID, null, connection(context, text, level))
   }
 
-  @Synchronized fun connection(context: Context, text: String): android.app.Notification {
-    status = text
-    // The status light: cyan when connected, yellow on the way, pink otherwise.
+  @Synchronized fun connection(context: Context, text: String, level: Int): android.app.Notification {
+    status = text to level
     val light = ContextCompat.getColor(
       context,
-      when {
-        text.startsWith("Connected") -> R.color.cy_cyan
-        text.startsWith("Connecting") || text.startsWith("Reconnecting") -> R.color.cy_yellow
+      when (level) {
+        LEVEL_CONNECTED -> R.color.cy_cyan
+        LEVEL_ON_THE_WAY -> R.color.cy_yellow
         else -> R.color.cy_pink
       },
     )
@@ -160,7 +334,7 @@ object Notifications {
       .setShowWhen(false)
       .setOnlyAlertOnce(true)
       .setCategory(NotificationCompat.CATEGORY_SERVICE)
-      .setContentIntent(openApp(context, null, 0))
+      .setContentIntent(openApp(context, null))
       .addAction(0, "Quit", ConnectionService.quitIntent(context))
     if (count > 0) {
       // Expanded: the status, then the highlights; each opens its buffer.
@@ -173,19 +347,43 @@ object Notifications {
         big.setTextViewText(ROW_TITLES[i], r.title)
         big.setTextViewText(ROW_BODIES[i], r.body)
         big.setViewVisibility(ROW_BODIES[i], if (r.body.isEmpty()) View.GONE else View.VISIBLE)
-        big.setOnClickPendingIntent(ROWS[i], openApp(context, r.buffer, r.buffer.toInt()))
+        big.setOnClickPendingIntent(ROWS[i], openApp(context, r.buffer))
       }
       builder.setCustomBigContentView(big)
     }
     return builder.build()
   }
 
+  /** The background connection failed, or Android would not keep it ("Stay connected in the
+   *  background" is on): `title`, why, and Reconnect. Gone when Blether connects or is
+   *  opened ([clearProblem]). */
+  fun problem(context: Context, title: String, text: String) {
+    if (!enabled(context)) return
+    val n = NotificationCompat.Builder(context, PROBLEMS)
+      .setSmallIcon(R.drawable.ic_stat_blether)
+      .setColor(ContextCompat.getColor(context, R.color.cy_pink))
+      .setContentTitle(title)
+      .setContentText(text)
+      .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+      .setCustomContentView(panel(context, R.layout.notif_message, title, text))
+      .setCustomBigContentView(panel(context, R.layout.notif_message_big, title, text))
+      .setCategory(NotificationCompat.CATEGORY_ERROR)
+      .setAutoCancel(true)
+      .setContentIntent(openApp(context, null))
+      .addAction(0, "Reconnect", ConnectionService.reconnectIntent(context))
+      .build()
+    post(context, PROBLEM_ID, null, n)
+  }
+
+  fun clearProblem(context: Context) {
+    NotificationManagerCompat.from(context).cancel(PROBLEM_ID)
+  }
+
   /** One of the res/layout/notif_*.xml panels, with its title (if it has one) and text. */
-  private fun panel(context: Context, layout: Int, title: String?, body: String): RemoteViews {
+  private fun panel(context: Context, layout: Int, title: String?, body: CharSequence): RemoteViews {
     val view = RemoteViews(context.packageName, layout)
     if (title != null) view.setTextViewText(R.id.title, title)
     view.setTextViewText(R.id.body, body)
-    // A watched nick joining has no text.
     view.setViewVisibility(R.id.body, if (body.isEmpty()) View.GONE else View.VISIBLE)
     return view
   }

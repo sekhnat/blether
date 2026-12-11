@@ -8,10 +8,12 @@
 //   node ui/e2e/android.e2e.mjs [screenshot-dir]
 //
 // BLETHER_APK names another APK. The app's data on the device is cleared first.
-// BLETHER_E2E_SLOW=1 also checks the disconnect after a minute off screen (75 s more).
+// BLETHER_E2E_SLOW=1 also checks the disconnect after five minutes off screen (5 min more).
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createInterface } from 'node:readline';
 import * as a from './android.mjs';
 import { ROOT } from './lib.mjs';
@@ -44,19 +46,61 @@ const check = (ok, what) => {
   if (!ok) throw new Error(what);
 };
 
-/** Blether's notifications: [{ id, title, text }]. */
-function notifications() {
+/** Blether's notifications: [{ id, title, text }], those of buffers (`id`: their tag,
+ *  `buffer:<id>`), or with `tag` null the others (connection, problems). */
+function notifications({ tag = /buffer:\S+/ } = {}) {
   // Filtered on the device: the whole dump is large, and adb sometimes drops it.
   const dump = a.adb('shell', `dumpsys notification --noredact | grep -E 'NotificationRecord|android\\.(title|text)='`);
   const out = [];
   for (const rec of dump.split(/\n?\s*NotificationRecord\(/).slice(1)) {
     if (!rec.startsWith(`0x`) || !rec.includes(`pkg=${a.PACKAGE} `)) continue;
-    const id = rec.match(/ id=(-?\d+) tag=buffer/)?.[1];
+    const found = rec.match(/ id=(-?\d+) tag=(\S+)/);
+    const id = tag ? found?.[2].match(tag)?.[0] : found?.[2] === 'null' && found[1];
     if (!id) continue;
     out.push({ id, title: rec.match(/android\.title=String \((.*)\)/)?.[1], text: rec.match(/android\.text=String \((.*)\)/)?.[1] });
   }
-  return out;
+  // A notification being replaced can be listed twice for a moment: the latest counts.
+  return [...new Map(out.map((n) => [n.id, n])).values()];
 }
+/** Wait until `f()` is true. */
+async function until(what, f, timeout = 10000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    try {
+      if (f()) return;
+    } catch {}
+    await a.sleep(300);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+/** The first node of the expanded notification shade that `match` accepts (its XML). */
+async function inShade(match, timeout = 8000) {
+  a.adb('shell', 'cmd', 'statusbar', 'expand-notifications');
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    await a.sleep(700);
+    a.adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
+    const node = [...a.adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/<node [^>]*>/g)].map((m) => m[0]).find(match);
+    if (node) return node;
+  }
+  throw new Error('not in the notification shade');
+}
+function tapNode(node) {
+  const [x1, y1, x2, y2] = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).slice(1).map(Number);
+  a.tap((x1 + x2) / 2, (y1 + y2) / 2);
+}
+/** A notification button, by its label (shown in capitals on some versions). */
+const button = (label) => (n) => new RegExp(`(text|content-desc)="${label}"`, 'i').test(n) && n.includes('clickable="true"');
+const collapseShade = () => a.adb('shell', 'cmd', 'statusbar', 'collapse');
+/** The main WeeChat's relay API (scripts/dev-relay.sh), as Blether sees it. */
+async function relayApi(path) {
+  const r = await fetch(`http://127.0.0.1:9900/api/${path}`, { headers: { Authorization: `Basic ${btoa(`plain:${PASSWORD}`)}` } });
+  return r.json();
+}
+const lastMessages = async (buffer) => (await relayApi(`buffers/${encodeURIComponent(buffer)}/lines?lines=-10`)).map((l) => l.message);
+/** A Tauri command, from the page. */
+const command = (name, args = {}) => p.js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(name)}, ${JSON.stringify(args)})`);
+const settingsFile = () => JSON.parse(a.adb('shell', 'run-as', a.PACKAGE, 'cat', 'blether/settings.json'));
 async function notified(text, timeout = 10000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
@@ -112,16 +156,16 @@ async function setBackground(on) {
 try {
   console.log(`Android e2e: ${APK}`);
   check(existsSync(APK), `no APK at ${APK}`);
+  // A shade left open (by an earlier run) would take the touches.
+  collapseShade();
 
   await step('installs and starts on the connect screen', async () => {
+    // A fresh install: an update would keep the notifications of an earlier run, which Android
+    // then groups with the new ones (folding their buttons away).
     try {
-      a.install(APK);
-    } catch (e) {
-      // A build signed with another key (a release over a debug build, or the reverse).
-      if (!String(e.stderr ?? e).includes('INSTALL_FAILED_UPDATE_INCOMPATIBLE')) throw e;
       a.adb('uninstall', a.PACKAGE);
-      a.install(APK);
-    }
+    } catch {}
+    a.install(APK);
     a.launch({ clear: true });
     a.adb('shell', 'pm', 'grant', a.PACKAGE, 'android.permission.POST_NOTIFICATIONS');
     p = await a.Page.connect();
@@ -141,6 +185,9 @@ try {
     const theme = await p.js(`document.documentElement.dataset.theme`);
     check(theme === 'cyber', `theme: ${theme}`);
     check(await p.js(`document.fonts.check('16px "Chakra Petch"')`), 'Chakra Petch not loaded');
+    // Every JNI call both ways was found when Blether started (mobile.rs, `bridge`).
+    const bridge = a.adb('logcat', '-d', '-s', 'blether:E').split('\n').filter((l) => / bridge: /.test(l));
+    check(bridge.length === 0, `JNI bridge errors:\n${bridge.join('\n')}`);
     a.shot('connected');
   });
 
@@ -301,19 +348,100 @@ try {
   });
 
   await step('a notification opens its buffer', async () => {
-    a.adb('shell', 'cmd', 'statusbar', 'expand-notifications');
-    let node;
-    for (let i = 0; i < 10 && !node; i++) {
-      await a.sleep(700);
-      a.adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
-      node = [...a.adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/<node [^>]*>/g)].map((m) => m[0]).find((n) => n.includes('text="a query from bob"'));
-    }
-    check(node, 'the notification is not in the shade');
-    const [x1, y1, x2, y2] = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).slice(1).map(Number);
-    a.tap((x1 + x2) / 2, (y1 + y2) / 2);
+    tapNode(await inShade((n) => n.includes('text="a query from bob"')));
     await a.sleep(1500);
     await attach();
     await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.bob'`, { what: "bob's query shown" });
+  });
+
+  await step("a buffer's notification lists its last lines, and goes once the buffer is read anywhere", async () => {
+    // Read in Blether: bob's query is open, and its notification went.
+    await until("bob's notification to go", () => !notifications().some((n) => n.text === 'a query from bob'));
+    a.key(3);
+    await a.sleep(800);
+    say('alice', '#weechat', 'blether: first of two');
+    await notified('blether: first of two');
+    say('alice', '#weechat', 'blether: second of two');
+    await notified('blether: second of two');
+    check(notifications().filter((n) => n.title === 'alice in #weechat').length === 1, `one notification per buffer: ${JSON.stringify(notifications())}`);
+    // Expanded: both lines (the panel's text, with a line break between them).
+    await inShade((n) => n.includes('first of two') && n.includes('second of two'));
+    a.shot('notification-lines');
+    collapseShade();
+    // Read in WeeChat itself (as in another client): the hotlist empties, the notification goes.
+    // WeeChat says nothing when its hotlist changes: Blether checks it every minute, and soon
+    // after new lines (here one that notifies nobody).
+    relay('cmd', 'main', '/hotlist clear');
+    say('alice', '#blether', 'just chatting');
+    await until('the notifications to go after /hotlist clear', () => notifications().length === 0);
+  });
+
+  await step('Reply in a notification sends it, and the buffer is read', async () => {
+    say('bob', 'blether', 'reply to me');
+    await notified('reply to me');
+    tapNode(await inShade(button('Reply')));
+    await a.sleep(1000);
+    a.adb('shell', 'input', 'text', 'pong%sfrom%sthe%sshade');
+    a.key(66);
+    // Android keeps a notification replied to from the shade until the shade closes.
+    await until('the reply to be sent', () => a.adb('logcat', '-d', '-s', 'blether:V').includes('replied from a notification'), 15000);
+    collapseShade();
+    await until('the notification to go after the reply', () => !notifications().some((n) => n.text === 'reply to me'), 15000);
+    const sent = await lastMessages('irc.ergo.bob');
+    check(sent.includes('pong from the shade'), `bob's query in WeeChat: ${JSON.stringify(sent)}`);
+  });
+
+  await step('Mark read in a notification clears it, in WeeChat too', async () => {
+    say('bob', 'blether', 'mark me read');
+    await notified('mark me read');
+    tapNode(await inShade(button('Mark read')));
+    await until('the notification to go after Mark read', () => !notifications().some((n) => n.text === 'mark me read'));
+    collapseShade();
+    const bob = await relayApi('buffers/irc.ergo.bob');
+    const hot = (await relayApi('hotlist')).filter((h) => h.buffer_id === bob.id);
+    check(hot.length === 0, `bob's query is still in WeeChat's hotlist: ${JSON.stringify(hot)}`);
+  });
+
+  await step('a reply that cannot be sent goes into the message box when the notification is tapped', async () => {
+    say('bob', 'blether', 'answer me later');
+    await notified('answer me later');
+    // Disconnected (as after five minutes off screen): the notification stays.
+    await command('disconnect');
+    await a.sleep(1000);
+    check(notifications().some((n) => n.text === 'answer me later'), 'the notification went with the connection');
+    tapNode(await inShade(button('Reply')));
+    await a.sleep(1000);
+    a.adb('shell', 'input', 'text', 'too%slate');
+    a.key(66);
+    await notified('Not sent: Blether is not connected');
+    tapNode(await inShade((n) => n.includes('Not sent: Blether is not connected')));
+    await a.sleep(1500);
+    p?.close();
+    p = await a.Page.connect();
+    await command('connect', { profileId: settingsFile().last_profile });
+    await attach();
+    await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.bob' && document.querySelector('.composer textarea')?.value.trim() === 'too late'`, {
+      what: "bob's query with the unsent reply in the message box",
+      timeout: 20000,
+    });
+    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  });
+
+  await step("the text follows Android's font size", async () => {
+    const scale = () => p.js(`getComputedStyle(document.documentElement).getPropertyValue('--scale').trim()`);
+    check((await scale()) === '1', `--scale at the default size: ${await scale()}`);
+    try {
+      a.adb('shell', 'settings', 'put', 'system', 'font_scale', '1.3');
+      await p.until(`getComputedStyle(document.documentElement).getPropertyValue('--scale').trim() === '1.3'`, { what: 'the page to follow the font size' });
+      await a.sleep(500);
+      a.shot('font-scale-1.3');
+      // The time column still holds the time.
+      const clipped = await p.js(`[...document.querySelectorAll('.timeline .time')].filter(e => e.scrollWidth > e.clientWidth + 1).length`);
+      check(clipped === 0, `${clipped} times cut short at 1.3×`);
+    } finally {
+      a.adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0');
+    }
+    await p.until(`getComputedStyle(document.documentElement).getPropertyValue('--scale').trim() === '1'`, { what: 'the page back at the default size' });
   });
 
   await step('the saved password survives a restart', async () => {
@@ -400,6 +528,66 @@ try {
     a.key(4);
     await setBackground(false);
     check(/name="in_service" value="false"/.test(prefs()), `notification prefs after turning it off: ${prefs()}`);
+  });
+
+  await step('a failed background connection says so, and Reconnect connects again', async () => {
+    await setBackground(true);
+    a.key(3);
+    await a.sleep(800);
+    // Earlier highlights read, so the notification is not folded into a group with them (a
+    // line off screen has Blether check WeeChat's hotlist).
+    relay('cmd', 'main', '/hotlist clear');
+    say('alice', '#weechat', 'just chatting');
+    await until('the earlier notifications to go', () => notifications().length === 0);
+    const problems = () => notifications({ tag: null }).filter((n) => n.title === 'Disconnected');
+    const serviceText = () => a.adb('shell', `dumpsys notification --noredact | grep -E 'android\\.text=String \\((Connected|Connecting|Reconnecting)'`);
+    try {
+      // A new password, and a network change: the reconnection is refused.
+      relay('cmd', 'main', '/set relay.network.password not-the-password');
+      a.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable');
+      await a.sleep(2000);
+      a.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable');
+      await until('the Disconnected notification', () => problems().length === 1, 30000);
+      check(!serviceRunning(), 'the service kept running without a connection');
+    } finally {
+      a.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable');
+      relay('cmd', 'main', `/set relay.network.password ${PASSWORD}`);
+    }
+    a.shot('disconnected-notification');
+    tapNode(await inShade(button('Reconnect')));
+    collapseShade();
+    await until('"Connected to WeeChat" after Reconnect', () => serviceText().includes('Connected to WeeChat'), 30000);
+    check(problems().length === 0, 'the Disconnected notification stayed');
+    a.adb('shell', 'am', 'start', '-W', '-n', `${a.PACKAGE}/.MainActivity`);
+    await attach();
+    await setBackground(false);
+  });
+
+  await step('Quit from the connection notification writes the local history first', async () => {
+    const profileId = settingsFile().last_profile;
+    await command('set_history', { profileId, on: true });
+    await setBackground(true);
+    a.key(3);
+    await a.sleep(800);
+    say('alice', '#blether', 'blether: kept before quitting');
+    await notified('blether: kept before quitting');
+    tapNode(await inShade(button('Quit')));
+    await until('Blether to end', () => !pidOrNone(), 10000);
+    collapseShade();
+    check(a.adb('logcat', '-d', '-s', 'blether:V').includes('quitting'), 'Quit did not go through Rust');
+    const dir = mkdtempSync(join(tmpdir(), 'blether-history-'));
+    for (const f of ['history.db', 'history.db-wal']) {
+      const bytes = execFileSync('adb', ['exec-out', 'run-as', a.PACKAGE, 'cat', `blether/${f}`], { maxBuffer: 256 * 1024 * 1024 });
+      if (bytes.length) writeFileSync(join(dir, f), bytes);
+    }
+    const db = new DatabaseSync(join(dir, 'history.db'));
+    const kept = db.prepare(`SELECT count(*) AS n FROM lines WHERE message LIKE '%kept before quitting%'`).get().n;
+    db.close();
+    check(kept === 1, `the line in the local history: ${kept}`);
+    a.launch();
+    await attach();
+    await command('set_history', { profileId, on: false });
+    await setBackground(false);
   });
 
   await step('connects when the phone starts, with no window; opening Blether shows that connection', async () => {
@@ -491,12 +679,12 @@ try {
   });
 
   if (process.env.BLETHER_E2E_SLOW) {
-    await step('disconnects after a minute off screen and reconnects on return', async () => {
+    await step('disconnects after five minutes off screen and reconnects on return', async () => {
       a.key(3);
       p.close();
       p = null;
-      await a.sleep(75000);
-      check(a.adb('logcat', '-d', '-s', 'blether:V').includes('off screen for a minute'), 'no disconnect logged');
+      await a.sleep(5 * 60000 + 15000);
+      check(a.adb('logcat', '-d', '-s', 'blether:V').includes('off screen for 5 minutes'), 'no disconnect logged');
       a.adb('shell', 'am', 'start', '-n', `${a.PACKAGE}/.MainActivity`);
       await attach();
     });

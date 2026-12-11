@@ -19,6 +19,7 @@ use russh::MethodKind;
 use russh::keys::ssh_key::{self, HashAlg, LineEnding};
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use tokio::net::UnixListener;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use weechat_local::ssh::RemoteTarget;
 use weechat_local::ssh::askpass::{Handler, Prompt, PromptKind, classify};
@@ -84,11 +85,14 @@ pub fn same_fingerprint(a: &str, b: &str) -> bool {
     normalize(a) == normalize(b)
 }
 
-/// Checks the server's host key against the expected fingerprint.
+/// Checks the server's host key against the expected fingerprint, and tells when the session
+/// ends.
 struct Client {
     expected: Option<String>,
     /// The fingerprint the server presented.
     seen: Arc<Mutex<Option<String>>>,
+    /// Set when the session ended ([`Tunnel::wait_exit`]).
+    ended: watch::Sender<bool>,
 }
 
 impl client::Handler for Client {
@@ -104,6 +108,14 @@ impl client::Handler for Client {
         *self.seen.lock().unwrap() = Some(fp);
         Ok(ok)
     }
+
+    async fn disconnected(&mut self, reason: client::DisconnectReason<Self::Error>) -> Result<(), Self::Error> {
+        self.ended.send_replace(true);
+        match reason {
+            client::DisconnectReason::ReceivedDisconnect(_) => Ok(()),
+            client::DisconnectReason::Error(e) => Err(e),
+        }
+    }
 }
 
 /// An open tunnel. Dropping it closes the session and removes the socket.
@@ -111,20 +123,23 @@ pub struct Tunnel {
     pub local_socket: PathBuf,
     handle: Arc<Handle<Client>>,
     forward: JoinHandle<()>,
+    ended: watch::Receiver<bool>,
 }
 
 impl Tunnel {
     /// Connect, check the host key, sign in, and listen on `local_socket`.
     pub async fn open(cfg: &Config) -> Result<Tunnel, Error> {
         let config = Arc::new(client::Config {
-            // Notice a dead connection (a phone changing networks) within about a minute.
-            keepalive_interval: Some(Duration::from_secs(20)),
-            keepalive_max: 3,
+            // No keepalive of its own: the relay's ping goes through the tunnel, so it checks
+            // both, and Blether reopens the tunnel when it goes unanswered (one wake-up of the
+            // phone's radio instead of two).
+            keepalive_interval: None,
             inactivity_timeout: None,
             ..Default::default()
         });
         let seen = Arc::new(Mutex::new(None));
-        let client = Client { expected: cfg.host_key.clone(), seen: seen.clone() };
+        let (ended_tx, ended) = watch::channel(false);
+        let client = Client { expected: cfg.host_key.clone(), seen: seen.clone(), ended: ended_tx };
         let addr = (cfg.host.as_str(), cfg.port);
         let connecting = tokio::time::timeout(Duration::from_secs(20), client::connect(config, addr, client));
         let mut handle = match connecting.await {
@@ -150,17 +165,28 @@ impl Tunnel {
         let handle = Arc::new(handle);
         let forward = tokio::spawn(forward(listener, Arc::downgrade(&handle), cfg.remote.clone()));
         tracing::info!("SSH tunnel to {} open", cfg.label());
-        Ok(Tunnel { local_socket: cfg.local_socket.clone(), handle, forward })
+        Ok(Tunnel { local_socket: cfg.local_socket.clone(), handle, forward, ended })
     }
 
     pub fn is_alive(&self) -> bool {
-        !self.handle.is_closed() && !self.forward.is_finished()
+        !*self.ended.borrow() && !self.handle.is_closed() && !self.forward.is_finished()
     }
 
     /// Wait until the session ends; returns why, for the status line.
     pub async fn wait_exit(&mut self) -> String {
-        while self.is_alive() {
-            tokio::time::sleep(Duration::from_secs(1)).await;
+        if self.is_alive() {
+            let mut ended = self.ended.clone();
+            let handle = self.handle.clone();
+            tokio::select! {
+                _ = ended.wait_for(|e| *e) => {}
+                _ = &mut self.forward => {}
+                // Should russh end a session without saying so: noticed in time anyway.
+                _ = async {
+                    while !handle.is_closed() {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                    }
+                } => {}
+            }
         }
         "the SSH connection ended".into()
     }
