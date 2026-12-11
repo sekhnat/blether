@@ -306,6 +306,10 @@ export interface Tuning {
   nick_col?: number | null;
   /** Message row padding in px; null follows the message layout (Cozy 6, Classic IRC 2). */
   row_pad?: number | null;
+  /** Space in px between the time and the nick (IRC grid); null = the theme's. */
+  time_gap?: number | null;
+  /** Nicks left-aligned, beside the time, rather than right-aligned in their column. */
+  nick_left?: boolean | null;
   /** The theme's texture overlay (Cyber: scanlines). */
   texture?: boolean | null;
   /** The bar above the window's content. */

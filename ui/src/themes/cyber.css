@@ -624,8 +624,30 @@
 :root[data-theme='cyber'] .timeline .row.c,
 :root[data-theme='cyber'] .timeline.compact .row.system,
 :root[data-theme='cyber'] .timeline.compact .events-toggle {
-  grid-template-columns: calc(44px * var(--k-messages-time, 1)) min(var(--cy-nick-col, 124px), 35%) minmax(0, 1fr);
-  gap: 0 calc(14px * var(--k-messages, 1));
+  --cy-gap: calc(14px * var(--k-messages, 1));
+  --cy-nick-max: 35%;
+  grid-template-columns: calc(44px * var(--k-messages-time, 1)) min(var(--cy-nick-col, 124px), var(--cy-nick-max)) minmax(0, 1fr);
+  gap: 0 var(--cy-gap);
+}
+/* "Space after the time" set: the time column is as wide as the time (the same in every row:
+   monospace, two-digit hours), and the nick starts that far after it. */
+:root[data-theme='cyber'][data-time-gap] .timeline .row.c,
+:root[data-theme='cyber'][data-time-gap] .timeline.compact .row.system,
+:root[data-theme='cyber'][data-time-gap] .timeline.compact .events-toggle {
+  grid-template-columns: max-content min(var(--cy-nick-col, 124px), var(--cy-nick-max)) minmax(0, 1fr);
+}
+:root[data-theme='cyber'][data-time-gap] .timeline .row.c > .time,
+:root[data-theme='cyber'][data-time-gap] .timeline.compact .row.system > .time,
+:root[data-theme='cyber'][data-time-gap] .timeline.compact .events-toggle > .time {
+  margin-right: calc(var(--cy-time-gap) - var(--cy-gap));
+}
+/* "Nicks beside the time": left-aligned in their column (messages still line up after it). */
+:root[data-theme='cyber'][data-nick-left] .timeline .row.c .prefix,
+:root[data-theme='cyber'][data-nick-left] .timeline.compact .row.system .prefix {
+  text-align: left;
+}
+:root[data-theme='cyber'][data-nick-left] .timeline .row.c.hl .prefix {
+  justify-self: start;
 }
 /* The nick column never takes more than 35% of the row. Nick, text and joins/quits each
    follow their own size. */
@@ -1269,8 +1291,9 @@
   :root[data-theme='cyber'] .timeline .row.c,
   :root[data-theme='cyber'] .timeline.compact .row.system,
   :root[data-theme='cyber'] .timeline.compact .events-toggle {
-    grid-template-columns: calc(38px * var(--k-messages-time, 1)) min(var(--cy-nick-col, 124px), 24%) minmax(0, 1fr);
-    gap: 0 calc(8px * var(--k-messages, 1));
+    --cy-gap: calc(8px * var(--k-messages, 1));
+    --cy-nick-max: 24%;
+    grid-template-columns: calc(38px * var(--k-messages-time, 1)) min(var(--cy-nick-col, 124px), var(--cy-nick-max)) minmax(0, 1fr);
   }
   :root[data-theme='cyber'] .timeline .time {
     font-size: calc(10.5px * var(--k-messages-time, 1));

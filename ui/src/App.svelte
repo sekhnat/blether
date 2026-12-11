@@ -103,10 +103,15 @@
     };
     if (t.nick_col != null) vars['--nick-col-track'] = `min(${vars['--cy-nick-col']}, 35%)`;
     if (t.row_pad != null) vars['--row-pad-user'] = `${t.row_pad}px`;
+    if (t.time_gap != null) vars['--cy-time-gap'] = `${t.time_gap}px`;
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
     sizeProps = Object.keys(vars);
     if (t.row_pad != null) root.dataset.rowPad = '';
     else delete root.dataset.rowPad;
+    if (t.time_gap != null) root.dataset.timeGap = '';
+    else delete root.dataset.timeGap;
+    if (t.nick_left) root.dataset.nickLeft = '';
+    else delete root.dataset.nickLeft;
     if (factor(t.text, 'dialogs') !== 1) root.dataset.dialogZoom = '';
     else delete root.dataset.dialogZoom;
   });

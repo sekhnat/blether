@@ -159,6 +159,88 @@ try {
     });
   });
 
+  await step('tapping a member opens a private chat; a long press opens its menu', async () => {
+    await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
+    await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.#blether'`);
+    await click('[data-members]');
+    const alice = '[data-nicklist-overlay] [data-nick="alice"]';
+    await p.until(`document.querySelector('${alice}')`, { what: 'the members overlay' });
+    await p.measure();
+    await p.longPress(alice, 900);
+    await p.until(`document.querySelector('[role=menu] [data-menu-item="nick-mention"]')`, { what: 'the member menu' });
+    check((await current()) === 'irc.ergo.#blether', 'the long press also opened the chat');
+    a.key(4);
+    await p.until(`!document.querySelector('[role=menu]')`, { what: 'the menu closed' });
+    await p.until(`document.querySelector('${alice}')`, { what: 'the overlay still open' });
+    await p.tap(alice);
+    await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.alice'`, { what: "alice's chat shown" });
+    check(!(await p.js(`!!document.querySelector('[data-nicklist-overlay]')`)), 'the overlay stayed open');
+    await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
+  });
+
+  await step('a swipe right across the chat opens the buffer list, a swipe left closes it', async () => {
+    const open = `document.querySelector('.shell').classList.contains('open')`;
+    await p.until(`!${open}`, { what: 'the drawer closed to begin with' });
+    // Away from the edges, where Android's Back gesture is.
+    a.swipe(250, 1300, 850, 1320, 200);
+    await p.until(open, { what: 'the drawer opened by a swipe' });
+    a.shot('swipe-drawer');
+    a.swipe(850, 1300, 200, 1310, 200);
+    await p.until(`!${open}`, { what: 'the drawer closed by a swipe' });
+    // Scrolling stays scrolling.
+    a.swipe(540, 1600, 600, 900, 200);
+    await a.sleep(600);
+    check(!(await p.js(open)), 'a swipe up opened the drawer');
+    // And the setting turns it off.
+    await openSettings('Sidebar');
+    const box = `document.querySelector('[data-setting="swipe_drawer"] input')`;
+    await p.until(box, { what: 'the swipe setting' });
+    await p.js(`${box}.click()`);
+    a.key(4);
+    await a.sleep(500);
+    if (await p.js(open)) await click('button[aria-label="Buffers"]');
+    await p.until(`!${open}`);
+    a.swipe(250, 1300, 850, 1320, 200);
+    await a.sleep(800);
+    check(!(await p.js(open)), 'the swipe opened the drawer with the setting off');
+    await openSettings('Sidebar');
+    await p.js(`${box}.click()`);
+    a.key(4);
+    await a.sleep(500);
+    if (await p.js(open)) await click('button[aria-label="Buffers"]');
+  });
+
+  await step('the space after the time shrinks, and nicks can sit beside it', async () => {
+    await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
+    // From the time's text to the nick's, in the newest row with a nick.
+    const gap = () =>
+      p.js(`(() => { const r = [...document.querySelectorAll('.timeline .row.c')].reverse().find(r => r.querySelector('.prefix')?.innerText.trim());
+        if (!r) return null; const box = (e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
+        return box(r.querySelector('.prefix')).left - box(r.querySelector('.time')).right; })()`);
+    const before = await gap();
+    check(before > 20, `the theme's gap: ${before}`);
+    await openSettings('Theme');
+    await p.until(`document.querySelector('[data-setting="time_gap"] input')`, { what: 'the time gap slider' });
+    await p.js(`(() => { const i = document.querySelector('[data-setting="time_gap"] input'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
+    await a.sleep(500);
+    a.key(4);
+    await a.sleep(500);
+    const after = await gap();
+    check(after >= 0 && after <= 6, `with 2 px and nicks beside the time: ${after} (was ${before})`);
+    a.shot('time-gap');
+    // The messages still line up: every message starts at the same x.
+    const starts = await p.js(`[...new Set([...document.querySelectorAll('.timeline .row.c .message')].map(m => Math.round(m.getBoundingClientRect().left)))]`);
+    check(starts.length === 1, `messages start at ${starts}`);
+    await openSettings('Theme');
+    await p.js(`document.querySelector('[data-setting="time_gap"] button.reset').click()`);
+    await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
+    await a.sleep(500);
+    a.key(4);
+    await a.sleep(500);
+    check(Math.abs((await gap()) - before) < 2, 'the reset did not bring the theme\'s gap back');
+  });
+
   await step('Settings hide what Android does not have', async () => {
     await openSettings('Appearance');
     const sections = await p.js(`[...document.querySelectorAll('[data-section-link]')].map(b => b.dataset.sectionLink)`);

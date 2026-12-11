@@ -295,6 +295,8 @@ What differs from the desktop:
   running, like the Home button. Long-press opens the menus right-click opens on the desktop.
 - **Swipe right** anywhere on the messages to open the buffer list, and left to close it (Settings
   → Sidebar; a swipe from the very edge stays Android's Back gesture).
+- Settings → Cyber → Layout has **Space after the time** and **Nicks beside the time**, to bring
+  the nick closer to the time on a narrow screen.
 
 ## Packages
 

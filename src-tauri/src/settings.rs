@@ -255,6 +255,12 @@ pub struct Tuning {
     /// Message row padding in px (`None` = from `layout`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_pad: Option<u8>,
+    /// Space in px between the time and the nick (IRC grid; `None` = the theme's).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_gap: Option<u8>,
+    /// Nicks left-aligned, beside the time, rather than right-aligned in their column.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nick_left: Option<bool>,
     /// The theme's texture overlay (Cyber: scanlines).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<bool>,
@@ -308,6 +314,7 @@ impl Prefs {
             texture: scan.filter(|&on| !on),
             bar: None,
             frameless: frameless.unwrap_or(false),
+            ..Tuning::default()
         };
         if t != Tuning::default() {
             self.theme_tuning.insert("cyber".into(), t);

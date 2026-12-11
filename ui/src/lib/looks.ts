@@ -304,6 +304,8 @@ export interface Tuned {
   nicklist_w: number | null;
   nick_col: number | null;
   row_pad: number | null;
+  time_gap: number | null;
+  nick_left: boolean;
   texture: boolean;
   bar: boolean;
   frameless: boolean;
@@ -320,6 +322,8 @@ export function tuningOf(prefs: Pick<Prefs, 'theme' | 'theme_tuning'>): Tuned {
     nicklist_w: t.nicklist_w ?? d.nicklist_w,
     nick_col: t.nick_col ?? d.nick_col,
     row_pad: t.row_pad ?? null,
+    time_gap: t.time_gap ?? null,
+    nick_left: t.nick_left ?? false,
     texture: d.texture !== null && (t.texture ?? d.texture),
     bar: frameless || (t.bar ?? d.bar),
     frameless,

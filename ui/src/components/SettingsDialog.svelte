@@ -652,6 +652,24 @@
           {@render pxRow('nicklist_w', 'Member list width', 140, 480, widthOf('nicklist_w', '.nicklist', 'members', 232), 'At 100% members size; it grows with that size.')}
           {#if current.ircGrid || prefs.layout === 'compact'}
             {@render pxRow('nick_col', 'Nick column', 60, 300, tuned.nick_col ?? 124, 'At 100% nick size; it grows with the nick size, up to about a third of the row.')}
+            {#if ANDROID}
+              <div class="row size" data-setting="time_gap">
+                <span
+                  >Space after the time<small
+                    >{tuned.time_gap == null ? "The theme's: the time keeps a column of its own." : 'Between the time and the nick column.'}</small
+                  ></span
+                >
+                <input type="range" min="0" max="16" step="1" value={tuned.time_gap ?? 8} oninput={(e) => tune({ time_gap: +e.currentTarget.value })} aria-label="Space after the time" />
+                <span class="val">{tuned.time_gap ?? 8}px</span>
+                <button class="reset" title="Back to the theme's spacing" aria-label="Reset space after the time" disabled={tuned.time_gap == null} onclick={() => tune({ time_gap: null })}
+                  >↺</button
+                >
+              </div>
+              <label class="row" data-setting="nick_left">
+                <span>Nicks beside the time<small>Short nicks start right after the time instead of at the right of their column; messages still line up.</small></span>
+                <input type="checkbox" checked={tuned.nick_left} onchange={(e) => tune({ nick_left: e.currentTarget.checked || null })} />
+              </label>
+            {/if}
           {/if}
           <div class="row size" data-setting="row_pad">
             <span
