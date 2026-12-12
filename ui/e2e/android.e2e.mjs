@@ -191,6 +191,14 @@ try {
     a.shot('connected');
   });
 
+  await step('the app cannot be pinch-zoomed like a page', async () => {
+    // Injected pinches do not reach the WebView as one on the emulator: check what stops them
+    // (the viewport here; MainActivity turns the WebView's zoom support off too).
+    const viewport = await p.js(`document.querySelector('meta[name=viewport]')?.content ?? ''`);
+    check(/user-scalable=no/.test(viewport) && /maximum-scale=1/.test(viewport), `viewport: ${viewport}`);
+    check((await p.js(`visualViewport.scale`)) === 1, 'zoomed');
+  });
+
   await step('the composer completes nicks with its button and sends', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     check((await p.js(`document.querySelector('.composer textarea').enterKeyHint`)) === 'send', 'enterkeyhint');

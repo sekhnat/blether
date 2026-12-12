@@ -62,6 +62,10 @@ class MainActivity : TauriActivity() {
     // The page scales its text, and the columns around it, by Android's font size itself
     // (`system_font_scale`); the WebView's own text zoom would grow the text alone.
     webView.settings.textZoom = 100
+    // An app, not a page: no pinch zoom (the page's viewport says so too).
+    webView.settings.setSupportZoom(false)
+    webView.settings.builtInZoomControls = false
+    webView.settings.displayZoomControls = false
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
