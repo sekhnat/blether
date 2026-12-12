@@ -398,7 +398,7 @@
   );
 </script>
 
-{#snippet buttons()}
+{#snippet extras()}
   {#if ANDROID}
     <!-- No Tab key on a touch keyboard: complete the nick or command here (the keyboard stays). -->
     <button
@@ -417,6 +417,9 @@
       <Icon name="paperclip" size={17} />
     </button>
   {/if}
+{/snippet}
+
+{#snippet sendButton()}
   <button class="send" onclick={() => send()} disabled={!text.trim() || sending} title={platformText('Send (Enter)')}>
     {#if app.cyber}<span class="send-label">Send</span><Icon name="arrowRight" size={15} stroke={2.2} />{:else}<Icon
         name="send"
@@ -492,10 +495,14 @@
         onpaste={onPaste}
       ></textarea>
       {#if ANDROID}
-        <!-- On a phone the buttons stand in one column, Send at the bottom: the text gets the width. -->
-        <div class="actions">{@render buttons()}</div>
+        <!-- On a phone @ and Attach sit side by side over Send: the text gets the width. -->
+        <div class="actions">
+          <div class="extras">{@render extras()}</div>
+          {@render sendButton()}
+        </div>
       {:else}
-        {@render buttons()}
+        {@render extras()}
+        {@render sendButton()}
       {/if}
     </div>
   </div>
@@ -542,13 +549,17 @@
     background: var(--bg-input);
     transition: border-color 120ms, box-shadow 120ms;
   }
-  /* Android: @, Attach and Send in one column at the right, Send at the bottom. */
+  /* Android: @ and Attach side by side, over Send, at the right. */
   .actions {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-end;
     gap: calc(4px * var(--k-composer, 1));
     flex: none;
+  }
+  .extras {
+    display: flex;
+    gap: calc(4px * var(--k-composer, 1));
   }
   .attach {
     display: grid;

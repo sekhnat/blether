@@ -202,14 +202,13 @@ try {
   await step('the composer completes nicks with its button and sends', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     check((await p.js(`document.querySelector('.composer textarea').enterKeyHint`)) === 'send', 'enterkeyhint');
-    // @ (and Attach, when uploads are on) stand above Send, in one column; the text reaches it.
+    // @ sits over Send, right of the text (with uploads on, Attach beside it: a later step).
     const layout = await p.js(`(() => {
-      const r = (s) => document.querySelector('.composer ' + s)?.getBoundingClientRect();
-      const [at, attach, send, ta] = [r('[data-complete]'), r('[data-attach]'), r('button.send'), r('textarea')];
-      const col = (b) => !b || (b.bottom <= send.top + 1 && Math.abs(b.left + b.width / 2 - (send.left + send.width / 2)) < 2);
-      return { column: col(at) && col(attach), beside: ta.right <= send.left, reaches: send.left - ta.right < 40 };
+      const r = (s) => document.querySelector('.composer ' + s).getBoundingClientRect();
+      const [at, send, ta] = [r('[data-complete]'), r('button.send'), r('textarea')];
+      return { above: at.bottom <= send.top + 1 && Math.abs(at.right - send.right) < 2, beside: ta.right <= Math.min(send.left, at.left) };
     })()`);
-    check(layout.column && layout.beside && layout.reaches, `composer layout: ${JSON.stringify(layout)}`);
+    check(layout.above && layout.beside, `composer layout: ${JSON.stringify(layout)}`);
     await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.focus(); t.value = 'ali';
       t.dispatchEvent(new Event('input', { bubbles: true })); t.setSelectionRange(3, 3); })()`);
     await click('[data-complete]');
@@ -473,6 +472,37 @@ try {
     a.launch();
     await attach();
     check(!(await p.js(`!!document.querySelector('.password-ask')`)), 'asked for the password');
+  });
+
+  await step('with uploads on, @ and Attach sit side by side over Send', async () => {
+    await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
+    const uploads = async (target) => {
+      await openSettings('Uploads');
+      await click(`[data-setting="upload_target"] [data-value="${target}"]`);
+      a.key(4);
+      await a.sleep(500);
+      const open = `document.querySelector('.shell').classList.contains('open')`;
+      if (await p.js(open)) await click('button[aria-label="Buffers"]');
+      await p.until(`!${open}`, { what: 'the drawer closed' });
+    };
+    await uploads('up1');
+    await p.until(`document.querySelector('.composer [data-attach]')`, { what: 'the attach button' });
+    const layout = await p.js(`(() => {
+      const r = (s) => document.querySelector('.composer ' + s).getBoundingClientRect();
+      const [at, attach, send, ta] = [r('[data-complete]'), r('[data-attach]'), r('button.send'), r('textarea')];
+      return {
+        row: Math.abs(at.top - attach.top) < 2 && at.right <= attach.left,
+        above: Math.max(at.bottom, attach.bottom) <= send.top + 1 && Math.abs(attach.right - send.right) < 2,
+        beside: ta.right <= Math.min(send.left, at.left),
+        height: Math.round(send.bottom - Math.min(at.top, attach.top)),
+        send: Math.round(send.height),
+      };
+    })()`);
+    check(layout.row && layout.above && layout.beside && layout.height < layout.send * 2 + 40, `composer layout: ${JSON.stringify(layout)}`);
+    await a.sleep(400); // the drawer's slide out
+    a.shot('composer-buttons');
+    await uploads('off');
+    await p.until(`!document.querySelector('.composer [data-attach]')`, { what: 'no attach button' });
   });
 
   await step('an irc:// link from another app joins the channel', async () => {
