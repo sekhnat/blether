@@ -79,8 +79,8 @@ impl Connection {
             req.headers_mut().insert(k, HeaderValue::from_str(&v).map_err(|e| Error::Auth(e.to_string()))?);
         }
         let mut config = WebSocketConfig::default();
-        config.max_message_size = Some(512 << 20);
-        config.max_frame_size = Some(512 << 20);
+        config.max_message_size = Some(crate::http::MAX_RESPONSE_BYTES);
+        config.max_frame_size = Some(crate::http::MAX_RESPONSE_BYTES);
         let (ws, _resp) = match tokio_tungstenite::client_async_with_config(req, stream, Some(config)).await {
             Ok(ok) => ok,
             Err(tungstenite::Error::Http(resp)) => {

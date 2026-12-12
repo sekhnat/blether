@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use crate::auth::{AuthParams, Credentials, HashAlgo};
 use crate::error::{Error, Result};
@@ -62,6 +62,22 @@ pub async fn request(
         .map_err(|_| Error::Timeout)?
 }
 
+/// The largest response the client accepts, over HTTP and over the WebSocket (frame and
+/// message). The relay disconnects a client with more than 8 MiB queued (see
+/// [`crate::connection::SYNC_FETCHES`]), so a larger reply is not one this client can use.
+pub const MAX_RESPONSE_BYTES: usize = 64 << 20;
+
+/// The most bytes of response headers read before giving up.
+const MAX_HEADER_BYTES: usize = 64 << 10;
+
+/// A request line or header with a line break or NUL in it would split the request.
+fn check_field(what: &str, s: &str) -> Result<()> {
+    if s.contains(['\r', '\n', '\0']) {
+        return Err(Error::Http(format!("{what} contains a line break or NUL")));
+    }
+    Ok(())
+}
+
 async fn request_inner(
     endpoint: &Endpoint,
     method: &str,
@@ -69,11 +85,18 @@ async fn request_inner(
     headers: &[(&str, String)],
     body: Option<&Value>,
 ) -> Result<HttpResponse> {
+    let host = endpoint.host_header();
+    check_field("method", method)?;
+    check_field("path", path)?;
+    check_field("host", &host)?;
+    for (k, v) in headers {
+        check_field("header name", k)?;
+        check_field(&format!("value of header {k}"), v)?;
+    }
     let mut stream = endpoint.connect().await?;
     let body_bytes = body.map(serde_json::to_vec).transpose()?.unwrap_or_default();
     let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: application/json\r\nUser-Agent: weechat-api-rs\r\n",
-        endpoint.host_header()
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAccept: application/json\r\nUser-Agent: weechat-api-rs\r\n"
     );
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
@@ -85,7 +108,15 @@ async fn request_inner(
     stream.write_all(req.as_bytes()).await?;
     stream.write_all(&body_bytes).await?;
     stream.flush().await?;
+    read_response(&mut stream, method, MAX_RESPONSE_BYTES).await
+}
 
+fn too_large(limit: usize) -> Error {
+    Error::Http(format!("response larger than {} MiB", limit >> 20))
+}
+
+/// Read one response (the connection is closed after it) of at most `limit` bytes of body.
+async fn read_response<S: AsyncRead + Unpin>(stream: &mut S, method: &str, limit: usize) -> Result<HttpResponse> {
     let mut buf = Vec::with_capacity(4096);
     let (status, header_len, content_length, chunked) = loop {
         let mut chunk = [0u8; 4096];
@@ -97,6 +128,9 @@ async fn request_inner(
         let mut hdrs = [httparse::EMPTY_HEADER; 64];
         let mut resp = httparse::Response::new(&mut hdrs);
         match resp.parse(&buf).map_err(|e| Error::Http(e.to_string()))? {
+            httparse::Status::Partial if buf.len() > MAX_HEADER_BYTES => {
+                return Err(Error::Http(format!("response headers larger than {} KiB", MAX_HEADER_BYTES >> 10)));
+            }
             httparse::Status::Partial => continue,
             httparse::Status::Complete(len) => {
                 let mut content_length = None;
@@ -118,6 +152,9 @@ async fn request_inner(
     if no_body {
         body.clear();
     } else if let Some(len) = content_length {
+        if len > limit {
+            return Err(too_large(limit));
+        }
         while body.len() < len {
             let mut chunk = [0u8; 8192];
             let n = stream.read(&mut chunk).await?;
@@ -128,7 +165,12 @@ async fn request_inner(
         }
         body.truncate(len);
     } else {
-        stream.read_to_end(&mut body).await?;
+        // Until the connection closes; a chunked body's framing counts towards the limit.
+        let room = (limit + 1).saturating_sub(body.len());
+        (&mut *stream).take(room as u64).read_to_end(&mut body).await?;
+        if body.len() > limit {
+            return Err(too_large(limit));
+        }
         if chunked {
             body = decode_chunked(&body)?;
         }
@@ -181,9 +223,92 @@ pub async fn call(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
     #[test]
     fn chunked() {
         let data = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
         assert_eq!(super::decode_chunked(data).unwrap(), b"hello world");
+    }
+
+    /// Nothing listens there: the request is refused before connecting.
+    fn nowhere() -> Endpoint {
+        Endpoint::tcp("127.0.0.1", 9, None)
+    }
+
+    #[tokio::test]
+    async fn header_value_with_a_line_break_is_refused() {
+        let headers = [("x-weechat-totp", "123\r\nX-Evil: 1".to_owned())];
+        let err = request(&nowhere(), "GET", "/api/version", &headers, None).await.unwrap_err();
+        assert!(matches!(&err, Error::Http(m) if m.contains("x-weechat-totp")), "{err:?}");
+        let headers = [("Authorization", "Basic a\0b".to_owned())];
+        assert!(matches!(request(&nowhere(), "GET", "/", &headers, None).await, Err(Error::Http(_))));
+    }
+
+    #[tokio::test]
+    async fn path_or_header_name_with_a_line_break_is_refused() {
+        assert!(matches!(request(&nowhere(), "GET", "/api\nX: y", &[], None).await, Err(Error::Http(_))));
+        let headers = [("X-A\r\nX-B", "1".to_owned())];
+        assert!(matches!(request(&nowhere(), "GET", "/", &headers, None).await, Err(Error::Http(_))));
+    }
+
+    /// A server that reads the request and answers with `head` followed by `body_len` bytes.
+    async fn serve(head: &'static str, body_len: usize) -> Endpoint {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = Vec::new();
+            while !req.ends_with(b"\r\n\r\n") {
+                let mut b = [0u8; 1024];
+                let n = sock.read(&mut b).await.unwrap();
+                if n == 0 {
+                    return;
+                }
+                req.extend_from_slice(&b[..n]);
+            }
+            sock.write_all(head.as_bytes()).await.unwrap();
+            let chunk = vec![b'x'; 1 << 20];
+            let mut left = body_len;
+            while left > 0 {
+                let n = left.min(chunk.len());
+                // The client stops reading at the limit and closes.
+                if sock.write_all(&chunk[..n]).await.is_err() {
+                    return;
+                }
+                left -= n;
+            }
+        });
+        Endpoint::tcp("127.0.0.1", port, None)
+    }
+
+    #[tokio::test]
+    async fn body_longer_than_the_limit_is_cut_off() {
+        let endpoint = serve("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", MAX_RESPONSE_BYTES + 1).await;
+        let err = request(&endpoint, "GET", "/", &[], None).await.unwrap_err();
+        assert!(matches!(&err, Error::Http(m) if m.contains("larger than")), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn body_of_the_limit_is_read_whole() {
+        let endpoint = serve("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", MAX_RESPONSE_BYTES).await;
+        assert_eq!(request(&endpoint, "GET", "/", &[], None).await.unwrap().body.len(), MAX_RESPONSE_BYTES);
+    }
+
+    #[tokio::test]
+    async fn content_length_over_the_limit_is_refused() {
+        let endpoint = serve("HTTP/1.1 200 OK\r\nContent-Length: 67108865\r\n\r\n", 0).await;
+        let err = request(&endpoint, "GET", "/", &[], None).await.unwrap_err();
+        assert!(matches!(&err, Error::Http(m) if m.contains("larger than")), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn endless_headers_are_refused() {
+        let mut data = b"HTTP/1.1 200 OK\r\nX-Long: ".to_vec();
+        data.resize(data.len() + MAX_HEADER_BYTES + 8192, b'x');
+        let err = read_response(&mut data.as_slice(), "GET", MAX_RESPONSE_BYTES).await.unwrap_err();
+        assert!(matches!(&err, Error::Http(m) if m.contains("headers larger")), "{err:?}");
     }
 }
