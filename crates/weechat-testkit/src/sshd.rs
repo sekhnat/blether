@@ -30,6 +30,10 @@ impl TestSshd {
     /// Like [`TestSshd::start`], with the client key encrypted by `passphrase` (empty: none),
     /// so ssh has to ask for it.
     pub fn start_with_passphrase(passphrase: &str) -> Option<TestSshd> {
+        crate::required("OpenSSH (sshd, ssh and ssh-keygen)", Self::try_start(passphrase))
+    }
+
+    fn try_start(passphrase: &str) -> Option<TestSshd> {
         let sshd = ["/usr/bin/sshd", "/usr/sbin/sshd"].into_iter().find(|p| Path::new(p).exists())?;
         crate::which("ssh")?;
         let tmp = tempfile::Builder::new().prefix("blether-sshd-").tempdir().ok()?;

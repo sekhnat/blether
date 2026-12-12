@@ -32,6 +32,28 @@ pub fn which(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
+/// With `BLETHER_TEST_REQUIRE_TOOLS=1` (set in CI), a test that would skip itself for a
+/// missing tool fails instead, naming the tool.
+pub fn tools_required() -> bool {
+    std::env::var_os("BLETHER_TEST_REQUIRE_TOOLS").is_some_and(|v| v == "1")
+}
+
+/// `found`, or, when it is false: a panic naming `what` if tools are required
+/// ([`tools_required`]), else a SKIP line on stderr.
+pub fn require(what: &str, found: bool) -> bool {
+    if !found {
+        assert!(!tools_required(), "{what} is required (BLETHER_TEST_REQUIRE_TOOLS=1) but unavailable");
+        eprintln!("SKIP: {what} unavailable");
+    }
+    found
+}
+
+/// [`require`] for a service a test starts: `None` means it could not be started.
+pub(crate) fn required<T>(what: &str, started: Option<T>) -> Option<T> {
+    require(what, started.is_some());
+    started
+}
+
 /// Is `weechat-headless` available? Integration tests skip themselves when it is not.
 pub fn available() -> bool {
     Command::new("weechat-headless").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok()
@@ -77,8 +99,7 @@ impl Builder {
     }
 
     pub fn start(self) -> Option<TestWeechat> {
-        if !available() {
-            eprintln!("SKIP: weechat-headless not found in PATH");
+        if !require("weechat-headless", available()) {
             return None;
         }
         Some(TestWeechat::spawn(self))

@@ -1,0 +1,106 @@
+# The end-to-end suites of ui/e2e: the release app driven through WebDriver (tauri-driver and
+# WebKitWebDriver) in a headless kwin_wayland, against real WeeChat, ergo, sshd, nginx and Up1.
+# Nightly, by hand, and when the app or the page changes. One job per suite, so one failing
+# suite does not hide the others; screenshots are kept when a suite fails.
+name: End-to-end
+
+on:
+  push:
+    branches: [main]
+    paths: ['src-tauri/**', 'ui/**', 'crates/**', '.github/workflows/e2e.yml']
+  pull_request:
+    paths: ['src-tauri/**', 'ui/**', 'crates/**', '.github/workflows/e2e.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  e2e:
+    name: End-to-end (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [app, connections, managed]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build, test and display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential file dbus dbus-user-session dbus-x11 libglib2.0-bin \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            libsecret-1-dev libdbus-1-dev \
+            openssh-server openssh-client openssl podman imagemagick \
+            kwin-wayland libkf5screen-bin webkit2gtk-driver pipewire-bin \
+            fonts-dejavu fonts-noto-core fonts-liberation2
+          sudo mkdir -p /run/sshd
+          # The suites call ImageMagick 7's `magick`; Ubuntu ships ImageMagick 6.
+          if ! command -v magick >/dev/null; then
+            printf '#!/bin/sh\nexec convert "$@"\n' | sudo tee /usr/local/bin/magick >/dev/null
+            sudo chmod +x /usr/local/bin/magick
+          fi
+
+      - uses: ./.github/actions/weechat
+
+      - name: Start a systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid=$(id -u)
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" >> "$GITHUB_ENV"
+          for _ in $(seq 60); do
+            state=$(XDG_RUNTIME_DIR=/run/user/$uid systemctl --user is-system-running 2>/dev/null || true)
+            case "$state" in running|degraded) echo "user session: $state"; exit 0 ;; esac
+            sleep 1
+          done
+          echo "::error::the systemd user session did not start"
+          exit 1
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - name: Install the Tauri CLI and tauri-driver
+        run: cargo install tauri-cli --version '^2' --locked && cargo install tauri-driver --locked
+      - name: Install UI dependencies
+        run: pnpm -C ui install --frozen-lockfile
+      - name: Build the app and the test servers
+        run: |
+          cargo tauri build --no-bundle
+          cargo build -p weechat-testkit --example serve --example up1 --example ergo
+
+      - name: Start the development relay
+        if: matrix.suite == 'app'
+        run: scripts/dev-relay.sh start
+      - name: Run ${{ matrix.suite }}.e2e.mjs
+        run: node ui/e2e/${{ matrix.suite }}.e2e.mjs "$RUNNER_TEMP/shots"
+      - name: Stop the development relay
+        if: always() && matrix.suite == 'app'
+        run: scripts/dev-relay.sh stop || true
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-${{ matrix.suite }}-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

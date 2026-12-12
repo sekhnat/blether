@@ -23,6 +23,10 @@ impl TestNginx {
     /// Proxy `http(s)://127.0.0.1:<port>/<path>/` to the relay on `127.0.0.1:<relay_port>`.
     /// `None` if podman or openssl is missing, or the image cannot be pulled.
     pub fn start(relay_port: u16, path: &str) -> Option<TestNginx> {
+        crate::required("nginx (podman, openssl and the nginx image)", Self::try_start(relay_port, path))
+    }
+
+    fn try_start(relay_port: u16, path: &str) -> Option<TestNginx> {
         crate::which("podman")?;
         crate::which("openssl")?;
         let tmp = tempfile::Builder::new().prefix("blether-nginx-").tempdir().ok()?;

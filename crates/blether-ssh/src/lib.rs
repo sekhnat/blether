@@ -439,8 +439,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("k");
         let made = std::process::Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "right", "-f"]).arg(&path).status();
-        if !made.is_ok_and(|s| s.success()) {
-            eprintln!("SKIP: no ssh-keygen");
+        if !weechat_testkit::require("ssh-keygen", made.is_ok_and(|s| s.success())) {
             return;
         }
         let text = std::fs::read_to_string(&path).unwrap();

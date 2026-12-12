@@ -1,0 +1,85 @@
+# Runs every check on each push to main and each pull request: clippy, the Rust tests (live
+# tests included, against real weechat-headless, sshd, podman containers and a systemd user
+# session) and the UI's type check and unit tests. BLETHER_TEST_REQUIRE_TOOLS=1 makes a test
+# that would skip itself for a missing tool fail instead, naming the tool.
+# The end-to-end suites are in e2e.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  BLETHER_SECRETS: file
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    env:
+      BLETHER_TEST_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential file dbus dbus-user-session \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            libsecret-1-dev libdbus-1-dev \
+            openssh-server openssh-client openssl podman imagemagick
+          # sshd checks for its privilege separation directory even when run unprivileged.
+          sudo mkdir -p /run/sshd
+
+      - uses: ./.github/actions/weechat
+
+      - name: Start a systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid=$(id -u)
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" >> "$GITHUB_ENV"
+          for _ in $(seq 60); do
+            state=$(XDG_RUNTIME_DIR=/run/user/$uid systemctl --user is-system-running 2>/dev/null || true)
+            case "$state" in running|degraded) echo "user session: $state"; exit 0 ;; esac
+            sleep 1
+          done
+          echo "::error::the systemd user session did not start"
+          exit 1
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - name: Install UI dependencies
+        run: pnpm -C ui install --frozen-lockfile
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: UI type check
+        run: pnpm -C ui check
+      - name: UI tests
+        run: pnpm -C ui test

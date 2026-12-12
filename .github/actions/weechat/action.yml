@@ -1,0 +1,45 @@
+# weechat-headless built from a pinned release, for the live tests: the relay `api` protocol
+# they speak (MIN_RELAY_API_VERSION) is newer than the WeeChat Ubuntu ships. Built once per
+# version and runner image, then restored from the cache. Python is on: the testkit's fixtures
+# are Python scripts.
+name: WeeChat
+description: Build (or restore) weechat-headless and put it on PATH
+inputs:
+  version:
+    description: WeeChat release
+    default: '4.10.5'
+runs:
+  using: composite
+  steps:
+    - name: Install WeeChat build dependencies
+      shell: bash
+      run: |
+        sudo apt-get install -y --no-install-recommends \
+          cmake pkg-config libcurl4-gnutls-dev libgnutls28-dev zlib1g-dev libzstd-dev \
+          libgcrypt20-dev libcjson-dev python3-dev
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: ~/weechat
+        key: weechat-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04
+    - name: Build WeeChat ${{ inputs.version }}
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -sSfLO "https://weechat.org/files/src/weechat-${{ inputs.version }}.tar.xz"
+        tar xf "weechat-${{ inputs.version }}.tar.xz"
+        cmake -S "weechat-${{ inputs.version }}" -B build -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_INSTALL_PREFIX="$HOME/weechat" -DENABLE_NCURSES=OFF -DENABLE_NLS=OFF \
+          -DENABLE_PERL=OFF -DENABLE_RUBY=OFF -DENABLE_LUA=OFF -DENABLE_TCL=OFF \
+          -DENABLE_GUILE=OFF -DENABLE_PHP=OFF -DENABLE_SPELL=OFF
+        cmake --build build -j "$(nproc)" --target install
+    - name: Put weechat-headless on PATH
+      shell: bash
+      run: echo "$HOME/weechat/bin" >> "$GITHUB_PATH"
+    - name: Check the WeeChat version
+      shell: bash
+      run: |
+        got=$(weechat-headless --version)
+        echo "weechat-headless $got"
+        test "$got" = "${{ inputs.version }}"

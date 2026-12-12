@@ -33,6 +33,10 @@ fn config(default: &str, port: u16, tls_port: u16) -> String {
 impl TestErgo {
     /// `None` without podman or the image (pulled when missing, which needs the network).
     pub fn start() -> Option<TestErgo> {
+        crate::required("the ergo IRC server (podman and its image)", Self::try_start())
+    }
+
+    fn try_start() -> Option<TestErgo> {
         crate::which("podman")?;
         let have = Command::new("podman").args(["image", "exists", IMAGE]).status().is_ok_and(|s| s.success());
         if !have && !Command::new("podman").args(["pull", "-q", IMAGE]).stdout(Stdio::null()).status().is_ok_and(|s| s.success()) {

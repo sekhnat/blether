@@ -68,6 +68,10 @@ fn ensure_image() -> bool {
 impl TestUp1 {
     /// `None` if podman is missing or the image cannot be built.
     pub fn start() -> Option<TestUp1> {
+        crate::required("the Up1 server (podman and its image)", Self::try_start())
+    }
+
+    fn try_start() -> Option<TestUp1> {
         crate::which("podman")?;
         if !ensure_image() {
             return None;

@@ -483,8 +483,12 @@ cargo tauri dev
 ## Testing
 
 Tests run against real software instead of mocks: `weechat-headless`, an IRC server, nginx, an
-Up1 server, D-Bus and PipeWire. Tests that need podman or `node` are skipped when they are not
-installed.
+Up1 server, D-Bus and PipeWire. A test that needs a tool which is not installed (podman, `node`,
+OpenSSH, a systemd user session…) skips itself; with `BLETHER_TEST_REQUIRE_TOOLS=1` it fails
+instead, naming the tool. CI sets it: `.github/workflows/ci.yml` runs clippy and every test below
+on each push and pull request (with WeeChat built from a pinned release,
+`.github/actions/weechat`), and `.github/workflows/e2e.yml` runs the end-to-end suites `app`,
+`connections` and `managed` nightly and when the code changes.
 
 Unit and integration tests:
 

@@ -68,8 +68,7 @@ fn check(case: usize, file: &[u8], mime: &str, name: &str) {
 
 #[test]
 fn matches_riseup_client_at_every_length_boundary() {
-    if node().is_none() {
-        eprintln!("node not found: skipping Up1 interop tests");
+    if !weechat_testkit::require("node", node().is_some()) {
         return;
     }
     let (mime, name) = ("application/octet-stream", "data.bin");
@@ -91,7 +90,7 @@ fn matches_riseup_client_at_every_length_boundary() {
 
 #[test]
 fn matches_riseup_client_for_unicode_names() {
-    if node().is_none() {
+    if !weechat_testkit::require("node", node().is_some()) {
         return;
     }
     check(100, b"\x89PNG not really", "image/png", "Été 2026 – ☀️ “sun”.png");

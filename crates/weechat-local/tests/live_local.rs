@@ -34,8 +34,7 @@ async fn connect_unix(path: std::path::PathBuf, password: &str) -> Connection {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn provision_and_run_managed_instance_under_systemd() {
-    if headless::installed_version().await.is_none() || !systemd_user_available() {
-        eprintln!("SKIP: needs weechat-headless and a systemd user session");
+    if !tk::require("weechat-headless and a systemd user session", headless::installed_version().await.is_some() && systemd_user_available()) {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -145,7 +144,7 @@ async fn ssh_tunnel_refuses_unknown_host_key() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ssh_tunnel_reports_failures() {
-    if headless::which("ssh").is_none() {
+    if !tk::require("ssh", headless::which("ssh").is_some()) {
         return;
     }
     let dir = tempfile::tempdir().unwrap();

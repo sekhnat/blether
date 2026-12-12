@@ -20,6 +20,10 @@ pub struct TestSocks {
 impl TestSocks {
     /// `None` without OpenSSH.
     pub fn start() -> Option<TestSocks> {
+        crate::required("the SOCKS proxy (OpenSSH)", Self::try_start())
+    }
+
+    fn try_start() -> Option<TestSocks> {
         let sshd = TestSshd::start()?;
         let port = crate::free_port();
         let mut cmd = Command::new("ssh");
@@ -87,6 +91,10 @@ pub struct TestHttpProxy {
 impl TestHttpProxy {
     /// `None` if podman is missing or the image cannot be built.
     pub fn start() -> Option<TestHttpProxy> {
+        crate::required("the HTTP proxy (podman and its image)", Self::try_start())
+    }
+
+    fn try_start() -> Option<TestHttpProxy> {
         crate::which("podman")?;
         if !ensure_image() {
             return None;

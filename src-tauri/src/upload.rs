@@ -309,11 +309,11 @@ mod tests {
 
     #[test]
     fn jpeg_location_is_removed_without_touching_the_image() {
-        let Some(magick) = ["magick", "convert"].into_iter().find(|c| std::process::Command::new(c).arg("-version").output().is_ok())
-        else {
-            eprintln!("ImageMagick not found: skipping");
+        let magick = ["magick", "convert"].into_iter().find(|c| std::process::Command::new(c).arg("-version").output().is_ok());
+        if !weechat_testkit::require("ImageMagick (magick or convert)", magick.is_some()) {
             return;
-        };
+        }
+        let magick = magick.unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.jpg");
         let ok = std::process::Command::new(magick)
