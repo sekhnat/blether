@@ -151,7 +151,14 @@ try {
     if (systemctl('is-enabled', `${UNIT}.service`) !== 'enabled') throw new Error('unit not enabled');
     const unit = readFileSync(UNIT_FILE, 'utf8');
     if (!unit.includes('weechat-headless') || !unit.includes(join(DATA, 'weechat'))) throw new Error(unit);
-    // Sandboxed: WeeChat may write in its own directory only.
+    // Sandboxed: WeeChat may write in its own directory only, where a user service may use
+    // mount namespaces (not with Ubuntu's restriction of user namespaces: then the rest only).
+    let namespaces = true;
+    try {
+      sh('systemd-run', ['--user', '--wait', '--collect', '--quiet', ...['ProtectSystem=strict', 'ProtectHome=read-only', 'PrivateTmp=true', 'PrivateDevices=true', 'ProtectKernelTunables=true', 'ProtectControlGroups=true'].flatMap((d) => ['-p', d]), 'true']);
+    } catch {
+      namespaces = false;
+    }
     const shown = Object.fromEntries(
       systemctl('show', `${UNIT}.service`, '-p', 'NoNewPrivileges,ProtectSystem,ProtectHome,ReadWritePaths,PrivateTmp,PrivateDevices,ProtectKernelTunables,ProtectControlGroups,RestrictAddressFamilies,SystemCallFilter,UMask')
         .split('\n')
@@ -159,13 +166,17 @@ try {
     );
     const want = {
       NoNewPrivileges: 'yes',
-      ProtectSystem: 'strict',
-      ProtectHome: 'read-only',
-      ReadWritePaths: join(DATA, 'weechat'),
-      PrivateTmp: 'yes',
-      PrivateDevices: 'yes',
-      ProtectKernelTunables: 'yes',
-      ProtectControlGroups: 'yes',
+      ...(namespaces
+        ? {
+            ProtectSystem: 'strict',
+            ProtectHome: 'read-only',
+            ReadWritePaths: join(DATA, 'weechat'),
+            PrivateTmp: 'yes',
+            PrivateDevices: 'yes',
+            ProtectKernelTunables: 'yes',
+            ProtectControlGroups: 'yes',
+          }
+        : { ProtectSystem: 'no', PrivateTmp: 'no' }),
       RestrictAddressFamilies: 'AF_INET AF_INET6 AF_UNIX',
       UMask: '0077',
     };

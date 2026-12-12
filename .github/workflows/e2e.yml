@@ -96,15 +96,20 @@ jobs:
           cargo build -p weechat-testkit --example serve --example up1 --example ergo
 
       # The managed WeeChat runs as a sandboxed systemd user service (headless.rs, unit_file):
-      # check that this system lets a user service set up its sandbox.
+      # its mount namespace needs unprivileged user namespaces, which Ubuntu 24.04 restricts;
+      # without, the unit keeps the rest of its sandbox, which must work everywhere.
       - name: Check the user service sandbox
         if: matrix.suite == 'managed'
         run: |
           sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone 2>/dev/null || true
-          systemd-run --user --wait --collect --quiet \
-            -p NoNewPrivileges=true -p ProtectSystem=strict -p ProtectHome=read-only \
-            -p PrivateTmp=true -p PrivateDevices=true -p ProtectKernelTunables=true \
-            -p ProtectControlGroups=true -p SystemCallFilter=@system-service /bin/true
+          if systemd-run --user --wait --collect --quiet -p ProtectSystem=strict -p ProtectHome=read-only \
+              -p PrivateTmp=true -p PrivateDevices=true -p ProtectKernelTunables=true -p ProtectControlGroups=true true; then
+            echo "sandbox: with mount namespaces"
+          else
+            echo "sandbox: without mount namespaces"
+          fi
+          systemd-run --user --wait --collect --quiet -p NoNewPrivileges=true \
+            -p RestrictAddressFamilies="AF_UNIX AF_INET AF_INET6" -p SystemCallFilter=@system-service -p UMask=0077 true
 
       - name: Start the development relay
         if: matrix.suite == 'app'

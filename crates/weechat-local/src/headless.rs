@@ -132,9 +132,22 @@ impl Managed {
     }
 
     /// Contents of the systemd user unit. WeeChat keeps every file under `--dir`, the relay
-    /// socket included, so the service may write there and nowhere else. (`ProtectSystem=strict`
-    /// leaves `/home` writable: `ProtectHome=read-only` covers it.)
-    pub fn unit_file(&self, exe: &Path) -> String {
+    /// socket included, so with `namespaces` the service may write there and nowhere else
+    /// (`ProtectSystem=strict` leaves `/home` writable: `ProtectHome=read-only` covers it).
+    /// Those directives need a mount namespace, which a user service cannot set up where
+    /// unprivileged user namespaces are restricted (Ubuntu 24.04's AppArmor default): without
+    /// `namespaces` the unit keeps only the sandbox that needs none, rather than not starting
+    /// ([`sandbox_namespaces`] tells which).
+    pub fn unit_file(&self, exe: &Path, namespaces: bool) -> String {
+        let mut sandbox = String::from("NoNewPrivileges=true\n");
+        if namespaces {
+            for d in NAMESPACED_SANDBOX {
+                sandbox.push_str(d);
+                sandbox.push('\n');
+            }
+            sandbox.push_str(&format!("ReadWritePaths={}\n", systemd_quote_rw_path(&self.dir)));
+        }
+        sandbox.push_str("RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nSystemCallFilter=@system-service\nUMask=0077\n");
         format!(
             "[Unit]\n\
              Description=WeeChat (headless) managed by Blether\n\
@@ -146,22 +159,11 @@ impl Managed {
              ExecStart={} --dir {}\n\
              Restart=on-failure\n\
              RestartSec=5\n\
-             NoNewPrivileges=true\n\
-             ProtectSystem=strict\n\
-             ProtectHome=read-only\n\
-             ReadWritePaths={}\n\
-             PrivateTmp=true\n\
-             PrivateDevices=true\n\
-             ProtectKernelTunables=true\n\
-             ProtectControlGroups=true\n\
-             RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n\
-             SystemCallFilter=@system-service\n\
-             UMask=0077\n\n\
+             {sandbox}\n\
              [Install]\n\
              WantedBy=default.target\n",
             exe.display(),
             systemd_escape_path(&self.dir),
-            systemd_quote_rw_path(&self.dir)
         )
     }
 
@@ -169,12 +171,13 @@ impl Managed {
         crate::config_home().join("systemd/user").join(format!("{}.service", self.unit))
     }
 
-    /// Write the unit file and reload systemd.
+    /// Write the unit file (sandboxed as far as this system lets a user service be) and
+    /// reload systemd.
     pub async fn install_unit(&self) -> Result<PathBuf> {
         let exe = which("weechat-headless").ok_or(Error::NotInstalled("weechat-headless"))?;
         let path = self.unit_path();
         std::fs::create_dir_all(path.parent().unwrap())?;
-        std::fs::write(&path, self.unit_file(&exe))?;
+        std::fs::write(&path, self.unit_file(&exe, sandbox_namespaces().await))?;
         run(Command::new("systemctl").args(["--user", "daemon-reload"])).await?;
         Ok(path)
     }
@@ -232,6 +235,32 @@ impl Managed {
     }
 }
 
+/// The sandbox directives that need a mount namespace (besides `ReadWritePaths=`).
+const NAMESPACED_SANDBOX: [&str; 6] = [
+    "ProtectSystem=strict",
+    "ProtectHome=read-only",
+    "PrivateTmp=true",
+    "PrivateDevices=true",
+    "ProtectKernelTunables=true",
+    "ProtectControlGroups=true",
+];
+
+/// Whether a user service may set up the mount namespace of [`NAMESPACED_SANDBOX`]: a
+/// transient service with those directives is run once.
+pub async fn sandbox_namespaces() -> bool {
+    let mut cmd = Command::new("systemd-run");
+    cmd.args(["--user", "--wait", "--collect", "--quiet"]);
+    for d in NAMESPACED_SANDBOX {
+        cmd.args(["-p", d]);
+    }
+    cmd.arg("true").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let ok = cmd.status().await.is_ok_and(|s| s.success());
+    if !ok {
+        eprintln!("blether: this system does not let a user service use mount namespaces; the managed WeeChat runs with a smaller sandbox");
+    }
+    ok
+}
+
 /// Quote a path for an `ExecStart=` line.
 fn systemd_escape_path(p: &Path) -> String {
     let s = p.display().to_string();
@@ -271,24 +300,28 @@ mod tests {
     #[test]
     fn unit_file_quotes_paths() {
         let m = Managed::new("/home/a b/.local/share/blether/weechat", "x");
-        let unit = m.unit_file(Path::new("/usr/bin/weechat-headless"));
+        let unit = m.unit_file(Path::new("/usr/bin/weechat-headless"), true);
         assert!(unit.contains("ExecStart=/usr/bin/weechat-headless --dir \"/home/a b/.local/share/blether/weechat\""));
         assert!(unit.contains("ReadWritePaths=\"/home/a b/.local/share/blether/weechat\"\n"));
         let m = Managed::new("/h/u/w", "x");
-        let unit = m.unit_file(Path::new("/usr/bin/wh"));
+        let unit = m.unit_file(Path::new("/usr/bin/wh"), true);
         assert!(unit.contains("ExecStart=/usr/bin/wh --dir /h/u/w\n"));
         assert!(unit.contains("ReadWritePaths=/h/u/w\n"));
         // `$` is doubled where variables are expanded (ExecStart), `%` everywhere.
         let m = Managed::new("/h/$u/50%", "x");
-        let unit = m.unit_file(Path::new("/usr/bin/wh"));
+        let unit = m.unit_file(Path::new("/usr/bin/wh"), true);
         assert!(unit.contains("ExecStart=/usr/bin/wh --dir \"/h/$$u/50%%\"\n"), "{unit}");
         assert!(unit.contains("ReadWritePaths=\"/h/$u/50%%\"\n"), "{unit}");
     }
 
+    fn service_section(unit: &str) -> &str {
+        unit.split("[Service]\n").nth(1).unwrap().split("\n[").next().unwrap()
+    }
+
     #[test]
     fn unit_file_is_hardened() {
-        let unit = Managed::new("/h/u/w", "x").unit_file(Path::new("/usr/bin/wh"));
-        let service = unit.split("[Service]\n").nth(1).unwrap().split("\n[").next().unwrap();
+        let unit = Managed::new("/h/u/w", "x").unit_file(Path::new("/usr/bin/wh"), true);
+        let service = service_section(&unit);
         for line in [
             "NoNewPrivileges=true",
             "ProtectSystem=strict",
@@ -304,5 +337,18 @@ mod tests {
         ] {
             assert_eq!(service.lines().filter(|l| *l == line).count(), 1, "{line} in\n{service}");
         }
+    }
+
+    #[test]
+    fn without_namespaces_the_unit_keeps_the_rest_of_the_sandbox() {
+        let unit = Managed::new("/h/u/w", "x").unit_file(Path::new("/usr/bin/wh"), false);
+        let service = service_section(&unit);
+        for line in ["NoNewPrivileges=true", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "SystemCallFilter=@system-service", "UMask=0077"] {
+            assert_eq!(service.lines().filter(|l| *l == line).count(), 1, "{line} in\n{service}");
+        }
+        for word in ["Protect", "Private", "ReadWritePaths"] {
+            assert!(!service.contains(word), "{word} in\n{service}");
+        }
+        assert!(unit.ends_with("[Install]\nWantedBy=default.target\n"), "{unit}");
     }
 }
