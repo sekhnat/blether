@@ -613,7 +613,8 @@ async fn mark_all_read_with_and_without_sync() {
         poll("WeeChat hotlist", || ids.iter().all(|id| weechat_counts(&wc, *id).is_some())).await;
 
         core.mark_all_read().await.unwrap();
-        assert!(ids.iter().all(|id| local_counts(&core, *id) == [0; 4]));
+        let counts: Vec<_> = ids.iter().map(|id| local_counts(&core, *id)).collect();
+        assert!(counts.iter().all(|c| *c == [0; 4]), "sync={sync}: {counts:?}");
         assert_eq!(rec.unread.lock().unwrap().unwrap().counts, [0; 4]);
         if sync {
             poll("WeeChat hotlist cleared", || wc.get("/api/hotlist").as_array().unwrap().is_empty()).await;

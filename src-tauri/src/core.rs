@@ -265,6 +265,9 @@ pub struct Core {
     prefs: Mutex<Prefs>,
     active: AsyncMutex<Option<Active>>,
     hotlist_kick: Arc<Notify>,
+    /// Bumped when Blether clears counts as read, before and once WeeChat was told: a hotlist
+    /// fetched across a bump may predate the read, and is not applied ([`hotlist_reconciler`]).
+    read_epoch: AtomicU64,
     last_sound: Mutex<Option<Instant>>,
     /// SSH prompts waiting for the user.
     ssh_prompts: Mutex<HashMap<u64, PendingPrompt>>,
@@ -335,6 +338,7 @@ impl Core {
             prefs: Mutex::new(prefs),
             active: AsyncMutex::new(None),
             hotlist_kick: Arc::new(Notify::new()),
+            read_epoch: AtomicU64::new(0),
             last_sound: Mutex::new(None),
             ssh_prompts: Mutex::new(HashMap::new()),
             next_prompt: AtomicU64::new(1),
@@ -1230,11 +1234,13 @@ impl Core {
             self.emit_deltas(deltas);
             return;
         }
+        self.read_epoch.fetch_add(1, Ordering::SeqCst);
         let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
         self.emit_deltas(delta.into_iter().collect());
         if let Ok(conn) = self.connection().await {
             let _ = conn.input(buffer_id, "/hotlist remove").await;
         }
+        self.read_epoch.fetch_add(1, Ordering::SeqCst);
     }
 
     pub async fn mark_read(&self, buffer_id: BufferId) {
@@ -1244,6 +1250,7 @@ impl Core {
             self.emit_deltas(deltas);
             return;
         }
+        self.read_epoch.fetch_add(1, Ordering::SeqCst);
         let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
         if let Some(d) = delta {
             self.emit_deltas(vec![d]);
@@ -1251,11 +1258,13 @@ impl Core {
                 let _ = conn.input(buffer_id, "/hotlist remove").await;
             }
         }
+        self.read_epoch.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Mark every buffer read. With read-state sync on, WeeChat is updated too: every read
     /// marker moves to the end and its hotlist is cleared (seen by the TUI and other clients).
     pub async fn mark_all_read(&self) -> Result<(), String> {
+        self.read_epoch.fetch_add(1, Ordering::SeqCst);
         let deltas = self.model.lock().unwrap().clear_all_hotlists();
         self.emit_deltas(deltas);
         self.shell.emit(UiEvent::AllRead);
@@ -1265,6 +1274,7 @@ impl Core {
             for cmd in ["/allbuf /buffer set unread", "/hotlist clear"] {
                 conn.input_by_name("core.weechat", cmd).await.map_err(|e| e.to_string())?;
             }
+            self.read_epoch.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
     }
@@ -1650,7 +1660,13 @@ async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
         }
         let Some(core) = core.upgrade() else { return };
         let Ok(conn) = core.connection().await else { continue };
+        let epoch = core.read_epoch.load(Ordering::SeqCst);
         if let Ok(entries) = conn.hotlist().await {
+            // Something was read meanwhile: WeeChat may have answered before it was told.
+            if core.read_epoch.load(Ordering::SeqCst) != epoch {
+                core.hotlist_kick.notify_one();
+                continue;
+            }
             let view = *core.view.lock().unwrap();
             let mut deltas = core.model.lock().unwrap().set_hotlist(&entries);
             // Never show unread counts on the buffer being looked at.
