@@ -353,8 +353,8 @@ What differs from the desktop:
   once; if Blether is not connected, tapping the notification puts the reply in the message box)
   and **Mark read**. It goes once the buffer is read, in Blether, in another client or in
   WeeChat (Blether checks WeeChat's unread list every minute, and soon after new lines).
-- **The message box** has a button for WeeChat's completion (there is no Tab key) and the
-  attach button side by side above Send, so the text gets the width.
+- **The message box** has two rows: your nick, a button for WeeChat's completion (there is no
+  Tab key) and the attach button above; the text, across the box, beside Send below.
 - **Text size** follows Android's font size, times Blether's own setting; the app does not zoom
   on a pinch.
 - **Updates:** Settings → About → **Check now** looks for a newer APK on the chosen channel
@@ -362,7 +362,7 @@ What differs from the desktop:
   automatically.
 - The Back button closes the open panel or dialog first; with nothing open it leaves Blether
   running, like the Home button. Long-press opens the menus right-click opens on the desktop,
-  with a short vibration.
+  with a short vibration; it selects no text (the message menu has Copy message and Quote).
 - **Swipe right** anywhere on the messages to open the buffer list, and left to close it (Settings
   → Sidebar; a swipe from the very edge stays Android's Back gesture).
 - Settings → Cyber → Layout has **Space after the time**, **Nicks beside the time** and **Space
