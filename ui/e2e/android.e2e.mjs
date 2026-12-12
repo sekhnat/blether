@@ -194,6 +194,14 @@ try {
   await step('the composer completes nicks with its button and sends', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     check((await p.js(`document.querySelector('.composer textarea').enterKeyHint`)) === 'send', 'enterkeyhint');
+    // @ (and Attach, when uploads are on) stand above Send, in one column; the text reaches it.
+    const layout = await p.js(`(() => {
+      const r = (s) => document.querySelector('.composer ' + s)?.getBoundingClientRect();
+      const [at, attach, send, ta] = [r('[data-complete]'), r('[data-attach]'), r('button.send'), r('textarea')];
+      const col = (b) => !b || (b.bottom <= send.top + 1 && Math.abs(b.left + b.width / 2 - (send.left + send.width / 2)) < 2);
+      return { column: col(at) && col(attach), beside: ta.right <= send.left, reaches: send.left - ta.right < 40 };
+    })()`);
+    check(layout.column && layout.beside && layout.reaches, `composer layout: ${JSON.stringify(layout)}`);
     await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.focus(); t.value = 'ali';
       t.dispatchEvent(new Event('input', { bubbles: true })); t.setSelectionRange(3, 3); })()`);
     await click('[data-complete]');

@@ -301,6 +301,33 @@
   );
 </script>
 
+{#snippet buttons()}
+  {#if ANDROID}
+    <!-- No Tab key on a touch keyboard: complete the nick or command here (the keyboard stays). -->
+    <button
+      class="attach complete"
+      onpointerdown={(e) => e.preventDefault()}
+      onclick={() => void complete()}
+      title="Complete nick or command"
+      aria-label="Complete nick or command"
+      data-complete
+    >
+      <Icon name="at" size={17} />
+    </button>
+  {/if}
+  {#if app.uploadsOn}
+    <button class="attach" onclick={attach} title="Upload a file" data-attach>
+      <Icon name="paperclip" size={17} />
+    </button>
+  {/if}
+  <button class="send" onclick={() => send()} disabled={!text.trim() || sending} title={platformText('Send (Enter)')}>
+    {#if app.cyber}<span class="send-label">Send</span><Icon name="arrowRight" size={15} stroke={2.2} />{:else}<Icon
+        name="send"
+        size={17}
+      />{/if}
+  </button>
+{/snippet}
+
 <div class="composer-wrap">
   {#if cycle}
     <div class="completions">
@@ -317,7 +344,14 @@
     </button>
   {/if}
   <div class="frame">
-    <div class="composer">
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+      class="composer"
+      onclick={(e) => {
+        // On a phone the box is as tall as its button column: a tap on its empty part types.
+        if (ANDROID && e.target === e.currentTarget) ta.focus();
+      }}
+    >
       {#if meta.nick}<span class="me" title="Your nick">{meta.nick}{#if app.look.prompt}<span class="caret">&nbsp;{app.look.prompt}</span>{/if}</span>{/if}
       <textarea
         bind:this={ta}
@@ -335,29 +369,11 @@
         onpaste={onPaste}
       ></textarea>
       {#if ANDROID}
-        <!-- No Tab key on a touch keyboard: complete the nick or command here (the keyboard stays). -->
-        <button
-          class="attach complete"
-          onpointerdown={(e) => e.preventDefault()}
-          onclick={() => void complete()}
-          title="Complete nick or command"
-          aria-label="Complete nick or command"
-          data-complete
-        >
-          <Icon name="at" size={17} />
-        </button>
+        <!-- On a phone the buttons stand in one column, Send at the bottom: the text gets the width. -->
+        <div class="actions">{@render buttons()}</div>
+      {:else}
+        {@render buttons()}
       {/if}
-      {#if app.uploadsOn}
-        <button class="attach" onclick={attach} title="Upload a file" data-attach>
-          <Icon name="paperclip" size={17} />
-        </button>
-      {/if}
-      <button class="send" onclick={() => send()} disabled={!text.trim() || sending} title={platformText('Send (Enter)')}>
-        {#if app.cyber}<span class="send-label">Send</span><Icon name="arrowRight" size={15} stroke={2.2} />{:else}<Icon
-            name="send"
-            size={17}
-          />{/if}
-      </button>
     </div>
   </div>
   {#if app.look.hints}
@@ -402,6 +418,14 @@
     border: 1px solid var(--border);
     background: var(--bg-input);
     transition: border-color 120ms, box-shadow 120ms;
+  }
+  /* Android: @, Attach and Send in one column at the right, Send at the bottom. */
+  .actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: calc(4px * var(--k-composer, 1));
+    flex: none;
   }
   .attach {
     display: grid;
