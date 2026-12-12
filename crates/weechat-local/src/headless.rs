@@ -131,7 +131,9 @@ impl Managed {
         Ok(())
     }
 
-    /// Contents of the systemd user unit.
+    /// Contents of the systemd user unit. WeeChat keeps every file under `--dir`, the relay
+    /// socket included, so the service may write there and nowhere else. (`ProtectSystem=strict`
+    /// leaves `/home` writable: `ProtectHome=read-only` covers it.)
     pub fn unit_file(&self, exe: &Path) -> String {
         format!(
             "[Unit]\n\
@@ -143,11 +145,23 @@ impl Managed {
              Type=simple\n\
              ExecStart={} --dir {}\n\
              Restart=on-failure\n\
-             RestartSec=5\n\n\
+             RestartSec=5\n\
+             NoNewPrivileges=true\n\
+             ProtectSystem=strict\n\
+             ProtectHome=read-only\n\
+             ReadWritePaths={}\n\
+             PrivateTmp=true\n\
+             PrivateDevices=true\n\
+             ProtectKernelTunables=true\n\
+             ProtectControlGroups=true\n\
+             RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n\
+             SystemCallFilter=@system-service\n\
+             UMask=0077\n\n\
              [Install]\n\
              WantedBy=default.target\n",
             exe.display(),
-            systemd_escape_path(&self.dir)
+            systemd_escape_path(&self.dir),
+            systemd_quote_rw_path(&self.dir)
         )
     }
 
@@ -228,6 +242,17 @@ fn systemd_escape_path(p: &Path) -> String {
     }
 }
 
+/// Quote a path for a `ReadWritePaths=` line: specifiers (`%`) are expanded there, but not
+/// variables (`$`), unlike on `ExecStart=`.
+fn systemd_quote_rw_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    if s.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\' || c == '%') {
+        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%"))
+    } else {
+        s
+    }
+}
+
 pub(crate) async fn wait_for(mut cond: impl FnMut() -> bool, timeout: Duration, what: &str) -> Result<()> {
     let deadline = tokio::time::Instant::now() + timeout;
     while !cond() {
@@ -248,7 +273,36 @@ mod tests {
         let m = Managed::new("/home/a b/.local/share/blether/weechat", "x");
         let unit = m.unit_file(Path::new("/usr/bin/weechat-headless"));
         assert!(unit.contains("ExecStart=/usr/bin/weechat-headless --dir \"/home/a b/.local/share/blether/weechat\""));
+        assert!(unit.contains("ReadWritePaths=\"/home/a b/.local/share/blether/weechat\"\n"));
         let m = Managed::new("/h/u/w", "x");
-        assert!(m.unit_file(Path::new("/usr/bin/wh")).contains("ExecStart=/usr/bin/wh --dir /h/u/w\n"));
+        let unit = m.unit_file(Path::new("/usr/bin/wh"));
+        assert!(unit.contains("ExecStart=/usr/bin/wh --dir /h/u/w\n"));
+        assert!(unit.contains("ReadWritePaths=/h/u/w\n"));
+        // `$` is doubled where variables are expanded (ExecStart), `%` everywhere.
+        let m = Managed::new("/h/$u/50%", "x");
+        let unit = m.unit_file(Path::new("/usr/bin/wh"));
+        assert!(unit.contains("ExecStart=/usr/bin/wh --dir \"/h/$$u/50%%\"\n"), "{unit}");
+        assert!(unit.contains("ReadWritePaths=\"/h/$u/50%%\"\n"), "{unit}");
+    }
+
+    #[test]
+    fn unit_file_is_hardened() {
+        let unit = Managed::new("/h/u/w", "x").unit_file(Path::new("/usr/bin/wh"));
+        let service = unit.split("[Service]\n").nth(1).unwrap().split("\n[").next().unwrap();
+        for line in [
+            "NoNewPrivileges=true",
+            "ProtectSystem=strict",
+            "ProtectHome=read-only",
+            "ReadWritePaths=/h/u/w",
+            "PrivateTmp=true",
+            "PrivateDevices=true",
+            "ProtectKernelTunables=true",
+            "ProtectControlGroups=true",
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+            "SystemCallFilter=@system-service",
+            "UMask=0077",
+        ] {
+            assert_eq!(service.lines().filter(|l| *l == line).count(), 1, "{line} in\n{service}");
+        }
     }
 }

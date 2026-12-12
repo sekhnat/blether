@@ -151,6 +151,26 @@ try {
     if (systemctl('is-enabled', `${UNIT}.service`) !== 'enabled') throw new Error('unit not enabled');
     const unit = readFileSync(UNIT_FILE, 'utf8');
     if (!unit.includes('weechat-headless') || !unit.includes(join(DATA, 'weechat'))) throw new Error(unit);
+    // Sandboxed: WeeChat may write in its own directory only.
+    const shown = Object.fromEntries(
+      systemctl('show', `${UNIT}.service`, '-p', 'NoNewPrivileges,ProtectSystem,ProtectHome,ReadWritePaths,PrivateTmp,PrivateDevices,ProtectKernelTunables,ProtectControlGroups,RestrictAddressFamilies,SystemCallFilter,UMask')
+        .split('\n')
+        .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+    );
+    const want = {
+      NoNewPrivileges: 'yes',
+      ProtectSystem: 'strict',
+      ProtectHome: 'read-only',
+      ReadWritePaths: join(DATA, 'weechat'),
+      PrivateTmp: 'yes',
+      PrivateDevices: 'yes',
+      ProtectKernelTunables: 'yes',
+      ProtectControlGroups: 'yes',
+      RestrictAddressFamilies: 'AF_INET AF_INET6 AF_UNIX',
+      UMask: '0077',
+    };
+    for (const [k, v] of Object.entries(want)) if (shown[k] !== v) throw new Error(`${k}=${shown[k]}, expected ${v}`);
+    if (!shown.SystemCallFilter) throw new Error('no SystemCallFilter');
     const password = JSON.parse(readFileSync(join(CONFIG, 'secrets.json'), 'utf8'));
     const pw = Object.entries(password).find(([k]) => k.endsWith(':password'))?.[1];
     if (!pw || pw.length < 20) throw new Error('no generated password stored');
