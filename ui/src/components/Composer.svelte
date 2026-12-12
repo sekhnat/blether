@@ -266,7 +266,11 @@
   function autosize() {
     if (!ta) return;
     ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`;
+    const max = parseFloat(getComputedStyle(ta).maxHeight) || 220;
+    ta.style.height = `${Math.min(ta.scrollHeight, max)}px`;
+    // No scrollbar until the text is taller than the box can grow (a fractional line height
+    // would otherwise show one for a pixel of overflow).
+    ta.style.overflowY = ta.scrollHeight > max + 1 ? 'auto' : 'hidden';
   }
 
   /** `pasted`: the paste sheet was answered; `dangerous`: running the command was confirmed. */
@@ -467,8 +471,9 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div
       class="composer"
+      class:android={ANDROID}
       onclick={(e) => {
-        // On a phone the box is as tall as its button column: a tap on its empty part types.
+        // On a phone the box has a row above the text: a tap on its empty part types.
         if (ANDROID && e.target === e.currentTarget) ta.focus();
       }}
     >
@@ -495,7 +500,7 @@
         onpaste={onPaste}
       ></textarea>
       {#if ANDROID}
-        <!-- On a phone @ and Attach sit side by side over Send: the text gets the width. -->
+        <!-- On a phone: the nick and @ and Attach on a row above, the text beside Send below. -->
         <div class="actions">
           <div class="extras">{@render extras()}</div>
           {@render sendButton()}
@@ -549,17 +554,39 @@
     background: var(--bg-input);
     transition: border-color 120ms, box-shadow 120ms;
   }
-  /* Android: @ and Attach side by side, over Send, at the right. */
-  .actions {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: calc(4px * var(--k-composer, 1));
-    flex: none;
+  /* Android: two rows. Above, the nick on the left and @ and Attach on the right; below, the
+     text across the box beside Send, on one line with it. (Doubled classes: over the theme's
+     own composer rules.) */
+  .composer-wrap .composer.android {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'me tools'
+      'input send';
+    align-items: center;
+    row-gap: calc(2px * var(--k-composer, 1));
   }
-  .extras {
+  .composer-wrap .composer.android .actions {
+    display: contents;
+  }
+  .composer-wrap .composer.android .me {
+    grid-area: me;
+    justify-self: start;
+    align-self: center;
+  }
+  .composer-wrap .composer.android .extras {
+    grid-area: tools;
     display: flex;
+    justify-self: end;
     gap: calc(4px * var(--k-composer, 1));
+  }
+  .composer-wrap .composer.android textarea {
+    grid-area: input;
+    align-self: end;
+  }
+  .composer-wrap .composer.android .send {
+    grid-area: send;
+    align-self: end;
   }
   .attach {
     display: grid;
