@@ -487,8 +487,9 @@ Up1 server, D-Bus and PipeWire. A test that needs a tool which is not installed 
 OpenSSH, a systemd user session…) skips itself; with `BLETHER_TEST_REQUIRE_TOOLS=1` it fails
 instead, naming the tool. CI sets it: `.github/workflows/ci.yml` runs clippy and every test below
 on each push and pull request (with WeeChat built from a pinned release,
-`.github/actions/weechat`), and `.github/workflows/e2e.yml` runs the end-to-end suites `app`,
-`connections` and `managed` nightly and when the code changes.
+`.github/actions/weechat`), and `.github/workflows/e2e.yml` runs the end-to-end suites `app`
+and `managed` nightly and when the code changes (`connections` needs a Plasma session: run it
+on one).
 
 Unit and integration tests:
 

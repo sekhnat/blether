@@ -2,6 +2,10 @@
 # WebKitWebDriver) in a headless kwin_wayland, against real WeeChat, ergo, sshd, nginx and Up1.
 # Nightly, by hand, and when the app or the page changes. One job per suite, so one failing
 # suite does not hide the others; screenshots are kept when a suite fails.
+#
+# connections.e2e.mjs is not run here: it tests the desktop integration of a Plasma session
+# (KDE's notification server with its actions, sounds and do-not-disturb, and the
+# StatusNotifierItem tray host), which a runner does not have. Run it on a Plasma desktop.
 name: End-to-end
 
 on:
@@ -31,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [app, connections, managed]
+        suite: [app, managed]
     steps:
       - uses: actions/checkout@v7
 
@@ -44,6 +48,7 @@ jobs:
             libsecret-1-dev libdbus-1-dev \
             openssh-server openssh-client openssl podman imagemagick \
             kwin-wayland libkf5screen-bin webkit2gtk-driver pipewire-bin \
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
             fonts-dejavu fonts-noto-core fonts-liberation2
           sudo mkdir -p /run/sshd
           # The suites call ImageMagick 7's `magick`; Ubuntu ships ImageMagick 6.
@@ -90,6 +95,17 @@ jobs:
           cargo tauri build --no-bundle
           cargo build -p weechat-testkit --example serve --example up1 --example ergo
 
+      # The managed WeeChat runs as a sandboxed systemd user service (headless.rs, unit_file):
+      # check that this system lets a user service set up its sandbox.
+      - name: Check the user service sandbox
+        if: matrix.suite == 'managed'
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone 2>/dev/null || true
+          systemd-run --user --wait --collect --quiet \
+            -p NoNewPrivileges=true -p ProtectSystem=strict -p ProtectHome=read-only \
+            -p PrivateTmp=true -p PrivateDevices=true -p ProtectKernelTunables=true \
+            -p ProtectControlGroups=true -p SystemCallFilter=@system-service /bin/true
+
       - name: Start the development relay
         if: matrix.suite == 'app'
         run: scripts/dev-relay.sh start
@@ -98,6 +114,9 @@ jobs:
       - name: Stop the development relay
         if: always() && matrix.suite == 'app'
         run: scripts/dev-relay.sh stop || true
+      - name: The user session's journal
+        if: failure() && matrix.suite == 'managed'
+        run: journalctl --user --no-pager -n 300 || true
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
