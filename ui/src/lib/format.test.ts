@@ -18,6 +18,7 @@ import {
   swatchSegments,
   mathSegments,
   linkedChannel,
+  isOpenableUrl,
   keyLabel,
   linkLabel,
   serverMatches,
@@ -572,6 +573,25 @@ describe('keyLabel', () => {
     expect(keyLabel('meta-,')).toBe('Alt+,');
     expect(keyLabel('meta-space')).toBe('Alt+Space');
     expect(keyLabel('x')).toBe('x');
+  });
+});
+
+describe('isOpenableUrl', () => {
+  it('accepts the schemes linkify produces', () => {
+    for (const url of [
+      'https://example.org/a',
+      'HTTP://example.org',
+      'ftp://ftp.example.org/f',
+      'ircs://irc.libera.chat/#a',
+      'irc://irc.oftc.net/#b',
+      'gemini://example.org/',
+      'mailto:a@example.org',
+    ])
+      expect(isOpenableUrl(url), url).toBe(true);
+  });
+  it('refuses any other scheme, and a string without one', () => {
+    for (const url of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'example.org', ' https://example.org'])
+      expect(isOpenableUrl(url), url).toBe(false);
   });
 });
 

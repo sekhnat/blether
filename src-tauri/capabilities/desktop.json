@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Main window permissions (desktop)",
+  "description": "Main window permissions (desktop). opener:allow-open-url has no scope because links in messages also use irc, ircs, gemini and ftp, which the scope of opener:default leaves out; the page opens a link only when isOpenableUrl (ui/src/lib/format.ts) accepts its scheme.",
   "windows": [
     "main"
   ],

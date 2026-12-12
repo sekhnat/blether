@@ -477,6 +477,18 @@ export function linkedChannel(span: Span, ctx: { linkChannels: boolean; plugin: 
   return ctx.linkChannels && ctx.plugin === 'irc' && ctx.server && span.channel ? span.channel : null;
 }
 
+/**
+ * The schemes a link in a message may have, as `SCHEMES` in
+ * `crates/weechat-model/src/color.rs` gives them (keep the two in step).
+ */
+const LINK_SCHEMES = ['https://', 'http://', 'ftp://', 'ircs://', 'irc://', 'gemini://', 'mailto:'] as const;
+
+/** Whether a link may be handed to the system to open: only the schemes `linkify` produces. */
+export function isOpenableUrl(href: string): boolean {
+  const lower = href.toLowerCase();
+  return LINK_SCHEMES.some((s) => lower.startsWith(s));
+}
+
 const KEY_NAMES: Record<string, string> = {
   up: '↑',
   down: '↓',
