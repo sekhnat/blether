@@ -213,6 +213,20 @@
   box-sizing: border-box;
 }
 
+/* Android: a long press opens Blether's menu (Copy message, Quote…); the WebView's own text
+   selection would start too and spread over the menu and the message box. Only fields select. */
+:root[data-platform='android'],
+:root[data-platform='android'] .timeline {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+:root[data-platform='android'] :is(input, textarea, [contenteditable='true']) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 html,
 body,
 #app {

@@ -10,4 +10,7 @@ if (import.meta.env.TAURI_ENV_PLATFORM !== 'android') {
   await import('./themes/desktop');
 }
 
+// Marked for the styles that differ on Android (app.css: no text selection by long press).
+if (import.meta.env.TAURI_ENV_PLATFORM === 'android') document.documentElement.dataset.platform = 'android';
+
 export default mount(App, { target: document.getElementById('app')! });
