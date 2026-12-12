@@ -712,29 +712,42 @@ export interface MentionItem {
 export const PRIVATE_WINDOW_MS = 86_400_000;
 
 /**
- * The Mentions view's rows, oldest first: the stored history plus what the loaded buffers
- * hold (highlighted lines, and private messages of the last day), each line once (by
- * buffer, text and a date within a second: WeeChat's backlog keeps seconds only).
+ * A loaded line as a row of the Mentions view, if it is one: a highlight, or a message in
+ * a private buffer (shown while it is of the last day: see [`mentionItems`]). Displayed lines
+ * by others only, events excluded.
  */
-export function mentionItems(history: Mention[], buffers: { meta: BufferMeta; lines: LineView[] }[], now: number): MentionItem[] {
-  const byName = new Map(buffers.map((b) => [b.meta.name, b.meta]));
+export function lineMention(m: BufferMeta, l: LineView): MentionItem | null {
+  if (!l.displayed || l.self_msg || l.event) return null;
+  if (!l.highlight && !(m.kind === 'private' && l.nick)) return null;
+  return { buffer: m.name, label: m.label, server: m.server, bufferId: m.id, date: l.date, lineId: l.id, nick: l.nick, text: plain(l.message), private: !l.highlight };
+}
+
+/** Every [`lineMention`] of a buffer's lines, oldest first. */
+export function bufferMentions(m: BufferMeta, lines: LineView[]): MentionItem[] {
   const items: MentionItem[] = [];
-  for (const { meta: m, lines } of buffers) {
-    const isPrivate = m.kind === 'private';
-    for (const l of lines) {
-      if (!l.displayed || l.self_msg || l.event) continue;
-      const priv = isPrivate && !!l.nick && l.date >= now - PRIVATE_WINDOW_MS;
-      if (!l.highlight && !priv) continue;
-      items.push({ buffer: m.name, label: m.label, server: m.server, bufferId: m.id, date: l.date, lineId: l.id, nick: l.nick, text: plain(l.message), private: !l.highlight });
-    }
+  for (const l of lines) {
+    const it = lineMention(m, l);
+    if (it) items.push(it);
   }
-  const live = new Map<string, number[]>();
+  return items;
+}
+
+/**
+ * The Mentions view's rows, oldest first: the stored history plus what the loaded buffers
+ * hold (`live`: the store's [`lineMention`]s; private messages count while of the last day),
+ * each line once (by buffer, text and a date within a second: WeeChat's backlog keeps seconds
+ * only). `metas`: the open buffers, for the history's labels.
+ */
+export function mentionItems(history: Mention[], live: MentionItem[], metas: BufferMeta[], now: number): MentionItem[] {
+  const byName = new Map(metas.map((m) => [m.name, m]));
+  const items = live.filter((it) => !it.private || it.date >= now - PRIVATE_WINDOW_MS);
+  const seen = new Map<string, number[]>();
   for (const it of items) {
     const k = `${it.buffer}\u0000${it.text}`;
-    live.set(k, [...(live.get(k) ?? []), it.date]);
+    seen.set(k, [...(seen.get(k) ?? []), it.date]);
   }
   for (const h of history) {
-    const dates = live.get(`${h.buffer}\u0000${h.text}`);
+    const dates = seen.get(`${h.buffer}\u0000${h.text}`);
     if (dates?.some((d) => Math.abs(d - h.date) < 1000)) continue;
     const m = byName.get(h.buffer);
     items.push({ buffer: h.buffer, label: m?.label ?? h.label, server: m?.server ?? null, bufferId: m?.id ?? null, date: h.date, lineId: null, nick: h.nick, text: h.text, private: false });

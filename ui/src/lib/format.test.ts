@@ -19,6 +19,8 @@ import {
   mathSegments,
   linkedChannel,
   isOpenableUrl,
+  bufferMentions,
+  lineMention,
   keyLabel,
   linkLabel,
   serverMatches,
@@ -398,7 +400,8 @@ describe('mentions (G16)', () => {
     mention('irc.libera.#rust', NOW - 9 * 86_400_000, 'me: long ago'),
     mention('irc.oftc.#gone', NOW - 86_400_000, 'me: closed buffer'),
   ];
-  const items = mentionItems(history, buffers, NOW);
+  const live = buffers.flatMap((b) => bufferMentions(b.meta, b.lines));
+  const items = mentionItems(history, live, buffers.map((b) => b.meta), NOW);
 
   it('merges history and loaded lines, each line once, oldest first', () => {
     expect(items.map((i) => i.text)).toEqual(['me: long ago', 'me: closed buffer', 'me: hi', 'psst']);
@@ -406,6 +409,13 @@ describe('mentions (G16)', () => {
     expect(items.find((i) => i.text === 'me: long ago')).toMatchObject({ bufferId: 1, lineId: null, label: '#rust', server: 'libera' });
     expect(items.find((i) => i.text === 'me: closed buffer')?.bufferId).toBeNull();
     expect(items.find((i) => i.text === 'psst')?.private).toBe(true);
+  });
+  it('keeps highlights and private messages by others, displayed, not events', () => {
+    expect(bufferMentions(chan, buffers[0].lines).map((i) => i.text)).toEqual(['me: hi']);
+    expect(lineMention(chan, line(4, NOW, 'me: event', { highlight: true, event: true }))).toBeNull();
+    expect(lineMention(chan, line(5, NOW, 'me: hidden', { highlight: true, displayed: false }))).toBeNull();
+    // Private messages are kept whatever their age: mentionItems shows those of the last day.
+    expect(bufferMentions(query, buffers[1].lines).map((i) => i.text)).toEqual(['old private', 'psst']);
   });
   it('counts mentions since the view was opened, not private messages', () => {
     expect(mentionsSince(items, 0)).toBe(3);

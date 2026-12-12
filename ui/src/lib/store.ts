@@ -1,5 +1,6 @@
 // Pure reducer applying core deltas to an immutable store (unit-tested with recorded deltas).
 
+import { bufferMentions, lineMention, type MentionItem } from './format';
 import type { Away, BufferMeta, BufferSnapshot, Delta, Hotlist, LineView, Nicklist, Version } from './types';
 
 export interface BufferState {
@@ -19,9 +20,15 @@ export interface Store {
   /** Buffer ids in WeeChat order. */
   order: number[];
   version: Version | null;
+  /**
+   * Per buffer id, its loaded lines that belong in the Mentions view (highlights, private
+   * messages), oldest first; buffers with none are absent. Kept up to date by
+   * [`applyDelta`], so the view does not scan every line at each update.
+   */
+  mentions: Record<number, MentionItem[]>;
 }
 
-export const emptyStore = (): Store => ({ buffers: {}, order: [], version: null });
+export const emptyStore = (): Store => ({ buffers: {}, order: [], version: null, mentions: {} });
 
 const EMPTY_HOT: Hotlist = { counts: [0, 0, 0, 0] };
 
@@ -60,11 +67,70 @@ export function applyDeltas(store: Store, deltas: Delta[]): Store {
 }
 
 export function applyDelta(store: Store, d: Delta): Store {
+  const next = applyToBuffers(store, d);
+  return next === store ? store : trackMentions(store, next, d);
+}
+
+/** `store` with buffer `id`'s mentions replaced (absent when there are none). */
+function withMentions(store: Store, id: number, items: MentionItem[]): Store {
+  if (!items.length && !(id in store.mentions)) return store;
+  const mentions = { ...store.mentions };
+  if (items.length) mentions[id] = items;
+  else delete mentions[id];
+  return { ...store, mentions };
+}
+
+/** Buffer `id`'s mentions found again from its lines. */
+function rebuildMentions(store: Store, id: number): Store {
+  const b = store.buffers[id];
+  return withMentions(store, id, b ? bufferMentions(b.meta, b.lines) : []);
+}
+
+/** The fields of a buffer's meta its mentions carry. */
+const mentionMetaChanged = (a: BufferMeta, b: BufferMeta) => a.name !== b.name || a.label !== b.label || a.server !== b.server || a.kind !== b.kind;
+
+/** Keep `next.mentions` in step with what `d` changed from `prev`. */
+function trackMentions(prev: Store, next: Store, d: Delta): Store {
+  switch (d.type) {
+    case 'reset': {
+      const mentions: Record<number, MentionItem[]> = {};
+      for (const s of d.buffers) {
+        const items = bufferMentions(s.meta, s.lines);
+        if (items.length) mentions[s.meta.id] = items;
+      }
+      return { ...next, mentions };
+    }
+    case 'buffer_opened':
+    case 'buffer_loaded':
+      return rebuildMentions(next, d.buffer.meta.id);
+    case 'buffer_updated': {
+      const before = prev.buffers[d.meta.id]?.meta;
+      return before && mentionMetaChanged(before, d.meta) ? rebuildMentions(next, d.meta.id) : next;
+    }
+    case 'line_added': {
+      const b = next.buffers[d.buffer_id];
+      const it = b && lineMention(b.meta, d.line);
+      return it ? withMentions(next, d.buffer_id, [...(next.mentions[d.buffer_id] ?? []), it]) : next;
+    }
+    case 'line_updated':
+    case 'lines_prepended':
+      return rebuildMentions(next, d.buffer_id);
+    case 'lines_trimmed':
+      return withMentions(next, d.buffer_id, (next.mentions[d.buffer_id] ?? []).filter((it) => it.lineId === null || it.lineId >= d.before_id));
+    case 'lines_cleared':
+    case 'buffer_closed':
+      return withMentions(next, d.buffer_id, []);
+    default:
+      return next;
+  }
+}
+
+function applyToBuffers(store: Store, d: Delta): Store {
   switch (d.type) {
     case 'reset': {
       const buffers: Record<number, BufferState> = {};
       for (const s of d.buffers) buffers[s.meta.id] = fromSnapshot(s);
-      return { buffers, order: d.buffers.map((s) => s.meta.id), version: d.version };
+      return { buffers, order: d.buffers.map((s) => s.meta.id), version: d.version, mentions: {} };
     }
     case 'buffer_opened': {
       const buffers = { ...store.buffers, [d.buffer.meta.id]: fromSnapshot(d.buffer) };

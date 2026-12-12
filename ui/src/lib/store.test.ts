@@ -2,8 +2,9 @@
 // against a real weechat-headless (see crates/weechat-model/examples/record_ui_fixture.rs).
 import { describe, expect, it } from 'vitest';
 import session from './fixtures/session.json';
+import { bufferMentions, mentionItems } from './format';
 import { applyDelta, applyDeltas, emptyStore } from './store';
-import type { BufferSnapshot, Delta } from './types';
+import type { BufferMeta, BufferSnapshot, Delta, LineView } from './types';
 
 const deltas = session.deltas as unknown as Delta[];
 const final = session.final as unknown as { order: number[]; buffers: BufferSnapshot[] };
@@ -71,5 +72,36 @@ describe('applyDelta on a recorded session', () => {
     expect(trimmed.buffers[rust.meta.id].lines).toEqual(all.slice(3));
     const back = applyDelta(trimmed, { type: 'lines_prepended', buffer_id: rust.meta.id, lines: all, has_more: false });
     expect(back.buffers[rust.meta.id].lines).toEqual(all);
+  });
+});
+
+describe('mentions kept by the reducer', () => {
+  it('equal what scanning the final buffers finds', () => {
+    const store = deltas.reduce(applyDelta, emptyStore());
+    const metas = final.buffers.map((b) => b.meta);
+    const scanned = final.buffers.flatMap((b) => bufferMentions(b.meta, b.lines));
+    expect(scanned.length).toBeGreaterThan(0);
+    const now = Date.now();
+    expect(mentionItems([], Object.values(store.mentions).flat(), metas, now)).toEqual(mentionItems([], scanned, metas, now));
+  });
+
+  it('follow lines added and cleared', () => {
+    const base = deltas.reduce(applyDelta, emptyStore());
+    const [a, b] = base.order.map((id) => base.buffers[id].meta as BufferMeta);
+    const hl = (id: number, text: string): LineView => ({
+      id, y: -1, date: 1, displayed: true, highlight: true, notify_level: 3, prefix: [], message: [{ text }], tags: ['irc_privmsg'], nick: 'zed', self_msg: false, event: false,
+    });
+    let store = applyDeltas(base, [
+      { type: 'lines_cleared', buffer_id: a.id },
+      { type: 'lines_cleared', buffer_id: b.id },
+      { type: 'line_added', buffer_id: a.id, line: hl(9001, 'me: in a') },
+      { type: 'line_added', buffer_id: b.id, line: hl(9002, 'me: in b') },
+    ]);
+    const texts = (s: typeof store) => Object.values(s.mentions).flat().map((m) => m.text).sort();
+    expect(texts(store)).toEqual(['me: in a', 'me: in b']);
+    store = applyDelta(store, { type: 'lines_cleared', buffer_id: a.id });
+    expect(texts(store)).toEqual(['me: in b']);
+    store = applyDelta(store, { type: 'buffer_closed', buffer_id: b.id });
+    expect(texts(store)).toEqual([]);
   });
 });

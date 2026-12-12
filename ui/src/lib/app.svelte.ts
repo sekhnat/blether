@@ -95,7 +95,7 @@ class AppState {
   mentionHistory = $state<Mention[]>([]);
   private mentionsProfile: string | null = null;
   /** Rows of the Mentions view: the history and what the loaded buffers hold. */
-  mentions = $derived(mentionItems(this.mentionHistory, Object.values(this.store.buffers), Date.now()));
+  mentions = $derived(mentionItems(this.mentionHistory, Object.values(this.store.mentions).flat(), Object.values(this.store.buffers).map((b) => b.meta), Date.now()));
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
   /** SSH password/passphrase questions waiting for the user, oldest first. */
