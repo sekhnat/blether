@@ -19,6 +19,10 @@ use crate::{MIN_RELAY_API_VERSION, http};
 /// The error of a connection dropped because a ping went unanswered.
 pub const PING_TIMEOUT: &str = "ping timeout";
 
+/// After an `upgrade` event, the next ping goes out this soon: `/upgrade -save` (and an
+/// upgrade that failed) announce it too, but WeeChat goes on, and answers.
+pub const UPGRADE_CHECK: Duration = Duration::from_secs(3);
+
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
     pub endpoint: Endpoint,
@@ -245,6 +249,9 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
                             Some(Incoming::Event(ev)) => {
                                 let after_upgrade = matches!(ev, Event::UpgradeEnded);
                                 let quit = matches!(ev, Event::Quit);
+                                if matches!(ev, Event::Upgrade) {
+                                    ping_timer.reset_after(UPGRADE_CHECK);
+                                }
                                 let _ = up.send(SessionUpdate::Event(ev));
                                 if after_upgrade {
                                     // Pointers/ids survive /upgrade but resync to be safe.

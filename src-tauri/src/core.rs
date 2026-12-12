@@ -512,6 +512,30 @@ impl Core {
         self.shell.emit(UiEvent::Status { status });
     }
 
+    /// WeeChat answered a ping after announcing `/upgrade`. In a real restart its
+    /// `upgrade_ended` (sent before that answer) follows at once and the connection drops; if
+    /// it is still up a moment later, WeeChat did not restart (`/upgrade -save`, or an upgrade
+    /// that failed), and the status stops saying so.
+    fn check_restart(self: &Arc<Self>) {
+        let restarting = |s: &Status| s.state == ConnState::Connected && s.reason == Some(DropReason::Restarting);
+        if !restarting(&self.status.lock().unwrap()) {
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(RESTART_SETTLE).await;
+            let Some(core) = weak.upgrade() else { return };
+            if restarting(&core.status.lock().unwrap()) {
+                core.set_status(|s| {
+                    if restarting(s) {
+                        s.reason = None;
+                        s.message = None;
+                    }
+                });
+            }
+        });
+    }
+
     /// Apply relay events received together: to the model under one lock, then the work each
     /// does (local history, search cache, mentions, watched nicks, alerts, read state).
     /// Returns every delta, in order, for the page.
@@ -1494,6 +1518,10 @@ pub fn split_input(text: &str, multiline: bool) -> Vec<String> {
         .collect()
 }
 
+/// How long the connection must stay up after WeeChat answers following `/upgrade` before
+/// the status stops saying it restarts ([`Core::check_restart`]).
+const RESTART_SETTLE: Duration = Duration::from_secs(1);
+
 /// Updates already queued are taken together: consecutive relay events go through
 /// [`Core::handle_events`] at once and reach the page as one update; the others are handled
 /// in their place.
@@ -1569,11 +1597,14 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                     }
                 }
                 SessionUpdate::Event(_) => unreachable!("events are handled in batches"),
-                SessionUpdate::Latency(d) => core.set_status(|s| {
-                    if s.state == ConnState::Connected {
-                        s.latency_ms = Some(d.as_millis() as u64);
-                    }
-                }),
+                SessionUpdate::Latency(d) => {
+                    core.set_status(|s| {
+                        if s.state == ConnState::Connected {
+                            s.latency_ms = Some(d.as_millis() as u64);
+                        }
+                    });
+                    core.check_restart();
+                }
                 SessionUpdate::Disconnected { error, fatal, retry_in } => {
                     // The relay stopped answering: through Blether's own SSH tunnel, the tunnel is
                     // likely dead too (its own keepalive is off: the relay's ping covers both), so

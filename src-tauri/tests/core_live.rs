@@ -218,6 +218,28 @@ async fn status_says_when_weechat_restarts() {
     core.disconnect().await;
 }
 
+/// `/upgrade -save` announces an upgrade but WeeChat goes on: once it answers a ping, the
+/// status stops saying it restarts, without a reconnect.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_recovers_after_upgrade_save() {
+    let Some(wc) = tk::start() else { return };
+    let (core, rec) = connected_plain(&wc).await;
+    rec.events.lock().unwrap().clear();
+    wc.command("/upgrade -save");
+    // `wait` gives up after 10 s.
+    let between = rec
+        .wait(|evs| {
+            let all: Vec<&Status> = statuses(evs).collect();
+            let i = all.iter().position(|s| s.reason == Some(DropReason::Restarting))?;
+            let j = all[i..].iter().position(|s| s.state == ConnState::Connected && s.reason.is_none())?;
+            Some(all[i..i + j].iter().map(|s| (*s).clone()).collect::<Vec<_>>())
+        })
+        .await;
+    assert!(between.iter().all(|s| s.state == ConnState::Connected), "{between:#?}");
+    assert_eq!(core.status().message, None);
+    core.disconnect().await;
+}
+
 /// `/quit`: the status says WeeChat was stopped while Blether keeps trying.
 #[tokio::test(flavor = "multi_thread")]
 async fn status_says_when_weechat_stops() {
