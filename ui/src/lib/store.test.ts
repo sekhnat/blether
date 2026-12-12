@@ -2,7 +2,7 @@
 // against a real weechat-headless (see crates/weechat-model/examples/record_ui_fixture.rs).
 import { describe, expect, it } from 'vitest';
 import session from './fixtures/session.json';
-import { applyDelta, emptyStore } from './store';
+import { applyDelta, applyDeltas, emptyStore } from './store';
 import type { BufferSnapshot, Delta } from './types';
 
 const deltas = session.deltas as unknown as Delta[];
@@ -35,6 +35,12 @@ describe('applyDelta on a recorded session', () => {
       expect(JSON.stringify(s)).toBe(before);
       s = next;
     }
+  });
+
+  it('applies a batch as applying its deltas one by one', () => {
+    const batch = deltas.slice(0, 10);
+    expect(applyDeltas(emptyStore(), batch)).toEqual(batch.reduce(applyDelta, emptyStore()));
+    expect(applyDeltas(emptyStore(), deltas)).toEqual(deltas.reduce(applyDelta, emptyStore()));
   });
 
   it('ignores deltas for unknown buffers', () => {

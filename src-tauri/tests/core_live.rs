@@ -11,6 +11,14 @@ use weechat_api::{BufferId, Credentials};
 use weechat_model::{Delta, Hotlist};
 use weechat_testkit as tk;
 
+/// The delta a recorded event carries (the [`Recorder`] keeps one per event).
+fn delta(e: &UiEvent) -> Option<&Delta> {
+    match e {
+        UiEvent::Deltas { deltas } => deltas.first(),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 struct Recorder {
     events: Mutex<Vec<UiEvent>>,
@@ -21,8 +29,13 @@ struct Recorder {
 }
 
 impl Shell for Recorder {
+    /// Each delta of a batch is recorded as an event of its own ([`delta`] reads it back).
     fn emit(&self, event: UiEvent) {
-        self.events.lock().unwrap().push(event);
+        let mut events = self.events.lock().unwrap();
+        match event {
+            UiEvent::Deltas { deltas } => events.extend(deltas.into_iter().map(|d| UiEvent::Deltas { deltas: vec![d] })),
+            event => events.push(event),
+        }
     }
     fn alert(&self, alert: Alert) {
         if alert.notify {
@@ -52,9 +65,9 @@ impl Recorder {
     async fn buffer_id(&self, name: &str) -> BufferId {
         let name = name.to_owned();
         self.wait(move |evs| {
-            evs.iter().rev().find_map(|e| match e {
-                UiEvent::Delta { delta: Delta::BufferOpened { buffer } } if buffer.meta.name == name => Some(buffer.meta.id),
-                UiEvent::Delta { delta: Delta::Reset { buffers, .. } } => {
+            evs.iter().rev().find_map(|e| match delta(e) {
+                Some(Delta::BufferOpened { buffer }) if buffer.meta.name == name => Some(buffer.meta.id),
+                Some(Delta::Reset { buffers, .. }) => {
                     buffers.iter().find(|b| b.meta.name == name).map(|b| b.meta.id)
                 }
                 _ => None,
@@ -90,6 +103,36 @@ async fn connected_with(wc: &tk::TestWeechat, prefs: Prefs) -> (Arc<Core>, Arc<R
     (core, rec)
 }
 
+/// Events received together give the deltas that applying each in turn gives, in order.
+#[tokio::test(flavor = "multi_thread")]
+async fn handle_events_equals_applying_each_event() {
+    use weechat_api::{Buffer, Event, Line, Nick};
+    let buffer = |id: BufferId, name: &str| Event::BufferOpened(Box::new(Buffer { id, name: name.into(), lines: Some(vec![]), ..Buffer::default() }));
+    let line = |id, tags: &[&str], text: &str| {
+        Box::new(Line { id, notify_level: 1, tags: tags.iter().map(|t| t.to_string()).collect(), message: text.into(), ..Line::default() })
+    };
+    let events = vec![
+        buffer(1, "core.a"),
+        buffer(2, "core.b"),
+        Event::LineAdded { buffer_id: 1, line: line(10, &["irc_privmsg", "notify_message", "nick_x"], "hello") },
+        Event::LineAdded { buffer_id: 1, line: line(11, &["irc_privmsg", "notify_message", "nick_me", "self_msg"], "mine") },
+        Event::LineAdded { buffer_id: 2, line: line(12, &["irc_privmsg", "notify_highlight", "nick_y"], "ping") },
+        Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id: 5, name: "x".into(), visible: true, ..Nick::default() }) },
+        Event::LineDataChanged { buffer_id: 1, line: line(10, &["irc_privmsg", "notify_message", "nick_x"], "hello, edited") },
+        Event::LineAdded { buffer_id: 1, line: line(10, &["irc_privmsg", "notify_message", "nick_x"], "hello") },
+        Event::BufferClosed { buffer_id: 2 },
+    ];
+
+    let mut model = weechat_model::Model::new();
+    let expected: Vec<Delta> = events.iter().flat_map(|ev| model.apply(ev)).collect();
+    assert!(expected.len() > events.len(), "the events give several deltas: {expected:?}");
+
+    let core = Core::new(Arc::new(Recorder::default()), Prefs::default());
+    let got = core.handle_events(&events).await;
+    assert_eq!(got, expected);
+    assert_eq!(core.snapshot(), Delta::Reset { buffers: model.snapshots(), version: None });
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn connects_syncs_and_streams_deltas() {
     let Some(wc) = tk::Builder::default().script("lines.py").start() else { return };
@@ -101,8 +144,8 @@ async fn connects_syncs_and_streams_deltas() {
     wc.command("/tk_print core.app1 notify_message,nick_zoe,irc_privmsg zoe hi \\x02there");
     let line = rec
         .wait(|evs| {
-            evs.iter().find_map(|e| match e {
-                UiEvent::Delta { delta: Delta::LineAdded { buffer_id, line } } if *buffer_id == id => Some(line.clone()),
+            evs.iter().find_map(|e| match delta(e) {
+                Some(Delta::LineAdded { buffer_id, line }) if *buffer_id == id => Some(line.clone()),
                 _ => None,
             })
         })
@@ -200,14 +243,14 @@ async fn buffer_menu_commands_act_on_their_buffer() {
     let (core, rec) = connected(&wc).await;
     let id = rec.buffer_id("core.menu1").await;
     wc.command("/tk_print core.menu1 notify_message,nick_zoe zoe hello");
-    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { buffer_id, .. } } if *buffer_id == id)).then_some(()))
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == id)).then_some(()))
         .await;
 
     core.send_input(id, "/buffer clear").await.unwrap();
-    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LinesCleared { buffer_id } } if *buffer_id == id)).then_some(()))
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LinesCleared { buffer_id }) if *buffer_id == id)).then_some(()))
         .await;
     core.send_input(id, "/buffer close").await.unwrap();
-    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::BufferClosed { buffer_id } } if *buffer_id == id)).then_some(()))
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::BufferClosed { buffer_id }) if *buffer_id == id)).then_some(()))
         .await;
     assert!(core.buffer_name(id).is_none());
 }
@@ -223,7 +266,7 @@ async fn a_filter_command_updates_the_lines_shown() {
     wc.command("/tk_print core.filt notify_message,nick_zoe zoe hello");
     rec.wait(|evs| {
         evs.iter()
-            .filter(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { buffer_id, .. } } if *buffer_id == id))
+            .filter(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == id))
             .nth(1)
             .map(|_| ())
     })
@@ -232,8 +275,8 @@ async fn a_filter_command_updates_the_lines_shown() {
     core.send_input(id, "/filter add zjoins core.filt irc_join *").await.unwrap();
     let updated = rec
         .wait(|evs| {
-            evs.iter().find_map(|e| match e {
-                UiEvent::Delta { delta: Delta::LineUpdated { buffer_id, line } } if *buffer_id == id => Some(line.clone()),
+            evs.iter().find_map(|e| match delta(e) {
+                Some(Delta::LineUpdated { buffer_id, line }) if *buffer_id == id => Some(line.clone()),
                 _ => None,
             })
         })
@@ -244,8 +287,8 @@ async fn a_filter_command_updates_the_lines_shown() {
     core.send_input(id, "/filter del zjoins").await.unwrap();
     let shown = rec
         .wait(|evs| {
-            evs.iter().find_map(|e| match e {
-                UiEvent::Delta { delta: Delta::LineUpdated { buffer_id, line } } if *buffer_id == id => Some(line.clone()),
+            evs.iter().find_map(|e| match delta(e) {
+                Some(Delta::LineUpdated { buffer_id, line }) if *buffer_id == id => Some(line.clone()),
                 _ => None,
             })
         })
@@ -262,8 +305,8 @@ async fn buffer_keys_and_weechat_input_reach_the_ui() {
     core.send_input(core_id, "/fset weechat.look.buffer_time").await.unwrap();
     let keys = rec
         .wait(|evs| {
-            evs.iter().find_map(|e| match e {
-                UiEvent::Delta { delta: Delta::BufferOpened { buffer } } if buffer.meta.name == "fset.fset" => Some(buffer.meta.keys.clone()),
+            evs.iter().find_map(|e| match delta(e) {
+                Some(Delta::BufferOpened { buffer }) if buffer.meta.name == "fset.fset" => Some(buffer.meta.keys.clone()),
                 _ => None,
             })
         })
@@ -274,8 +317,8 @@ async fn buffer_keys_and_weechat_input_reach_the_ui() {
     core.send_input(id, "/input insert hello").await.unwrap();
     let meta = rec
         .wait(|evs| {
-            evs.iter().rev().find_map(|e| match e {
-                UiEvent::Delta { delta: Delta::BufferUpdated { meta } } if meta.id == id && !meta.input.is_empty() => Some(meta.clone()),
+            evs.iter().rev().find_map(|e| match delta(e) {
+                Some(Delta::BufferUpdated { meta }) if meta.id == id && !meta.input.is_empty() => Some(meta.clone()),
                 _ => None,
             })
         })
@@ -351,7 +394,7 @@ async fn focused_buffer_lines_make_no_hotlist_traffic() {
             rec.wait(|evs| {
                 let added = evs[mark..]
                     .iter()
-                    .filter(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { buffer_id, .. } } if *buffer_id == read))
+                    .filter(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == read))
                     .count();
                 (added >= n).then_some(())
             })
@@ -374,7 +417,7 @@ async fn focused_buffer_lines_make_no_hotlist_traffic() {
     }
     let hotlist_deltas = rec.events.lock().unwrap()[mark..]
         .iter()
-        .filter(|e| matches!(e, UiEvent::Delta { delta: Delta::Hotlist { buffer_id, .. } } if *buffer_id == read))
+        .filter(|e| matches!(delta(e), Some(Delta::Hotlist { buffer_id, .. }) if *buffer_id == read))
         .count();
     assert_eq!(hotlist_deltas, 0, "no hotlist delta for the buffer being read");
     assert_eq!(local_counts(&core, read), [0; 4]);
@@ -483,7 +526,7 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
         assert!(tokio::time::Instant::now() < deadline, "did not reconnect; statuses: {:#?}\nsshd log:\n{}", rec.events.lock().unwrap().iter().filter_map(|e| match e { UiEvent::Status { status } => Some(format!("{:?} {:?}", status.state, status.message)), _ => None }).collect::<Vec<_>>(), sshd.log());
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let resets = rec.events.lock().unwrap().iter().filter(|e| matches!(e, UiEvent::Delta { delta: Delta::Reset { .. } })).count();
+    let resets = rec.events.lock().unwrap().iter().filter(|e| matches!(delta(e), Some(Delta::Reset { .. }))).count();
     assert!(resets >= 2, "expected a resync after reconnect");
     assert_eq!(sshd.log().matches("Accepted publickey").count(), 2, "{}", sshd.log());
     core.disconnect().await;
@@ -608,7 +651,7 @@ async fn sound_follows_focus_preferences_and_rate_limit() {
         // A line in a buffer that is never viewed always reaches the model; wait for it.
         rec.wait(|evs| {
             evs.iter()
-                .any(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { line, .. } } if line.plain_text() == text))
+                .any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == text))
                 .then_some(())
         })
         .await;
@@ -674,7 +717,7 @@ async fn notifications_can_be_muted_or_always_on_per_buffer() {
         let text = format!("line {n}");
         rec.wait(|evs| {
             evs.iter()
-                .any(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { line, .. } } if line.plain_text() == text))
+                .any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == text))
                 .then_some(())
         })
         .await;
@@ -777,14 +820,14 @@ async fn search_finds_lines_older_than_those_loaded_in_every_buffer() {
     // A line that arrives after the fetch is found too (from the model).
     wc.command("/tk_print core.one nick_dave dave a late needle");
     rec.wait(|evs| {
-        evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { line, .. } } if line.plain_text() == "a late needle")).then_some(())
+        evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == "a late needle")).then_some(())
     })
     .await;
     let r = core.search(vec![one], q("late needle")).await.unwrap();
     assert_eq!(r.hits.len(), 1);
     // Clearing the buffer empties what is searched.
     wc.command("/buffer clear core.one");
-    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Delta { delta: Delta::LinesCleared { buffer_id } } if *buffer_id == one)).then_some(()))
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LinesCleared { buffer_id }) if *buffer_id == one)).then_some(()))
         .await;
     assert!(core.search(vec![one], q("needle")).await.unwrap().hits.is_empty());
 }
@@ -866,13 +909,13 @@ async fn irc_setup_connects_joins_and_updates_without_duplicates() {
     core.run_commands("core.weechat", &setup_commands(&form("ada", SignIn::None), false).unwrap()).await.unwrap();
     // The welcome line in the server buffer, then the channel joined.
     let welcome = |rec: &Recorder| {
-        let id = rec.events.lock().unwrap().iter().rev().find_map(|e| match e {
-            UiEvent::Delta { delta: Delta::BufferOpened { buffer } } if buffer.meta.name == server => Some(buffer.meta.id),
+        let id = rec.events.lock().unwrap().iter().rev().find_map(|e| match delta(e) {
+            Some(Delta::BufferOpened { buffer }) if buffer.meta.name == server => Some(buffer.meta.id),
             _ => None,
         });
         id.is_some_and(|id| {
             rec.events.lock().unwrap().iter().any(|e| {
-                matches!(e, UiEvent::Delta { delta: Delta::LineAdded { buffer_id, line } } if *buffer_id == id && line.tags.iter().any(|t| t == "irc_001"))
+                matches!(delta(e), Some(Delta::LineAdded { buffer_id, line }) if *buffer_id == id && line.tags.iter().any(|t| t == "irc_001"))
             })
         })
     };
@@ -943,8 +986,8 @@ async fn many_buffers_sync_without_their_lines_until_shown() {
     core.set_view(Some(b40.meta.id), false).await;
     let loaded = rec
         .wait(|evs| {
-            evs.iter().find_map(|e| match e {
-                UiEvent::Delta { delta: Delta::BufferLoaded { buffer } } if buffer.meta.id == b40.meta.id => Some(buffer.clone()),
+            evs.iter().find_map(|e| match delta(e) {
+                Some(Delta::BufferLoaded { buffer }) if buffer.meta.id == b40.meta.id => Some(buffer.clone()),
                 _ => None,
             })
         })
@@ -1059,8 +1102,8 @@ async fn reconnecting_fills_the_gap_since_the_last_visit() {
     let g = rec2.buffer_id("core.g").await;
     let away = rec2
         .wait(|evs| {
-            evs.iter().find_map(|e| match e {
-                UiEvent::Delta { delta: Delta::BufferAway { buffer_id, away } } if *buffer_id == g => Some(*away),
+            evs.iter().find_map(|e| match delta(e) {
+                Some(Delta::BufferAway { buffer_id, away }) if *buffer_id == g => Some(*away),
                 _ => None,
             })
         })

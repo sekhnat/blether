@@ -6,7 +6,7 @@ import { isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plai
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { ANDROID } from './platform';
-import { applyDelta, emptyStore, type BufferState, type Store } from './store';
+import { applyDeltas, emptyStore, type BufferState, type Store } from './store';
 import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
@@ -222,8 +222,8 @@ class AppState {
         if (e.status.profile_id && e.status.profile_id !== this.draftsProfile) this.loadDrafts(e.status.profile_id);
         if (e.status.profile_id && e.status.profile_id !== this.mentionsProfile) this.loadMentions();
         break;
-      case 'delta':
-        this.onDelta(e.delta);
+      case 'deltas':
+        this.onDeltas(e.deltas);
         if (this.pendingOpen && this.store.buffers[this.pendingOpen.buffer_id]) this.openFromNotification(this.pendingOpen);
         break;
       case 'ssh_prompt':
@@ -277,10 +277,15 @@ class AppState {
     await invoke('answer_ssh_prompt', { id, secret, save });
   }
 
-  private onDelta(d: Delta) {
+  /** Apply a batch of deltas and publish the store once; then react to each, in order. */
+  private onDeltas(deltas: Delta[]) {
     // Buffer ids change when WeeChat restarts: remember the shown buffer by name.
-    const shownName = d.type === 'reset' && this.current !== null ? this.store.buffers[this.current]?.meta.name : undefined;
-    this.store = applyDelta(this.store, d);
+    const shownName = this.current !== null ? this.store.buffers[this.current]?.meta.name : undefined;
+    this.store = applyDeltas(this.store, deltas);
+    for (const d of deltas) this.afterDelta(d, shownName);
+  }
+
+  private afterDelta(d: Delta, shownName: string | undefined) {
     if (d.type === 'reset' && this.pendingLink && d.buffers.length) {
       const link = this.pendingLink;
       this.pendingLink = null;

@@ -54,6 +54,11 @@ function update(store: Store, id: number, f: (b: BufferState) => BufferState): S
   return { ...store, buffers: { ...store.buffers, [id]: f(b) } };
 }
 
+/** A batch of deltas, in order (their order matters: each applies to the store the last left). */
+export function applyDeltas(store: Store, deltas: Delta[]): Store {
+  return deltas.reduce(applyDelta, store);
+}
+
 export function applyDelta(store: Store, d: Delta): Store {
   switch (d.type) {
     case 'reset': {

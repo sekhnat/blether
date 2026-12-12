@@ -222,7 +222,8 @@ export interface SshPrompt {
 
 export type UiEvent =
   | { kind: 'status'; status: Status }
-  | { kind: 'delta'; delta: Delta }
+  /** Model changes, in order: applied together, shown once. */
+  | { kind: 'deltas'; deltas: Delta[] }
   | { kind: 'ssh_prompt'; prompt: SshPrompt }
   | { kind: 'ssh_prompt_done'; id: number }
   | { kind: 'profile'; profile: Profile }

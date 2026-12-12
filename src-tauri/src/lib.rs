@@ -110,8 +110,8 @@ impl Shell for TauriShell {
                     m.status_changed(status);
                 }
             }
-            UiEvent::Delta { delta } => {
-                if let Some(read) = read_notices::read_notices(delta) {
+            UiEvent::Deltas { deltas } => {
+                for read in deltas.iter().filter_map(read_notices::read_notices) {
                     mobile::read_notices(read);
                 }
             }
@@ -743,7 +743,7 @@ struct AttachInfo {
 fn attach(app: State<'_, App>, channel: Channel<UiEvent>) -> AttachInfo {
     let status = app.core.status();
     let _ = channel.send(UiEvent::Status { status: status.clone() });
-    let _ = channel.send(UiEvent::Delta { delta: app.core.snapshot() });
+    let _ = channel.send(UiEvent::Deltas { deltas: vec![app.core.snapshot()] });
     for prompt in app.core.ssh_prompts() {
         let _ = channel.send(UiEvent::SshPrompt { prompt });
     }
