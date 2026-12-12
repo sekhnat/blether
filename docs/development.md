@@ -1,0 +1,187 @@
+# Developing Blether
+
+How to build Blether, how its packages are made, how the code is laid out, and how it is
+tested. For what Blether does and how to install it, see the [README](../README.md).
+
+- [Running from source](#running-from-source)
+- [Project layout](#project-layout)
+- [Building and installing](#building-and-installing)
+- [Packages](#packages)
+- [Testing](#testing)
+
+## Running from source
+
+```sh
+pnpm -C ui install
+cargo tauri dev
+```
+
+`scripts/dev-relay.sh start` gives it something to connect to: an IRC server (ergo, in podman)
+and WeeChat instances talking on it, with the main WeeChat's `api` relay on
+`http://127.0.0.1:9900` (password `dev-password`). `scripts/dev-relay.sh stop` removes them.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `crates/weechat-api` | Relay `api` client: handshake, authentication, TLS pinning, TOTP, WebSocket, reconnecting session |
+| `crates/weechat-model` | Buffer, line and nick list state, WeeChat colour parsing, UI deltas |
+| `crates/weechat-local` | Managed `weechat-headless` (systemd user unit) and SSH tunnels |
+| `crates/blether-ssh` | SSH tunnel to a relay in Rust (russh), for Android, which has no `ssh` program |
+| `crates/blether-store` | The history on this computer: every line seen, per connection and buffer, in SQLite |
+| `crates/up1` | Up1 encryption (compatible with share.riseup.net) and upload client |
+| `crates/blether-net` | HTTP client for media and uploads, with the private address checks |
+| `crates/weechat-testkit` | Starts real WeeChat, `sshd`, nginx and Up1 instances for tests |
+| `src-tauri` | Tauri application: connection core, settings, keyring, notifications, tray, media, uploads |
+| `ui` | Svelte 5 and TypeScript interface |
+| `packaging` | Arch `PKGBUILD` and desktop entry |
+| `assets` | The icon's SVG sources; [`scripts/icons.sh`](../scripts/icons.sh) renders every desktop, tray and Android icon from them |
+| `docs/specs` | Feature specifications |
+
+## Building and installing
+
+Build requirements:
+
+- Rust (2024 edition)
+- Node.js and pnpm
+- Tauri CLI: `cargo install tauri-cli`
+- The runtime libraries listed in the README's [Requirements](../README.md#requirements), with
+  their development headers
+
+Build the deb, rpm and AppImage packages:
+
+```sh
+pnpm -C ui install
+cargo tauri build
+```
+
+On Arch Linux and CachyOS, set `NO_STRIP=true` when building the AppImage. To build and install
+an Arch package from this tree:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+The Android app needs, in addition, the Android SDK (`ANDROID_HOME`, by default `~/Android/Sdk`)
+with an NDK, Java 17 or later, and Rust from rustup with the Android targets
+(`rustup target add aarch64-linux-android x86_64-linux-android`).
+[`scripts/android.sh`](../scripts/android.sh) runs `cargo tauri android` with them:
+
+```sh
+scripts/android.sh dev                              # on a running emulator or a connected phone
+scripts/android.sh build --apk --target aarch64     # the APK, in src-tauri/gen/android/app/build/outputs/apk
+```
+
+A release build is signed when `BLETHER_KEYSTORE` and `BLETHER_KEYSTORE_PASSWORD` (and
+optionally `BLETHER_KEY_ALIAS`, default `blether`) name a keystore, or when
+`~/.android/blether-release.jks` and `~/.android/blether-release.pass` exist.
+
+## Packages
+
+GitHub Actions ([`.github/workflows/packages.yml`](../.github/workflows/packages.yml)) builds the
+AppImage, the `.deb` and `blether-x86_64.tar.gz` ([`scripts/make-tarball.sh`](../scripts/make-tarball.sh))
+for every push and pull request, starts each of them once, and installs and uninstalls the
+archive with the scripts. Pull requests keep them as workflow artifacts. Every push to `main`
+also publishes them to the [`latest-main`](https://github.com/sekhnat/blether/releases/tag/latest-main)
+prerelease, which installs following Main update from. Pushing a tag `vX.Y.Z` that matches the
+version in `src-tauri/tauri.conf.json` publishes them as a GitHub release. Both carry the
+`latest.json` the updater reads (`linux-x86_64` is the AppImage, `linux-x86_64-tarball` the
+archive), signed in CI with the `TAURI_SIGNING_PRIVATE_KEY` secret.
+
+The same workflow builds the Android APKs (arm64 and x86_64). They are signed with the
+`ANDROID_KEYSTORE` (the keystore, base64) and `ANDROID_KEYSTORE_PASSWORD` secrets; without them
+they are built unsigned and kept only as workflow artifacts. `latest.json` lists them as
+`android-aarch64` and `android-x86_64`. Their version code comes from the version
+([`scripts/android-version-code.sh`](../scripts/android-version-code.sh)): a release's ends in 999,
+a build of main's in its run number, so each installs over the ones before it.
+
+A release is cut by setting the version in `Cargo.toml`, `src-tauri/tauri.conf.json` and
+`ui/package.json` (and `Cargo.lock`, with `cargo update -w`), committing, and pushing an
+annotated tag `vX.Y.Z`.
+
+## Testing
+
+Tests run against real software instead of mocks: `weechat-headless`, an IRC server, nginx, an
+Up1 server, D-Bus and PipeWire. A test that needs a tool which is not installed (podman, `node`,
+OpenSSH, a systemd user session…) skips itself; with `BLETHER_TEST_REQUIRE_TOOLS=1` it fails
+instead, naming the tool. CI sets it: `.github/workflows/ci.yml` runs clippy and every test below
+on each push and pull request (with WeeChat built from a pinned release,
+`.github/actions/weechat`), and `.github/workflows/e2e.yml` runs the end-to-end suites `app`
+and `managed` nightly and when the code changes (`connections` needs a Plasma session: run it
+on one).
+
+Unit and integration tests:
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets
+pnpm -C ui check
+pnpm -C ui test
+```
+
+End-to-end tests drive the built application through `tauri-driver` and WebKitWebDriver:
+
+```sh
+cargo tauri build --no-bundle
+cargo build -p weechat-testkit --example serve --example up1 --example ergo
+
+scripts/dev-relay.sh start        # ergo IRC server (podman) and three WeeChat instances
+node ui/e2e/app.e2e.mjs           # messages, sidebar, settings, previews, uploads
+scripts/dev-relay.sh stop
+
+node ui/e2e/connections.e2e.mjs   # authentication, TLS, TOTP, UNIX and SSH, proxy, notifications, tray
+node ui/e2e/managed.e2e.mjs       # "This computer" with the systemd user session
+node ui/e2e/update.e2e.mjs        # install script, self-update (and a refused tampered one), uninstall
+```
+
+The Android app is tested on an emulator (or a phone with USB debugging) through the WebView's
+DevTools, against the same relay, which the emulator reaches as `10.0.2.2`. It clears the app's
+data on the device first. The emulator can run without a window under Xvfb
+(`xvfb-run -a emulator -avd <name>`):
+
+```sh
+scripts/dev-relay.sh start
+scripts/android.sh build --debug --apk --target x86_64
+node ui/e2e/android.e2e.mjs       # connect, composer, settings, Back, notifications, background, SSH
+```
+
+The README screenshots come from `ui/e2e/screenshots.mjs`. It stages a conversation over real IRC
+and captures every theme at twice the pixel density. Start it on a fresh relay, then convert the
+images it writes with `cwebp -q 90` into `docs/screenshots/`:
+
+```sh
+scripts/dev-relay.sh start
+BLETHER_E2E_SCALE=2 BLETHER_E2E_SCREEN=1280x900 node ui/e2e/screenshots.mjs /tmp/blether-shots
+```
+
+`theme-picker.webp` and `theme-settings.webp` are the dialog cut out of `settings-themes-abyss.png`
+and, with `BLETHER_SHOTS_EXTRA=1`, `settings-theme-river.png` (`magick … -crop 1600x1380+480+170`).
+
+Notes on the end-to-end tests:
+
+- They use a temporary configuration directory and `BLETHER_SECRETS=file`, so the user's
+  settings and keyring are not touched.
+- The window runs on a private headless KWin (`kwin_wayland --virtual`). Set
+  `BLETHER_E2E_DISPLAY=host` to show it on the current display instead.
+- Proxy tests use `docker.io/library/nginx:alpine`. Upload tests build a podman image of Up1
+  (`localhost/blether-up1`) from a pinned commit; the first build needs network access.
+- Media tests serve files from loopback. The application allows loopback only for the exact
+  addresses listed in `BLETHER_MEDIA_ALLOW`, which is intended for tests.
+- `managed.e2e.mjs` does not run if a Blether setup already exists, and it removes everything it creates.
+  With `BLETHER_E2E_MOVE_CONFIG=1` (and Blether not running), an existing `~/.config/blether` is
+  moved aside for the run and put back afterwards, also when a step fails. Its IRC setup step
+  needs podman for the ergo IRC server.
+- `update.e2e.mjs` builds two versions signed with a throwaway key into `target/update-e2e`
+  (the first run takes a while), installs the older one into a temporary prefix and updates it
+  from a server on loopback (`BLETHER_UPDATE_URL`, which only tests use).
+  `BLETHER_UPDATE_APPIMAGE=1` also bundles both as AppImages and updates the older one.
+
+CI starts each package once after building it.
+
+Tests that contact third-party services are opt-in:
+
+```sh
+BLETHER_NET_TESTS=1 cargo test -p up1             # uploads a small file to share.riseup.net, then deletes it
+BLETHER_NET_TESTS=1 node ui/e2e/net.e2e.mjs       # loads one real link per preview provider and saves screenshots
+```
