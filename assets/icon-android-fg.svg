@@ -1,24 +1,16 @@
-<!-- Android adaptive icon, foreground: the bubble inside the 66 dp safe zone of a 108 dp canvas. -->
+<!-- Android adaptive icon, foreground: assets/icon.svg's two bubbles and status dot, inside the
+     safe zone of a 108 dp canvas (no tile: the launcher's mask is the tile). -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-  <g transform="translate(512 512) scale(0.72) translate(-512 -533)">
-  <path d="M200,330 L270,260 L470,260 L495,285 L750,285 L824,359 L824,610 L764,670 L420,670 L296,806 L326,670 L250,670 L200,620 Z" fill="#0d1219"/>
-  <path d="M200,330 L270,260 L470,260 L495,285 L750,285 L824,359 L824,610 L764,670 L420,670 L296,806 L326,670 L250,670 L200,620 Z" transform="translate(-16 16)" fill="none" stroke="#ff2a6d" stroke-width="16" stroke-linejoin="miter" filter="url(#g)"/>
-  <path d="M200,330 L270,260 L470,260 L495,285 L750,285 L824,359 L824,610 L764,670 L420,670 L296,806 L326,670 L250,670 L200,620 Z" fill="none" stroke="#f3e600" stroke-width="22" stroke-linejoin="miter" filter="url(#g)"/>
-  <path d="M228,342 L282,288 L458,288 L483,313 L738,313 L796,371 L796,598 L752,642 L408,642 L338,722 L352,642 L262,642 L228,608 Z" fill="none" stroke="#3a4352" stroke-width="16" stroke-linejoin="miter"/>
-  <path d="M254,352 L294,312 L448,312 L473,337 L726,337 L772,383 L772,586 L740,618 L398,618 L352,690 L366,618 L274,618 L254,598 Z" fill="#070a0f" stroke="#02d7f2" stroke-width="7" stroke-linejoin="miter" filter="url(#g)"/>
-  <path d="M300,402 L300,368 L334,368" fill="none" stroke="#02d7f2" stroke-width="5" opacity="0.8"/>
-  <path d="M724,402 L724,368 L690,368" fill="none" stroke="#02d7f2" stroke-width="5" opacity="0.8"/>
-  <path d="M300,550 L300,584 L334,584" fill="none" stroke="#02d7f2" stroke-width="5" opacity="0.8"/>
-  <path d="M724,550 L724,584 L690,584" fill="none" stroke="#02d7f2" stroke-width="5" opacity="0.8"/>
-  <path d="M560,264 l14,0 l-14,17 l-14,0 Z" fill="#0a0e14"/>
-  <path d="M586,264 l14,0 l-14,17 l-14,0 Z" fill="#0a0e14"/>
-  <path d="M612,264 l14,0 l-14,17 l-14,0 Z" fill="#0a0e14"/>
-  <path d="M638,264 l14,0 l-14,17 l-14,0 Z" fill="#0a0e14"/>
-  <rect x="640" y="230" width="12" height="34" fill="#3a4352"/><rect x="664" y="230" width="12" height="34" fill="#3a4352"/>
-  <rect x="620" y="672" width="12" height="30" fill="#3a4352"/><rect x="644" y="672" width="12" height="30" fill="#3a4352"/>
-  <path d="M286,477 L738,477" stroke="#02d7f2" stroke-width="3" opacity="0.7"/>
-  <path d="M312,470 L312,484 M337,463 L337,491 M362,451 L362,503 M387,431 L387,523 M412,403 L412,551 M437,373 L437,581 M462,407 L462,547 M487,439 L487,515 M512,457 L512,497 M537,433 L537,521 M562,385 L562,569 M587,367 L587,587 M612,415 L612,539 M637,443 L637,511 M662,459 L662,495 M687,467 L687,487 M712,471 L712,483" stroke="#02d7f2" stroke-width="10" stroke-linecap="round" filter="url(#g)"/>
-  <path d="M337,470 L337,484 M362,464 L362,490 M387,454 L387,500 M412,440 L412,514 M437,425 L437,529 M462,442 L462,512 M487,458 L487,496 M512,467 L512,487 M537,455 L537,499 M562,431 L562,523 M587,422 L587,532 M612,446 L612,508 M637,460 L637,494 M662,468 L662,486" stroke="#f3e600" stroke-width="4" stroke-linecap="round"/>
+  <defs>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <g transform="translate(512 512) scale(1.16) translate(-256 -272)">
+    <path d="M96 72H360V240L328 272H156L96 328L104 272H64V104Z" fill="#f3e600"/>
+    <path d="M190 120L178 224M250 120L238 224M148 152H284M140 192H276" fill="none" stroke="#07080b" stroke-width="22" stroke-linecap="square"/>
+    <path d="M152 288H424L448 312V424H416L400 472L368 424H176L152 400Z" fill="#0b0d12" stroke="#02d7f2" stroke-width="12"/>
+    <path d="M188 334L212 356L188 378" fill="none" stroke="#02d7f2" stroke-width="12" stroke-linecap="square"/>
+    <rect x="236" y="350" width="100" height="12" fill="#8b95a7"/>
+    <rect x="352" y="334" width="24" height="44" fill="#02d7f2"/>
+    <circle cx="424" cy="108" r="12" fill="#3dffa2" filter="url(#glow)"/>
   </g>
 </svg>

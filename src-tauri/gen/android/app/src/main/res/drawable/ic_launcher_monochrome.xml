@@ -1,15 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed (monochrome) launcher icon, Android 13+: the speech bubble and waveform inside the 66 dp safe zone. -->
+<!-- Themed (monochrome) launcher icon, Android 13+: assets/icon-small.svg in one colour, inside the 66 dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M26.00,37.28 L32.28,31.00 L50.23,31.00 L52.47,33.24 L75.36,33.24 L82.00,39.88 L82.00,62.41 L76.62,67.79 L45.74,67.79 L34.62,80.00 L37.31,67.79 L30.49,67.79 L26.00,63.31 Z M30.85,61.33 L32.64,63.13 L40.90,63.13 L39.64,69.59 L43.77,63.13 L74.46,63.13 L77.33,60.26 L77.33,42.04 L73.21,37.91 L50.50,37.91 L48.26,35.67 L34.44,35.67 L30.85,39.26 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M40.72,45.69 h2.87 v7.41 h-2.87 Z M46.64,42.80 h2.87 v13.19 h-2.87 Z M52.56,39.71 h2.87 v19.38 h-2.87 Z M58.49,42.80 h2.87 v13.19 h-2.87 Z M64.41,45.69 h2.87 v7.41 h-2.87 Z" />
+    <group
+        android:pivotX="256"
+        android:pivotY="274"
+        android:scaleX="0.14"
+        android:scaleY="0.14"
+        android:translateX="-202"
+        android:translateY="-220">
+        <!-- The channel bubble with its "#" cut out (the "#" outline, then its middle back in). -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M96,64 L376,64 L376,240 L340,276 L164,276 L92,344 L104,276 L56,276 L56,104 Z M182.91,95.31 L212.69,98.91 L208.57,133.00 L246.36,133.00 L250.91,95.31 L280.69,98.91 L276.57,133.00 L311.00,133.00 L311.00,163.00 L272.95,163.00 L271.02,179.00 L303.00,179.00 L303.00,209.00 L267.40,209.00 L263.09,244.69 L233.31,241.09 L237.18,209.00 L199.40,209.00 L195.09,244.69 L165.31,241.09 L169.18,209.00 L125.00,209.00 L125.00,179.00 L172.80,179.00 L174.74,163.00 L133.00,163.00 L133.00,133.00 L178.36,133.00 Z M204.95,163.00 L242.74,163.00 L240.80,179.00 L203.02,179.00 Z" />
+        <!-- The reply bubble, outlined, with its prompt and cursor. -->
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="20"
+            android:strokeLineJoin="miter"
+            android:pathData="M148,292 L424,292 L456,324 L456,432 L420,432 L404,484 L364,432 L180,432 L148,400 Z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="20"
+            android:strokeLineCap="square"
+            android:pathData="M196,336 L232,362 L196,388" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M300,334 L340,334 L340,390 L300,390 Z" />
+    </group>
 </vector>

@@ -4,11 +4,13 @@
 # and commit what it writes. Needs rsvg-convert, ImageMagick (magick) and the Tauri CLI.
 #
 #   assets/icon.svg             the icon (also installed as the hicolor scalable icon)
-#   assets/icon-small.svg       32 and 64 px and the tray: the bubble alone, bolder
-#   assets/icon-android-fg.svg  Android adaptive icon, foreground (108 dp canvas)
-#   assets/icon-android-bg.svg  Android adaptive icon, background
-# The status-bar and themed (monochrome) Android icons are vector drawables, written by hand:
-# res/drawable/ic_stat_blether.xml and res/drawable/ic_launcher_monochrome.xml.
+#   assets/icon-small.svg       32 and 64 px and the tray: no texture, status dot or text bar,
+#                               heavier strokes
+#   assets/icon-android-fg.svg  Android adaptive icon, foreground: icon.svg's bubbles (108 dp canvas)
+#   assets/icon-android-bg.svg  Android adaptive icon, background: icon.svg's tile
+# The status-bar and themed (monochrome) Android icons are vector drawables, written by hand
+# from icon-small.svg's shapes in one colour: res/drawable/ic_stat_blether.xml and
+# res/drawable/ic_launcher_monochrome.xml.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

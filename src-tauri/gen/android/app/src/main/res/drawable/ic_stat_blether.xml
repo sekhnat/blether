@@ -1,15 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status bar icon: the app icon's chamfered speech bubble with a waveform, in one colour. -->
+<!-- Status bar icon: assets/icon-small.svg in one colour (its 512-unit coordinates, cropped to the bubbles). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M1.00,5.07 L3.47,2.60 L10.52,2.60 L11.40,3.48 L20.39,3.48 L23.00,6.09 L23.00,14.94 L20.88,17.06 L8.76,17.06 L4.38,21.85 L5.44,17.06 L2.76,17.06 L1.00,15.29 Z M2.90,14.52 L3.61,15.22 L6.85,15.22 L6.36,17.76 L7.98,15.22 L20.04,15.22 L21.17,14.09 L21.17,6.94 L19.54,5.31 L10.62,5.31 L9.74,4.43 L4.31,4.43 L2.90,5.84 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M7,8 h2 v4 h-2 Z M11,6 h2 v8 h-2 Z M15,8 h2 v4 h-2 Z" />
+    android:viewportWidth="440"
+    android:viewportHeight="440">
+    <group
+        android:translateX="-36"
+        android:translateY="-54">
+        <!-- The channel bubble with its "#" cut out (the "#" outline, then its middle back in). -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M96,64 L376,64 L376,240 L340,276 L164,276 L92,344 L104,276 L56,276 L56,104 Z M182.91,95.31 L212.69,98.91 L208.57,133.00 L246.36,133.00 L250.91,95.31 L280.69,98.91 L276.57,133.00 L311.00,133.00 L311.00,163.00 L272.95,163.00 L271.02,179.00 L303.00,179.00 L303.00,209.00 L267.40,209.00 L263.09,244.69 L233.31,241.09 L237.18,209.00 L199.40,209.00 L195.09,244.69 L165.31,241.09 L169.18,209.00 L125.00,209.00 L125.00,179.00 L172.80,179.00 L174.74,163.00 L133.00,163.00 L133.00,133.00 L178.36,133.00 Z M204.95,163.00 L242.74,163.00 L240.80,179.00 L203.02,179.00 Z" />
+        <!-- The reply bubble, outlined, with its prompt and cursor. -->
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="20"
+            android:strokeLineJoin="miter"
+            android:pathData="M148,292 L424,292 L456,324 L456,432 L420,432 L404,484 L364,432 L180,432 L148,400 Z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="20"
+            android:strokeLineCap="square"
+            android:pathData="M196,336 L232,362 L196,388" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M300,334 L340,334 L340,390 L300,390 Z" />
+    </group>
 </vector>
