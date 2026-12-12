@@ -80,12 +80,19 @@ fn read_fallback() -> BTreeMap<String, String> {
     std::fs::read(fallback_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// Written to a temporary file and renamed over the old one, so a crash leaves either
+/// the old file or the new one, never an empty one.
 fn write_fallback(map: &BTreeMap<String, String>) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     std::fs::create_dir_all(crate::settings::dir())?;
-    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(fallback_path())?;
-    f.write_all(&serde_json::to_vec(map)?)
+    let tmp = fallback_path().with_extension("json.tmp");
+    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
+    // `mode` applies only when the file is created: a leftover one keeps its own.
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    f.write_all(&serde_json::to_vec(map)?)?;
+    f.sync_all()?;
+    std::fs::rename(tmp, fallback_path())
 }
 
 /// Where secrets end up; shown in the UI.
