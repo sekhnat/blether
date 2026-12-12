@@ -631,6 +631,13 @@ async fn mark_all_read_with_and_without_sync() {
             ids.push(rec.buffer_id(&format!("core.{b}")).await);
             wc.command(&format!("/tk_print core.{b} notify_message,nick_a a unread in {b} sync={sync}"));
         }
+        // The lines themselves, not only counts: those of the round before may still be there
+        // (WeeChat's hotlist kept them with sync off), and a line arriving after the read counts.
+        for b in ["m1", "m2", "m3"] {
+            let text = format!("unread in {b} sync={sync}");
+            rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text().contains(&text))).then_some(()))
+                .await;
+        }
         poll("unread everywhere", || ids.iter().all(|id| local_counts(&core, *id)[1] > 0)).await;
         poll("WeeChat hotlist", || ids.iter().all(|id| weechat_counts(&wc, *id).is_some())).await;
 

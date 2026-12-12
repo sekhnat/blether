@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -268,6 +268,8 @@ pub struct Core {
     /// Bumped when Blether clears counts as read, before and once WeeChat was told: a hotlist
     /// fetched across a bump may predate the read, and is not applied ([`hotlist_reconciler`]).
     read_epoch: AtomicU64,
+    /// Reads being told to WeeChat ([`Core::reading`]): none is applied over them either.
+    reads_in_flight: AtomicUsize,
     last_sound: Mutex<Option<Instant>>,
     /// SSH prompts waiting for the user.
     ssh_prompts: Mutex<HashMap<u64, PendingPrompt>>,
@@ -339,6 +341,7 @@ impl Core {
             active: AsyncMutex::new(None),
             hotlist_kick: Arc::new(Notify::new()),
             read_epoch: AtomicU64::new(0),
+            reads_in_flight: AtomicUsize::new(0),
             last_sound: Mutex::new(None),
             ssh_prompts: Mutex::new(HashMap::new()),
             next_prompt: AtomicU64::new(1),
@@ -1258,13 +1261,12 @@ impl Core {
             self.emit_deltas(deltas);
             return;
         }
-        self.read_epoch.fetch_add(1, Ordering::SeqCst);
+        let _reading = self.reading();
         let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
         self.emit_deltas(delta.into_iter().collect());
         if let Ok(conn) = self.connection().await {
             let _ = conn.input(buffer_id, "/hotlist remove").await;
         }
-        self.read_epoch.fetch_add(1, Ordering::SeqCst);
     }
 
     pub async fn mark_read(&self, buffer_id: BufferId) {
@@ -1274,7 +1276,7 @@ impl Core {
             self.emit_deltas(deltas);
             return;
         }
-        self.read_epoch.fetch_add(1, Ordering::SeqCst);
+        let _reading = self.reading();
         let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
         if let Some(d) = delta {
             self.emit_deltas(vec![d]);
@@ -1282,13 +1284,12 @@ impl Core {
                 let _ = conn.input(buffer_id, "/hotlist remove").await;
             }
         }
-        self.read_epoch.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Mark every buffer read. With read-state sync on, WeeChat is updated too: every read
     /// marker moves to the end and its hotlist is cleared (seen by the TUI and other clients).
     pub async fn mark_all_read(&self) -> Result<(), String> {
-        self.read_epoch.fetch_add(1, Ordering::SeqCst);
+        let _reading = self.reading();
         let deltas = self.model.lock().unwrap().clear_all_hotlists();
         self.emit_deltas(deltas);
         self.shell.emit(UiEvent::AllRead);
@@ -1298,9 +1299,16 @@ impl Core {
             for cmd in ["/allbuf /buffer set unread", "/hotlist clear"] {
                 conn.input_by_name("core.weechat", cmd).await.map_err(|e| e.to_string())?;
             }
-            self.read_epoch.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
+    }
+
+    /// Counts are being cleared as read, and WeeChat told, until the guard is dropped: a
+    /// hotlist fetched before WeeChat heard would bring them back ([`hotlist_reconciler`]).
+    fn reading(&self) -> Reading<'_> {
+        self.reads_in_flight.fetch_add(1, Ordering::SeqCst);
+        self.read_epoch.fetch_add(1, Ordering::SeqCst);
+        Reading(self)
     }
 
     /// Replace the per-buffer notification overrides (all profiles, as in the settings).
@@ -1693,13 +1701,18 @@ async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
         let Ok(conn) = core.connection().await else { continue };
         let epoch = core.read_epoch.load(Ordering::SeqCst);
         if let Ok(entries) = conn.hotlist().await {
-            // Something was read meanwhile: WeeChat may have answered before it was told.
-            if core.read_epoch.load(Ordering::SeqCst) != epoch {
+            let view = *core.view.lock().unwrap();
+            let deltas = {
+                let mut model = core.model.lock().unwrap();
+                // Something was read meanwhile, or is being told to WeeChat: its answer may
+                // predate it. Checked under the model's lock, which the read clears it under.
+                let read = core.read_epoch.load(Ordering::SeqCst) != epoch || core.reads_in_flight.load(Ordering::SeqCst) > 0;
+                (!read).then(|| model.set_hotlist(&entries))
+            };
+            let Some(mut deltas) = deltas else {
                 core.hotlist_kick.notify_one();
                 continue;
-            }
-            let view = *core.view.lock().unwrap();
-            let mut deltas = core.model.lock().unwrap().set_hotlist(&entries);
+            };
             // Never show unread counts on the buffer being looked at.
             if let (true, Some(id)) = (view.focused, view.buffer) {
                 deltas.retain(|d| !matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id));
@@ -1712,6 +1725,17 @@ async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
             }
             core.emit_deltas(deltas);
         }
+    }
+}
+
+/// A read in flight ([`Core::reading`]); dropped once WeeChat was told, or the telling failed.
+struct Reading<'a>(&'a Core);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        // The epoch first: a reconcile that finds none in flight then sees that one ended.
+        self.0.read_epoch.fetch_add(1, Ordering::SeqCst);
+        self.0.reads_in_flight.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
