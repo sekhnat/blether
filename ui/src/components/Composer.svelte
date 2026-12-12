@@ -2,7 +2,8 @@
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { ANDROID, platformText } from '../lib/platform';
-  import { applyCompletion, cpLen, pasteSheet } from '../lib/format';
+  import { applyCompletion, completedCommand, cpLen, pasteSheet } from '../lib/format';
+  import { acceptCommand, commandQuery, dangerousCommand, mayAsk } from '../lib/commands';
   import type { BufferMeta, Completion } from '../lib/types';
   import Icon from './Icon.svelte';
 
@@ -13,6 +14,69 @@
   let sending = $state(false);
   let error = $state<string | null>(null);
   let historyIndex = -1;
+
+  // Commands suggested while a /command's first word is typed: WeeChat's completion of it,
+  // asked for after a short pause (an answer to an older word is dropped).
+  let caret = $state(0);
+  let suggestions = $state<string[]>([]);
+  let suggestSel = $state(0);
+  /** The selection was moved with the arrows: Enter takes it (else Enter sends). */
+  let suggestMoved = false;
+  /** Escape (or leaving the box) hides the list until the next edit. */
+  let suggestHidden = $state(false);
+  let suggestBox = $state<HTMLElement>();
+  const trackCaret = () => {
+    if (ta && document.activeElement === ta) caret = ta.selectionStart ?? text.length;
+  };
+  const query = $derived(commandQuery(text, caret));
+  let suggestAsked = 0;
+  $effect(() => {
+    const q = query;
+    const id = ++suggestAsked;
+    if (q === null || app.current === null) {
+      suggestions = [];
+      return;
+    }
+    const t = setTimeout(async () => {
+      try {
+        const c = await app.complete(q, cpLen(q));
+        if (id !== suggestAsked) return;
+        suggestions = [...new Set(c.list.map((w) => completedCommand(q, c, w)))].slice(0, 50);
+        suggestSel = 0;
+        suggestMoved = false;
+      } catch {
+        if (id === suggestAsked) suggestions = [];
+      }
+    }, 120);
+    return () => clearTimeout(t);
+  });
+  /** The suggestions for the word as typed now (the answer may be for a shorter one). */
+  const shown = $derived.by(() => {
+    if (query === null || suggestHidden) return [];
+    const q = query.toLowerCase();
+    const list = suggestions.filter((c) => c.toLowerCase().startsWith(q));
+    return list.length === 1 && list[0].toLowerCase() === q ? [] : list;
+  });
+  $effect(() => {
+    if (suggestSel >= shown.length) suggestSel = 0;
+  });
+  function moveSuggestion(by: number) {
+    suggestMoved = true;
+    suggestSel = (suggestSel + by + shown.length) % shown.length;
+    tick().then(() => suggestBox?.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }));
+  }
+  function acceptSuggestion(command: string) {
+    const r = acceptCommand(text, command);
+    text = r.text;
+    suggestions = [];
+    keepDraft();
+    tick().then(() => {
+      ta.focus();
+      ta.setSelectionRange(r.cursor, r.cursor);
+      caret = r.cursor;
+      autosize();
+    });
+  }
 
   /** Active completion cycle (Tab pressed repeatedly). */
   let cycle = $state<{ c: Completion; index: number; base: string; cursor: number } | null>(null);
@@ -178,7 +242,7 @@
       },
       send: () => {
         done();
-        send(true).then(() => ta?.focus());
+        send({ pasted: true }).then(() => ta?.focus());
       },
       cancel: () => {
         done();
@@ -205,11 +269,25 @@
     ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`;
   }
 
-  /** `confirmed`: the paste sheet was answered. */
-  async function send(confirmed = false) {
+  /** `pasted`: the paste sheet was answered; `dangerous`: running the command was confirmed. */
+  async function send(opts: { pasted?: boolean; dangerous?: boolean } = {}) {
     const value = text;
     if (!value.trim() || sending) return;
-    if (!confirmed && guard('', value, '')) return;
+    const danger = opts.dangerous ? null : dangerousCommand(value);
+    if (danger) {
+      app.ask = {
+        title: `Run ${danger.command}?`,
+        message: danger.message,
+        confirmLabel: 'Run',
+        danger: true,
+        onConfirm: () => {
+          // The text may have changed under the dialog: only what was asked about runs.
+          if (text === value) send({ ...opts, dangerous: true }).then(() => ta?.focus());
+        },
+      };
+      return;
+    }
+    if (!opts.pasted && guard('', value, '')) return;
     sending = true;
     error = null;
     try {
@@ -266,6 +344,25 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (shown.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        moveSuggestion(e.key === 'ArrowDown' ? 1 : -1);
+        return;
+      }
+      if ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'Enter' && !e.shiftKey && !e.isComposing && suggestMoved)) {
+        e.preventDefault();
+        cycle = null;
+        acceptSuggestion(shown[suggestSel]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        suggestHidden = true;
+        return;
+      }
+    }
     if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       complete();
@@ -337,6 +434,26 @@
       {#if cycle.c.list.length > 40}<span class="more">+{cycle.c.list.length - 40}</span>{/if}
     </div>
   {/if}
+  {#if shown.length && !cycle}
+    <div class="suggestions" role="listbox" aria-label="Commands" data-command-suggestions bind:this={suggestBox}>
+      {#each shown as command, i (command)}
+        {@const asks = dangerousCommand(command) ? 'asks first' : mayAsk(command) ? 'may ask first' : ''}
+        <button
+          type="button"
+          role="option"
+          aria-selected={i === suggestSel}
+          class:sel={i === suggestSel}
+          data-command={command}
+          tabindex="-1"
+          onpointerdown={(e) => e.preventDefault()}
+          onclick={() => acceptSuggestion(command)}
+        >
+          <span class="name">{command}</span>
+          {#if asks}<span class="asks" title="Blether asks before running it">{asks}</span>{/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
   {#if error}<div class="error">{error}</div>{/if}
   {#if weechatInput}
     <button class="weechat-input" data-weechat-input title="Copy into the message box" onclick={takeWeechatInput}>
@@ -363,9 +480,15 @@
         oninput={() => {
           autosize();
           historyIndex = -1;
+          suggestHidden = false;
+          trackCaret();
           keepDraft();
         }}
         onkeydown={onKey}
+        onkeyup={trackCaret}
+        onclick={trackCaret}
+        onselect={trackCaret}
+        onblur={() => (suggestHidden = true)}
         onpaste={onPaste}
       ></textarea>
       {#if ANDROID}
@@ -489,6 +612,51 @@
   }
   .send:not(:disabled):active {
     transform: scale(0.96);
+  }
+  /* Commands suggested as a /command is typed. */
+  .suggestions {
+    display: flex;
+    flex-direction: column;
+    padding: calc(4px * var(--k-composer-completion, 1));
+    margin-bottom: calc(6px * var(--k-composer-completion, 1));
+    border-radius: calc(10px * var(--k-composer-completion, 1));
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    font-size: calc(0.9em * var(--f-composer-completion, 1));
+    max-height: calc(13.5em * var(--k-composer-completion, 1));
+    overflow: auto;
+  }
+  .suggestions button {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex: none;
+    padding: calc(5px * var(--k-composer-completion, 1)) calc(10px * var(--k-composer-completion, 1));
+    border-radius: calc(6px * var(--k-composer-completion, 1));
+    text-align: left;
+    color: var(--fg-muted);
+  }
+  .suggestions button:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  .suggestions .sel,
+  .suggestions .sel:hover {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  .suggestions .name {
+    font-family: var(--font-mono, monospace);
+  }
+  .suggestions .asks {
+    margin-left: auto;
+    font-size: 0.82em;
+    color: var(--danger);
+  }
+  .suggestions .sel .asks {
+    color: inherit;
+    opacity: 0.85;
   }
   .completions {
     display: flex;

@@ -40,6 +40,7 @@ import {
   until,
   windowSize,
   watchNotifications,
+  runAsked,
 } from './lib.mjs';
 
 const DEV = join(ROOT, 'scripts/dev-relay.sh');
@@ -230,6 +231,51 @@ try {
     await type('.composer textarea', '/hel' + KEY.tab);
     await until('command completion', async () => (await composerValue()) === '/help ');
     await clearComposer();
+  });
+
+  await step('a /command is suggested as it is typed; dangerous ones ask first, Cancel keeps them', async () => {
+    const suggested = () => text('[data-command-suggestions] [data-command] .name');
+    const dialog = () => js(`return document.querySelector('.dialog.confirm h2')?.textContent ?? null`);
+    await clearComposer();
+    await type('.composer textarea', '/jo');
+    await until('suggestions for /jo', async () => (await suggested()).includes('/join'));
+    await type('.composer textarea', KEY.tab);
+    await until('the suggestion taken', async () => (await composerValue()) === '/join ');
+    await until('no suggestions after the command word', async () => (await suggested()).length === 0);
+    // A bare / lists the commands; those that can ask are marked; Escape hides the list.
+    await clearComposer();
+    await type('.composer textarea', '/');
+    await until('every command', async () => (await suggested()).length >= 20);
+    await type('.composer textarea', 'qu');
+    await until('/quit marked', () =>
+      js(`return document.querySelector('[data-command-suggestions] [data-command="/quit"] .asks')?.textContent === 'asks first'`),
+    );
+    await shot('05a-command-suggestions');
+    await type('.composer textarea', KEY.escape);
+    await until('the list hidden', async () => (await suggested()).length === 0);
+    await type('.composer textarea', 'it');
+    await sleep(400);
+    // "/quit" typed out: Enter sends (asks), it does not take a suggestion.
+    await type('.composer textarea', KEY.enter);
+    await until('the question', async () => (await dialog()) === 'Run /quit?');
+    await shot('05b-command-asks');
+    await click('.dialog.confirm .actions button:not([data-confirm-ok])');
+    await until('the dialog closed', async () => (await dialog()) === null);
+    if ((await composerValue()) !== '/quit') throw new Error(`text not kept: ${await composerValue()}`);
+    // Run sends it.
+    await clearComposer();
+    await type('.composer textarea', '/alias del blether_e2e_none' + KEY.enter);
+    await until('the question', async () => (await dialog()) === 'Run /alias?');
+    await click('.dialog.confirm [data-confirm-ok]');
+    await until('sent', async () => (await dialog()) === null && (await composerValue()) === '');
+    // Harmless forms do not ask.
+    await type('.composer textarea', '/upgrade -save' + KEY.enter);
+    await until('sent at once', async () => (await composerValue()) === '');
+    if (await dialog()) throw new Error('/upgrade -save asked');
+    // WeeChat announced an upgrade but went on: the status stops saying it restarts.
+    const restarting = () => js(`return document.body.innerText.toLowerCase().includes('restarting')`);
+    await until('the restart announced', restarting, 5000).catch(() => {});
+    await until('the status back to connected', async () => !(await restarting()), 20000);
   });
 
   await step('Ctrl+K switcher jumps to a buffer and clears its unread state', async () => {
@@ -789,6 +835,7 @@ try {
     await setPref('hide_filtered_lines', true, SETTINGS);
     await until('hidden again', async () => (await row()) === null);
     await command('/filter del e2ef');
+    await runAsked('/filter');
     await until('shown again once the filter is gone', async () => {
       const c = await row();
       return c !== null && !c.includes('filtered');

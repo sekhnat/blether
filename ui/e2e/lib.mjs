@@ -265,6 +265,12 @@ export async function send(textToSend) {
   await type('.composer textarea', textToSend + KEY.enter);
 }
 
+/** Answer "Run /command?", asked before a dangerous command typed in the message box runs. */
+export async function runAsked(command) {
+  await until(`"Run ${command}?"`, () => js(`return document.querySelector('.dialog.confirm h2')?.textContent === arguments[0]`, `Run ${command}?`));
+  await click('.dialog.confirm [data-confirm-ok]');
+}
+
 /** RFC 6238 TOTP code for a base32 secret (what an authenticator app shows). */
 export function totp(secretB32, at = Date.now()) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';

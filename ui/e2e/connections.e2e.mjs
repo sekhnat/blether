@@ -43,6 +43,7 @@ import {
   until,
   windowTitle,
   watchNotifications,
+  runAsked,
 } from './lib.mjs';
 
 const SHOTS = resolve(process.argv[2] ?? join(tmpdir(), 'blether-e2e'));
@@ -445,6 +446,7 @@ try {
       window.__statusObserver = new MutationObserver(() => window.__statuses.add(el.textContent.trim()));
       window.__statusObserver.observe(el, { childList: true, characterData: true, subtree: true });`);
     await send('/upgrade');
+    await runAsked('/upgrade');
     await until('upgrade done', async () => (await text('.timeline .message')).some((t) => t.includes('Upgrade done')), 20000);
     await until('connected', async () => (await statusText()).startsWith('Connected'));
     const statuses = await js(`window.__statusObserver.disconnect(); return [...window.__statuses]`);

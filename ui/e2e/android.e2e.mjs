@@ -212,6 +212,15 @@ try {
     await p.until(`[...document.querySelectorAll('.timeline .row.c .message')].some(e => e.innerText.includes('sent from android'))`, {
       what: 'the sent line',
     });
+    // A /command is suggested as it is typed; a tap takes the suggestion.
+    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.focus(); t.value = '/jo';
+      t.setSelectionRange(3, 3); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await p.until(`document.querySelector('[data-command-suggestions] [data-command="/join"]')`, { what: 'the /join suggestion' });
+    a.shot('command-suggestions');
+    await click('[data-command-suggestions] [data-command="/join"]');
+    await p.until(`document.querySelector('.composer textarea').value === '/join '`, { what: 'the suggestion taken' });
+    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = '';
+      t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   });
 
   await step('tapping a member opens a private chat; a long press opens its menu', async () => {

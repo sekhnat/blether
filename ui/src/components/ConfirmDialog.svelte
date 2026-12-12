@@ -34,6 +34,10 @@
 <div
   class="backdrop"
   onclick={(e) => e.target === e.currentTarget && onCancel()}
+  onkeydowncapture={(e) => {
+    // Enter held down to send a command must not go on to answer the question it raised.
+    if (e.key === 'Enter' && e.repeat) e.preventDefault();
+  }}
   onkeydown={(e) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
