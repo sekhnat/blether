@@ -12,3 +12,6 @@ thiserror.workspace = true
 weechat-api.workspace = true
 weechat-testkit.workspace = true
 tempfile.workspace = true
+
+[lints]
+workspace = true

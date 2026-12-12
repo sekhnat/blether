@@ -36,3 +36,6 @@ webpki-root-certs = "1"
 tempfile.workspace = true
 weechat-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

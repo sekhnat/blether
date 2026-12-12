@@ -2,6 +2,10 @@
 //! the defaults does not replace the user's profiles. (Own test binary: it sets
 //! `XDG_CONFIG_HOME` for the whole process.)
 
+// `std::env::set_var` is unsafe (edition 2024): this binary sets the environment once, before
+// anything reads it.
+#![allow(unsafe_code)]
+
 use blether_lib::settings::Settings;
 
 #[test]

@@ -68,3 +68,6 @@ httparse.workspace = true
 tokio.workspace = true
 weechat-testkit.workspace = true
 tempfile.workspace = true
+
+[lints]
+workspace = true

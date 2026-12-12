@@ -2,6 +2,10 @@
 //! real `ssh`, and the real `blether` binary as `SSH_ASKPASS`, answering through the core.
 //! Its own test binary, because it points the secret store at a temporary directory.
 
+// `std::env::set_var` is unsafe (edition 2024): this binary sets the environment once, before
+// anything reads it.
+#![allow(unsafe_code)]
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

@@ -2,6 +2,10 @@
 //! file is left beside it. (Own test binary: it sets `XDG_CONFIG_HOME` and
 //! `BLETHER_SECRETS` for the whole process.)
 
+// `std::env::set_var` is unsafe (edition 2024): this binary sets the environment once, before
+// anything reads it.
+#![allow(unsafe_code)]
+
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 

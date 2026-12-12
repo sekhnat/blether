@@ -6,6 +6,15 @@ members = ["crates/*", "src-tauri"]
 version = "0.14.0"
 edition = "2024"
 
+# Every member opts in with `[lints] workspace = true`. Unsafe code is denied; the few places
+# that need it say why with an `allow` (the Android JNI entry point, `env::set_var` in tests).
+# Clippy's default set, explicit here; CI makes its warnings errors (-D warnings).
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
 [workspace.dependencies]
 weechat-api = { path = "crates/weechat-api" }
 weechat-model = { path = "crates/weechat-model" }

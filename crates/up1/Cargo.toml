@@ -20,3 +20,6 @@ tokio.workspace = true
 tempfile.workspace = true
 weechat-testkit.workspace = true
 blether-net.workspace = true
+
+[lints]
+workspace = true

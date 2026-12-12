@@ -108,6 +108,8 @@ mod bridge {
 
     /// `Native.register()`, from `Native.init` before the app starts: binds Kotlin's
     /// `external fun`s and checks the methods Rust calls.
+    // The JNI entry point: Android finds it by its exported name, so it cannot be mangled.
+    #[allow(unsafe_code)]
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_io_github_sekhnat_Blether_Native_register(mut env: JNIEnv, class: JClass) {
         crate::init_logging();
