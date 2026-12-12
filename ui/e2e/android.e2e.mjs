@@ -77,11 +77,32 @@ async function until(what, f, timeout = 10000) {
 async function inShade(match, timeout = 8000) {
   a.adb('shell', 'cmd', 'statusbar', 'expand-notifications');
   const end = Date.now() + timeout;
+  const bounds = (n) => n?.match(/bounds="[^"]*"/)?.[0];
+  let last;
+  let expanded = false;
   while (Date.now() < end) {
     await a.sleep(700);
     a.adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
-    const node = [...a.adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/<node [^>]*>/g)].map((m) => m[0]).find(match);
-    if (node) return node;
+    const nodes = [...a.adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/<node [^>]*>/g)].map((m) => m[0]);
+    // Android bundles an app's notifications: collapsed, the bundle shows each one's text on a
+    // line of its own, and a tap there opens the app without the buffer. Open the bundle first.
+    const count = nodes.findIndex((n) => n.includes('resource-id="android:id/expand_button_number"'));
+    if (!expanded && count >= 0) {
+      const button = nodes.slice(0, count).findLast((n) => n.includes('resource-id="android:id/expand_button"'));
+      // Only a collapsed one ("Collapse" when open).
+      const expand = button?.includes('content-desc="Expand"') ? button : null;
+      if (expand) {
+        tapNode(expand);
+        expanded = true;
+        last = undefined;
+        continue;
+      }
+    }
+    const node = nodes.filter((n) => !n.includes('resource-id="com.android.systemui:id/notification_text"')).find(match);
+    // Only where it stays: found in a heads-up banner, or in the shade while it still opens, a
+    // tap lands on what is there a moment later (Blether's icon on the home screen).
+    if (node && bounds(node) === bounds(last)) return node;
+    last = node;
   }
   throw new Error('not in the notification shade');
 }
@@ -202,13 +223,20 @@ try {
   await step('the composer completes nicks with its button and sends', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     check((await p.js(`document.querySelector('.composer textarea').enterKeyHint`)) === 'send', 'enterkeyhint');
-    // @ sits over Send, right of the text (with uploads on, Attach beside it: a later step).
+    // Two rows: the nick, and @ (with uploads on, Attach beside it: a later step) over Send;
+    // the text beside Send, on its line, with no scrollbar while it fits.
     const layout = await p.js(`(() => {
+      const t = document.querySelector('.composer textarea');
       const r = (s) => document.querySelector('.composer ' + s).getBoundingClientRect();
-      const [at, send, ta] = [r('[data-complete]'), r('button.send'), r('textarea')];
-      return { above: at.bottom <= send.top + 1 && Math.abs(at.right - send.right) < 2, beside: ta.right <= Math.min(send.left, at.left) };
+      const [at, send, ta, me] = [r('[data-complete]'), r('button.send'), r('textarea'), r('.me')];
+      return {
+        above: at.bottom <= send.top + 1 && Math.abs(at.right - send.right) < 2,
+        beside: ta.right <= send.left && Math.abs(ta.bottom - send.bottom) < 6,
+        nick: me.bottom <= ta.top + 2 && me.right < at.left,
+        scrollbar: t.scrollHeight > t.clientHeight + 1 || getComputedStyle(t).overflowY !== 'hidden',
+      };
     })()`);
-    check(layout.above && layout.beside, `composer layout: ${JSON.stringify(layout)}`);
+    check(layout.above && layout.beside && layout.nick && !layout.scrollbar, `composer layout: ${JSON.stringify(layout)}`);
     await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.focus(); t.value = 'ali';
       t.dispatchEvent(new Event('input', { bubbles: true })); t.setSelectionRange(3, 3); })()`);
     await click('[data-complete]');
@@ -230,7 +258,7 @@ try {
       t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   });
 
-  await step('tapping a member opens a private chat; a long press opens its menu', async () => {
+  await step('tapping a member opens a private chat; a long press opens its menu, and selects no text', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.#blether'`);
     await click('[data-members]');
@@ -247,6 +275,19 @@ try {
     await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.alice'`, { what: "alice's chat shown" });
     check(!(await p.js(`!!document.querySelector('[data-nicklist-overlay]')`)), 'the overlay stayed open');
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
+    await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.#blether'`);
+    // A long press on a message opens its menu and selects no text (the WebView's own
+    // selection would spread over the menu and the message box).
+    await p.js(`document.querySelectorAll('.timeline .row.c .message')[document.querySelectorAll('.timeline .row.c .message').length - 1].setAttribute('data-e2e-press', '')`);
+    await p.measure();
+    await p.longPress('[data-e2e-press]', 900);
+    await p.until(`document.querySelector('[role=menu] [data-menu-item="copy-message"]')`, { what: 'the message menu' });
+    await a.sleep(500);
+    const selected = await p.js(`window.getSelection()?.toString() ?? ''`);
+    check(selected === '', `a long press selected text: ${JSON.stringify(selected)}`);
+    check(!(await p.js(`!!document.querySelector('[data-menu-item="copy-selection"]')`)), 'Copy selection offered');
+    a.key(4);
+    await p.until(`!document.querySelector('[role=menu]')`, { what: 'the message menu closed' });
   });
 
   await step('a swipe right across the chat opens the buffer list, a swipe left closes it', async () => {
@@ -493,7 +534,7 @@ try {
       return {
         row: Math.abs(at.top - attach.top) < 2 && at.right <= attach.left,
         above: Math.max(at.bottom, attach.bottom) <= send.top + 1 && Math.abs(attach.right - send.right) < 2,
-        beside: ta.right <= Math.min(send.left, at.left),
+        beside: ta.right <= send.left,
         height: Math.round(send.bottom - Math.min(at.top, attach.top)),
         send: Math.round(send.height),
       };
