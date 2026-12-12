@@ -229,6 +229,10 @@ pub enum AlertKind {
 /// Shortest time between two notification sounds.
 pub const SOUND_INTERVAL: Duration = Duration::from_secs(2);
 
+/// How long the buffer being read stays quiet before WeeChat is told it was read
+/// (`/hotlist remove`): once per burst of lines rather than once per line.
+pub const READ_SYNC_DELAY: Duration = Duration::from_secs(2);
+
 #[derive(Debug, Clone, Copy, Default)]
 struct View {
     focused: bool,
@@ -292,6 +296,10 @@ pub struct Core {
     network: tokio::sync::watch::Sender<u64>,
     /// Blether is off screen (Android): the relay is pinged less often ([`PING_OFF_SCREEN`]).
     off_screen: AtomicBool,
+    /// The buffer being read got lines that WeeChat does not know were read yet, and when to
+    /// tell it ([`READ_SYNC_DELAY`] after the last one; [`read_syncer`] does).
+    pending_read: Mutex<Option<(BufferId, tokio::time::Instant)>>,
+    read_kick: Arc<Notify>,
 }
 
 /// A prompt shown to the user and where its answer goes (`None`: cancelled).
@@ -339,6 +347,8 @@ impl Core {
             watch_state: Mutex::new(WatchState::default()),
             network: tokio::sync::watch::channel(0).0,
             off_screen: AtomicBool::new(false),
+            pending_read: Mutex::new(None),
+            read_kick: Arc::new(Notify::new()),
         })
     }
 
@@ -679,6 +689,7 @@ impl Core {
         let (session, rx) = Session::start(cfg);
         tasks.push(tokio::spawn(pump(Arc::downgrade(self), rx)));
         tasks.push(tokio::spawn(hotlist_reconciler(Arc::downgrade(self))));
+        tasks.push(tokio::spawn(read_syncer(Arc::downgrade(self))));
         *active_guard = Some(Active { session, tasks });
         Ok(())
     }
@@ -686,10 +697,12 @@ impl Core {
     pub async fn disconnect(&self) {
         // A connection waiting for an SSH password holds the lock: let it fail first.
         self.cancel_ssh_prompts();
+        // Lines read meanwhile: tell WeeChat while there is a connection.
+        self.flush_pending_read(None).await;
         let old = self.active.lock().await.take();
         if old.is_some() {
             drop(old);
-            *self.model.lock().unwrap() = Model::new();
+            *self.model.lock().unwrap() = self.fresh_model();
             self.set_status(|s| *s = Status::default());
             self.emit_deltas(vec![Delta::Reset { buffers: vec![], version: None }]);
         }
@@ -1076,14 +1089,31 @@ impl Core {
         Ok(has_more)
     }
 
+    /// An empty model for the next connection, keeping the read-state mode and the buffer
+    /// being read.
+    fn fresh_model(&self) -> Model {
+        let mut model = Model::new();
+        model.set_local_read(!self.sync_read_state());
+        let view = *self.view.lock().unwrap();
+        model.set_focused(view.buffer.filter(|_| view.focused));
+        model
+    }
+
     /// The UI reports which buffer is shown and whether the window has focus.
     pub async fn set_view(&self, buffer: Option<BufferId>, focused: bool) {
-        let previous = {
+        let read = buffer.filter(|_| focused);
+        let (previous, was_read) = {
             let mut v = self.view.lock().unwrap();
-            let prev = v.buffer;
+            let prev = (v.buffer, v.buffer.filter(|_| v.focused));
             *v = View { focused, buffer };
+            self.model.lock().unwrap().set_focused(read);
             prev
         };
+        // The buffer read until now no longer is (another one shown, or the window left):
+        // what it got meanwhile was read.
+        if let Some(prev) = was_read.filter(|p| Some(*p) != read) {
+            self.flush_pending_read(Some(prev)).await;
+        }
         if let Some(id) = buffer
             && let Err(e) = self.ensure_loaded(id).await
         {
@@ -1098,6 +1128,42 @@ impl Core {
         }
         if focused && let Some(id) = buffer {
             self.mark_read(id).await;
+        }
+    }
+
+    /// A line arrived in the buffer being read: tell WeeChat it was read once its buffer has
+    /// been quiet for [`READ_SYNC_DELAY`].
+    fn read_later(&self, buffer_id: BufferId) {
+        *self.pending_read.lock().unwrap() = Some((buffer_id, tokio::time::Instant::now() + READ_SYNC_DELAY));
+        self.read_kick.notify_one();
+    }
+
+    /// Tell WeeChat now about lines read in `only` (any buffer if `None`), if some wait.
+    async fn flush_pending_read(&self, only: Option<BufferId>) {
+        let taken = {
+            let mut pending = self.pending_read.lock().unwrap();
+            match *pending {
+                Some((id, _)) if only.is_none_or(|o| o == id) => pending.take().map(|(id, _)| id),
+                _ => None,
+            }
+        };
+        if let Some(id) = taken {
+            self.sync_read(id).await;
+        }
+    }
+
+    /// Lines of `buffer_id` were read in Blether: clear its counts, and WeeChat's with
+    /// read-state sync on (its own hotlist counted them), or record the read locally.
+    async fn sync_read(&self, buffer_id: BufferId) {
+        if !self.sync_read_state() {
+            let deltas = self.model.lock().unwrap().mark_read_local(buffer_id);
+            self.emit_deltas(deltas);
+            return;
+        }
+        let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
+        self.emit_deltas(delta.into_iter().collect());
+        if let Ok(conn) = self.connection().await {
+            let _ = conn.input(buffer_id, "/hotlist remove").await;
         }
     }
 
@@ -1451,7 +1517,7 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                 }
                 core.emit_deltas(deltas);
                 if let Some(id) = viewed_line {
-                    core.mark_read(id).await;
+                    core.read_later(id);
                 } else if matches!(ev, Event::LineAdded { .. }) {
                     core.hotlist_kick.notify_one();
                 }
@@ -1482,6 +1548,44 @@ async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<Sessi
                     s.problem = fatal.map(Problem::from);
                     s.retry_in_ms = retry_in.map(|d| d.as_millis() as u64);
                 });
+            }
+        }
+    }
+}
+
+/// When the pending read is due, if there is one (no lock is held after this returns).
+fn pending_read_due(core: &std::sync::Weak<Core>) -> Option<tokio::time::Instant> {
+    let core = core.upgrade()?;
+    let pending = *core.pending_read.lock().unwrap();
+    pending.map(|(_, due)| due)
+}
+
+/// Tell WeeChat about lines read in the buffer being read, once it has been quiet for
+/// [`READ_SYNC_DELAY`] ([`Core::read_later`]).
+async fn read_syncer(core: std::sync::Weak<Core>) {
+    let kick = match core.upgrade() {
+        Some(c) => c.read_kick.clone(),
+        None => return,
+    };
+    loop {
+        kick.notified().await;
+        // Until the pending read is due: each new line moves the deadline.
+        while let Some(due) = pending_read_due(&core) {
+            if tokio::time::Instant::now() < due {
+                tokio::time::sleep_until(due).await;
+                continue;
+            }
+            let Some(c) = core.upgrade() else { return };
+            let due_id = {
+                let mut pending = c.pending_read.lock().unwrap();
+                match *pending {
+                    Some((id, due)) if tokio::time::Instant::now() >= due => pending.take().map(|_| id),
+                    _ => None,
+                }
+            };
+            if let Some(id) = due_id {
+                c.sync_read(id).await;
+                break;
             }
         }
     }

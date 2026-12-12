@@ -314,8 +314,10 @@ async fn notifications_and_read_state_follow_the_view() {
     assert_eq!(notes[0], ("b in other".into(), "ping elsewhere".into(), other));
     assert_eq!(notes[1].0, "c");
 
-    // Reconciled with WeeChat: viewed buffer has no unread, the other one has.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // Reconciled with WeeChat: viewed buffer has no unread (told once its lines stop, after
+    // READ_SYNC_DELAY), the other one has.
+    poll("viewed buffer removed from WeeChat's hotlist", || weechat_counts(&wc, seen).is_none()).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let hot = wc.get("/api/hotlist");
     let ids: Vec<i64> = hot.as_array().unwrap().iter().map(|h| h["buffer_id"].as_f64().unwrap() as i64).collect();
     assert!(!ids.contains(&seen), "viewed buffer must be removed from WeeChat's hotlist: {hot}");
@@ -328,6 +330,70 @@ async fn notifications_and_read_state_follow_the_view() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let hot = wc.get("/api/hotlist");
     assert!(hot.as_array().unwrap().iter().all(|h| h["buffer_id"].as_f64().unwrap() as i64 != other), "{hot}");
+}
+
+/// Lines in the buffer being read raise no hotlist count, in Blether or (after a short
+/// quiet time) in WeeChat; once the buffer is not focused they count again.
+#[tokio::test(flavor = "multi_thread")]
+async fn focused_buffer_lines_make_no_hotlist_traffic() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add read").command("/buffer add other").start()
+    else {
+        return;
+    };
+    let (core, rec) = connected(&wc).await;
+    let read = rec.buffer_id("core.read").await;
+    let other = rec.buffer_id("core.other").await;
+    core.set_view(Some(read), true).await;
+    let mark = rec.events.lock().unwrap().len();
+    let lines_in = |n: usize| {
+        let rec = rec.clone();
+        async move {
+            rec.wait(|evs| {
+                let added = evs[mark..]
+                    .iter()
+                    .filter(|e| matches!(e, UiEvent::Delta { delta: Delta::LineAdded { buffer_id, .. } } if *buffer_id == read))
+                    .count();
+                (added >= n).then_some(())
+            })
+            .await
+        }
+    };
+    let print = |from: usize| {
+        for i in from..from + 5 {
+            wc.command(&format!("/tk_print core.read notify_message,nick_x x line {i}"));
+        }
+    };
+
+    print(0);
+    lines_in(5).await;
+    assert!(weechat_counts(&wc, read).is_some_and(|c| c.iter().any(|n| *n > 0)), "WeeChat counts the lines until told");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while weechat_counts(&wc, read).is_some_and(|c| c.iter().any(|n| *n > 0)) {
+        assert!(tokio::time::Instant::now() < deadline, "WeeChat's hotlist still counts the buffer being read");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let hotlist_deltas = rec.events.lock().unwrap()[mark..]
+        .iter()
+        .filter(|e| matches!(e, UiEvent::Delta { delta: Delta::Hotlist { buffer_id, .. } } if *buffer_id == read))
+        .count();
+    assert_eq!(hotlist_deltas, 0, "no hotlist delta for the buffer being read");
+    assert_eq!(local_counts(&core, read), [0; 4]);
+
+    // Switching away tells WeeChat at once.
+    print(5);
+    lines_in(10).await;
+    assert!(weechat_counts(&wc, read).is_some_and(|c| c.iter().any(|n| *n > 0)));
+    core.set_view(Some(other), true).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while weechat_counts(&wc, read).is_some_and(|c| c.iter().any(|n| *n > 0)) {
+        assert!(tokio::time::Instant::now() < deadline, "switching buffers did not clear WeeChat's hotlist within 1 s");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    // Shown but not focused: the lines count.
+    core.set_view(Some(read), false).await;
+    print(10);
+    poll("5 unread messages", || local_counts(&core, read) == [0, 5, 0, 0]).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -353,6 +353,9 @@ pub struct Model {
     /// Read state kept in Blether only (read-state sync with WeeChat off): the last line
     /// read per buffer. `None` while sync is on.
     local_read: Option<HashMap<BufferId, LineId>>,
+    /// The buffer being read (shown in a focused window): its new lines are read as they
+    /// arrive, so they do not count in its hotlist.
+    focused: Option<BufferId>,
 }
 
 impl Model {
@@ -508,8 +511,9 @@ impl Model {
                     return out;
                 }
                 let view = LineView::from_line(line);
-                // Optimistic hotlist update; reconciled with GET /api/hotlist by the app.
-                if view.displayed && !view.self_msg && (0..4).contains(&view.notify_level) {
+                // Optimistic hotlist update; reconciled with GET /api/hotlist by the app. Not for
+                // the buffer being read: its lines are read as they arrive.
+                if view.displayed && !view.self_msg && (0..4).contains(&view.notify_level) && self.focused != Some(*buffer_id) {
                     state.hotlist.counts[view.notify_level as usize] += 1;
                     out.push(Delta::Hotlist { buffer_id: *buffer_id, hotlist: state.hotlist });
                 }
@@ -604,6 +608,11 @@ impl Model {
             }
         }
         out
+    }
+
+    /// The buffer being read, if any (see [`Model::apply`]'s `LineAdded`).
+    pub fn set_focused(&mut self, id: Option<BufferId>) {
+        self.focused = id;
     }
 
     pub fn local_read_mode(&self) -> bool {
@@ -732,5 +741,53 @@ fn upsert<T, K: PartialEq>(v: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
     match v.iter_mut().find(|x| key(x) == k) {
         Some(slot) => *slot = item,
         None => v.push(item),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn buffer(id: BufferId, name: &str) -> Buffer {
+        Buffer { id, name: name.into(), lines: Some(vec![]), ..Buffer::default() }
+    }
+
+    /// A message from someone else (notify level 1: counts in the hotlist).
+    fn message(buffer_id: BufferId, id: LineId) -> Event {
+        let line = Line { id, notify_level: 1, tags: vec!["irc_privmsg".into(), "notify_message".into(), "nick_x".into()], message: format!("line {id}"), ..Line::default() };
+        Event::LineAdded { buffer_id, line: Box::new(line) }
+    }
+
+    fn hotlist_deltas(deltas: &[Delta], id: BufferId) -> usize {
+        deltas.iter().filter(|d| matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id)).count()
+    }
+
+    #[test]
+    fn lines_in_the_focused_buffer_do_not_count() {
+        let mut model = Model::new();
+        model.reset(None, &[buffer(1, "core.a"), buffer(2, "core.b")], &[], 0);
+        model.set_focused(Some(1));
+
+        let deltas = model.apply(&message(1, 10));
+        assert_eq!(hotlist_deltas(&deltas, 1), 0, "{deltas:?}");
+        assert!(deltas.iter().any(|d| matches!(d, Delta::LineAdded { buffer_id: 1, .. })));
+        assert!(model.hotlist(1).is_empty());
+
+        // Another buffer counts as before.
+        let deltas = model.apply(&message(2, 11));
+        assert_eq!(hotlist_deltas(&deltas, 2), 1);
+        assert_eq!(model.hotlist(2).counts, [0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn lines_count_again_once_the_buffer_is_not_focused() {
+        let mut model = Model::new();
+        model.reset(None, &[buffer(1, "core.a")], &[], 0);
+        model.set_focused(Some(1));
+        model.apply(&message(1, 10));
+        model.set_focused(None);
+        let deltas = model.apply(&message(1, 11));
+        assert_eq!(hotlist_deltas(&deltas, 1), 1);
+        assert_eq!(model.hotlist(1).counts, [0, 1, 0, 0]);
     }
 }
