@@ -19,6 +19,7 @@ import {
   mathSegments,
   linkedChannel,
   isOpenableUrl,
+  RowCache,
   bufferMentions,
   lineMention,
   keyLabel,
@@ -42,6 +43,37 @@ import { ATTR, type BufferMeta, type BufferSnapshot, type Completion, type Menti
 
 const buffers = (session.final as unknown as { buffers: BufferSnapshot[] }).buffers;
 const rust = buffers.find((b) => b.meta.name === 'core.#rust')!;
+
+describe('RowCache', () => {
+  const opts = { readMarker: null, showEvents: true };
+  const next = (id: number, text: string): LineView => ({ ...rust.lines[rust.lines.length - 1], id, message: [{ text }], date: rust.lines[rust.lines.length - 1].date + 1000 });
+
+  it('keeps the rows of earlier lines when a line is added', () => {
+    const cache = new RowCache();
+    const before = cache.rows(rust.meta.id, rust.lines, opts);
+    const after = cache.rows(rust.meta.id, [...rust.lines, next(9001, 'new')], opts);
+    expect(after.length).toBe(before.length + 1);
+    before.forEach((row, i) => expect(after[i]).toBe(row));
+    expect(before).not.toContain(after[after.length - 1]);
+  });
+
+  it('builds the rows again for other options or another buffer', () => {
+    const cache = new RowCache();
+    const before = cache.rows(rust.meta.id, rust.lines, opts);
+    const hidden = cache.rows(rust.meta.id, rust.lines, { ...opts, showEvents: false });
+    expect(hidden.some((r) => before.includes(r))).toBe(false);
+    const again = cache.rows(rust.meta.id, rust.lines, { ...opts, showEvents: false });
+    again.forEach((row, i) => expect(row).toBe(hidden[i]));
+    const other = cache.rows(rust.meta.id + 1, rust.lines, { ...opts, showEvents: false });
+    expect(other.some((r) => hidden.includes(r))).toBe(false);
+  });
+
+  it('gives the same rows as buildRows', () => {
+    const cache = new RowCache();
+    cache.rows(rust.meta.id, rust.lines.slice(0, -1), opts);
+    expect(cache.rows(rust.meta.id, rust.lines, opts)).toEqual(buildRows(rust.lines, opts));
+  });
+});
 
 describe('buildRows (recorded #rust lines)', () => {
   it('collapses join/quit runs, groups consecutive messages and keeps actions separate', () => {

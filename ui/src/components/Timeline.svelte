@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { cssColor, nickHue } from '../lib/colors';
-  import { ANCHOR, REFLOW, buildRows, dropPrefix, eventSummary, findLine, formatTime, isMessage, plain } from '../lib/format';
+  import { ANCHOR, REFLOW, RowCache, dropPrefix, eventSummary, findLine, formatTime, isMessage, plain } from '../lib/format';
   import type { Reveal } from '../lib/app.svelte';
   import type { BufferState } from '../lib/store';
   import type { LineView } from '../lib/types';
@@ -24,9 +24,16 @@
   let lastCount = 0;
 
   const lines = $derived(buffer.lines);
-  const visible = $derived(lines.slice(Math.max(0, lines.length - windowSize)));
+  const visible = $derived(windowSize >= lines.length ? lines : lines.slice(lines.length - windowSize));
+  // Rows keep their objects across updates: only new or changed ones are rendered again.
+  const rowCache = new RowCache();
   const rows = $derived(
-    buildRows(visible, { readMarker: app.marker, showEvents: app.prefs.show_join_part, away: buffer.away, showFiltered: !app.prefs.hide_filtered_lines }),
+    rowCache.rows(buffer.meta.id, visible, {
+      readMarker: app.marker,
+      showEvents: app.prefs.show_join_part,
+      away: buffer.away,
+      showFiltered: !app.prefs.hide_filtered_lines,
+    }),
   );
   // Some themes (Cyber, Console, Concrete) always use the IRC grid; their "Cozy" only spaces
   // the rows out.

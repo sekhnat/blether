@@ -303,6 +303,54 @@ export function buildRows(
   return rows;
 }
 
+/** Options of [`buildRows`]. */
+export type RowOptions = Parameters<typeof buildRows>[1];
+
+/** Whether two rows under the same key show the same thing (lines compared by identity). */
+function sameRow(a: Row, b: Row): boolean {
+  switch (b.kind) {
+    case 'line':
+      return a.kind === 'line' && a.line === b.line && a.continued === b.continued;
+    case 'events':
+      return a.kind === 'events' && a.lines.length === b.lines.length && a.lines.every((l, i) => l === b.lines[i]);
+    case 'day':
+      return a.kind === 'day' && a.label === b.label;
+    case 'note':
+      return a.kind === 'note' && a.text === b.text;
+    case 'unread':
+      return a.kind === 'unread';
+  }
+}
+
+/**
+ * [`buildRows`] for one timeline, returning the row objects of the previous call where they
+ * show the same thing: a keyed `{#each}` then leaves those rows alone, so a new line costs
+ * one row whatever the size of the window. Starts again for another buffer or other options.
+ */
+export class RowCache {
+  private byKey = new Map<string, Row>();
+  private buffer: number | null = null;
+  private opts = '';
+
+  rows(bufferId: number, lines: LineView[], opts: RowOptions): Row[] {
+    const optsKey = JSON.stringify([opts.readMarker, opts.showEvents, opts.showFiltered ?? false, opts.away ?? null, opts.now ?? null]);
+    if (bufferId !== this.buffer || optsKey !== this.opts) {
+      this.byKey.clear();
+      this.buffer = bufferId;
+      this.opts = optsKey;
+    }
+    const next = new Map<string, Row>();
+    const rows = buildRows(lines, opts).map((r) => {
+      const old = this.byKey.get(r.key);
+      const row = old && sameRow(old, r) ? old : r;
+      next.set(r.key, row);
+      return row;
+    });
+    this.byKey = next;
+    return rows;
+  }
+}
+
 /** "3 joined · 1 left · bob is now bobby" style summary of collapsed events. */
 export function eventSummary(lines: LineView[]): string {
   const count = (pred: (l: LineView) => boolean) => lines.filter(pred).length;
