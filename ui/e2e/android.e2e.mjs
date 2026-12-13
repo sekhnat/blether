@@ -435,6 +435,33 @@ try {
     await a.sleep(300);
   });
 
+  await step('every Settings section fits the phone: nothing cut off on the right, no theme name clipped', async () => {
+    await openSettings('Appearance');
+    const sections = await p.js(`[...document.querySelectorAll('[data-section-link]')].map(b => b.dataset.sectionLink)`);
+    const bad = [];
+    for (const s of sections) {
+      await click(`[data-section-link="${s}"]`);
+      await a.sleep(300);
+      const out = await p.js(`(() => {
+        const body = document.querySelector('.dialog.settings .body'), b = body.getBoundingClientRect();
+        const name = (el) => (el.closest('[data-setting]')?.dataset.setting ?? '') + ' ' + (el.innerText || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 40);
+        const wide = [...body.querySelectorAll('*')].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && (r.right > b.right + 1 || r.left < b.left - 1);
+        }).map(name);
+        const clipped = [...body.querySelectorAll('.look-name')].filter((el) => el.scrollWidth > el.clientWidth + 1).map(name);
+        return [...wide, ...clipped.map((n) => 'clipped: ' + n), ...(body.scrollWidth > body.clientWidth + 1 ? ['the section scrolls sideways'] : [])];
+      })()`);
+      if (out.length) {
+        a.shot(`settings-overflow-${s}`);
+        bad.push(`${s}: ${out.slice(0, 6).join(' | ')}`);
+      }
+    }
+    a.key(4);
+    await a.sleep(300);
+    check(!bad.length, bad.join('\n'));
+  });
+
   await step("a tablet's width docks the buffer list, with the one-row message box and no swipe drawer (A5)", async () => {
     // Landscape, then portrait, both wide enough at this density to dock the list (720 px).
     const bad = [];

@@ -43,6 +43,7 @@
         role="radio"
         aria-checked={prefs.theme === l.id}
         data-value={l.id}
+        title={l.name}
         onclick={() => setTheme(l.id)}
       >
         <span

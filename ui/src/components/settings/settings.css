@@ -15,7 +15,9 @@
 }
 .settings-scope .columns {
   display: grid;
-  grid-template-columns: 170px 1fr;
+  /* minmax(0, …): a row too wide for the dialog must not widen the column (the dialog would
+     clip its right side) — rows wrap instead (below). */
+  grid-template-columns: 170px minmax(0, 1fr);
 }
 .settings-scope nav {
   display: flex;
@@ -41,26 +43,9 @@
   padding: 0 20px 20px;
   /* A steady height across sections, within the dialog's own limit (header ~56px). */
   height: max(200px, min(70vh, 88vh - 72px));
+  min-width: 0;
   overflow-y: auto;
   border-left: 1px solid var(--border);
-}
-@media (max-width: 560px) {
-  .settings-scope .columns {
-    grid-template-columns: 1fr;
-  }
-  .settings-scope nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-  .settings-scope .body {
-    border-left: none;
-    /* The whole dialog scrolls instead (no scroll area inside a scroll area). */
-    height: auto;
-    overflow: visible;
-  }
-  .settings-scope .looks {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 .settings-scope h3 {
   margin: 14px 0 6px;
@@ -69,16 +54,34 @@
   letter-spacing: 0.06em;
   color: var(--fg-faint);
 }
+/* A label and its control. The label keeps about 12em beside the control; when both do not fit
+   (a phone, a narrow window), the control moves to a line of its own under the label. */
 .settings-scope .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  column-gap: 12px;
+  row-gap: 0;
   min-height: 40px;
   border-bottom: 1px solid var(--border);
 }
 .settings-scope .row > span:first-child {
-  flex: 1;
+  flex: 1 1 12em;
+  min-width: 0;
   padding: 8px 0;
+  /* Long words (paths, weechat.look.highlight) break rather than widen the row. */
+  overflow-wrap: anywhere;
+}
+.settings-scope .row > :not(:first-child) {
+  margin-block: 4px;
+}
+/* Sliders shrink beside their label instead (down to their own minimum width). */
+.settings-scope .row.size {
+  flex-wrap: nowrap;
+}
+.settings-scope .row .btn {
+  white-space: nowrap;
+  max-width: 100%;
 }
 .settings-scope .row small {
   display: block;
@@ -172,6 +175,7 @@
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 10px;
+  min-width: 0;
   text-align: left;
   color: var(--fg);
 }
@@ -215,6 +219,9 @@
   font-size: 0.86em;
   font-weight: 650;
   padding: 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .settings-scope .accents {
   display: flex;
@@ -250,12 +257,15 @@
 }
 .settings-scope .seg {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   background: var(--bg-elev-2);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 2px;
 }
 .settings-scope .seg button {
+  white-space: nowrap;
   padding: 4px 12px;
   border-radius: 6px;
   font-size: 0.9em;
@@ -295,8 +305,10 @@
 }
 .settings-scope .buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
+  max-width: 100%;
 }
 .settings-scope .import {
   margin: 0 0 14px;
@@ -381,10 +393,33 @@
 }
 .settings-scope input.text.word {
   flex: 0 0 9em;
+  /* Also its width: the list is sized from it (an input's own default is wider). */
+  width: 9em;
   height: 26px;
 }
 .settings-scope .btn.chip {
   white-space: nowrap;
   padding: 2px 10px;
   font-size: 0.88em;
+}
+
+/* Narrow windows and phones: the sections above the body, which no longer scrolls on its own.
+   Last in the file, so these win over the rules above. */
+@media (max-width: 560px) {
+  .settings-scope .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-scope nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .settings-scope .body {
+    border-left: none;
+    /* The whole dialog scrolls instead (no scroll area inside a scroll area). */
+    height: auto;
+    overflow: visible;
+  }
+  .settings-scope .looks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

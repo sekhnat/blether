@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings fit a phone and a narrow window: nothing is cut off on the right any more (the
+  app lock, the notification checkboxes, "days"). When a control does not fit beside its label,
+  it moves under it instead of squeezing the label to a word a line. The theme cards are three
+  across on a phone, with each name inside its card.
+
 ## [0.19.0] - 2026-12-13
 
 ### Added
