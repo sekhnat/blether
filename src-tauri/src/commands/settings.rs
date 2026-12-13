@@ -1,0 +1,383 @@
+//! Commands about settings: connections, preferences, drafts, pins, mentions, the watch list, history, and export and import.
+
+use crate::*;
+
+/// The mention history of a profile, oldest first (empty while it is not kept).
+#[tauri::command]
+pub(crate) async fn mentions(app: State<'_, App>, profile_id: String) -> Result<Vec<core::Mention>, String> {
+    let (on, days) = {
+        let p = &app.settings.lock().unwrap().prefs;
+        (p.mentions_history, p.mentions_history_days)
+    };
+    if !on {
+        return Ok(Vec::new());
+    }
+    let log = app.shell.mentions.clone();
+    tauri::async_runtime::spawn_blocking(move || log.load(&profile_id, days, now_ms()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Delete a profile's mention history.
+#[tauri::command]
+pub(crate) async fn clear_mentions(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    let log = app.shell.mentions.clone();
+    tauri::async_runtime::spawn_blocking(move || log.clear(&profile_id)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// Keep, or stop keeping, a profile's history on this computer (G19). Turning it off keeps
+/// what is stored; [`delete_history`] deletes it.
+#[tauri::command]
+pub(crate) fn set_history(app: State<'_, App>, profile_id: String, on: bool) -> Result<Profile, String> {
+    let (profile, days) = {
+        let mut settings = app.settings.lock().unwrap();
+        let p = settings.profiles.iter_mut().find(|p| p.id == profile_id).ok_or("no such profile")?;
+        p.history = on;
+        let profile = p.clone();
+        settings.save().map_err(|e| e.to_string())?;
+        (profile, settings.prefs.history_days)
+    };
+    if app.core.status().profile_id.as_deref() == Some(&profile_id) {
+        app.core.set_history(history_for(&app.history, &profile, days));
+    }
+    Ok(profile)
+}
+
+/// Delete everything the history holds for a profile.
+#[tauri::command]
+pub(crate) async fn delete_history(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    let days = app.settings.lock().unwrap().prefs.history_days;
+    let Some(store) = app.history.existing(days) else { return Ok(()) };
+    tauri::async_runtime::spawn_blocking(move || store.delete_profile(&profile_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Write the profiles, pins, overrides, watched nicks and preferences to a file (G22),
+/// never a secret.
+#[tauri::command]
+pub(crate) async fn export_settings(handle: AppHandle, app: State<'_, App>, path: String) -> Result<(), String> {
+    let file = settings_io::exported(&app.settings.lock().unwrap());
+    let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
+    write_chosen(&handle, &path, bytes).await
+}
+
+/// The profiles of a settings file, and which exist here, before importing it.
+#[tauri::command]
+pub(crate) async fn import_preview(handle: AppHandle, app: State<'_, App>, path: String) -> Result<Vec<settings_io::ImportProfile>, String> {
+    let file = settings_io::parse(&read_chosen(&handle, &path).await?)?;
+    Ok(settings_io::preview(&app.settings.lock().unwrap(), &file))
+}
+
+/// Import a settings file (G22): new profiles are added, those in `replace` replaced, the
+/// others kept; the preferences are replaced when `prefs`. Returns the settings now in use.
+#[tauri::command]
+pub(crate) async fn import_settings(handle: AppHandle, app: State<'_, App>, path: String, replace: Vec<String>, prefs: bool) -> Result<Settings, String> {
+    let file = settings_io::parse(&read_chosen(&handle, &path).await?)?;
+    let new_prefs = {
+        let mut settings = app.settings.lock().unwrap();
+        settings_io::merge(&mut settings, file, &replace, prefs);
+        settings.save().map_err(|e| e.to_string())?;
+        app.core.set_watch(settings.watch.clone());
+        app.core.set_notify_overrides(settings.notify_overrides.clone());
+        settings.prefs.clone()
+    };
+    if prefs {
+        // As if chosen in Settings: the tray, sounds, CSS and the rest follow.
+        save_prefs(handle, app.clone(), new_prefs)?;
+    }
+    Ok(app.settings.lock().unwrap().clone())
+}
+
+/// "This computer" was set up from Blether, or the offer skipped: don't offer it again.
+#[tauri::command]
+pub(crate) fn set_onboarded(app: State<'_, App>, profile_id: String) -> Result<Profile, String> {
+    let mut settings = app.settings.lock().unwrap();
+    let p = settings.profiles.iter_mut().find(|p| p.id == profile_id).ok_or("no such profile")?;
+    p.onboarded = true;
+    let profile = p.clone();
+    settings.save().map_err(|e| e.to_string())?;
+    Ok(profile)
+}
+
+/// The watched nicks of a profile (G17).
+#[tauri::command]
+pub(crate) fn set_watch(app: State<'_, App>, profile_id: String, nicks: Vec<String>) -> Result<(), String> {
+    let all = {
+        let mut settings = app.settings.lock().unwrap();
+        let mut nicks: Vec<String> = nicks.into_iter().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).collect();
+        nicks.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        if nicks.is_empty() {
+            settings.watch.remove(&profile_id);
+        } else {
+            settings.watch.insert(profile_id, nicks);
+        }
+        settings.save().map_err(|e| e.to_string())?;
+        settings.watch.clone()
+    };
+    app.core.set_watch(all);
+    Ok(())
+}
+
+/// The Mentions view was opened: what came before is seen.
+#[tauri::command]
+pub(crate) fn set_mentions_seen(app: State<'_, App>, profile_id: String, date: i64) -> Result<(), String> {
+    let mut settings = app.settings.lock().unwrap();
+    settings.mentions_seen.insert(profile_id, date);
+    settings.save().map_err(|e| e.to_string())
+}
+
+/// Notifications muted, always on, or as the global setting (`None`) in one buffer.
+#[tauri::command]
+pub(crate) fn set_notify_override(app: State<'_, App>, profile_id: String, buffer: String, value: Option<NotifyOverride>) -> Result<(), String> {
+    let all = {
+        let mut settings = app.settings.lock().unwrap();
+        let map = settings.notify_overrides.entry(profile_id.clone()).or_default();
+        match value {
+            Some(v) => {
+                map.insert(buffer, v);
+            }
+            None => {
+                map.remove(&buffer);
+            }
+        }
+        if map.is_empty() {
+            settings.notify_overrides.remove(&profile_id);
+        }
+        settings.save().map_err(|e| e.to_string())?;
+        settings.notify_overrides.clone()
+    };
+    app.core.set_notify_overrides(all);
+    Ok(())
+}
+
+/// Start or stop watching `custom.css` to match the preference. The UI gets its contents as
+/// the `custom-css` event on every change.
+pub(crate) fn sync_css_watcher(handle: &AppHandle, slot: &Mutex<Option<custom_css::Watcher>>, on: bool) {
+    let mut w = slot.lock().unwrap();
+    if !on || custom_css::disabled_by_env() {
+        *w = None;
+    } else if w.is_none() {
+        let h = handle.clone();
+        match custom_css::Watcher::start(custom_css::path(), move |css| {
+            let _ = h.emit("custom-css", css);
+        }) {
+            Ok(watcher) => *w = Some(watcher),
+            Err(e) => tracing::warn!("cannot watch {}: {e}", custom_css::path().display()),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ProfileInput {
+    id: Option<String>,
+    name: String,
+    target: Target,
+    #[serde(default = "yes")]
+    remember_password: bool,
+}
+
+pub(crate) fn yes() -> bool {
+    true
+}
+
+/// Keyring calls (D-Bus) can wait for the user to unlock the wallet: these commands run off
+/// the main thread (`async`), and never hold the settings lock while they do.
+#[tauri::command]
+pub(crate) async fn save_profile(
+    handle: AppHandle,
+    app: State<'_, App>,
+    profile: ProfileInput,
+    password: Option<String>,
+    totp_secret: Option<String>,
+    forget_ssh_secret: Option<bool>,
+) -> Result<Profile, String> {
+    let (id, existing) = {
+        let settings = app.settings.lock().unwrap();
+        let id = profile.id.unwrap_or_else(|| settings::random_token(9));
+        let existing = settings.profile(&id).cloned();
+        (id, existing)
+    };
+    let mut p = Profile {
+        id: id.clone(),
+        name: profile.name.trim().to_owned(),
+        target: profile.target,
+        has_totp_secret: existing.as_ref().is_some_and(|e| e.has_totp_secret),
+        remember_password: profile.remember_password,
+        has_ssh_secret: existing.as_ref().is_some_and(|e| e.has_ssh_secret),
+        onboarded: existing.as_ref().is_some_and(|e| e.onboarded),
+        history: existing.as_ref().is_some_and(|e| e.history),
+    };
+    // A proxy is checked here, so a typo shows in the form (empty: none).
+    if let Target::Remote { proxy, .. } = &mut p.target {
+        *proxy = proxy.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned);
+        if let Some(x) = proxy.as_deref() {
+            weechat_api::Proxy::parse(x)?;
+        }
+    }
+    // Keep a pinned certificate when the URL did not change.
+    if let (Some(Profile { target: Target::Remote { url: old_url, pinned_cert: Some(pin), .. }, .. }), Target::Remote { url, pinned_cert, .. }) =
+        (&existing, &mut p.target)
+        && old_url == url
+        && pinned_cert.is_none()
+    {
+        *pinned_cert = Some(pin.clone());
+    }
+    if !remembers_password(&p) {
+        // Never written; any password stored earlier is removed.
+        secrets::delete_kind(&id, Kind::Password);
+    } else if let Some(pw) = password.filter(|p| !p.is_empty()) {
+        secrets::set(&id, Kind::Password, &pw)?;
+    }
+    match totp_secret.as_deref().map(str::trim) {
+        Some("") => {
+            secrets::delete_kind(&id, Kind::TotpSecret);
+            p.has_totp_secret = false;
+        }
+        Some(secret) => {
+            weechat_api::auth::totp_code(secret, 0).map_err(|e| e.to_string())?;
+            secrets::set(&id, Kind::TotpSecret, secret)?;
+            p.has_totp_secret = true;
+        }
+        None => {}
+    }
+    #[cfg(mobile)]
+    mobile::keep_ssh_key(&id, &p.target)?;
+    let _ = &handle;
+    if p.has_ssh_secret && (forget_ssh_secret == Some(true) || !matches!(p.target, Target::Ssh { .. })) {
+        secrets::delete_kind(&id, Kind::SshPassword);
+        secrets::delete_kind(&id, Kind::SshPassphrase);
+        p.has_ssh_secret = false;
+    }
+    let mut settings = app.settings.lock().unwrap();
+    // An SSH secret saved meanwhile (a connection in progress) stays known.
+    if let Some(now) = settings.profile(&id)
+        && !matches!(forget_ssh_secret, Some(true))
+        && matches!(p.target, Target::Ssh { .. })
+    {
+        p.has_ssh_secret |= now.has_ssh_secret;
+    }
+    settings.upsert(p.clone());
+    settings.save().map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
+#[tauri::command]
+pub(crate) async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
+    {
+        let mut settings = app.settings.lock().unwrap();
+        settings.profiles.retain(|p| p.id != id);
+        if settings.last_profile.as_deref() == Some(&id) {
+            settings.last_profile = None;
+        }
+        settings.save().map_err(|e| e.to_string())?;
+    }
+    secrets::delete(&id);
+    let days = app.settings.lock().unwrap().prefs.history_days;
+    if let Some(store) = app.history.existing(days) {
+        let _ = tauri::async_runtime::spawn_blocking(move || store.delete_profile(&id)).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Result<(), String> {
+    prefs.for_platform();
+    {
+        let stored = &app.settings.lock().unwrap().prefs;
+        // A choice made in Settings, or one made earlier, means no need to ask on close.
+        prefs.close_to_tray_asked |= stored.close_to_tray_asked || prefs.close_to_tray != stored.close_to_tray;
+    }
+    // Settings save on every change (each step of a slider): only touch the tray and the
+    // title when what they show changed.
+    let update_changed = {
+        let stored = &app.settings.lock().unwrap().prefs;
+        (stored.update_automatically, &stored.update_channel) != (prefs.update_automatically, &prefs.update_channel)
+    };
+    let indicators = Indicators::from(&prefs);
+    let indicators_changed = std::mem::replace(&mut *app.shell.indicators.lock().unwrap(), indicators) != indicators;
+    sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
+    if !prefs.upload_history {
+        app.uploads.forget_all();
+    }
+    app.shell.mentions_on.store(prefs.mentions_history, Ordering::Relaxed);
+    if app.settings.lock().unwrap().prefs.history_days != prefs.history_days {
+        app.history.purge(prefs.history_days);
+    }
+    #[cfg(mobile)]
+    mobile::prefs_changed(&prefs);
+    app.core.set_prefs(prefs.clone());
+    if indicators_changed {
+        app.core.refresh_unread();
+    }
+    let saved = {
+        let mut settings = app.settings.lock().unwrap();
+        settings.prefs = prefs;
+        settings.save().map_err(|e| e.to_string())
+    };
+    #[cfg(desktop)]
+    if update_changed {
+        updates::nudge(&handle);
+    }
+    #[cfg(mobile)]
+    let _ = update_changed;
+    saved
+}
+
+#[derive(Serialize)]
+pub(crate) struct CustomCss {
+    /// Ignored for this run (`BLETHER_NO_CUSTOM_CSS`, `--no-custom-css`).
+    disabled_by_env: bool,
+    /// The style sheet, if it exists (and is not ignored).
+    css: Option<String>,
+}
+
+/// The style sheet, for the UI to apply when custom CSS is on (it asks only then; the
+/// preference may not be saved yet when it does).
+#[tauri::command]
+pub(crate) fn custom_css() -> CustomCss {
+    let disabled_by_env = custom_css::disabled_by_env();
+    CustomCss { disabled_by_env, css: (!disabled_by_env).then(|| custom_css::read(&custom_css::path())).flatten() }
+}
+
+/// Saved drafts and sent lines of a profile, by buffer full name (none while keeping them is
+/// off).
+#[tauri::command]
+pub(crate) fn drafts(app: State<'_, App>, profile_id: String) -> drafts::ProfileDrafts {
+    if !app.settings.lock().unwrap().prefs.keep_drafts {
+        return drafts::ProfileDrafts::new();
+    }
+    app.drafts.get(&profile_id)
+}
+
+/// Replace a profile's saved drafts and sent lines (nothing is written while keeping them is
+/// off). Off the main thread: it writes the file.
+#[tauri::command]
+pub(crate) async fn save_drafts(app: State<'_, App>, profile_id: String, entries: drafts::ProfileDrafts) -> Result<(), String> {
+    if !app.settings.lock().unwrap().prefs.keep_drafts {
+        return Ok(());
+    }
+    let d = app.drafts.clone();
+    tauri::async_runtime::spawn_blocking(move || d.set(&profile_id, entries)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// Delete `drafts.json` (Settings → Messages).
+#[tauri::command]
+pub(crate) async fn delete_drafts(app: State<'_, App>) -> Result<(), String> {
+    let d = app.drafts.clone();
+    tauri::async_runtime::spawn_blocking(move || d.delete()).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// Replace the pinned buffers (full names) of a profile.
+#[tauri::command]
+pub(crate) fn set_pins(app: State<'_, App>, profile_id: String, names: Vec<String>) -> Result<(), String> {
+    let mut settings = app.settings.lock().unwrap();
+    if names.is_empty() {
+        settings.pins.remove(&profile_id);
+    } else {
+        settings.pins.insert(profile_id, names);
+    }
+    settings.save().map_err(|e| e.to_string())
+}

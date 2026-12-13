@@ -1,0 +1,525 @@
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
+use weechat_api::auth::Totp;
+use weechat_api::session::{FatalError, SessionUpdate};
+use weechat_api::{BufferId, Colors, Completion, Credentials, Eager, Endpoint, Event, Proxy, Script, Session, SessionConfig, TlsConfig};
+use weechat_local::headless::Managed;
+use weechat_local::ssh::askpass::AskpassServer;
+use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
+use futures_util::StreamExt;
+pub use weechat_model::search::{Hit, SearchQuery};
+use weechat_model::search::search;
+use blether_store::Store;
+use chrono::{DateTime, Utc};
+use weechat_model::{Away, Delta, Hotlist, LineView, Model};
+
+pub use crate::mentions::Mention;
+pub use crate::watch::WatchKind;
+use crate::watch::{Step as WatchStep, WatchPrefs, WatchState, watch_kind};
+use crate::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
+use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
+
+mod alerts;
+mod connect;
+mod history;
+mod pump;
+mod read;
+mod search;
+
+pub use alerts::*;
+pub use connect::*;
+use pump::*;
+use read::*;
+pub use search::*;
+
+/// Lines fetched per buffer on (re)connection.
+pub const INITIAL_LINES: i32 = -300;
+
+/// How often the relay is pinged while Blether is on screen (the session's default)…
+pub const PING_ON_SCREEN: Duration = Duration::from_secs(30);
+/// …and while it is off screen (Android, [`Core::set_off_screen`]).
+pub const PING_OFF_SCREEN: Duration = Duration::from_secs(120);
+/// Lines fetched per "load more" step.
+pub const PAGE_LINES: usize = 400;
+/// Buffers, first by number, whose lines come with the sync; the others are fetched when
+/// first shown (G24).
+pub const EAGER_FIRST: usize = 25;
+/// Lines fetched at most per buffer to fill the gap since the last visit (G19).
+pub const CATCH_UP_LINES: usize = weechat_model::MAX_LINES;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnState {
+    #[default]
+    Idle,
+    Connecting,
+    Connected,
+    Reconnecting,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Problem {
+    Auth { message: String },
+    /// The profile does not remember its password and none was given for this session.
+    PasswordRequired,
+    TotpRequired,
+    TotpInvalid,
+    UntrustedCertificate { fingerprint: String },
+    /// Android: the SSH server's host key is not confirmed yet (`SHA256:…`).
+    UnknownHostKey { fingerprint: String },
+    UnsupportedVersion { version: String },
+    NoCommonHashAlgo,
+    Setup { message: String },
+}
+
+impl From<FatalError> for Problem {
+    fn from(f: FatalError) -> Self {
+        match f {
+            FatalError::Auth(message) => Problem::Auth { message },
+            FatalError::TotpRequired => Problem::TotpRequired,
+            FatalError::TotpInvalid => Problem::TotpInvalid,
+            FatalError::NoCommonHashAlgo => Problem::NoCommonHashAlgo,
+            FatalError::UntrustedCertificate { fingerprint_sha256 } => {
+                Problem::UntrustedCertificate { fingerprint: fingerprint_sha256 }
+            }
+            FatalError::UnsupportedVersion(version) => Problem::UnsupportedVersion { version },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct Status {
+    pub state: ConnState,
+    pub profile_id: Option<String>,
+    pub message: Option<String>,
+    pub retry_in_ms: Option<u64>,
+    pub problem: Option<Problem>,
+    pub weechat_version: Option<String>,
+    /// Why the connection dropped, when WeeChat said so (`upgrade` / `quit` events).
+    pub reason: Option<DropReason>,
+    /// Round trip of the last keepalive ping; `None` until the first answer and whenever
+    /// the state is not `connected`.
+    pub latency_ms: Option<u64>,
+    /// The buffers shown come from the local history (G19), until WeeChat is synced.
+    pub offline_history: bool,
+}
+
+/// WeeChat announced the end of the connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DropReason {
+    /// `/upgrade`: WeeChat restarts itself (announced on plain connections only).
+    Restarting,
+    /// `/quit`: WeeChat was stopped.
+    Stopped,
+}
+
+impl DropReason {
+    /// The status message; `retry_in` is the wait before the next attempt.
+    pub fn message(self, retry_in: Option<Duration>) -> String {
+        match (self, retry_in) {
+            (DropReason::Restarting, _) => "WeeChat is restarting; Blether reconnects by itself".to_owned(),
+            (DropReason::Stopped, Some(d)) => {
+                format!("WeeChat was stopped; Blether keeps trying every {} s", d.as_secs().max(1))
+            }
+            (DropReason::Stopped, None) => "WeeChat was stopped".to_owned(),
+        }
+    }
+}
+
+/// What Settings → Connection shows about the relay ([`Core::connection_info`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct ConnectionInfo {
+    pub weechat_version: Option<String>,
+    pub relay_api_version: Option<String>,
+    /// Scripts loaded in WeeChat.
+    pub scripts: Vec<Script>,
+}
+
+/// Events pushed to the UI.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum UiEvent {
+    Status { status: Status },
+    /// Model changes, in order: the page applies them all, then shows the result once.
+    Deltas { deltas: Vec<Delta> },
+    /// ssh asks for a password or passphrase: show a pop-up, answer with
+    /// [`Core::answer_ssh_prompt`].
+    SshPrompt { prompt: SshPrompt },
+    /// The prompt was answered or withdrawn: close its pop-up.
+    SshPromptDone { id: u64 },
+    /// A profile changed outside the connection form (e.g. an SSH secret was saved).
+    Profile { profile: Profile },
+    /// Window layer: the window is being closed for the first time; ask whether to keep
+    /// running in the tray (answered with the `close_choice` command).
+    CloseAsk,
+    /// A notification's "Open" (or a click on it): show this buffer, with `text` in its
+    /// composer (Android: a reply from the notification that could not be sent).
+    OpenBuffer {
+        buffer_id: BufferId,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// A notification's "Mark read": the buffer was marked read.
+    MarkRead { buffer_id: BufferId },
+    /// An `irc://` link to open (Blether is the desktop's handler for them).
+    IrcLink { link: crate::irc_link::IrcLink },
+    /// Everything was marked read (from the window or the tray): mentions count as seen.
+    AllRead,
+    /// Android's font size changed (its scale, 1 = default): the page's text follows it.
+    #[cfg(mobile)]
+    SystemFontScale { scale: f32 },
+}
+
+/// How long after a `/filter` command its lines are fetched again.
+const FILTER_SETTLE: Duration = Duration::from_millis(300);
+
+/// A WeeChat `/filter` command (any case), whose changes WeeChat does not send to clients.
+fn is_filter_command(input: &str) -> bool {
+    let word = input.split_whitespace().next().unwrap_or("");
+    word.eq_ignore_ascii_case("/filter")
+}
+
+/// What the window layer provides.
+pub trait Shell: Send + Sync + 'static {
+    fn emit(&self, event: UiEvent);
+    /// A highlight or private message to tell the user about: a notification, a sound or both.
+    fn alert(&self, alert: Alert);
+    fn unread_changed(&self, total: Hotlist);
+    /// An SSH password or passphrase was saved for a profile, or the last one removed.
+    fn ssh_secret_saved(&self, _profile_id: &str, _saved: bool) {}
+    /// A line mentioned the user (mention history, G16). The same line can come again (in a
+    /// resync, or as WeeChat's backlog after a restart): the receiver drops duplicates.
+    fn mention(&self, _mention: Mention) {}
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct View {
+    focused: bool,
+    buffer: Option<BufferId>,
+}
+
+struct Active {
+    session: Session,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.session.stop();
+        for t in &self.tasks {
+            t.abort();
+        }
+    }
+}
+
+pub struct Core {
+    shell: Arc<dyn Shell>,
+    model: Mutex<Model>,
+    status: Mutex<Status>,
+    view: Mutex<View>,
+    prefs: Mutex<Prefs>,
+    active: AsyncMutex<Option<Active>>,
+    hotlist_kick: Arc<Notify>,
+    /// Bumped when Blether clears counts as read, before and once WeeChat was told: a hotlist
+    /// fetched across a bump may predate the read, and is not applied ([`hotlist_reconciler`]).
+    read_epoch: AtomicU64,
+    /// Reads being told to WeeChat ([`Core::reading`]): none is applied over them either.
+    reads_in_flight: AtomicUsize,
+    last_sound: Mutex<Option<Instant>>,
+    /// SSH prompts waiting for the user.
+    ssh_prompts: Mutex<HashMap<u64, PendingPrompt>>,
+    next_prompt: AtomicU64,
+    /// Program ssh runs to ask for passwords (`SSH_ASKPASS`): this binary.
+    askpass_program: Mutex<Option<PathBuf>>,
+    /// Scripts loaded in WeeChat, asked for once per connection.
+    scripts: AsyncMutex<Option<Vec<Script>>>,
+    /// Watched nicks per profile id (settings' `watch`), and the alerts in progress (G17).
+    watch: Mutex<HashMap<String, Vec<String>>>,
+    watch_state: Mutex<WatchState>,
+    /// Every line of the buffers searched (G15), fetched once per connection.
+    search_cache: AsyncMutex<HashMap<BufferId, Arc<Vec<LineView>>>>,
+    /// Per-buffer notification overrides (settings' `notify_overrides`: profile id → buffer
+    /// full name → override), read for the connected profile.
+    notify_overrides: Mutex<HashMap<String, HashMap<String, NotifyOverride>>>,
+    /// Buffers (full names) whose lines are fetched with the sync besides the first
+    /// [`EAGER_FIRST`]: the pinned ones and the one to reopen (G24).
+    eager_names: Mutex<Vec<String>>,
+    /// The local history to keep for the connected profile (G19), if it is on.
+    history: Mutex<Option<Arc<Store>>>,
+    /// Per buffer (full name), the dates (ms) of its oldest and newest stored lines before the
+    /// last sync: what the history held from earlier visits.
+    stored: Mutex<HashMap<String, (i64, i64)>>,
+    /// Buffers whose oldest lines now come from the local history: older ones too.
+    from_store: Mutex<HashSet<BufferId>>,
+    /// Each buffer as WeeChat last described it (without lines), for the history to show it
+    /// offline even when turned on after the sync.
+    descriptions: Mutex<HashMap<BufferId, weechat_api::Buffer>>,
+    /// Bumped when the device's network changes ([`Core::network_changed`], Android), or
+    /// when the relay stopped answering through Blether's own SSH tunnel: either way the
+    /// tunnel is reopened.
+    network: tokio::sync::watch::Sender<u64>,
+    /// Blether is off screen (Android): the relay is pinged less often ([`PING_OFF_SCREEN`]).
+    off_screen: AtomicBool,
+    /// The buffer being read got lines that WeeChat does not know were read yet, and when to
+    /// tell it ([`READ_SYNC_DELAY`] after the last one; [`read_syncer`] does).
+    pending_read: Mutex<Option<(BufferId, tokio::time::Instant)>>,
+    read_kick: Arc<Notify>,
+}
+
+impl Core {
+    pub fn new(shell: Arc<dyn Shell>, prefs: Prefs) -> Arc<Core> {
+        let mut model = Model::new();
+        model.set_local_read(!prefs.sync_read_state);
+        Arc::new(Core {
+            shell,
+            model: Mutex::new(model),
+            status: Mutex::new(Status::default()),
+            view: Mutex::new(View::default()),
+            prefs: Mutex::new(prefs),
+            active: AsyncMutex::new(None),
+            hotlist_kick: Arc::new(Notify::new()),
+            read_epoch: AtomicU64::new(0),
+            reads_in_flight: AtomicUsize::new(0),
+            last_sound: Mutex::new(None),
+            ssh_prompts: Mutex::new(HashMap::new()),
+            next_prompt: AtomicU64::new(1),
+            askpass_program: Mutex::new(std::env::current_exe().ok()),
+            scripts: AsyncMutex::new(None),
+            notify_overrides: Mutex::new(HashMap::new()),
+            eager_names: Mutex::new(Vec::new()),
+            history: Mutex::new(None),
+            stored: Mutex::new(HashMap::new()),
+            from_store: Mutex::new(HashSet::new()),
+            descriptions: Mutex::new(HashMap::new()),
+            search_cache: AsyncMutex::new(HashMap::new()),
+            watch: Mutex::new(HashMap::new()),
+            watch_state: Mutex::new(WatchState::default()),
+            network: tokio::sync::watch::channel(0).0,
+            off_screen: AtomicBool::new(false),
+            pending_read: Mutex::new(None),
+            read_kick: Arc::new(Notify::new()),
+        })
+    }
+
+    pub fn set_prefs(&self, prefs: Prefs) {
+        let deltas = self.model.lock().unwrap().set_local_read(!prefs.sync_read_state);
+        *self.prefs.lock().unwrap() = prefs;
+        self.emit_deltas(deltas);
+        if !self.model.lock().unwrap().local_read_mode() {
+            // Back to WeeChat's counts.
+            self.hotlist_kick.notify_one();
+        }
+    }
+
+    /// Full name of a buffer (`irc.libera.#weechat`), stable across WeeChat restarts.
+    pub fn buffer_name(&self, id: BufferId) -> Option<String> {
+        self.model.lock().unwrap().meta(id).map(|m| m.name.clone())
+    }
+
+    /// Report a problem that stops connecting before any attempt (e.g. no password).
+    pub fn fail(&self, profile_id: &str, problem: Problem) {
+        self.set_status(|s| {
+            *s = Status { state: ConnState::Failed, profile_id: Some(profile_id.to_owned()), problem: Some(problem), ..Status::default() }
+        });
+    }
+
+    pub fn status(&self) -> Status {
+        self.status.lock().unwrap().clone()
+    }
+
+    fn set_status(&self, f: impl FnOnce(&mut Status)) {
+        let status = {
+            let mut s = self.status.lock().unwrap();
+            f(&mut s);
+            s.clone()
+        };
+        self.shell.emit(UiEvent::Status { status });
+    }
+
+    /// Full current state for a (re)attaching UI.
+    pub fn snapshot(&self) -> Delta {
+        let m = self.model.lock().unwrap();
+        Delta::Reset { buffers: m.snapshots(), version: m.version.clone() }
+    }
+
+    /// Send text or a command. Multi-line text on buffers without multiline input is sent
+    /// line by line, and continuation lines starting with `/` are escaped so they are
+    /// sent as text rather than executed.
+    ///
+    /// After a `/filter` command, the lines shown are fetched again for their new `displayed`
+    /// (in the background: WeeChat tells clients nothing when its filters change).
+    pub async fn send_input(self: &Arc<Self>, buffer_id: BufferId, text: &str) -> Result<(), String> {
+        let conn = self.connection().await?;
+        let multiline = self.model.lock().unwrap().meta(buffer_id).is_some_and(|m| m.input_multiline);
+        let mut filters = false;
+        for cmd in split_input(text, multiline) {
+            conn.input(buffer_id, &cmd).await.map_err(|e| e.to_string())?;
+            filters |= is_filter_command(&cmd);
+        }
+        if filters {
+            let core = self.clone();
+            tokio::spawn(async move {
+                // The relay runs input on WeeChat's next main-loop turn, after it answers.
+                tokio::time::sleep(FILTER_SETTLE).await;
+                if let Err(e) = core.refresh_filters().await {
+                    tracing::warn!("reapplying WeeChat's filters: {e}");
+                }
+            });
+        }
+        Ok(())
+    }
+
+    /// Fetch the lines held again for the `displayed` WeeChat's filters give them now, one
+    /// buffer after another (colours stripped: only `displayed` is taken).
+    pub async fn refresh_filters(&self) -> Result<(), String> {
+        let conn = self.connection().await?;
+        let held: Vec<(BufferId, usize)> = {
+            let model = self.model.lock().unwrap();
+            model.buffer_ids().into_iter().map(|id| (id, model.weechat_line_count(id))).filter(|(_, n)| *n > 0).collect()
+        };
+        for (id, count) in held {
+            let count = i32::try_from(count).unwrap_or(i32::MAX);
+            // A buffer closed meanwhile: skip it.
+            let Ok(lines) = conn.lines(id, -count, Colors::Strip).await else { continue };
+            let deltas = self.model.lock().unwrap().refresh_displayed(id, &lines);
+            if !deltas.is_empty() {
+                self.emit_deltas(deltas);
+            }
+        }
+        // Search skips filtered lines: fetch them again next time.
+        self.search_cache.lock().await.clear();
+        Ok(())
+    }
+
+    /// Run commands, in order, on a buffer given by full name (G18). The command text is
+    /// never logged: it can hold a password for WeeChat's secure data.
+    pub async fn run_commands(&self, buffer: &str, commands: &[String]) -> Result<(), String> {
+        let conn = self.connection().await?;
+        for cmd in commands {
+            conn.input_by_name(buffer, cmd).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Whether WeeChat has a buffer with this full name.
+    pub fn has_buffer(&self, name: &str) -> bool {
+        self.model.lock().unwrap().find_by_name(name).is_some()
+    }
+
+    /// Versions and loaded scripts of the connected WeeChat. Scripts are fetched the first
+    /// time and kept until the next (re)connection.
+    pub async fn connection_info(&self) -> Result<ConnectionInfo, String> {
+        let conn = self.connection().await?;
+        let version = self.model.lock().unwrap().version.clone();
+        let mut cached = self.scripts.lock().await;
+        if cached.is_none() {
+            *cached = Some(conn.scripts().await.map_err(|e| e.to_string())?);
+        }
+        Ok(ConnectionInfo {
+            weechat_version: version.as_ref().map(|v| v.weechat_version.clone()),
+            relay_api_version: version.map(|v| v.relay_api_version),
+            scripts: cached.clone().unwrap_or_default(),
+        })
+    }
+
+    pub async fn complete(&self, buffer_id: BufferId, text: &str, position: usize) -> Result<Completion, String> {
+        let conn = self.connection().await?;
+        conn.completion(buffer_id, text, Some(position)).await.map_err(|e| e.to_string())
+    }
+
+}
+
+/// Split composer text into input commands (see [`Core::send_input`]).
+pub fn split_input(text: &str, multiline: bool) -> Vec<String> {
+    let text = text.trim_end_matches(['\n', '\r']);
+    if multiline || !text.contains('\n') {
+        return if text.is_empty() { vec![] } else { vec![text.to_owned()] };
+    }
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.is_empty())
+        .map(|(i, l)| if i > 0 && l.starts_with('/') { format!("/{l}") } else { l.to_owned() })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConnState, Status, alerts, is_filter_command, split_input};
+    use crate::settings::NotifyOverride::{Always, Mute};
+    use weechat_model::LineView;
+
+    fn line(highlight: bool, notify_level: i8) -> LineView {
+        LineView {
+            id: 1,
+            y: -1,
+            date: 0,
+            displayed: true,
+            highlight,
+            notify_level,
+            prefix: vec![],
+            message: vec![],
+            tags: vec![],
+            nick: Some("bob".into()),
+            self_msg: false,
+            event: false,
+        }
+    }
+
+    #[test]
+    fn filter_commands_are_recognised() {
+        for yes in ["/filter add j * irc_join *", "/FILTER toggle", "/filter", "  /filter del j"] {
+            assert!(is_filter_command(yes), "{yes}");
+        }
+        for no in ["/filters", "filter add", "/say /filter", "/fset filter"] {
+            assert!(!is_filter_command(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn per_buffer_notification_overrides() {
+        let (highlight, private, message, low) = (line(true, 3), line(false, 2), line(false, 1), line(false, 0));
+        // As in the settings: highlights and private messages only.
+        assert!(alerts(&highlight, "channel", None) && alerts(&private, "channel", None));
+        assert!(!alerts(&message, "channel", None) && !alerts(&low, "channel", None));
+        assert!(alerts(&low, "private", None), "anything in a query, as before");
+        let backlog = line(false, -1);
+        for over in [None, Some(Always)] {
+            assert!(!alerts(&backlog, "private", over), "the logger's backlog in a new query");
+        }
+        // Muted: nothing, not even highlights or queries.
+        for l in [&highlight, &private, &message] {
+            assert!(!alerts(l, "channel", Some(Mute)));
+        }
+        assert!(!alerts(&message, "private", Some(Mute)));
+        // Always: ordinary messages too, but not joins and other low lines.
+        assert!(alerts(&message, "channel", Some(Always)) && alerts(&highlight, "channel", Some(Always)));
+        assert!(!alerts(&low, "channel", Some(Always)));
+    }
+
+    #[test]
+    fn status_carries_the_latency() {
+        let s = Status { state: ConnState::Connected, latency_ms: Some(42), ..Status::default() };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["latency_ms"], 42);
+        assert_eq!(v["state"], "connected");
+        assert!(serde_json::to_value(Status::default()).unwrap()["latency_ms"].is_null());
+    }
+
+    #[test]
+    fn split_multiline_input() {
+        assert_eq!(split_input("hello", false), vec!["hello"]);
+        assert_eq!(split_input("/join #a", false), vec!["/join #a"]);
+        assert_eq!(split_input("a\n\n/b\nc\n", false), vec!["a", "//b", "c"]);
+        assert_eq!(split_input("a\nb", true), vec!["a\nb"]);
+        assert!(split_input("\n", false).is_empty());
+    }
+}
