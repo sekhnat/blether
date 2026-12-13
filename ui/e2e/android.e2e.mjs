@@ -405,6 +405,40 @@ try {
     await a.sleep(300);
   });
 
+  await step("a tablet's width docks the buffer list, with the one-row message box and no swipe drawer (A5)", async () => {
+    // Landscape, then portrait, both wide enough at this density to dock the list (720 px).
+    const bad = [];
+    try {
+      for (const [w, h] of [[2560, 1600], [2000, 3200]]) {
+        a.adb('shell', 'wm', 'size', `${w}x${h}`);
+        await p.until(`innerWidth >= 720 && !document.querySelector('.shell').classList.contains('drawer')`, { what: `${w}x${h}: the buffer list docked` });
+        await a.sleep(800);
+        const s = await p.js(`(() => {
+          const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+          const [ta, send, side] = [r('.composer textarea'), r('.composer button.send'), r('.sidebar')];
+          return {
+            width: innerWidth,
+            side: side.width > 100 && side.left >= 0 && side.right <= ta.left,
+            oneRow: !document.querySelector('.composer.android') && Math.abs((ta.top + ta.bottom) / 2 - (send.top + send.bottom) / 2) < 14,
+            complete: !!document.querySelector('.composer [data-complete]'),
+            fits: document.documentElement.scrollWidth <= innerWidth + 1,
+          };
+        })()`);
+        a.shot(`tablet-${w}x${h}`);
+        // A swipe across the chat opens nothing while the list is docked.
+        a.swipe(Math.round(w * 0.5), Math.round(h * 0.5), Math.round(w * 0.85), Math.round(h * 0.5));
+        await a.sleep(600);
+        const opened = await p.js(`document.querySelector('.shell').classList.contains('open')`);
+        if (!s.side || !s.oneRow || !s.complete || !s.fits || opened) bad.push(`${w}x${h}: ${JSON.stringify({ ...s, opened })}`);
+      }
+    } finally {
+      a.adb('shell', 'wm', 'size', 'reset');
+      await p.until(`innerWidth < 720`, { what: 'the phone again' });
+      await a.sleep(800);
+    }
+    check(!bad.length, bad.join('\n'));
+  });
+
   await step("a buffer's menu finds in it, and Back closes the find bar (W2)", async () => {
     await click('button[aria-label="Buffers"]');
     await p.js(`(() => { const el = document.querySelector('.sidebar .item[data-buffer="irc.ergo.#blether"]'), r = el.getBoundingClientRect();

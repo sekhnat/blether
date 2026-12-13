@@ -386,8 +386,11 @@ What differs from the desktop:
   once; if Blether is not connected, tapping the notification puts the reply in the message box)
   and **Mark read**. It goes once the buffer is read, in Blether, in another client or in
   WeeChat (Blether checks WeeChat's unread list every minute, and soon after new lines).
-- **The message box** has two rows: your nick, a button for WeeChat's completion (there is no
-  Tab key) and the attach button above; the text, across the box, beside Send below.
+- **The message box** has two rows on a phone: your nick, a button for WeeChat's completion
+  (there is no Tab key) and the attach button above; the text, across the box, beside Send below.
+- **Tablets and foldables:** a window at least 720 px wide keeps the buffer list beside the chat
+  (from 1000 px the member list too), as on the desktop, with the desktop's one-row message box
+  (still with the completion button); the swipe that opens the list on a phone is off then.
 - **Sharing into Blether:** Share → Blether in another app asks which buffer or person it goes
   to. Text goes into that buffer's message box, to edit before sending; a file (an image, or
   anything else) goes to the upload sheet, as an attached file does. With uploads off it says

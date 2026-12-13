@@ -18,6 +18,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   the install script picks on such machines and installs update from.
 - An AUR package (`packaging/aur/blether-bin`), a Flatpak manifest (`packaging/flatpak`) and
   AppStream metadata, installed with the `.deb` too, for software centres.
+- Android tablets and foldables: on a wide screen, the buffer list beside the chat and the
+  desktop's one-row message box.
 
 ### Fixed
 

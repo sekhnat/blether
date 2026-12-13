@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { ANDROID, platformText } from '../lib/platform';
+  import { layout } from '../lib/layout.svelte';
   import { applyCompletion, completedCommand, cpLen, pasteSheet } from '../lib/format';
   import { acceptCommand, commandHelp, commandQuery, dangerousCommand, mayAsk, typedCommand } from '../lib/commands';
   import type { BufferMeta, Completion } from '../lib/types';
@@ -453,6 +454,10 @@
     });
   }
 
+  /** Android's two rows (nick and tools above the text): on a phone, or any window too narrow to
+   *  dock the buffer list; a tablet's wide window has the desktop's one row (A5). */
+  const twoRows = $derived(ANDROID && !layout.sidebarInline);
+
   const placeholder = $derived(
     meta.kind === 'channel' || meta.kind === 'private' ? `Message ${meta.label}` : `Command for ${meta.label}  (e.g. /help)`,
   );
@@ -561,10 +566,10 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div
       class="composer"
-      class:android={ANDROID}
+      class:android={twoRows}
       onclick={(e) => {
         // On a phone the box has a row above the text: a tap on its empty part types.
-        if (ANDROID && e.target === e.currentTarget) ta.focus();
+        if (twoRows && e.target === e.currentTarget) ta.focus();
       }}
     >
       {#if meta.nick}<span class="me" title="Your nick">{meta.nick}{#if app.look.prompt}<span class="caret">&nbsp;{app.look.prompt}</span>{/if}</span>{/if}
@@ -589,7 +594,7 @@
         onblur={() => (suggestHidden = true)}
         onpaste={onPaste}
       ></textarea>
-      {#if ANDROID}
+      {#if twoRows}
         <!-- On a phone: the nick and @ and Attach on a row above, the text beside Send below. -->
         <div class="actions">
           <div class="extras">{@render extras()}</div>
