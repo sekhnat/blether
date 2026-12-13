@@ -6,6 +6,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: "Space after the time", "Space before the message" and "Nicks beside the time"
+  (Settings → the theme's settings → Layout) work in every theme with the Classic IRC layout,
+  and in Console and Concrete, as they did in Cyber; before, they changed nothing there (Riso,
+  for one).
+- Android: Riso's and Ember's buffer header fits a phone, so a short name such as `#blether`
+  is no longer cut short. Riso's messages keep most of the row, with narrower margins.
+- Android: Constellation's pulse bar shows the open buffer's chip in full on a phone (the
+  brand no longer takes the width of a buffer list that is a drawer there).
+
 ## [0.19.1] - 2026-12-13
 
 ### Fixed

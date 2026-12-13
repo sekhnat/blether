@@ -58,6 +58,13 @@
     font-size: calc(1.25em * var(--f-topbar-brand, 1));
     letter-spacing: -0.01em;
   }
+  /* The buffer list is a drawer below 720 px (Android, narrow windows): no column to line up
+     with, so the brand takes only its own width and the chips the rest. */
+  @media (max-width: 719.98px) {
+    .brand {
+      width: auto;
+    }
+  }
   nav {
     flex: 1;
     min-width: 0;

@@ -152,7 +152,9 @@
 /* ---------- Timeline: the IRC grid with a │ column ---------- */
 
 :root[data-theme='console'] .timeline .row.c {
-  grid-template-columns: 6ch var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(128px * var(--k-messages-nick, 1)))) minmax(0, 1fr);
+  --irc-time-track: 6ch;
+  --irc-nick-max: calc(128px * var(--k-messages-nick, 1));
+  grid-template-columns: var(--irc-time) var(--irc-nick) minmax(0, 1fr);
   padding-left: calc(20px * var(--k-messages, 1));
   padding-right: calc(20px * var(--k-messages, 1));
   line-height: 1.55;

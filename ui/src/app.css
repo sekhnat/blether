@@ -614,6 +614,43 @@ svg.icon {
   height: max(200px, calc(min(70vh, 88vh - 72px) / var(--dialog-zoom, 1)));
 }
 
+/* The IRC grid's Layout settings (Settings → <theme> → Layout, on Android), for every theme
+   that draws it (Classic IRC, or always); Cyber has its own (cyber.css). The grid's tracks and
+   --irc-gap come from Timeline.svelte, sized by each theme. */
+/* "Space after the time": the time column is as wide as the time (tabular figures, so the same
+   in every row), and the nick starts that far after it. */
+:root[data-time-gap]:not([data-theme='cyber']) .timeline.compact :is(.row.c, .row.system, .events-toggle) {
+  --irc-time-set: max-content;
+}
+:root[data-time-gap]:not([data-theme='cyber']) .timeline.compact :is(.row.c, .row.system, .events-toggle) > .time {
+  margin-right: calc(var(--cy-time-gap) - var(--irc-gap));
+  font-variant-numeric: tabular-nums;
+}
+/* "Space before the message": the message moves into (or away from) the column gap; the
+   columns stay, so the time and nick do not move. */
+:root[data-nick-gap]:not([data-theme='cyber']) .timeline.compact :is(.row.c, .row.system) .prefix + .message,
+:root[data-nick-gap]:not([data-theme='cyber']) .timeline.compact .events-toggle .marker + .summary {
+  margin-left: calc(var(--cy-nick-gap) - var(--irc-gap));
+}
+/* "Nicks beside the time": each row's nick track is as wide as its nick (up to the column's
+   width, past which it is cut short as before), with no rule after it, so the nick starts
+   after the time and the message right after the nick. */
+:root[data-nick-left]:not([data-theme='cyber']) .timeline.compact :is(.row.c, .row.system, .events-toggle) {
+  --irc-nick-set: fit-content(var(--nick-col-track, var(--irc-nick-max, calc(140px * var(--k-messages-nick, 1)))));
+}
+:root[data-nick-left]:not([data-theme='cyber']) .timeline.compact :is(.row.c, .row.system) .prefix,
+:root[data-nick-left]:not([data-theme='cyber']) .timeline.compact .events-toggle .marker {
+  justify-content: flex-start;
+  justify-self: start;
+  text-align: left;
+  border-right: none;
+  padding-right: 0;
+}
+/* A system line with no prefix: its message would land in the nick's (now narrow) track. */
+:root[data-nick-left]:not([data-theme='cyber']) .timeline.compact .row.system > .time + .message {
+  grid-column: 2 / -1;
+}
+
 /* Reduced motion (Settings → Appearance → Animations): no animation or transition, as the
    system asks (prefers-reduced-motion) unless Blether is set to show them, or when Blether is
    set not to. Blinking and pulsing stop on their last frame. */

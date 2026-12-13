@@ -665,11 +665,21 @@
     opacity: 1;
   }
 
-  /* Compact (classic IRC) layout */
+  /* Compact (classic IRC) layout: time, nick and message. A theme sizes the columns with
+     --irc-time-track, --irc-nick-min and --irc-nick-max (the nick column's range); the Layout
+     settings (app.css, "the IRC grid's Layout settings") replace the tracks with --irc-time-set
+     and --irc-nick-set. */
+  .row.c,
+  .timeline.compact .row.system,
+  .timeline.compact .events-toggle {
+    --irc-gap: calc(10px * var(--k-messages, 1));
+    --irc-time: var(--irc-time-set, var(--irc-time-track, calc(50px * var(--k-messages-time, 1))));
+    --irc-nick: var(--irc-nick-set, var(--nick-col-track, minmax(var(--irc-nick-min, calc(60px * var(--k-messages-nick, 1))), var(--irc-nick-max, calc(140px * var(--k-messages-nick, 1))))));
+  }
   .row.c {
     display: grid;
-    grid-template-columns: calc(50px * var(--k-messages-time, 1)) var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(140px * var(--k-messages-nick, 1)))) 1fr;
-    gap: 0 calc(10px * var(--k-messages, 1));
+    grid-template-columns: var(--irc-time) var(--irc-nick) 1fr;
+    gap: 0 var(--irc-gap);
     padding-top: 0;
     padding-bottom: 0;
   }
@@ -689,8 +699,8 @@
     font-weight: 600;
   }
   .timeline.compact .row.system {
-    grid-template-columns: calc(50px * var(--k-messages-time, 1)) var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(140px * var(--k-messages-nick, 1)))) 1fr;
-    gap: 0 calc(10px * var(--k-messages, 1));
+    grid-template-columns: var(--irc-time) var(--irc-nick) 1fr;
+    gap: 0 var(--irc-gap);
     font-size: 1em;
   }
   .timeline.compact .row.system .prefix {
@@ -699,8 +709,9 @@
     padding-right: calc(10px * var(--k-messages-nick, 1));
   }
   .timeline.compact .events-toggle {
-    grid-template-columns: calc(50px * var(--k-messages-time, 1)) var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(140px * var(--k-messages-nick, 1)))) 1fr;
-    gap: 0 calc(10px * var(--k-messages-events, 1));
+    --irc-gap: calc(10px * var(--k-messages-events, 1));
+    grid-template-columns: var(--irc-time) var(--irc-nick) 1fr;
+    gap: 0 var(--irc-gap);
     font-size: calc(1em * var(--f-messages-events, 1));
   }
   .timeline.compact .events-toggle .marker {

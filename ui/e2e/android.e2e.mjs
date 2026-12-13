@@ -375,7 +375,7 @@ try {
     if (await p.js(open)) await click('button[aria-label="Buffers"]');
   });
 
-  await step('the spaces after the time and before the message change, and nicks can sit beside the time', async () => {
+  await step('in every theme, the spaces after the time and before the message change, and nicks can sit beside the time', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     // From the time's text to the nick's, in the newest row with a nick.
     const gap = () =>
@@ -386,43 +386,72 @@ try {
     const msgGaps = () =>
       p.js(`[...document.querySelectorAll('.timeline .row.c:not(.hl)')].filter(r => r.querySelector('.prefix + .message'))
         .map(r => r.querySelector('.message').getBoundingClientRect().left - r.querySelector('.prefix').getBoundingClientRect().right)`);
-    const before = await gap();
-    check(before > 20, `the theme's gap: ${before}`);
-    const msgBefore = await msgGaps();
-    const starts = () => p.js(`[...new Set([...document.querySelectorAll('.timeline .row.c .prefix + .message')].map(m => Math.round(m.getBoundingClientRect().left)))]`);
-    // 2 px after the time and before the message: the nick column stays, so messages line up.
-    await openSettings('Theme');
-    await p.until(`document.querySelector('[data-setting="time_gap"] input')`, { what: 'the time gap slider' });
-    await p.js(`(() => { const i = document.querySelector('[data-setting="time_gap"] input'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await p.js(`(() => { const i = document.querySelector('[data-setting="nick_gap"] input'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await a.sleep(500);
-    a.key(4);
-    await a.sleep(500);
-    const msgColumn = await msgGaps();
-    check(msgColumn.length && msgColumn.every((g) => Math.abs(g - 2) <= 1), `2 px before the message: ${msgColumn} (was ${msgBefore})`);
-    check((await starts()).length === 1, `messages start at ${await starts()}`);
-    // Nicks beside the time: each nick right after the time, each message right after its nick.
-    await openSettings('Theme');
-    await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
-    await a.sleep(500);
-    a.key(4);
-    await a.sleep(500);
-    const after = await gap();
-    check(after >= 0 && after <= 6, `with 2 px and nicks beside the time: ${after} (was ${before})`);
-    const msgAfter = await msgGaps();
-    check(msgAfter.length && msgAfter.every((g) => Math.abs(g - 2) <= 1), `2 px after each nick: ${msgAfter}`);
-    const nicks = await p.js(`[...new Set([...document.querySelectorAll('.timeline .row.c:not(.hl) .prefix')].map(e => e.innerText.trim()).filter(Boolean))]`);
-    if (nicks.length > 1) check((await starts()).length > 1, `messages still line up with nicks ${nicks}: ${await starts()}`);
-    a.shot('time-gap');
-    await openSettings('Theme');
-    await p.js(`document.querySelector('[data-setting="time_gap"] button.reset').click()`);
-    await p.js(`document.querySelector('[data-setting="nick_gap"] button.reset').click()`);
-    await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
-    await a.sleep(500);
-    a.key(4);
-    await a.sleep(500);
-    check(Math.abs((await gap()) - before) < 2, 'the reset did not bring the theme\'s gap back');
-    check(JSON.stringify((await msgGaps()).map(Math.round)) === JSON.stringify(msgBefore.map(Math.round)), 'the reset did not bring the space before the message back');
+    const starts = () => p.js(`[...new Set([...document.querySelectorAll('.timeline .row.c:not(.hl) .prefix + .message')].map(m => Math.round(m.getBoundingClientRect().left)))]`);
+    // Nothing in a row reaches past the timeline.
+    const inside = () => p.js(`(() => { const t = document.querySelector('.timeline').getBoundingClientRect();
+      return [...document.querySelectorAll('.timeline .row.c > *')].every(e => { const r = e.getBoundingClientRect(); return r.left >= t.left - 1 && r.right <= t.right + 1; }); })()`);
+    const slide = (key, v) => p.js(`(() => { const i = document.querySelector('[data-setting="${key}"] input'); i.value = '${v}'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const closeSettings = async () => {
+      await a.sleep(400);
+      a.key(4);
+      await a.sleep(500);
+    };
+    const themes = await (async () => {
+      await openSettings('Appearance');
+      const t = await p.js(`[...document.querySelectorAll('[data-setting="theme"] [data-value]')].map(b => b.dataset.value)`);
+      a.key(4);
+      await a.sleep(300);
+      return t;
+    })();
+    const bad = [];
+    // Cyber last: the theme the later steps start in.
+    for (const theme of [...themes.filter((t) => t !== 'cyber'), 'cyber']) {
+      await openSettings('Appearance');
+      await click(`[data-setting="theme"] [data-value="${theme}"]`);
+      await a.sleep(300);
+      // Classic IRC, where the theme has a choice (the settings are for the IRC grid).
+      await p.js(`[...document.querySelectorAll('[data-setting="layout"] button')].find(b => b.innerText.trim() === 'Classic IRC')?.click()`);
+      await closeSettings();
+      const fail = (what) => bad.push(`${theme}: ${what}`);
+      const before = await gap();
+      const msgBefore = await msgGaps();
+      // 2 px after the time and before the message: the nick column stays, so messages line up.
+      await openSettings('Theme');
+      await p.until(`document.querySelector('[data-setting="time_gap"] input')`, { what: `${theme}: the time gap slider` });
+      await slide('time_gap', 2);
+      await slide('nick_gap', 2);
+      await closeSettings();
+      const timeGap = await gap();
+      if (!(timeGap < before)) fail(`the space after the time did not shrink: ${timeGap} (was ${before})`);
+      const msgColumn = await msgGaps();
+      if (!(msgColumn.length && msgColumn.every((g) => Math.abs(g - 2) <= 1))) fail(`2 px before the message: ${msgColumn} (was ${msgBefore})`);
+      if ((await starts()).length !== 1) fail(`messages start at ${await starts()}`);
+      // Nicks beside the time: each nick right after the time, each message right after its nick.
+      await openSettings('Theme');
+      await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
+      await closeSettings();
+      const after = await gap();
+      if (!(after >= 0 && after <= 6)) fail(`with 2 px and nicks beside the time: ${after} (was ${before})`);
+      const msgAfter = await msgGaps();
+      if (!(msgAfter.length && msgAfter.every((g) => Math.abs(g - 2) <= 1))) fail(`2 px after each nick: ${msgAfter}`);
+      const nicks = await p.js(`[...new Set([...document.querySelectorAll('.timeline .row.c:not(.hl) .prefix')].map(e => e.innerText.trim()).filter(Boolean))]`);
+      if (nicks.length > 1 && (await starts()).length < 2) fail(`messages still line up with nicks ${nicks}: ${await starts()}`);
+      if (!(await inside())) fail('a row reaches past the timeline');
+      a.shot(`time-gap-${theme}`);
+      // Reset: the theme's own spacing again, then its own layout.
+      await openSettings('Theme');
+      await p.js(`document.querySelector('[data-setting="time_gap"] button.reset').click()`);
+      await p.js(`document.querySelector('[data-setting="nick_gap"] button.reset').click()`);
+      await p.js(`document.querySelector('[data-setting="nick_left"] input').click()`);
+      await closeSettings();
+      if (Math.abs((await gap()) - before) >= 2) fail(`the reset did not bring the theme's gap back: ${await gap()} (was ${before})`);
+      const msgReset = (await msgGaps()).map(Math.round);
+      if (JSON.stringify(msgReset) !== JSON.stringify(msgBefore.map(Math.round))) fail(`the reset did not bring the space before the message back: ${msgReset} (was ${msgBefore})`);
+      await openSettings('Appearance');
+      await p.js(`[...document.querySelectorAll('[data-setting="layout"] button')].find(b => b.innerText.trim() === 'Cozy')?.click()`);
+      await closeSettings();
+    }
+    check(!bad.length, bad.join('\n'));
   });
 
   await step('Settings hide what Android does not have', async () => {
@@ -518,7 +547,7 @@ try {
     check(!(await p.js(`document.hidden`)), 'Back left Blether instead of closing the find bar');
   });
 
-  await step('every theme, with the two-row message box and the system bars in its colours (A3)', async () => {
+  await step('every theme, with the two-row message box, the buffer name in full and the system bars in its colours (A3)', async () => {
     // A pixel of a screenshot, as [r, g, b].
     const pixel = (file, x, y) => execFileSync('magick', [file, '-format', `%[fx:int(255*r)],%[fx:int(255*g)],%[fx:int(255*b)]`, '-crop', `1x1+${x}+${y}`, 'info:'], { encoding: 'utf8' }).split(',').map(Number);
     const near = (c1, c2) => c1.every((v, i) => Math.abs(v - c2[i]) <= 24);
@@ -549,6 +578,11 @@ try {
           inside: send.right <= innerWidth && send.bottom <= innerHeight,
           // Nothing about keys: no hints under the box, no Ctrl+K chip.
           keys: !document.querySelector('[data-composer-hints], [data-pulse-jump]'),
+          // A short buffer name (#blether) is not cut short in the header.
+          title: (() => { const h = document.querySelector('.main > header h1'); return !!h && ![h, ...h.querySelectorAll('*')].some(e => e.scrollWidth > e.clientWidth + 1); })(),
+          // Constellation's pulse bar: the open buffer's chip is shown whole, before the fade.
+          chip: (() => { const c = document.querySelector('.pulse-bar nav .chip.open'); if (!c) return true;
+            return c.getBoundingClientRect().right <= c.parentElement.getBoundingClientRect().right - 32; })(),
         };
       })()`);
       if (!Object.values(layout).every(Boolean)) bad.push(`${theme} composer: ${JSON.stringify(layout)}`);

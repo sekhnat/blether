@@ -327,7 +327,9 @@
   padding-bottom: 0;
 }
 :root[data-theme='concrete'] .timeline .row.c {
-  grid-template-columns: calc(72px * var(--k-messages-time, 1)) var(--nick-col-track, minmax(calc(60px * var(--k-messages-nick, 1)), calc(130px * var(--k-messages-nick, 1)))) minmax(0, 1fr);
+  --irc-time-track: calc(72px * var(--k-messages-time, 1));
+  --irc-nick-max: calc(130px * var(--k-messages-nick, 1));
+  grid-template-columns: var(--irc-time) var(--irc-nick) minmax(0, 1fr);
   padding: calc(10px * var(--k-messages, 1)) calc(24px * var(--k-messages, 1));
   border-top: 1px solid #c9c5bd;
 }
@@ -612,7 +614,9 @@
 /* A phone's width: narrower time and nick columns and margins, so messages keep most of it. */
 @media (max-width: 600px) {
   :root[data-theme='concrete'] .timeline .row.c {
-    grid-template-columns: calc(52px * var(--k-messages-time, 1)) var(--nick-col-track, minmax(calc(40px * var(--k-messages-nick, 1)), calc(88px * var(--k-messages-nick, 1)))) minmax(0, 1fr);
+    --irc-time-track: calc(52px * var(--k-messages-time, 1));
+    --irc-nick-min: calc(40px * var(--k-messages-nick, 1));
+    --irc-nick-max: calc(88px * var(--k-messages-nick, 1));
     padding: calc(8px * var(--k-messages, 1)) calc(12px * var(--k-messages, 1));
   }
 }
