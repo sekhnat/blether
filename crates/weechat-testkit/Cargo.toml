@@ -3,6 +3,7 @@ name = "weechat-testkit"
 description = "Spawns throwaway weechat-headless instances with an api relay for integration tests"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

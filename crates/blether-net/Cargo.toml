@@ -3,6 +3,7 @@ name = "blether-net"
 description = "Blether's HTTP client for third-party servers: no cookies or Referer, limits, and no requests to private addresses"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "stream", "socks"] }

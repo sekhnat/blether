@@ -36,6 +36,8 @@
       "appimage"
     ],
     "category": "SocialNetworking",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../LICENSE",
     "shortDescription": "WeeChat client",
     "longDescription": "A modern desktop client for WeeChat using the relay API.",
     "icon": [
@@ -48,6 +50,9 @@
     "linux": {
       "deb": {
         "desktopTemplate": "../packaging/linux/blether.desktop",
+        "files": {
+          "/usr/share/doc/blether/copyright": "../LICENSE"
+        },
         "recommends": [
           "weechat-headless",
           "openssh-client",
@@ -61,6 +66,9 @@
       },
       "rpm": {
         "desktopTemplate": "../packaging/linux/blether.desktop",
+        "files": {
+          "/usr/share/licenses/blether/LICENSE": "../LICENSE"
+        },
         "recommends": [
           "weechat",
           "openssh-clients",

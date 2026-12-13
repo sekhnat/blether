@@ -5,6 +5,7 @@ members = ["crates/*", "src-tauri"]
 [workspace.package]
 version = "0.15.2"
 edition = "2024"
+license = "GPL-3.0-or-later"
 
 # Every member opts in with `[lints] workspace = true`. Unsafe code is denied; the few places
 # that need it say why with an `allow` (the Android JNI entry point, `env::set_var` in tests).

@@ -4,7 +4,7 @@
 #
 #   scripts/make-tarball.sh target/release/blether [out-dir]
 #
-# Layout: blether/{blether, VERSION, blether.desktop, icons/<size>.png, install.sh, uninstall.sh}.
+# Layout: blether/{blether, VERSION, LICENSE, blether.desktop, icons/<size>.png, install.sh, uninstall.sh}.
 # The version is the one built into the binary's tauri.conf.json, or $BLETHER_VERSION.
 set -eu
 
@@ -26,6 +26,7 @@ install -m 644 "$root/src-tauri/icons/64x64.png" "$dir/icons/64x64.png"
 install -m 644 "$root/src-tauri/icons/128x128.png" "$dir/icons/128x128.png"
 install -m 644 "$root/src-tauri/icons/128x128@2x.png" "$dir/icons/256x256.png"
 install -m 644 "$root/src-tauri/icons/icon.png" "$dir/icons/512x512.png"
+install -m 644 "$root/LICENSE" "$dir/LICENSE"
 install -m 755 "$root/scripts/install.sh" "$dir/install.sh"
 install -m 755 "$root/scripts/uninstall.sh" "$dir/uninstall.sh"
 

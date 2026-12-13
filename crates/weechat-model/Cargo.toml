@@ -3,6 +3,7 @@ name = "weechat-model"
 description = "Client-side state of a WeeChat instance: buffers, lines, nicklists, hotlist; UI deltas"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 weechat-api.workspace = true

@@ -11,6 +11,7 @@
 [![End-to-end](https://github.com/sekhnat/blether/actions/workflows/e2e.yml/badge.svg)](https://github.com/sekhnat/blether/actions/workflows/e2e.yml)
 ![Platforms: Linux and Android](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Android-02d7f2?labelColor=07080b)
 ![Needs WeeChat 4.4 or later](https://img.shields.io/badge/WeeChat-4.4%2B-3dffa2?labelColor=07080b)
+[![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-ff2a6d?labelColor=07080b)](LICENSE)
 
 [Install](#installing) · [Features](#features) · [Themes](#themes) · [Android](#android) · [Relay setup](#setting-up-the-relay) · [Development](docs/development.md)
 
@@ -52,6 +53,7 @@ place that holds everything. It is built with Tauri 2 and Svelte 5.
 - [Configuration](#configuration)
 - [Privacy and network access](#privacy-and-network-access)
 - [Building and contributing](#building-and-contributing)
+- [Licence](#licence)
 
 ## Installing
 
@@ -458,3 +460,9 @@ cargo tauri dev
 (desktop, Arch and Android), the project layout, how releases are made, and the test suites,
 which run against real WeeChat, IRC, SSH and Up1 servers rather than mocks. Bugs and ideas are
 welcome in the [issue tracker](https://github.com/sekhnat/blether/issues).
+
+## Licence
+
+Blether is free software: you can redistribute it and change it under the terms of the
+[GNU General Public License](LICENSE), version 3 or (at your option) any later version. It comes
+with no warranty. The fonts its themes bring are under the SIL Open Font License 1.1.

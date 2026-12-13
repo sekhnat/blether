@@ -3,6 +3,7 @@ name = "weechat-local"
 description = "Linux integration: managed weechat-headless (systemd user unit) and SSH tunnels"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 tokio.workspace = true

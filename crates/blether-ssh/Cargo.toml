@@ -3,6 +3,7 @@ name = "blether-ssh"
 description = "SSH tunnel to a WeeChat relay in Rust (russh), for platforms without an ssh program (Android)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 russh = { version = "0.66", default-features = false, features = ["ring", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "cipher-aes-ctr", "cipher-aes-gcm"] }
