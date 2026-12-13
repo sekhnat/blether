@@ -236,6 +236,10 @@ try {
     if (problems.length) throw new Error(`accessibility problems:\n${JSON.stringify(problems, null, 1)}`);
 
     // A mention elsewhere is told to screen readers (joins and parts never are: format.test.ts).
+    // After the scripted chatter (dev-relay.sh) has ended with bob's private message, which
+    // would be told after this one on a slow machine.
+    await until("the chatter's last line (bob's query)", () => js(`return !!document.querySelector('.sidebar .item[data-buffer="irc.ergo.bob"]')`));
+    await sleep(500);
     const said = `blether: for the screen reader ${Date.now()}`;
     dev('say', 'alice', '#weechat', said);
     await until('the mention in the live region', () =>
