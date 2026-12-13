@@ -532,7 +532,12 @@ try {
     await until('cleared without asking', () => js(`return !document.querySelector('.sidebar .badge') && !document.querySelector('[role=alertdialog]')`));
 
     await setPref('mark_all_read_menu', false, SETTINGS);
-    if (await js(`return !!document.querySelector('[data-sidebar-menu]')`)) throw new Error('menu still shown');
+    // The menu stays (Set away…), without the item.
+    await click('[data-sidebar-menu]');
+    await until('menu', () => js(`return !!document.querySelector('[role=menu]')`));
+    if (await js(`return !!document.querySelector('[data-menu-item="mark-all-read"]')`)) throw new Error('menu item still shown');
+    await type('[role=menu]', KEY.escape);
+    await until('menu closed', () => js(`return !document.querySelector('[role=menu]')`));
     await setPref('mark_all_read_menu', true, SETTINGS);
     await setPref('mark_all_read_confirm', true, SETTINGS);
   });
@@ -989,6 +994,65 @@ try {
     await toggle('autostart');
     await until('entry removed', () => !existsSync(entry));
     await closeSettings();
+  });
+
+  const SECURE_PASSPHRASE = 'a secure e2e passphrase';
+  const L = await serveWeechat();
+  servers.push(L);
+  await L.ctl(`lock ${SECURE_PASSPHRASE}`);
+  const lockedName = 'Locked WeeChat';
+  const securePrompt = () => js(`return !!document.querySelector('[data-secure-prompt]')`);
+  const decrypted = async () =>
+    (await L.get('/api/buffers/core.weechat/lines?lines=-100&colors=strip')).some((l) => l.message === 'Encrypted data has been successfully decrypted');
+  const lockedProfile = () => settings().profiles.find((p) => p.name === lockedName);
+
+  await step("WeeChat's encrypted /secure data: the passphrase is asked for, refused when wrong, remembered when asked", async () => {
+    await openNewConnection();
+    await chooseKind('Local socket');
+    await type('input[placeholder="/run/user/1000/weechat/relay-api.sock"]', L.socket);
+    await type(passwordInput, L.password);
+    await js(
+      `const f = [...document.querySelectorAll('.form label.field')].find(l => l.querySelector('span')?.textContent.trim() === 'Name');
+       const i = f.querySelector('input'); i.value = arguments[0]; i.dispatchEvent(new Event('input', { bubbles: true }));`,
+      lockedName,
+    );
+    await click('.form button.primary');
+    await connectedTo(lockedName);
+    await until('the pop-up', securePrompt);
+    await shot('21-secure-prompt');
+    await type('[data-secure-passphrase]', 'wrong');
+    await click('[data-secure-decrypt]');
+    await until('refused', () => js(`return !!document.querySelector('[data-secure-error]')`));
+    if (!(await securePrompt())) throw new Error('closed after a wrong passphrase');
+    await js(`const i = document.querySelector('[data-secure-passphrase]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true }));`);
+    await type('[data-secure-passphrase]', SECURE_PASSPHRASE);
+    await click('[data-secure-save]');
+    await click('[data-secure-decrypt]');
+    await until('the pop-up closed', async () => !(await securePrompt()));
+    if (!(await decrypted())) throw new Error('WeeChat did not decrypt');
+    const id = lockedProfile().id;
+    await until('has_secure_passphrase saved', () => lockedProfile()?.has_secure_passphrase === true);
+    if (secrets()[`${id}:weechat-passphrase`] !== SECURE_PASSPHRASE) throw new Error(`secrets ${JSON.stringify(Object.keys(secrets()))}`);
+  });
+
+  await step('a restarted WeeChat is decrypted with the saved passphrase, without asking; Forget removes it', async () => {
+    await L.ctl('restart');
+    await until('decrypted again', decrypted, 30000);
+    await sleep(1000);
+    if (await securePrompt()) throw new Error('asked although the passphrase is saved');
+    await click('.sidebar .profile');
+    await until('edit', () =>
+      js(
+        `const li = [...document.querySelectorAll('.profiles li')].find(l => l.querySelector('strong').textContent === arguments[0]);
+         const b = li && [...li.querySelectorAll('button')].find(b => b.textContent.trim() === 'Edit' || b.title === 'Edit');
+         if (!b) return false; b.click(); return true;`,
+        lockedName,
+      ),
+    );
+    await until('saved passphrase shown', () => js(`return !!document.querySelector('[data-secure-saved]')`));
+    await click('[data-secure-forget]');
+    await until('forgotten', () => !lockedProfile().has_secure_passphrase && !secrets()[`${lockedProfile().id}:weechat-passphrase`]);
+    if (await js(`return !!document.querySelector('[data-secure-saved]')`)) throw new Error('still shown as saved');
   });
 
   console.log(`\n${passedCount()} passed`);

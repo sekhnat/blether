@@ -119,6 +119,7 @@ async fn ssh_prompts_ask_retry_save_reuse_cancel() {
         has_totp_secret: false,
         remember_password: true,
         has_ssh_secret: false,
+        has_secure_passphrase: false,
         onboarded: false,
         history: false,
     };

@@ -203,6 +203,14 @@ export type UiEvent =
       kind: 'ssh_prompt_done';
     }
   | {
+      kind: 'secure_prompt';
+      prompt: SecurePrompt;
+    }
+  | {
+      id: number;
+      kind: 'secure_prompt_done';
+    }
+  | {
       kind: 'profile';
       profile: Profile;
     }
@@ -828,6 +836,11 @@ export interface Tuning {
 }
 export interface Profile {
   /**
+   * Whether WeeChat's `/secure` passphrase is saved, to decrypt its secured data when
+   * WeeChat started without it.
+   */
+  has_secure_passphrase: boolean;
+  /**
    * Whether an SSH password or key passphrase is saved in the keyring (SSH profiles).
    */
   has_ssh_secret: boolean;
@@ -859,6 +872,24 @@ export interface Profile {
 export interface SearchResults {
   hits: BufferHit[];
   truncated: boolean;
+}
+/**
+ * Asks for WeeChat's `/secure` passphrase: shown as a pop-up, answered with
+ * [`Core::answer_secure_prompt`].
+ */
+export interface SecurePrompt {
+  id: number;
+  profile_id: string;
+  profile_name: string;
+  /**
+   * The passphrase saved for the profile was tried, and WeeChat did not take it (it was
+   * removed).
+   */
+  retry: boolean;
+  /**
+   * Where a passphrase to remember would be kept.
+   */
+  storage: Backend;
 }
 export interface Settings {
   /**

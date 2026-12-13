@@ -14,6 +14,7 @@
   import ConnectScreen from './components/ConnectScreen.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import SshPromptDialog from './components/SshPromptDialog.svelte';
+  import SecurePromptDialog from './components/SecurePromptDialog.svelte';
   import CloseAskDialog from './components/CloseAskDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Switcher from './components/Switcher.svelte';
@@ -493,6 +494,9 @@
 {#if app.sshPrompts.length}
   {@const prompt = app.sshPrompts[0]}
   {#key prompt.id}<SshPromptDialog {prompt} />{/key}
+{:else if app.securePrompt}
+  {@const prompt = app.securePrompt}
+  {#key prompt.id}<SecurePromptDialog {prompt} />{/key}
 {/if}
 
 <style>

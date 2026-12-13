@@ -283,6 +283,7 @@ pub(crate) async fn managed_setup(app: State<'_, App>, autostart: bool) -> Resul
         id,
         onboarded: existing.as_ref().is_some_and(|p| p.onboarded),
         history: existing.as_ref().is_some_and(|p| p.history),
+        has_secure_passphrase: existing.as_ref().is_some_and(|p| p.has_secure_passphrase),
         name: existing.map_or_else(|| "Local WeeChat".to_owned(), |p| p.name),
         target: Target::Managed { dir: None },
         has_totp_secret: false,

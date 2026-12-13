@@ -32,12 +32,15 @@ mod options;
 mod pump;
 mod read;
 mod search;
+mod secure;
 
 pub use alerts::*;
 pub use connect::*;
 use pump::*;
 use read::*;
 pub use search::*;
+pub use secure::SecurePrompt;
+use secure::SecureState;
 
 /// Lines fetched per buffer on (re)connection.
 pub const INITIAL_LINES: i32 = -300;
@@ -168,6 +171,11 @@ pub enum UiEvent {
     SshPrompt { prompt: SshPrompt },
     /// The prompt was answered or withdrawn: close its pop-up.
     SshPromptDone { id: u64 },
+    /// WeeChat's secured data is still encrypted: ask for its passphrase, answer with
+    /// [`Core::answer_secure_prompt`].
+    SecurePrompt { prompt: SecurePrompt },
+    /// The data was decrypted, or the question dropped: close the pop-up.
+    SecurePromptDone { id: u64 },
     /// A profile changed outside the connection form (e.g. an SSH secret was saved).
     Profile { profile: Profile },
     /// Window layer: the window is being closed for the first time; ask whether to keep
@@ -222,6 +230,8 @@ pub trait Shell: Send + Sync + 'static {
     fn unread_changed(&self, total: Hotlist);
     /// An SSH password or passphrase was saved for a profile, or the last one removed.
     fn ssh_secret_saved(&self, _profile_id: &str, _saved: bool) {}
+    /// WeeChat's `/secure` passphrase was saved for a profile, or removed.
+    fn secure_passphrase_saved(&self, _profile_id: &str, _saved: bool) {}
     /// A line mentioned the user (mention history, G16). The same line can come again (in a
     /// resync, or as WeeChat's backlog after a restart): the receiver drops duplicates.
     fn mention(&self, _mention: Mention) {}
@@ -351,6 +361,8 @@ pub struct Core {
     /// SSH prompts waiting for the user.
     ssh_prompts: Mutex<HashMap<u64, PendingPrompt>>,
     next_prompt: AtomicU64,
+    /// WeeChat's secured data, for the connection ([`secure`]): taken alone, briefly.
+    secure: Mutex<SecureState>,
     /// Program ssh runs to ask for passwords (`SSH_ASKPASS`): this binary.
     askpass_program: Mutex<Option<PathBuf>>,
     /// Bumped when the device's network changes ([`Core::network_changed`], Android), or
@@ -377,6 +389,7 @@ impl Core {
             reads_in_flight: AtomicUsize::new(0),
             ssh_prompts: Mutex::new(HashMap::new()),
             next_prompt: AtomicU64::new(1),
+            secure: Mutex::new(SecureState::default()),
             askpass_program: Mutex::new(std::env::current_exe().ok()),
             network: tokio::sync::watch::channel(0).0,
             off_screen: AtomicBool::new(false),

@@ -25,6 +25,7 @@ pub fn exported(s: &Settings) -> Settings {
     for p in &mut out.profiles {
         p.has_totp_secret = false;
         p.has_ssh_secret = false;
+        p.has_secure_passphrase = false;
     }
     out.prefs.upload_up1_api_key = Prefs::default().upload_up1_api_key;
     out
@@ -74,12 +75,14 @@ pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], prefs:
                 let old = &here.profiles[i];
                 p.has_totp_secret = old.has_totp_secret;
                 p.has_ssh_secret = old.has_ssh_secret;
+                p.has_secure_passphrase = old.has_secure_passphrase;
                 here.profiles[i] = p.clone();
             }
             Some(_) => continue,
             None => {
                 p.has_totp_secret = false;
                 p.has_ssh_secret = false;
+                p.has_secure_passphrase = false;
                 here.profiles.push(p.clone());
             }
         }
@@ -116,6 +119,7 @@ mod tests {
             has_totp_secret: true,
             remember_password: true,
             has_ssh_secret: true,
+            has_secure_passphrase: true,
             onboarded: false,
             history: true,
         }
@@ -144,7 +148,7 @@ mod tests {
         assert!(!text.contains("my own key"));
         let back = read(&path).unwrap();
         assert_eq!(back.profiles.len(), 2);
-        assert!(back.profiles.iter().all(|p| !p.has_totp_secret && !p.has_ssh_secret && p.history));
+        assert!(back.profiles.iter().all(|p| !p.has_totp_secret && !p.has_ssh_secret && !p.has_secure_passphrase && p.history));
         assert_eq!((back.last_profile, back.last_buffer.len(), back.mentions_seen.len()), (None, 0, 0));
         assert_eq!(back.pins, s.pins);
         assert_eq!(back.watch, s.watch);

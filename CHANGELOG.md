@@ -13,6 +13,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   for strikethrough, reverse, the 16 IRC colours for the text or its background, and plain text
   again. They are WeeChat's own input codes, sent as WeeChat sends them; a preview above the box
   shows the message as it will look.
+- WeeChat's secured data (`/secure`) left encrypted, because WeeChat started without its
+  passphrase (as `weechat-headless` always does): Blether notices and asks for the passphrase,
+  then runs `/secure decrypt`. It can remember the passphrase (keyring, or Android's Keystore)
+  and decrypt without asking next time; editing the connection forgets it.
 
 ## [0.18.0] - 2026-12-13
 

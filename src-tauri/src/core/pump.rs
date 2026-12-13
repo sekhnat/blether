@@ -65,6 +65,7 @@ impl Core {
                 self.state().search_cache.remove(*buffer_id);
             }
         }
+        let answers = self.secure_lines(events);
         // The buffers being read that got lines (one per pane at most).
         let mut viewed_line: Vec<BufferId> = Vec::new();
         for d in &deltas {
@@ -80,7 +81,10 @@ impl Core {
         for &id in &viewed_line {
             self.read_later(id);
         }
-        if events.iter().any(|ev| matches!(ev, Event::LineAdded { buffer_id, .. } if !viewed_line.contains(buffer_id))) {
+        // (WeeChat's answers to Blether's `/secure decrypt` change no count worth fetching.)
+        if events.iter().any(|ev| {
+            matches!(ev, Event::LineAdded { buffer_id, line } if !viewed_line.contains(buffer_id) && !answers.contains(&(*buffer_id, line.id)))
+        }) {
             self.hotlist_kick.notify_one();
         }
         deltas
@@ -175,6 +179,8 @@ pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedRec
                         s.retry_in_ms = None;
                         s.weechat_version = Some(version.weechat_version.clone());
                     });
+                    // WeeChat's secured data, left encrypted?
+                    core.secure_synced(&buffers);
                     // The shown buffer is read.
                     let read = core.state().view.read();
                     for id in read {

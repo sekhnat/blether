@@ -183,6 +183,8 @@ impl TestWeechat {
         }
         let log = std::fs::File::create(dir.path().join("headless.log")).unwrap();
         let child = Command::new("weechat-headless")
+            // Secured data is decrypted only when a test says so.
+            .env_remove("WEECHAT_PASSPHRASE")
             .arg("--dir")
             .arg(dir.path())
             .arg("-r")
@@ -305,6 +307,22 @@ impl TestWeechat {
         v
     }
 
+    /// Keep `secret` in WeeChat's secured data, encrypted with `passphrase`, and restart:
+    /// WeeChat starts without the passphrase, so the data stays encrypted (as after any
+    /// restart of `weechat-headless`), until `/secure decrypt`.
+    pub fn lock_secured_data(&mut self, passphrase: &str, secret: &str) {
+        self.command(&format!("/secure passphrase {passphrase}"));
+        self.command(&format!("/secure set testkit {secret}"));
+        self.command("/save sec");
+        let sec = self.dir.path().join("sec.conf");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !std::fs::read_to_string(&sec).is_ok_and(|s| s.contains("__passphrase__ = on") && s.contains("testkit")) {
+            assert!(Instant::now() < deadline, "sec.conf was not saved encrypted");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.restart();
+    }
+
     /// Kill the process (e.g. to test reconnection); the directory is kept.
     pub fn kill(&mut self) {
         let _ = self.child.kill();
@@ -324,6 +342,7 @@ impl TestWeechat {
             format!("/relay addreplace unix.api {}", self.socket.display()),
         ];
         self.child = Command::new("weechat-headless")
+            .env_remove("WEECHAT_PASSPHRASE")
             .arg("--dir")
             .arg(self.dir.path())
             .arg("-r")

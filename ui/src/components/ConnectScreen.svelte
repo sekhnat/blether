@@ -57,6 +57,16 @@
     if (kind === 'managed' && !managed) app.managedStatus().then((s) => (managed = s));
   });
 
+  /** Forget the /secure passphrase saved for the connection edited (at once). */
+  async function forgetSecure() {
+    if (!editing) return;
+    try {
+      editing = await app.forgetSecurePassphrase(editing.id);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   function startNew() {
     editing = null;
     creating = true;
@@ -571,6 +581,13 @@
           </label>
         {/if}
 
+        {#if editing?.has_secure_passphrase}
+          <div class="ssh-saved" data-secure-saved>
+            <Icon name="shield" size={15} />
+            <span>WeeChat's <code>/secure</code> passphrase is saved for this connection.</span>
+            <button type="button" class="btn" disabled={busy} onclick={forgetSecure} data-secure-forget>Forget</button>
+          </div>
+        {/if}
         {#if error}<p class="error">{error}</p>{/if}
         <div class="actions">
           {#if kind !== 'managed'}

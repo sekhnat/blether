@@ -13,7 +13,9 @@
 //! stdin: `command <cmd>` · `input <buffer> <cmd>` · `restart` · `kill` · `term` (SIGTERM, so
 //! WeeChat quits as on `/quit`) — each answered by `ok`;
 //! `get <path>` (e.g. `get /api/hotlist`) — answered by `ok <json>`;
-//! `authorize <public key line>` lets another key sign in to the sshd — answered by `ok`.
+//! `authorize <public key line>` lets another key sign in to the sshd — answered by `ok`;
+//! `lock <passphrase>` encrypts WeeChat's secured data and restarts it without the
+//! passphrase — answered by `ok`.
 
 use std::io::{BufRead, Write};
 
@@ -86,6 +88,7 @@ fn main() {
             }
             "authorize" => sshd.as_ref().expect("authorize needs --sshd").authorize(rest),
             "restart" => wc.restart(),
+            "lock" => wc.lock_secured_data(rest, "e2e-secret"),
             "kill" => wc.kill(),
             // SIGTERM: WeeChat runs /quit (weechat.signal.sigterm), as on `systemctl stop`.
             "term" => {

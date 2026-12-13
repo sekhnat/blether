@@ -66,6 +66,10 @@ pub struct Profile {
     /// Whether an SSH password or key passphrase is saved in the keyring (SSH profiles).
     #[serde(default)]
     pub has_ssh_secret: bool,
+    /// Whether WeeChat's `/secure` passphrase is saved, to decrypt its secured data when
+    /// WeeChat started without it.
+    #[serde(default)]
+    pub has_secure_passphrase: bool,
     /// "This computer": an IRC network was set up from Blether, or the offer was skipped (G18).
     #[serde(default)]
     pub onboarded: bool,
@@ -688,6 +692,7 @@ mod tests {
             has_totp_secret: false,
             remember_password: false,
             has_ssh_secret: false,
+            has_secure_passphrase: false,
             onboarded: false,
             history: false,
         });

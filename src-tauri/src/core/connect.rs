@@ -16,10 +16,13 @@ impl Core {
 
     /// Blether went off screen or came back (Android): off screen the relay is pinged every
     /// [`PING_OFF_SCREEN`] instead of every [`PING_ON_SCREEN`], to wake the phone's radio less.
-    pub async fn set_off_screen(&self, off: bool) {
+    pub async fn set_off_screen(self: &Arc<Self>, off: bool) {
         self.mark_off_screen(off);
         if let Some(a) = self.active.lock().await.as_ref() {
             a.session.set_ping_interval(self.ping_interval());
+        }
+        if !off {
+            self.secure_on_screen();
         }
     }
 
@@ -180,6 +183,7 @@ impl Core {
     /// this attempt.
     pub async fn connect(self: &Arc<Self>, profile: &Profile, credentials: Credentials) -> Result<(), String> {
         self.disconnect().await;
+        self.reset_secure(Some(profile));
         let attempt = self.attempt.fetch_add(1, Ordering::SeqCst) + 1;
         let current = || self.attempt.load(Ordering::SeqCst) == attempt;
         // A failure is told only by the attempt still wanted.
@@ -284,6 +288,7 @@ impl Core {
     pub async fn disconnect(&self) {
         // An attempt waiting for an SSH password ends now, without an answer.
         self.cancel_ssh_prompts();
+        self.reset_secure(None);
         // Lines read meanwhile: tell WeeChat while there is a connection.
         self.flush_pending_read(None).await;
         // An attempt still signing in is abandoned.

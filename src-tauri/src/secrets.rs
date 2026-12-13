@@ -17,6 +17,8 @@ pub enum Kind {
     SshPassphrase,
     /// Android: the private key Blether keeps for an SSH profile (OpenSSH text).
     SshKey,
+    /// WeeChat's `/secure` passphrase, to decrypt its secured data.
+    WeechatPassphrase,
 }
 
 impl Kind {
@@ -27,6 +29,7 @@ impl Kind {
             Kind::SshPassword => "ssh-password",
             Kind::SshPassphrase => "ssh-passphrase",
             Kind::SshKey => "ssh-key",
+            Kind::WeechatPassphrase => "weechat-passphrase",
         }
     }
 }
@@ -138,7 +141,7 @@ pub fn probe() -> Backend {
 }
 
 pub fn delete(profile_id: &str) {
-    for kind in [Kind::Password, Kind::TotpSecret, Kind::SshPassword, Kind::SshPassphrase, Kind::SshKey] {
+    for kind in [Kind::Password, Kind::TotpSecret, Kind::SshPassword, Kind::SshPassphrase, Kind::SshKey, Kind::WeechatPassphrase] {
         delete_kind(profile_id, kind);
     }
 }

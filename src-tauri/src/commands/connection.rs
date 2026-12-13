@@ -99,6 +99,9 @@ pub(crate) fn attach(app: State<'_, App>, channel: Channel<UiEvent>) -> AttachIn
     for prompt in app.core.ssh_prompts() {
         let _ = channel.send(UiEvent::SshPrompt { prompt });
     }
+    if let Some(prompt) = app.core.secure_prompt() {
+        let _ = channel.send(UiEvent::SecurePrompt { prompt });
+    }
     *app.shell.channel.lock().unwrap() = Some(channel);
     let irc_link = app.pending_link.lock().unwrap().take();
     let sandboxed = std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists();
@@ -132,6 +135,13 @@ pub(crate) async fn connect_saved(app: &App, profile_id: &str, totp_code: Option
 }
 
 /// The user's answer to an SSH password or passphrase pop-up; no `secret` cancels it.
+/// The user's answer to the pop-up asking for WeeChat's `/secure` passphrase; no
+/// `passphrase` is "Not now". An error (the passphrase refused) leaves the pop-up open.
+#[tauri::command]
+pub(crate) async fn answer_secure_prompt(app: State<'_, App>, id: u64, passphrase: Option<String>, save: bool) -> Result<(), String> {
+    app.core.answer_secure_prompt(id, passphrase, save).await
+}
+
 #[tauri::command]
 pub(crate) fn answer_ssh_prompt(app: State<'_, App>, id: u64, secret: Option<String>, save: bool) {
     app.core.answer_ssh_prompt(id, secret.map(|secret| ssh_login::SshAnswer { secret, save }));

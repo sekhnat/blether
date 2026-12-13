@@ -173,14 +173,26 @@ impl Shell for TauriShell {
     }
 
     fn ssh_secret_saved(&self, profile_id: &str, saved: bool) {
+        self.profile_flag(profile_id, |p| &mut p.has_ssh_secret, saved);
+    }
+
+    fn secure_passphrase_saved(&self, profile_id: &str, saved: bool) {
+        self.profile_flag(profile_id, |p| &mut p.has_secure_passphrase, saved);
+    }
+}
+
+impl TauriShell {
+    /// Set a profile's flag about a saved secret, and tell the page.
+    fn profile_flag(&self, profile_id: &str, flag: impl FnOnce(&mut Profile) -> &mut bool, saved: bool) {
         let Some(app) = self.handle().and_then(|h| h.try_state::<App>()) else { return };
         let profile = {
             let mut settings = app.settings.lock().unwrap();
             let Some(p) = settings.profiles.iter_mut().find(|p| p.id == profile_id) else { return };
-            if p.has_ssh_secret == saved {
+            let f = flag(p);
+            if *f == saved {
                 return;
             }
-            p.has_ssh_secret = saved;
+            *f = saved;
             let p = p.clone();
             if let Err(e) = settings.save() {
                 tracing::warn!("saving settings failed: {e}");
@@ -401,6 +413,8 @@ macro_rules! commands {
             connection_info,
             retry_now,
             answer_ssh_prompt,
+            answer_secure_prompt,
+            forget_secure_passphrase,
             trust_certificate,
             send_input,
             refresh_filters,

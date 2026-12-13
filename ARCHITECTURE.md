@@ -122,6 +122,9 @@ deadlocks:
   one lock held across `.await`s, and only briefly: `connect` opens the tunnel before taking
   it.
 - **`ssh_prompts`** and **`askpass_program`** hold the SSH prompts' bookkeeping.
+- **`secure`** holds what is known about WeeChat's secured data (`core/secure.rs`): whether it
+  is still encrypted, the passphrase pop-up, and the waiters for WeeChat's answer to a
+  `/secure decrypt`, which `handle_events` gives the core buffer's new lines. It is taken alone.
 
 The rules:
 

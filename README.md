@@ -149,6 +149,19 @@ either entered by hand or generated from a stored secret. Passwords are stored i
 keyring (Secret Service, such as KWallet or GNOME Keyring), or are not stored at all if
 "Remember password" is turned off for the profile.
 
+**WeeChat's secured data.** When WeeChat started without its `/secure` passphrase (as
+`weechat-headless` always does, unless `WEECHAT_PASSPHRASE` or `sec.crypt.passphrase_command`
+gives it), the passwords it keeps there stay encrypted. Blether reads WeeChat's notice about it,
+or, when the core buffer no longer holds it, asks WeeChat once per connection with a
+`/secure decrypt` that cannot succeed (it leaves one line in WeeChat's core buffer; not done
+while Blether is off screen on Android). It then asks for the passphrase and decrypts. With
+**Remember it**, the passphrase is kept in the keyring (on Android, encrypted with a key in the
+Keystore) and used without asking; the connection's settings can forget it. IRC servers that
+connected before the data was decrypted need `/reconnect`. If the relay's own password is kept
+in the secured data (`${sec.data.…}`, as "This computer" sets it up), WeeChat refuses every
+client while the data is encrypted, and Blether cannot connect to decrypt it: give WeeChat its
+passphrase another way, or keep the relay password outside `/secure`.
+
 Settings → Connection shows the connected WeeChat's version, the relay API version, the round
 trip of the last keepalive ping and the scripts loaded in WeeChat. While Blether waits to
 reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) or is stopped
@@ -166,7 +179,7 @@ when setting up IRC on "This computer"): every message Blether sees is also kept
 
 Settings → Connection → **Export…** writes the connections, pinned buffers, per-buffer settings,
 watched nicks and preferences to a file, to keep or to move to another computer; passwords,
-TOTP secrets, SSH passphrases and the Up1 API key are never in it. **Import…** adds the
+TOTP secrets, SSH passphrases, WeeChat's `/secure` passphrase and the Up1 API key are never in it. **Import…** adds the
 connections that are not here and asks, for each one that is, whether to replace it; the
 preferences are replaced only when asked.
 

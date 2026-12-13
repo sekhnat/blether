@@ -92,6 +92,7 @@ fn unix_profile(wc: &tk::TestWeechat) -> Profile {
         has_totp_secret: false,
         remember_password: true,
         has_ssh_secret: false,
+        has_secure_passphrase: false,
         onboarded: false,
         history: false,
     }
@@ -708,6 +709,7 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
         },
         has_totp_secret: false,
         has_ssh_secret: false,
+        has_secure_passphrase: false,
         onboarded: false,
         history: false,
     };

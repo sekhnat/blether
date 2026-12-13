@@ -207,6 +207,7 @@ pub(crate) async fn save_profile(
         has_totp_secret: existing.as_ref().is_some_and(|e| e.has_totp_secret),
         remember_password: profile.remember_password,
         has_ssh_secret: existing.as_ref().is_some_and(|e| e.has_ssh_secret),
+        has_secure_passphrase: existing.as_ref().is_some_and(|e| e.has_secure_passphrase),
         onboarded: existing.as_ref().is_some_and(|e| e.onboarded),
         history: existing.as_ref().is_some_and(|e| e.history),
     };
@@ -252,6 +253,10 @@ pub(crate) async fn save_profile(
         p.has_ssh_secret = false;
     }
     let mut settings = app.settings.lock().unwrap();
+    // A /secure passphrase saved or forgotten meanwhile stays so.
+    if let Some(now) = settings.profile(&id) {
+        p.has_secure_passphrase = now.has_secure_passphrase;
+    }
     // An SSH secret saved meanwhile (a connection in progress) stays known.
     if let Some(now) = settings.profile(&id)
         && !matches!(forget_ssh_secret, Some(true))
@@ -260,6 +265,19 @@ pub(crate) async fn save_profile(
         p.has_ssh_secret |= now.has_ssh_secret;
     }
     settings.upsert(p.clone());
+    settings.save().map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
+/// Forget the `/secure` passphrase saved for a profile (WeeChat asks for it again).
+#[tauri::command]
+pub(crate) async fn forget_secure_passphrase(app: State<'_, App>, id: String) -> Result<Profile, String> {
+    let key = id.clone();
+    tauri::async_runtime::spawn_blocking(move || secrets::delete_kind(&key, Kind::WeechatPassphrase)).await.map_err(|e| e.to_string())?;
+    let mut settings = app.settings.lock().unwrap();
+    let p = settings.profiles.iter_mut().find(|p| p.id == id).ok_or("unknown profile")?;
+    p.has_secure_passphrase = false;
+    let p = p.clone();
     settings.save().map_err(|e| e.to_string())?;
     Ok(p)
 }

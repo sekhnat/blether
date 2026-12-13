@@ -33,6 +33,7 @@ export type {
   Settings,
   SoundMode,
   Span,
+  SecurePrompt,
   SshPrompt,
   SshPromptKind,
   Status,

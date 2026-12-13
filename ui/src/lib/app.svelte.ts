@@ -11,7 +11,7 @@ import { closePane, focusPane, openBeside, type Panes } from './split';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { ANDROID } from './platform';
 import { applyDeltas, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, SecurePrompt, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null, offline_history: false };
 
@@ -118,6 +118,8 @@ class AppState {
   marker = $state<number | null>(null);
   /** SSH password/passphrase questions waiting for the user, oldest first. */
   sshPrompts = $state<SshPrompt[]>([]);
+  /** WeeChat's secured data is still encrypted: its passphrase is asked for. */
+  securePrompt = $state<SecurePrompt | null>(null);
   /** The window is being closed for the first time: ask about keeping it in the tray. */
   closeAsk = $state(false);
   focused = $state(true);
@@ -278,6 +280,12 @@ class AppState {
       case 'ssh_prompt_done':
         this.sshPrompts = this.sshPrompts.filter((p) => p.id !== e.id);
         break;
+      case 'secure_prompt':
+        this.securePrompt = e.prompt;
+        break;
+      case 'secure_prompt_done':
+        if (this.securePrompt?.id === e.id) this.securePrompt = null;
+        break;
       case 'close_ask':
         this.closeAsk = true;
         break;
@@ -326,6 +334,20 @@ class AppState {
   async answerSshPrompt(id: number, secret: string | null, save: boolean) {
     this.sshPrompts = this.sshPrompts.filter((p) => p.id !== id);
     await invoke('answer_ssh_prompt', { id, secret, save });
+  }
+
+  /** Answer the pop-up for WeeChat's `/secure` passphrase; `null` is "Not now". Throws when
+   *  WeeChat does not take it (the pop-up stays). */
+  async answerSecurePrompt(id: number, passphrase: string | null, save: boolean) {
+    await invoke('answer_secure_prompt', { id, passphrase, save });
+    if (this.securePrompt?.id === id) this.securePrompt = null;
+  }
+
+  /** Forget the `/secure` passphrase saved for a profile. */
+  async forgetSecurePassphrase(id: string) {
+    const saved = await invoke<Profile>('forget_secure_passphrase', { id });
+    this.settings = { ...this.settings, profiles: this.settings.profiles.map((p) => (p.id === saved.id ? saved : p)) };
+    return saved;
   }
 
   /** Apply a batch of deltas and publish the store once; then react to each, in order. */
