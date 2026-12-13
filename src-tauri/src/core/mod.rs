@@ -233,7 +233,7 @@ struct State {
     /// The alerts about watched nicks in progress (G17).
     watch_state: WatchState,
     /// Every line of the buffers searched (G15), fetched once per connection.
-    search_cache: HashMap<BufferId, Arc<Vec<LineView>>>,
+    search_cache: SearchCache,
     /// The local history to keep for the connected profile (G19), if it is on.
     history: Option<Arc<Store>>,
     /// Per buffer (full name), the dates (ms) of its oldest and newest stored lines before the

@@ -1,6 +1,7 @@
 //! Message search over the lines WeeChat holds and the local history.
 
 use super::*;
+use weechat_model::search::SearchLine;
 
 impl Core {
     /// Search the given buffers (G15): every line WeeChat holds, fetched once per connection
@@ -22,8 +23,8 @@ impl Core {
         };
         let missing: Vec<BufferId> = match &conn {
             Some(_) => {
-                let cache = &self.state().search_cache;
-                ids.iter().filter(|id| !cache.contains_key(id)).copied().collect()
+                let cache = &mut self.state().search_cache;
+                ids.iter().filter(|id| cache.get(**id).is_none()).copied().collect()
             }
             None => vec![],
         };
@@ -35,38 +36,45 @@ impl Core {
             .buffered(8)
             .collect()
             .await;
-        let cached: Vec<(BufferId, Arc<Vec<LineView>>)> = {
+        let mut cached: Vec<(BufferId, Arc<Vec<SearchLine>>)> = Vec::new();
+        for (id, lines) in fetched {
+            let lines = lines.map_err(|e| e.to_string())?;
+            let lines: Arc<Vec<SearchLine>> = Arc::new(lines.iter().map(|l| SearchLine::from_view(&LineView::from_line(l))).collect());
+            self.state().search_cache.insert(id, lines.clone());
+            cached.push((id, lines));
+        }
+        let cached: Vec<(BufferId, Arc<Vec<SearchLine>>)> = {
             let cache = &mut self.state().search_cache;
-            for (id, lines) in fetched {
-                let lines = lines.map_err(|e| e.to_string())?;
-                cache.insert(id, Arc::new(lines.iter().map(LineView::from_line).collect()));
-            }
-            ids.iter().map(|id| (*id, cache.get(id).cloned().unwrap_or_default())).collect()
+            ids.iter()
+                .map(|id| {
+                    let found = cached.iter().find(|(c, _)| c == id).map(|(_, l)| l.clone());
+                    (*id, found.or_else(|| cache.get(*id)).unwrap_or_default())
+                })
+                .collect()
         };
         let limit = if ids.len() > 1 { SEARCH_LIMIT_ALL } else { SEARCH_LIMIT_ONE };
         let q = SearchQuery { limit: limit + 1, ..q };
         let mut hits = Vec::new();
         for (id, fetched) in cached {
-            // Lines that arrived after the fetch are in the model (all of them, offline).
+            // Newest first: the lines that arrived after the fetch, in the model (all of them,
+            // offline), searched there under its lock…
             let newest = fetched.last().map(|l| l.id);
-            let newer: Vec<LineView> = self
-                .state()
-                .model
-                .lines(id)
-                .into_iter()
-                .filter(|l| newest.is_none_or(|n| l.id > n))
-                .collect();
-            // Older than all of those: from the local history.
-            let mut lines = Vec::new();
-            if let (Some((store, profile)), Some(name)) = (history.clone(), self.buffer_name(id)) {
-                let first = fetched.first().or(newer.first()).map(|l| l.date);
+            let mut found = self.state().model.search(id, &q, newest);
+            // …the lines fetched…
+            found.extend(search(fetched.iter(), &q));
+            // …and, older than all of those, the lines of the local history.
+            if found.len() < q.limit
+                && let (Some((store, profile)), Some(name)) = (history.clone(), self.buffer_name(id))
+            {
+                let first = fetched.first().map(|l| l.date).or_else(|| self.state().model.oldest(id).map(|(_, date)| date));
                 let before = first.and_then(DateTime::from_timestamp_millis);
                 if let Ok(Ok(stored)) = tokio::task::spawn_blocking(move || store.all(&profile, &name, before)).await {
-                    lines.extend(stored.iter().map(LineView::from_line));
+                    let stored: Vec<SearchLine> = stored.iter().map(|l| SearchLine::from_view(&LineView::from_line(l))).collect();
+                    found.extend(search(stored.iter(), &q));
                 }
             }
-            lines.extend(fetched.iter().cloned().chain(newer));
-            hits.extend(search(&lines, &q).into_iter().map(|hit| BufferHit { buffer_id: id, hit }));
+            found.truncate(q.limit);
+            hits.extend(found.into_iter().map(|hit| BufferHit { buffer_id: id, hit }));
         }
         hits.sort_by_key(|h| std::cmp::Reverse(h.hit.date));
         let truncated = hits.len() > limit;
@@ -92,4 +100,104 @@ pub struct BufferHit {
 pub struct SearchResults {
     pub hits: Vec<BufferHit>,
     pub truncated: bool,
+}
+
+/// Memory the search cache keeps at most, about (the text of the lines and what each costs).
+pub const SEARCH_CACHE_BYTES: usize = 32 * 1024 * 1024;
+
+/// The lines of the buffers searched, fetched once per connection (G15), within
+/// [`SEARCH_CACHE_BYTES`]: past it, the buffers searched longest ago go.
+#[derive(Default)]
+pub(super) struct SearchCache {
+    buffers: HashMap<BufferId, Cached>,
+    bytes: usize,
+    /// Bumped at each use, to know which buffer was searched longest ago.
+    clock: u64,
+    limit: Option<usize>,
+}
+
+struct Cached {
+    lines: Arc<Vec<SearchLine>>,
+    bytes: usize,
+    used: u64,
+}
+
+impl SearchCache {
+    #[cfg(test)]
+    fn with_limit(limit: usize) -> SearchCache {
+        SearchCache { limit: Some(limit), ..SearchCache::default() }
+    }
+
+    fn limit(&self) -> usize {
+        self.limit.unwrap_or(SEARCH_CACHE_BYTES)
+    }
+
+    /// A buffer's lines, if kept (and now the most recently used).
+    pub(super) fn get(&mut self, id: BufferId) -> Option<Arc<Vec<SearchLine>>> {
+        self.clock += 1;
+        let c = self.buffers.get_mut(&id)?;
+        c.used = self.clock;
+        Some(c.lines.clone())
+    }
+
+    /// Keep a buffer's lines, making room for them.
+    pub(super) fn insert(&mut self, id: BufferId, lines: Arc<Vec<SearchLine>>) {
+        self.remove(id);
+        self.clock += 1;
+        let bytes = lines.iter().map(SearchLine::bytes).sum();
+        while self.bytes + bytes > self.limit() {
+            let Some(oldest) = self.buffers.iter().min_by_key(|(_, c)| c.used).map(|(id, _)| *id) else { break };
+            self.remove(oldest);
+        }
+        self.bytes += bytes;
+        self.buffers.insert(id, Cached { lines, bytes, used: self.clock });
+    }
+
+    pub(super) fn remove(&mut self, id: BufferId) {
+        if let Some(c) = self.buffers.remove(&id) {
+            self.bytes -= c.bytes;
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.buffers.clear();
+        self.bytes = 0;
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.buffers.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(n: usize, len: usize) -> Arc<Vec<SearchLine>> {
+        Arc::new((0..n).map(|i| SearchLine { id: i as i64, date: 0, nick: None, displayed: true, highlight: false, text: "x".repeat(len) }).collect())
+    }
+
+    #[test]
+    fn the_buffer_searched_longest_ago_goes_past_the_bound() {
+        let one = lines(10, 100);
+        let size: usize = one.iter().map(SearchLine::bytes).sum();
+        let mut cache = SearchCache::with_limit(size * 3);
+        cache.insert(1, one.clone());
+        cache.insert(2, one.clone());
+        cache.insert(3, one.clone());
+        // Searched again: 1 is now the most recent, and 2 the least.
+        assert!(cache.get(1).is_some());
+        cache.insert(4, one.clone());
+        assert!(cache.get(2).is_none(), "the buffer searched longest ago went");
+        for id in [1, 3, 4] {
+            assert!(cache.get(id).is_some(), "buffer {id} kept");
+        }
+        assert_eq!(cache.bytes, size * 3);
+        // One bigger than the bound alone is still kept, alone.
+        cache.insert(5, lines(40, 100));
+        assert!(cache.get(5).is_some());
+        assert_eq!(cache.buffers.len(), 1);
+        cache.remove(5);
+        assert_eq!(cache.bytes, 0);
+    }
 }

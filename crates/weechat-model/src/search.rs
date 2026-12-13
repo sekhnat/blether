@@ -1,10 +1,88 @@
 //! Message search over a buffer's lines (spec ergonomics-and-history G15). The relay has no
 //! search: the lines are fetched (every line WeeChat holds) and matched here.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use crate::LineView;
 use weechat_api::LineId;
+
+/// What search reads of a line.
+pub trait Searchable {
+    fn id(&self) -> LineId;
+    fn date(&self) -> i64;
+    fn nick(&self) -> Option<&str>;
+    fn displayed(&self) -> bool;
+    fn highlight(&self) -> bool;
+    /// The message without colours.
+    fn text(&self) -> Cow<'_, str>;
+}
+
+impl Searchable for LineView {
+    fn id(&self) -> LineId {
+        self.id
+    }
+    fn date(&self) -> i64 {
+        self.date
+    }
+    fn nick(&self) -> Option<&str> {
+        self.nick.as_deref()
+    }
+    fn displayed(&self) -> bool {
+        self.displayed
+    }
+    fn highlight(&self) -> bool {
+        self.highlight
+    }
+    fn text(&self) -> Cow<'_, str> {
+        Cow::Owned(self.plain_text())
+    }
+}
+
+/// A line as search keeps it: what it reads, and the text without colours (a fraction of a
+/// [`LineView`]'s size).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchLine {
+    pub id: LineId,
+    pub date: i64,
+    pub nick: Option<String>,
+    pub displayed: bool,
+    pub highlight: bool,
+    pub text: String,
+}
+
+impl SearchLine {
+    pub fn from_view(l: &LineView) -> SearchLine {
+        SearchLine { id: l.id, date: l.date, nick: l.nick.clone(), displayed: l.displayed, highlight: l.highlight, text: l.plain_text() }
+    }
+
+    /// About the memory it takes.
+    pub fn bytes(&self) -> usize {
+        std::mem::size_of::<SearchLine>() + self.text.len() + self.nick.as_ref().map_or(0, String::len)
+    }
+}
+
+impl Searchable for SearchLine {
+    fn id(&self) -> LineId {
+        self.id
+    }
+    fn date(&self) -> i64 {
+        self.date
+    }
+    fn nick(&self) -> Option<&str> {
+        self.nick.as_deref()
+    }
+    fn displayed(&self) -> bool {
+        self.displayed
+    }
+    fn highlight(&self) -> bool {
+        self.highlight
+    }
+    fn text(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.text)
+    }
+}
 
 /// What to look for. An empty `text` matches every line the other conditions keep (a nick's
 /// lines, or every mention); with no text and no condition there is nothing to find.
@@ -49,28 +127,28 @@ pub const SNIPPET_CHARS: usize = 160;
 const BEFORE: usize = 40;
 
 /// Lines matching `q`, newest first. `lines` are oldest first, as a buffer holds them.
-pub fn search(lines: &[LineView], q: &SearchQuery) -> Vec<Hit> {
+pub fn search<'a, L: Searchable + 'a>(lines: impl DoubleEndedIterator<Item = &'a L>, q: &SearchQuery) -> Vec<Hit> {
     if q.is_empty() {
         return Vec::new();
     }
     let needle: Vec<char> = q.text.trim().chars().collect();
     let nick = q.nick.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(str::to_lowercase);
     let mut hits = Vec::new();
-    for l in lines.iter().rev() {
-        if !l.displayed
-            || (q.mentions_only && !l.highlight)
-            || q.since_ms.is_some_and(|s| l.date < s)
-            || nick.as_ref().is_some_and(|n| l.nick.as_deref().map(str::to_lowercase).as_ref() != Some(n))
+    for l in lines.rev() {
+        if !l.displayed()
+            || (q.mentions_only && !l.highlight())
+            || q.since_ms.is_some_and(|s| l.date() < s)
+            || nick.as_ref().is_some_and(|n| l.nick().map(str::to_lowercase).as_ref() != Some(n))
         {
             continue;
         }
-        let text: Vec<char> = l.plain_text().chars().collect();
+        let text: Vec<char> = l.text().chars().collect();
         let found = find_all(&text, &needle, q.match_case);
         if !needle.is_empty() && found.is_empty() {
             continue;
         }
         let (snippet, ranges) = snippet(&text, &found);
-        hits.push(Hit { line_id: l.id, date: l.date, nick: l.nick.clone(), snippet, ranges, highlight: l.highlight });
+        hits.push(Hit { line_id: l.id(), date: l.date(), nick: l.nick().map(str::to_owned), snippet, ranges, highlight: l.highlight() });
         if q.limit > 0 && hits.len() >= q.limit {
             break;
         }
@@ -127,7 +205,11 @@ mod tests {
     use super::*;
     use crate::color::Span;
 
-    fn line(id: LineId, date: i64, nick: &str, text: &str, highlight: bool) -> LineView {
+    fn line(id: LineId, date: i64, nick: &str, text: &str, highlight: bool) -> SearchLine {
+        SearchLine { id, date, nick: Some(nick.into()), displayed: true, highlight, text: text.into() }
+    }
+
+    fn view(id: LineId, date: i64, nick: &str, text: &str, highlight: bool) -> LineView {
         LineView {
             id,
             y: -1,
@@ -154,25 +236,25 @@ mod tests {
 
     #[test]
     fn matches_newest_first_with_conditions() {
-        let lines = vec![
+        let lines = [
             line(1, 100, "alice", "Rust is nice", false),
             line(2, 200, "bob", "I prefer rust too", true),
             line(3, 300, "Alice", "nothing here", false),
-            LineView { displayed: false, ..line(4, 400, "bob", "rust hidden", false) },
+            SearchLine { displayed: false, ..line(4, 400, "bob", "rust hidden", false) },
         ];
-        assert_eq!(ids(&search(&lines, &q("rust"))), [2, 1]);
-        assert_eq!(ids(&search(&lines, &SearchQuery { match_case: true, ..q("Rust") })), [1]);
-        assert_eq!(ids(&search(&lines, &SearchQuery { nick: Some("ALICE".into()), ..q("") })), [3, 1]);
-        assert_eq!(ids(&search(&lines, &SearchQuery { mentions_only: true, ..q("") })), [2]);
-        assert_eq!(ids(&search(&lines, &SearchQuery { since_ms: Some(150), ..q("rust") })), [2]);
-        assert_eq!(ids(&search(&lines, &SearchQuery { limit: 1, ..q("rust") })), [2]);
-        assert!(search(&lines, &q("  ")).is_empty(), "nothing asked, nothing found");
-        assert!(search(&lines, &q("python")).is_empty());
+        assert_eq!(ids(&search(lines.iter(), &q("rust"))), [2, 1]);
+        assert_eq!(ids(&search(lines.iter(), &SearchQuery { match_case: true, ..q("Rust") })), [1]);
+        assert_eq!(ids(&search(lines.iter(), &SearchQuery { nick: Some("ALICE".into()), ..q("") })), [3, 1]);
+        assert_eq!(ids(&search(lines.iter(), &SearchQuery { mentions_only: true, ..q("") })), [2]);
+        assert_eq!(ids(&search(lines.iter(), &SearchQuery { since_ms: Some(150), ..q("rust") })), [2]);
+        assert_eq!(ids(&search(lines.iter(), &SearchQuery { limit: 1, ..q("rust") })), [2]);
+        assert!(search(lines.iter(), &q("  ")).is_empty(), "nothing asked, nothing found");
+        assert!(search(lines.iter(), &q("python")).is_empty());
     }
 
     #[test]
     fn marks_every_match_in_characters() {
-        let hits = search(&[line(1, 1, "a", "héé rust, RUST and rust", false)], &q("rust"));
+        let hits = search([line(1, 1, "a", "héé rust, RUST and rust", false)].iter(), &q("rust"));
         assert_eq!(hits[0].ranges, [(4, 8), (10, 14), (19, 23)]);
         let chars: Vec<char> = hits[0].snippet.chars().collect();
         assert_eq!(chars[4..8].iter().collect::<String>(), "rust");
@@ -181,7 +263,7 @@ mod tests {
     #[test]
     fn cuts_long_text_around_the_first_match() {
         let long = format!("{}needle{}", "é".repeat(300), "x".repeat(300));
-        let hit = &search(&[line(1, 1, "a", &long, false)], &q("NEEDLE"))[0];
+        let hit = &search([line(1, 1, "a", &long, false)].iter(), &q("NEEDLE"))[0];
         let chars: Vec<char> = hit.snippet.chars().collect();
         assert_eq!(chars.len(), SNIPPET_CHARS + 2, "with … at both ends");
         assert_eq!((chars[0], chars[chars.len() - 1]), ('…', '…'));
@@ -190,9 +272,19 @@ mod tests {
         assert_eq!(a, BEFORE + 1);
         // A match near the end keeps the snippet full length.
         let end = format!("{}needle", "x".repeat(400));
-        let hit = &search(&[line(1, 1, "a", &end, false)], &q("needle"))[0];
+        let hit = &search([line(1, 1, "a", &end, false)].iter(), &q("needle"))[0];
         let chars: Vec<char> = hit.snippet.chars().collect();
         assert_eq!((chars.len(), chars[0]), (SNIPPET_CHARS + 1, '…'));
         assert_eq!(hit.ranges, [(SNIPPET_CHARS + 1 - 6, SNIPPET_CHARS + 1)]);
+    }
+
+    #[test]
+    fn a_line_view_and_its_search_line_are_found_alike() {
+        let views = [view(1, 100, "alice", "Rust is \u{1F980} fun", false), view(2, 200, "bob", "me: rust!", true)];
+        let lines: Vec<SearchLine> = views.iter().map(SearchLine::from_view).collect();
+        for query in [q("rust"), SearchQuery { mentions_only: true, ..q("") }, SearchQuery { nick: Some("alice".into()), ..q("") }] {
+            assert_eq!(search(views.iter(), &query), search(lines.iter(), &query));
+        }
+        assert!(lines[0].bytes() > lines[0].text.len());
     }
 }

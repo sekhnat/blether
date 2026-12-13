@@ -62,7 +62,7 @@ impl Core {
         }
         for d in &deltas {
             if let Delta::LinesCleared { buffer_id } | Delta::BufferClosed { buffer_id } = d {
-                self.state().search_cache.remove(buffer_id);
+                self.state().search_cache.remove(*buffer_id);
             }
         }
         let mut viewed_line = None;

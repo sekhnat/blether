@@ -422,6 +422,13 @@ impl Model {
         self.buffers.get(&id).map(|b| b.lines.iter().cloned().collect()).unwrap_or_default()
     }
 
+    /// A buffer's lines matching `q`, newest first, among those newer than `after` (all of
+    /// them with `None`): searched where they are, without a copy (G15).
+    pub fn search(&self, id: BufferId, q: &search::SearchQuery, after: Option<LineId>) -> Vec<search::Hit> {
+        let Some(b) = self.buffers.get(&id) else { return Vec::new() };
+        search::search(b.lines.iter().filter(|l| after.is_none_or(|a| l.id > a)), q)
+    }
+
     pub fn line_count(&self, id: BufferId) -> usize {
         self.buffers.get(&id).map_or(0, |b| b.lines.len())
     }
