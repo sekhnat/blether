@@ -405,6 +405,28 @@ try {
     await a.sleep(300);
   });
 
+  await step("a buffer's menu finds in it, and Back closes the find bar (W2)", async () => {
+    await click('button[aria-label="Buffers"]');
+    await p.js(`(() => { const el = document.querySelector('.sidebar .item[data-buffer="irc.ergo.#blether"]'), r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 10 })); })()`);
+    await p.until(`document.querySelector('[role=menu] [data-menu-item="find"]')`, { what: 'Find in the menu' });
+    await click('[role=menu] [data-menu-item="find"]');
+    await p.until(`document.querySelector('[data-find] input')`, { what: 'the find bar' });
+    const open = `document.querySelector('.shell').classList.contains('open')`;
+    if (await p.js(open)) await click('button[aria-label="Buffers"]');
+    await p.until(`!${open}`, { what: 'the drawer closed' });
+    await a.sleep(500); // its slide out
+    await p.js(`(() => { const i = document.querySelector('[data-find] input'); i.value = 'sent from android'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await p.until(`/^1 of 1$/.test(document.querySelector('[data-find-count]')?.textContent.trim()) && CSS.highlights.get('find-current')?.size === 1`, { what: 'the match found and highlighted' });
+    a.shot('find');
+    // The first Back may only hide the keyboard (the bar's field has the focus), as anywhere.
+    a.key(4);
+    await p.until(`!document.querySelector('[data-find]')`, { what: 'Back closed the find bar', timeout: 2000 }).catch(() => a.key(4));
+    await p.until(`!document.querySelector('[data-find]')`, { what: 'Back closed the find bar' });
+    await a.sleep(500);
+    check(!(await p.js(`document.hidden`)), 'Back left Blether instead of closing the find bar');
+  });
+
   await step('every theme, with the two-row message box and the system bars in its colours (A3)', async () => {
     // A pixel of a screenshot, as [r, g, b].
     const pixel = (file, x, y) => execFileSync('magick', [file, '-format', `%[fx:int(255*r)],%[fx:int(255*g)],%[fx:int(255*b)]`, '-crop', `1x1+${x}+${y}`, 'info:'], { encoding: 'utf8' }).split(',').map(Number);

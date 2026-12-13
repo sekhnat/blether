@@ -177,6 +177,10 @@ preferences are replaced only when asked.
   buffer shown or in every buffer, by words, nick, date or only mentions of you. It covers every
   line WeeChat still holds (by default 4096 per buffer), not only those loaded, and, with the
   history on this computer, older ones too; a result opens its buffer at that line.
+- **Find in the buffer** (Ctrl+F, Ctrl+K → "Find in this buffer", or a buffer's menu, which
+  is how Android offers it): finds a word in the lines loaded, highlights every match in place
+  and shows "2 of 7"; Enter goes to the older match, Shift+Enter to the newer one, and Escape
+  closes it. **Search older messages** hands the word to message search.
 - A **watch list**: "Watch" in a nick's menu stars the nick in member lists and notifies when it
   joins a channel (several channels at once make one notification); optionally also when it
   says something anywhere or leaves IRC (Settings → Notifications, where the list is kept).
@@ -274,6 +278,7 @@ Both features are optional and can be turned off in Settings.
 
 | Keys | Action |
 |---|---|
+| `Ctrl+F` | Find in the buffer shown |
 | `Ctrl+K` | Quick switcher: buffers, people (to their query or a channel they are in, with a mention ready), and `/commands` completed by WeeChat, put in the message box without running |
 | `Tab` | Complete a nick or command, as WeeChat does (or take the highlighted command suggestion) |
 | `Alt+1` … `Alt+9` | Go to buffer 1 to 9 |

@@ -252,6 +252,7 @@
       app.settingsOpen ||
       app.sharesOpen ||
       app.searchOpen ||
+      app.find !== null ||
       app.view === 'mentions' ||
       (app.connectOpen && app.connected) ||
       (layout.sidebarOpen && !layout.sidebarInline) ||
@@ -288,6 +289,7 @@
       app.settingsOpen,
       app.sharesOpen,
       app.searchOpen,
+      app.find !== null,
       app.view,
       app.connectOpen,
       layout.sidebarOpen,
@@ -299,7 +301,8 @@
     (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await tick();
     if (openState() !== before) return;
-    if (app.searchOpen) app.searchOpen = false;
+    if (app.find) app.closeFind();
+    else if (app.searchOpen) app.searchOpen = false;
     else if (app.view === 'mentions') app.view = 'buffer';
     else if (app.connectOpen && app.connected) app.connectOpen = false;
     else await invoke('to_background').catch(() => {});
@@ -310,6 +313,12 @@
     if (mod && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if (showChat) app.switcherOpen = !app.switcherOpen;
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      // Find in the buffer shown (W2).
+      if (showChat && app.buffer) {
+        e.preventDefault();
+        app.openFind();
+      }
     } else if (mod && e.key === ',') {
       e.preventDefault();
       app.settingsOpen = !app.settingsOpen;

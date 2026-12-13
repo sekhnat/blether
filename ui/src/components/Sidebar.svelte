@@ -72,6 +72,15 @@
     const pinned = app.isPinned(m);
     const run = (cmd: string) => app.command(m.id, cmd).catch(() => {});
     const items: MenuEntry[] = [
+      {
+        id: 'find',
+        label: 'Find in this buffer',
+        icon: 'search',
+        onSelect: () => {
+          app.select(m.id);
+          app.openFind();
+        },
+      },
       { id: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => app.togglePin(m) },
       m.hidden
         ? { id: 'unhide', label: 'Unhide', icon: 'eye', onSelect: () => run('/buffer unhide') }

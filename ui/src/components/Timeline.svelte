@@ -4,6 +4,7 @@
   import { cssColor, nickHue } from '../lib/colors';
   import { ANCHOR, REFLOW, RowCache, dropPrefix, eventSummary, findLine, formatTime, isMessage, plain } from '../lib/format';
   import type { Reveal } from '../lib/app.svelte';
+  import { textRanges, type FindHit } from '../lib/find';
   import type { BufferState } from '../lib/store';
   import type { LineView } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -129,6 +130,53 @@
     revealed = line.id;
     const id = line.id;
     setTimeout(() => revealed === id && (revealed = null), 2000);
+  }
+
+  // Find in the buffer (FindBar): the matches highlighted in place where they are shown
+  // (::highlight(find) in app.css), and the one chosen brought into view.
+  const PAINTS = typeof CSS !== 'undefined' && 'highlights' in CSS;
+  let findShown = '';
+  $effect(() => {
+    const find = app.find;
+    const hits = app.findHits;
+    const hit = hits[app.findAt];
+    void rows;
+    untrack(() => {
+      if (!find || !hit) {
+        findShown = '';
+        clearFind();
+        return;
+      }
+      const key = `${find.query}\n${hit.lineId}\n${hit.nth}`;
+      const line = key !== findShown ? buffer.lines.find((l) => l.id === hit.lineId) : undefined;
+      findShown = key;
+      (line ? showLine(line) : tick()).then(() => paintFind(find.query, hits, hit));
+    });
+  });
+  $effect(() => clearFind);
+
+  function clearFind() {
+    if (!PAINTS) return;
+    CSS.highlights.delete('find');
+    CSS.highlights.delete('find-current');
+  }
+
+  function paintFind(query: string, hits: FindHit[], hit: FindHit) {
+    if (!PAINTS || !el || app.find?.query !== query) return;
+    const ids = new Set(hits.map((h) => h.lineId));
+    const all: Range[] = [];
+    let current: Range | undefined;
+    for (const row of el.querySelectorAll<HTMLElement>('[data-line-id]')) {
+      const id = Number(row.dataset.lineId);
+      const message = ids.has(id) ? row.querySelector('.message') : null;
+      if (!message) continue;
+      const ranges = textRanges(message, query);
+      all.push(...ranges);
+      if (id === hit.lineId) current = ranges[hit.nth];
+    }
+    CSS.highlights.set('find', new Highlight(...all));
+    if (current) CSS.highlights.set('find-current', new Highlight(current));
+    else CSS.highlights.delete('find-current');
   }
 
   async function showLine(line: LineView): Promise<HTMLElement | null> {

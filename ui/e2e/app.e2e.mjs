@@ -795,6 +795,48 @@ try {
     await openBuffer('irc.ergo.#blether', 'blether');
   });
 
+  await step('Ctrl+F finds a word in the loaded lines: highlighted in place, stepped through, handed to search (W2)', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    const word = `findme${Date.now()}`;
+    for (const n of ['one', 'two', 'three']) dev('say', 'alice', '#blether', `${word} ${n}`);
+    await until('the lines shown', async () => (await text('.timeline .message')).filter((t) => t.includes(word)).length === 3);
+    await type('.composer textarea', KEY.ctrl + 'f' + KEY.none);
+    await until('the find bar, focused', () => js(`return !!document.activeElement?.matches('[data-find] input')`));
+    await type('[data-find] input', word);
+    const count = () => js(`return document.querySelector('[data-find-count]')?.textContent.trim()`);
+    const painted = () => js(`return CSS.highlights.get('find')?.size ?? 0`);
+    // The line of the match shown (its highlight's text, in its row).
+    const current = () =>
+      js(`const r = CSS.highlights.get('find-current')?.values().next().value;
+        return r && r.toString() === arguments[0] ? r.startContainer.parentElement.closest('[data-line-id]').textContent : null`, word);
+    const at = async (n, which) =>
+      until(`${n} of 3, "${which}"`, async () => (await count()) === `${n} of 3` && (await painted()) === 3 && !!(await current())?.includes(`${word} ${which}`));
+    await at(3, 'three');
+    await shot('05f-find');
+    await type('[data-find] input', KEY.enter);
+    await at(2, 'two');
+    await click('[data-find-newer]');
+    await at(3, 'three');
+    await click('[data-find-newer]');
+    await at(1, 'one');
+
+    await js(`const i = document.querySelector('[data-find] input'); i.value = 'zzz-not-here'; i.dispatchEvent(new Event('input', { bubbles: true }));`);
+    await until('no matches, nothing painted', async () => (await count()) === 'No matches' && (await painted()) === 0);
+    // Beyond the loaded lines: the word goes to message search.
+    await js(`const i = document.querySelector('[data-find] input'); i.value = arguments[0]; i.dispatchEvent(new Event('input', { bubbles: true }));`, word);
+    await click('[data-find-search]');
+    await until('the search panel, with the word', () =>
+      js(`return document.querySelector('[data-search-panel] [data-search-input]')?.value === arguments[0] && !document.querySelector('[data-find]')`, word),
+    );
+    await until('its three results', () => js(`return document.querySelectorAll('[data-search-panel] [data-search-hit]').length === 3`));
+    await click('[data-search-panel] [data-search-close]');
+    // Escape closes the bar, and nothing stays highlighted.
+    await type('.composer textarea', KEY.ctrl + 'f' + KEY.none);
+    await until('the find bar again', () => js(`return !!document.activeElement?.matches('[data-find] input')`));
+    await type('[data-find] input', KEY.escape);
+    await until('closed, unpainted', () => js(`return !document.querySelector('[data-find]') && !CSS.highlights.has('find')`));
+  });
+
   await step('nick, message and buffer menus: whois, op/deop, kick, quote, leave a channel (G6)', async () => {
     /** Run a command in a buffer of one of the dev WeeChats (main, alice, bob). */
     const fifo = (who, buffer, command) => writeFileSync(join(RUN, who, 'fifo'), `${buffer} *${command}\n`);

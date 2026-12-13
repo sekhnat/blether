@@ -5,6 +5,7 @@ import { tick } from 'svelte';
 import type { MenuEntry } from '../components/ContextMenu.svelte';
 import { announcement, isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plain, serverMatches, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
+import { findHits } from './find';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { ANDROID } from './platform';
 import { applyDeltas, emptyStore, type BufferState, type Store } from './store';
@@ -483,6 +484,57 @@ class AppState {
     await invoke('set_watch', { profileId, nicks });
   }
 
+  // ---- find in the buffer (Ctrl+F, W2) ----
+
+  /** The find bar over the timeline: what is looked for, and the match shown (an index into
+   *  `findHits`; past the end, the newest). Null while closed. */
+  find = $state<{ query: string; at: number } | null>(null);
+  /** Asks the find bar to take the focus (Ctrl+F while it is open). */
+  findFocus = $state(0);
+  /** The matches among the shown buffer's loaded lines, oldest first. */
+  findHits = $derived(
+    this.find && this.buffer ? findHits(this.buffer.lines, this.find.query, { showFiltered: !this.prefs.hide_filtered_lines }) : [],
+  );
+  /** The match shown: by default the newest. */
+  get findAt(): number {
+    return this.find ? Math.min(this.find.at, this.findHits.length - 1) : -1;
+  }
+
+  openFind() {
+    this.switcherOpen = false;
+    if (this.view === 'mentions') {
+      this.view = 'buffer';
+      this.notifyView();
+    }
+    this.find ??= { query: '', at: Infinity };
+    this.findFocus++;
+  }
+
+  /** A new query: from the newest match. */
+  setFindQuery(query: string) {
+    this.find = { query, at: Infinity };
+  }
+
+  /** To the older (-1) or newer (1) match, round from the end. */
+  findStep(dir: -1 | 1) {
+    const n = this.findHits.length;
+    if (!this.find || !n) return;
+    this.find = { ...this.find, at: (this.findAt + dir + n) % n };
+  }
+
+  closeFind() {
+    this.find = null;
+  }
+
+  /** Beyond the loaded lines: the query goes to message search. */
+  findOlder() {
+    const text = this.find?.query.trim() ?? '';
+    this.find = null;
+    this.searchForm = { ...this.searchForm, text, all: false };
+    this.openSearch();
+    this.runSearch().catch(() => {});
+  }
+
   // ---- message search (G15) ----
 
   /** The search panel beside the timeline, its form and its last results (kept across buffers). */
@@ -639,6 +691,7 @@ class AppState {
     const b = this.store.buffers[id];
     if (!b) return;
     this.view = 'buffer';
+    if (id !== this.current) this.find = null;
     this.current = id;
     const marker = this.readMarkers.get(id) ?? b.meta.last_read_line_id;
     const last = b.lines[b.lines.length - 1];

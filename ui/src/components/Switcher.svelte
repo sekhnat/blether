@@ -44,6 +44,7 @@
     { key: 'mentions', label: 'Mentions' },
     { key: 'saved', label: 'Saved messages' },
     { key: 'search', label: 'Search messages' },
+    ...(app.buffer ? [{ key: 'find', label: 'Find in this buffer' }] : []),
     { key: 'filters', label: 'Reapply WeeChat filters' },
     app.away.length ? { key: 'back', label: "I'm back (no longer away)" } : { key: 'away', label: 'Set away' },
     ...(app.uploadsOn && app.prefs.upload_history ? [{ key: 'shares', label: 'Shares (uploaded files)' }] : []),
@@ -52,6 +53,7 @@
     if (key === 'mentions') app.openMentions();
     else if (key === 'saved') app.openMentions('saved');
     else if (key === 'search') app.openSearch();
+    else if (key === 'find') app.openFind();
     else if (key === 'filters') app.refreshFilters();
     else if (key === 'away') app.setAway();
     else if (key === 'back') app.back().catch(() => {});

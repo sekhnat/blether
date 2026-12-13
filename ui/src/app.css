@@ -649,3 +649,12 @@ svg.icon {
   border: 0;
 }
 
+
+/* Find in the buffer (FindBar, Timeline): every match, and the one shown. */
+::highlight(find) {
+  background-color: color-mix(in oklab, var(--accent) 30%, transparent);
+}
+::highlight(find-current) {
+  background-color: var(--accent);
+  color: var(--bg);
+}

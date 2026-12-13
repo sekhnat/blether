@@ -8,6 +8,7 @@
   import ActivityGauge from './ActivityGauge.svelte';
   import Composer from './Composer.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
+  import FindBar from './FindBar.svelte';
   import Icon from './Icon.svelte';
   import Nicklist from './Nicklist.svelte';
   import Search from './Search.svelte';
@@ -232,6 +233,7 @@
     {#if previewMenu}
       <ContextMenu items={previewItems} x={previewMenu.x} y={previewMenu.y} label="Previews" onClose={() => (previewMenu = null)} />
     {/if}
+    {#if app.find}<FindBar />{/if}
     {#if app.look.gauge}
       <div class="with-gauge"><Timeline {buffer} /><ActivityGauge {buffer} /></div>
     {:else}

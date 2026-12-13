@@ -12,6 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   into its message box, a file to the upload sheet.
 - Android: every theme, not only Cyber, with the status and navigation bars in the theme's
   background.
+- Find in the buffer (Ctrl+F, or a buffer's menu): matches in the loaded lines highlighted in
+  place, stepped through with Enter and Shift+Enter, and handed to message search for older ones.
 
 ## [0.17.0] - 2026-12-13
 
