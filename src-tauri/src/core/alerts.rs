@@ -267,9 +267,11 @@ pub const SOUND_INTERVAL: Duration = Duration::from_secs(2);
 /// Whether a new line (not one's own, not in the buffer being read) alerts: highlights and
 /// private messages do, unless the buffer is muted; in an "always" buffer, ordinary messages
 /// (notify level *message*) do too. Lines WeeChat tags `notify_none` never do: the backlog
-/// the logger replays into a query it opens is tagged so.
+/// the logger replays into a query it opens is tagged so. Nor do joins, parts, quits, nick
+/// changes and the like ([`LineView::event`]), also in a query, where every other line does
+/// (the watch list's own join and leave alerts are separate).
 pub fn alerts(line: &LineView, kind: &str, over: Option<NotifyOverride>) -> bool {
-    if line.notify_level < 0 {
+    if line.notify_level < 0 || line.event {
         return false;
     }
     let private = line.notify_level == 2 || kind == "private";

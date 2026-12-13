@@ -598,6 +598,14 @@ mod tests {
         assert!(alerts(&highlight, "channel", None) && alerts(&private, "channel", None));
         assert!(!alerts(&message, "channel", None) && !alerts(&low, "channel", None));
         assert!(alerts(&low, "private", None), "anything in a query, as before");
+        // …but joins, parts, quits and nick changes, nowhere and with any override.
+        let event = LineView { event: true, ..line(false, 0) };
+        let event_highlight = LineView { event: true, ..line(true, 3) };
+        for over in [None, Some(Always)] {
+            for kind in ["private", "channel"] {
+                assert!(!alerts(&event, kind, over) && !alerts(&event_highlight, kind, over), "{kind} {over:?}");
+            }
+        }
         let backlog = line(false, -1);
         for over in [None, Some(Always)] {
             assert!(!alerts(&backlog, "private", over), "the logger's backlog in a new query");

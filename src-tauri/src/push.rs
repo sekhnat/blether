@@ -39,12 +39,12 @@ pub fn ping_command(url: &str) -> Result<String, String> {
 }
 
 /// What WeeChat runs to set the trigger up (again: an older one of this device is replaced).
-/// It fires for displayed lines that highlight or are private messages, not one's own or
-/// those WeeChat does not notify (a query's backlog).
+/// It fires for displayed lines that highlight or are private messages, not one's own, those
+/// WeeChat does not notify (a query's backlog), or joins, parts, quits and nick changes.
 pub fn setup_commands(id: &str, url: &str) -> Result<Vec<String>, String> {
     let name = trigger_name(id)?;
     let ping = ping_command(url)?;
-    let conditions = "${tg_displayed} && ${tg_tags} !~ ,self_msg, && ${tg_tags} !~ ,notify_none, && (${tg_highlight} || ${tg_msg_pv})";
+    let conditions = "${tg_displayed} && ${tg_tags} !~ ,self_msg, && ${tg_tags} !~ ,notify_none, && ${tg_tags} !~ ,irc_(join|part|quit|nick|nick_back|chghost|account|setname), && (${tg_highlight} || ${tg_msg_pv})";
     Ok(vec![format!("/mute /trigger del {name}"), format!(r#"/trigger add {name} print "" "{conditions}" "" "{ping}""#)])
 }
 
@@ -64,7 +64,7 @@ mod tests {
         assert_eq!(c[0], "/mute /trigger del blether_push_a1b2c3");
         assert_eq!(
             c[1],
-            r#"/trigger add blether_push_a1b2c3 print "" "${tg_displayed} && ${tg_tags} !~ ,self_msg, && ${tg_tags} !~ ,notify_none, && (${tg_highlight} || ${tg_msg_pv})" "" "/exec -norc -bg curl -s -m 10 -d wake https://ntfy.sh/upAbC123xyZ789?up=1""#
+            r#"/trigger add blether_push_a1b2c3 print "" "${tg_displayed} && ${tg_tags} !~ ,self_msg, && ${tg_tags} !~ ,notify_none, && ${tg_tags} !~ ,irc_(join|part|quit|nick|nick_back|chghost|account|setname), && (${tg_highlight} || ${tg_msg_pv})" "" "/exec -norc -bg curl -s -m 10 -d wake https://ntfy.sh/upAbC123xyZ789?up=1""#
         );
         assert_eq!(remove_commands("a1b2c3").unwrap(), ["/mute /trigger del blether_push_a1b2c3"]);
     }

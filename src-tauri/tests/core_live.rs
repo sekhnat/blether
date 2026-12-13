@@ -506,6 +506,31 @@ async fn focused_buffer_lines_make_no_hotlist_traffic() {
     poll("5 unread messages", || local_counts(&core, read) == [0, 5, 0, 0]).await;
 }
 
+/// Joins, parts, quits and nick changes never notify, also in a query, where everything else
+/// does.
+#[tokio::test(flavor = "multi_thread")]
+async fn joins_parts_and_quits_in_a_query_do_not_notify() {
+    let Some(wc) = tk::Builder::default()
+        .script("lines.py")
+        .command("/buffer add pv")
+        .command("/command -buffer core.pv * /buffer set localvar_set_type private")
+        .start()
+    else {
+        return;
+    };
+    let (_core, rec) = connected(&wc).await;
+    let pv = rec.buffer_id("core.pv").await;
+    wc.command("/tk_print core.pv irc_join,nick_d,log4 --> d has joined");
+    wc.command("/tk_print core.pv irc_part,nick_d,log4 <-- d has left");
+    wc.command("/tk_print core.pv irc_quit,nick_d,log4 <-- d has quit (bye)");
+    wc.command("/tk_print core.pv irc_nick,irc_nick1_d,irc_nick2_e,log2 -- d is now known as e");
+    wc.command("/tk_print core.pv notify_private,nick_e e a word in private");
+    poll("the message's notification", || rec.notifications.lock().unwrap().iter().any(|n| n.2 == pv)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let notes: Vec<_> = rec.notifications.lock().unwrap().iter().map(|n| n.1.clone()).collect();
+    assert_eq!(notes, ["a word in private"]);
+}
+
 /// A1: off screen, a sync notifies the highlights and private messages that arrived while
 /// Blether was disconnected, unread and newer than any line seen before; on screen, or seen
 /// once already, they do not.
@@ -557,6 +582,7 @@ async fn a_sync_off_screen_notifies_what_was_missed() {
     wc.command("/tk_print core.busy notify_message,nick_c c just talking");
     wc.command("/tk_print core.busy notify_highlight,nick_me,self_msg me my own");
     wc.command("/tk_print core.pv notify_private,nick_d d a private word");
+    wc.command("/tk_print core.pv irc_quit,nick_d,log4 <-- d has quit (bye)");
     // Read in WeeChat meanwhile (another client): not told.
     wc.command("/tk_print core.seen notify_highlight,nick_e e read elsewhere");
     wc.command("/command -buffer core.seen * /buffer set unread");
