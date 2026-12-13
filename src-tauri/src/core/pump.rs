@@ -136,6 +136,7 @@ pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedRec
                 SessionUpdate::Synced { version, buffers, hotlist } => {
                     core.state().scripts = None;
                     core.state().search_cache.clear();
+                    core.state().pages.clear();
                     core.state().from_store.clear();
                     core.state().descriptions.clear();
                     // What the history held before this sync's lines are written (G19).

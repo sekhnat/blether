@@ -45,8 +45,16 @@ pub const INITIAL_LINES: i32 = -300;
 pub const PING_ON_SCREEN: Duration = Duration::from_secs(30);
 /// …and while it is off screen (Android, [`Core::set_off_screen`]).
 pub const PING_OFF_SCREEN: Duration = Duration::from_secs(120);
-/// Lines fetched per "load more" step.
+/// Lines fetched by the first "load more" step of a buffer; each next step asks for twice as
+/// many, up to [`PAGE_LINES_MAX`] (the relay has no offset: every step fetches what is loaded
+/// too, so growing pages reach a buffer's beginning in fewer, smaller requests).
 pub const PAGE_LINES: usize = 400;
+pub const PAGE_LINES_MAX: usize = 3200;
+
+/// The page after `last` ([`PAGE_LINES`] first).
+pub fn next_page(last: Option<usize>) -> usize {
+    last.map_or(PAGE_LINES, |p| (p * 2).min(PAGE_LINES_MAX))
+}
 /// Buffers, first by number, whose lines come with the sync; the others are fetched when
 /// first shown (G24).
 pub const EAGER_FIRST: usize = 25;
@@ -248,6 +256,8 @@ struct State {
     /// tell it ([`READ_SYNC_DELAY`] after the last one; [`read_syncer`] does).
     pending_read: Option<(BufferId, tokio::time::Instant)>,
     last_sound: Option<Instant>,
+    /// The last page of older lines asked for, per buffer ([`next_page`]); reset at each sync.
+    pages: HashMap<BufferId, usize>,
 }
 
 impl State {
@@ -263,6 +273,7 @@ impl State {
         self.from_store.clear();
         self.descriptions.clear();
         self.pending_read = None;
+        self.pages.clear();
     }
 }
 
@@ -375,6 +386,7 @@ impl Core {
             && state.from_store.is_empty()
             && state.descriptions.is_empty()
             && state.pending_read.is_none()
+            && state.pages.is_empty()
     }
 
     pub fn status(&self) -> Status {
@@ -504,7 +516,7 @@ pub fn split_input(text: &str, multiline: bool) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConnState, Status, alerts, is_filter_command, split_input};
+    use super::{ConnState, INITIAL_LINES, PAGE_LINES_MAX, Status, alerts, is_filter_command, next_page, split_input};
     use crate::settings::NotifyOverride::{Always, Mute};
     use weechat_model::LineView;
 
@@ -563,6 +575,31 @@ mod tests {
         assert_eq!(v["latency_ms"], 42);
         assert_eq!(v["state"], "connected");
         assert!(serde_json::to_value(Status::default()).unwrap()["latency_ms"].is_null());
+    }
+
+    /// The requests that load a buffer holding `holds` lines to its beginning, from the lines
+    /// fetched at connecting: the relay answers with at most what it holds, and fewer than
+    /// asked means there is nothing older.
+    fn requests(holds: usize) -> Vec<usize> {
+        let (mut have, mut last, mut asked) = (INITIAL_LINES.unsigned_abs() as usize, None, Vec::new());
+        loop {
+            let page = next_page(last);
+            last = Some(page);
+            let want = have + page;
+            asked.push(want);
+            have = want.min(holds);
+            if have < want {
+                return asked;
+            }
+        }
+    }
+
+    #[test]
+    fn pages_double_up_to_a_bound() {
+        assert_eq!(requests(4096), [700, 1500, 3100, 6300]);
+        assert_eq!(requests(4096).iter().sum::<usize>(), 11_600);
+        assert_eq!(requests(2000), [700, 1500, 3100]);
+        assert_eq!(next_page(Some(PAGE_LINES_MAX)), PAGE_LINES_MAX);
     }
 
     #[test]

@@ -107,7 +107,7 @@ impl Core {
                 break;
             }
             let Ok(conn) = self.connection().await else { return };
-            let want = have + PAGE_LINES;
+            let want = have + self.next_page(buffer_id);
             let Ok(lines) = conn.lines(buffer_id, -(want as i32), Colors::Weechat).await else { return };
             store.write_lines(&profile, &name, &lines);
             let delta = self.state().model.prepend_lines(buffer_id, &lines, want);
@@ -193,7 +193,7 @@ impl Core {
         }
         let conn = conn?;
         let have = self.state().model.line_count(buffer_id);
-        let want = have + PAGE_LINES;
+        let want = have + self.next_page(buffer_id);
         let lines = conn.lines(buffer_id, -(want as i32), Colors::Weechat).await.map_err(|e| e.to_string())?;
         self.store_lines(buffer_id, &lines);
         let mut delta = self.state().model.prepend_lines(buffer_id, &lines, want);
@@ -224,6 +224,14 @@ impl Core {
 
     /// An empty model for the next connection, keeping the read-state mode and the buffer
     /// being read.
+    /// The size of the next page of older lines for a buffer ([`next_page`]).
+    fn next_page(&self, buffer_id: BufferId) -> usize {
+        let pages = &mut self.state().pages;
+        let page = next_page(pages.get(&buffer_id).copied());
+        pages.insert(buffer_id, page);
+        page
+    }
+
     pub(super) fn fresh_model(&self) -> Model {
         let mut model = Model::new();
         model.set_local_read(!self.sync_read_state());
