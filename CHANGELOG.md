@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-13
+
 ### Fixed
 
 - Android: "Space after the time", "Space before the message" and "Nicks beside the time"
@@ -189,7 +191,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.19.2...HEAD
+[0.19.2]: https://github.com/sekhnat/blether/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/sekhnat/blether/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/sekhnat/blether/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/sekhnat/blether/compare/v0.17.0...v0.18.0

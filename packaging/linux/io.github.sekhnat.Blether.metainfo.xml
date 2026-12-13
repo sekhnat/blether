@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.19.2" date="2026-12-13">
+      <description>
+        <p>Android: the Layout settings (space after the time, nicks beside the time) work in every theme with the IRC grid, not only Cyber; Riso's and Ember's headers and Constellation's pulse bar fit a phone.</p>
+      </description>
+    </release>
     <release version="0.19.1" date="2026-12-13">
       <description>
         <p>Settings fit phones and narrow windows: nothing cut off on the right, controls under their label when there is no room beside it, theme names inside their cards.</p>

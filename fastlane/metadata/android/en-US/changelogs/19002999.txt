@@ -1,0 +1,1 @@
+Android: the Layout settings (space after the time, nicks beside the time) work in every theme with the IRC grid, not only Cyber; Riso's and Ember's headers and Constellation's pulse bar fit a phone.
