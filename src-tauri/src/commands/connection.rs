@@ -183,6 +183,17 @@ pub(crate) async fn refresh_filters(app: State<'_, App>) -> Result<(), String> {
     app.core.refresh_filters().await
 }
 
+/// The words that mention the user besides the nick (WeeChat's `weechat.look.highlight`).
+#[tauri::command]
+pub(crate) async fn highlight_words(app: State<'_, App>) -> Result<Vec<String>, String> {
+    app.core.highlight_words().await
+}
+
+#[tauri::command]
+pub(crate) async fn set_highlight_words(app: State<'_, App>, words: Vec<String>) -> Result<(), String> {
+    app.core.set_highlight_words(&words).await
+}
+
 #[tauri::command]
 pub(crate) async fn complete(app: State<'_, App>, buffer_id: BufferId, text: String, position: usize) -> Result<Completion, String> {
     app.core.complete(buffer_id, &text, position).await

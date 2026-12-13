@@ -177,6 +177,11 @@ preferences are replaced only when asked.
 - A **watch list**: "Watch" in a nick's menu stars the nick in member lists and notifies when it
   joins a channel (several channels at once make one notification); optionally also when it
   says something anywhere or leaves IRC (Settings → Notifications, where the list is kept).
+- **Words that mention you**, besides your nick, in Settings → Notifications: WeeChat's own
+  list (`weechat.look.highlight`), so every client follows it.
+- **Away:** "Set away…" in the ⋯ menu above the buffer list (or Ctrl+K) puts `/away -all ` in the
+  message box to say why; while away, the connection line says so (and the top bar, in themes
+  that have one), and "I'm back" ends it on every server.
 - Pinned buffers, an unread-only view and a filter field in the sidebar.
 - WeeChat and mIRC colours, links, day separators and a read marker.
 - Joins, parts and quits collapsed into a single line.

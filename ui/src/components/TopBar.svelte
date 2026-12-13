@@ -8,6 +8,8 @@
 
   const frameless = $derived(app.tuned.frameless);
 
+  // Away on IRC (on every server with /away -all: the first one says why).
+  const away = $derived(app.away[0] ?? null);
   const mentions = $derived(
     app.metas.reduce((n, m) => {
       const c = app.store.buffers[m.id]?.hotlist.counts;
@@ -35,6 +37,9 @@
   <span class="sep" data-tauri-drag-region={frameless ? '' : undefined}>//</span>
   <span class="sub" data-tauri-drag-region={frameless ? '' : undefined}>WeeChat relay</span>
   <span class="fill" data-tauri-drag-region={frameless ? '' : undefined}></span>
+  {#if away}
+    <button class="away" data-away title="Away: {away.message}. Click to come back." onclick={() => app.back().catch(() => {})}>Away</button>
+  {/if}
   {#if mentions > 0}
     <button class="mentions" data-topbar-mentions title="Open Mentions" onclick={() => app.openMentions()}
       ><span class="blink"></span>{mentions} mention{mentions === 1 ? '' : 's'}</button
@@ -113,6 +118,20 @@
     color: var(--fg);
     font-size: calc(12px * var(--k-topbar-status, 1));
     font-weight: 600;
+  }
+  .away {
+    flex: none;
+    white-space: nowrap;
+    height: calc(22px * var(--k-topbar-status, 1));
+    padding: 0 calc(9px * var(--k-topbar-status, 1));
+    border-radius: 999px;
+    background: var(--bg-elev-2);
+    color: var(--fg-muted);
+    font-size: calc(12px * var(--k-topbar-status, 1));
+    font-weight: 600;
+  }
+  .away:hover {
+    color: var(--fg);
   }
   .blink {
     width: calc(6px * var(--k-topbar-status, 1));

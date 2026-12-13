@@ -851,6 +851,43 @@ try {
     });
   });
 
+  await step('words that mention you are set in WeeChat; away shows, and ends from the menu (B3)', async () => {
+    const option = async () => {
+      const command = '/set weechat.look.highlight ';
+      const r = await fetch('http://127.0.0.1:9900/api/completion', {
+        method: 'POST',
+        headers: { Authorization: `Basic ${Buffer.from('plain:dev-password').toString('base64')}` },
+        body: JSON.stringify({ buffer_name: 'core.weechat', command, position: command.length }),
+      });
+      return (await r.json()).list?.[0] ?? '';
+    };
+    await openSettings();
+    await click('[data-section-link="Notifications"]');
+    await until('the words read from WeeChat', () => js(`return document.querySelector('[data-highlight-add]')?.disabled === false`));
+    await type('[data-highlight-add]', 'ferris' + KEY.enter);
+    await until('the word in WeeChat', async () => (await option()).includes('ferris'));
+    await until('the word listed', () => js(`return !!document.querySelector('[data-unhighlight="ferris"]')`));
+    await shot('05-highlight-words');
+    await click('[data-unhighlight="ferris"]');
+    await until('the word gone from WeeChat', async () => !(await option()).includes('ferris'));
+    await closeSettings();
+
+    const awayInWeechat = async () => (await relayGet('/api/buffers')).find((b) => b.name === 'irc.server.ergo')?.local_variables?.away;
+    weechat('irc.server.ergo', '/away -all gone fishing');
+    await until('away shown', () => js(`return document.querySelector('[data-away-note]')?.title === 'Away: gone fishing'`));
+    await click('[data-sidebar-menu]');
+    await until("I'm back", () => js(`return !!document.querySelector('[role=menu] [data-menu-item=back]')`));
+    await click('[role=menu] [data-menu-item=back]');
+    await until('back in WeeChat', async () => !(await awayInWeechat()));
+    await until('away no longer shown', () => js(`return !document.querySelector('[data-away-note]')`));
+    // Set away from the menu: the command is put in the message box, to say why.
+    await click('[data-sidebar-menu]');
+    await until('Set away', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=away]')`));
+    await click('[role=menu] [data-menu-item=away]');
+    await until('the away command in the box', async () => (await composerValue()) === '/away -all ');
+    await clearComposer();
+  });
+
   await step('an irc:// link given to a second launch joins and selects the channel (G9)', async () => {
     await openBuffer('core.weechat', 'weechat');
     // As the desktop runs it for a clicked link: the running Blether gets the link.

@@ -159,6 +159,11 @@
         onSelect: () => (app.prefs.mark_all_read_confirm ? (confirmMarkAll = true) : app.markAllRead()),
       });
     }
+    if (app.away.length) {
+      items.push({ id: 'back', label: "I'm back", icon: 'checkAll', disabled: !app.connected, onSelect: () => app.back().catch(() => {}) });
+    } else {
+      items.push({ id: 'away', label: 'Set away…', icon: 'moon', disabled: !app.connected, onSelect: () => app.setAway() });
+    }
     if (app.uploadsOn && app.prefs.upload_history) {
       items.push({ id: 'shares', label: 'Shares', icon: 'upload', onSelect: () => app.openShares() });
     }
@@ -210,7 +215,9 @@
         <span class="dot {app.status.state}"></span>
         <span class="meta">
           <strong>{app.profile?.name ?? 'WeeChat'}</strong>
-          <small title={app.status.message ?? undefined} data-status-text>{statusLabel}</small>
+          <small title={app.status.message ?? undefined} data-status-text
+            >{statusLabel}{#if app.away.length}<span class="away-note" data-away-note title="Away: {app.away[0].message}"> · away</span>{/if}</small
+          >
         </span>
       </button>
     {/if}

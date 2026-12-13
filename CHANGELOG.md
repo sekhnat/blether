@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - Command help: under the command suggestions, WeeChat's own help for the command selected
   (what it does and its syntax), also while its arguments are typed.
+- Words that mention you (WeeChat's `weechat.look.highlight`), in Settings → Notifications.
+- Away: set from the ⋯ menu or Ctrl+K, shown while away, and ended with "I'm back".
 
 ## [0.16.0] - 2026-12-13
 

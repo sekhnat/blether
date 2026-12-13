@@ -28,6 +28,7 @@ use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 mod alerts;
 mod connect;
 mod history;
+mod options;
 mod pump;
 mod read;
 mod search;

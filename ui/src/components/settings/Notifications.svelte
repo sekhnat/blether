@@ -9,6 +9,38 @@
 
   let { prefs = $bindable() }: { prefs: Prefs } = $props();
   let soundError = $state<string | null>(null);
+
+  // Words that mention the user: WeeChat's own setting (weechat.look.highlight), for every
+  // client; read when the section opens, while connected.
+  let words = $state<string[] | null>(null);
+  let wordsError = $state<string | null>(null);
+  let newWord = $state('');
+  $effect(() => {
+    if (!app.connected) return;
+    app
+      .highlightWords()
+      .then((w) => (words = w))
+      .catch((e) => (wordsError = String(e)));
+  });
+  async function saveWords(next: string[]) {
+    wordsError = null;
+    try {
+      await app.setHighlightWords(next);
+      words = next;
+    } catch (e) {
+      wordsError = String(e);
+    }
+  }
+  function addWord() {
+    const w = newWord.trim();
+    if (!w || !words) return;
+    if (/[,"\\]/.test(w)) {
+      wordsError = 'A word cannot hold a comma, a quote or a backslash.';
+      return;
+    }
+    newWord = '';
+    if (!words.some((x) => x.toLowerCase() === w.toLowerCase())) saveWords([...words, w]);
+  }
   let mentionsDeleted = $state(false);
   async function deleteMentions() {
     await app.clearMentionHistory();
@@ -85,6 +117,37 @@
     }}
   />
   <span class="val">days</span>
+</div>
+<div class="row" data-highlight-words>
+  <span
+    >Words that mention you<small
+      >{wordsError ??
+        (app.connected
+          ? 'Besides your nick. WeeChat keeps them, for every client (weechat.look.highlight).'
+          : 'Connect to change them: WeeChat keeps them.')}</small
+    ></span
+  >
+  <span class="watch-list">
+    {#each words ?? [] as w (w)}
+      <button class="btn chip" title="Stop being mentioned by “{w}”" data-unhighlight={w} onclick={() => saveWords((words ?? []).filter((x) => x !== w))}
+        >{w} ×</button
+      >
+    {/each}
+    <input
+      class="text word"
+      placeholder="Add a word"
+      aria-label="Add a word that mentions you"
+      data-highlight-add
+      disabled={!app.connected || words === null}
+      bind:value={newWord}
+      onkeydown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addWord();
+        }
+      }}
+    />
+  </span>
 </div>
 <div class="row" data-watch-list>
   <span

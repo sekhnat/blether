@@ -255,6 +255,29 @@ async fn disconnect_forgets_the_connection() {
     assert_eq!(core.status(), Status::default());
 }
 
+/// The words that mention the user: read from WeeChat, set, and read back as WeeChat has them.
+#[tokio::test(flavor = "multi_thread")]
+async fn highlight_words_are_read_and_set_in_weechat() {
+    let Some(wc) = tk::Builder::default().command("/set weechat.look.highlight \"rust,blether\"").start() else { return };
+    let (core, _rec) = connected(&wc).await;
+    assert_eq!(core.highlight_words().await.unwrap(), ["rust", "blether"]);
+    core.set_highlight_words(&["  ferris ".into(), "".into(), "crab".into()]).await.unwrap();
+    // WeeChat runs input on its next main-loop turn.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while core.highlight_words().await.unwrap() != ["ferris", "crab"] {
+        assert!(tokio::time::Instant::now() < deadline, "{:?}", core.highlight_words().await);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(core.set_highlight_words(&["a,b".into()]).await.is_err());
+    core.set_highlight_words(&[]).await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !core.highlight_words().await.unwrap().is_empty() {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    core.disconnect().await;
+}
+
 /// `/quit`: the status says WeeChat was stopped while Blether keeps trying.
 #[tokio::test(flavor = "multi_thread")]
 async fn status_says_when_weechat_stops() {

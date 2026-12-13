@@ -382,6 +382,8 @@ macro_rules! commands {
             send_input,
             refresh_filters,
             complete,
+            highlight_words,
+            set_highlight_words,
             load_more,
             set_view,
             mark_all_read,

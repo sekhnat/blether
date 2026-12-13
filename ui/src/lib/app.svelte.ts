@@ -403,6 +403,33 @@ class AppState {
   // ---- watch list (G17) ----
 
   /** Watched nicks of the connected profile. */
+  /** IRC servers marked away: the irc plugin's `away` local variable on their buffers. */
+  get away(): { server: string; message: string; bufferId: number }[] {
+    return this.allMetas
+      .filter((m) => m.local_variables.type === 'server' && m.local_variables.away)
+      .map((m) => ({ server: m.local_variables.server ?? m.short_name, message: m.local_variables.away, bufferId: m.id }));
+  }
+
+  /** "/away -all " in the message box, to type why (Enter sets it on every server). */
+  setAway() {
+    this.insert('/away -all', 'command');
+  }
+
+  /** Back on every server. */
+  async back() {
+    const server = this.away[0];
+    if (server) await this.command(server.bufferId, '/away -all');
+  }
+
+  /** The words that mention the user besides the nick (WeeChat's `weechat.look.highlight`). */
+  highlightWords(): Promise<string[]> {
+    return invoke<string[]>('highlight_words');
+  }
+
+  setHighlightWords(words: string[]): Promise<void> {
+    return invoke('set_highlight_words', { words });
+  }
+
   get watchList(): string[] {
     const p = this.status.profile_id;
     return (p ? this.settings.watch[p] : undefined) ?? [];
