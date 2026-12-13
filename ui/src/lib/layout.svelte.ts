@@ -3,10 +3,14 @@
 // (opened from the header), instead of being hidden.
 export const SIDEBAR_INLINE_MIN = 720;
 export const NICKLIST_INLINE_MIN = 1000;
+/** From this width two buffers can be shown side by side (split view, W3). */
+export const SPLIT_MIN = 1200;
 
 class Layout {
   sidebarInline = $state(true);
   nicklistInline = $state(true);
+  /** Wide enough for a split view. */
+  splitFits = $state(true);
   /** The buffer list drawer, when the sidebar is not inline. */
   sidebarOpen = $state(false);
   /** The member list overlay, when the nicklist is not inline. */
@@ -23,6 +27,7 @@ class Layout {
       this.sidebarInline = v;
       if (v) this.sidebarOpen = false;
     });
+    watch(SPLIT_MIN, (v) => (this.splitFits = v));
     watch(NICKLIST_INLINE_MIN, (v) => {
       this.nicklistInline = v;
       if (v) this.nicklistOpen = false;

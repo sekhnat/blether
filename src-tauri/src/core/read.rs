@@ -26,34 +26,38 @@ impl Core {
         self.shell.emit(UiEvent::MarkRead { buffer_id });
     }
 
-    /// The UI reports which buffer is shown and whether the window has focus.
-    pub async fn set_view(&self, buffer: Option<BufferId>, focused: bool) {
-        let read = buffer.filter(|_| focused);
+    /// The UI reports which buffer is shown (and, in a split view, the other pane's: `beside`)
+    /// and whether the window has focus.
+    pub async fn set_view(&self, buffer: Option<BufferId>, beside: Option<BufferId>, focused: bool) {
+        let view = View { focused, buffer, beside };
+        let read = view.read();
         let (previous, was_read) = {
             let mut state = self.state();
             let v = state.view;
-            state.view = View { focused, buffer };
-            state.model.set_focused(read);
-            (v.buffer, v.buffer.filter(|_| v.focused))
+            state.view = view;
+            state.model.set_focused(&read);
+            (v, v.read())
         };
-        // The buffer read until now no longer is (another one shown, or the window left):
-        // what it got meanwhile was read.
-        if let Some(prev) = was_read.filter(|p| Some(*p) != read) {
+        // A buffer read until now no longer is (another one shown, or the window left): what
+        // it got meanwhile was read.
+        for prev in was_read.into_iter().filter(|p| !read.contains(p)) {
             self.flush_pending_read(Some(prev)).await;
         }
-        if let Some(id) = buffer
-            && let Err(e) = self.ensure_loaded(id).await
-        {
-            tracing::warn!("loading buffer {id}: {e}");
+        for id in buffer.into_iter().chain(beside) {
+            if let Err(e) = self.ensure_loaded(id).await {
+                tracing::warn!("loading buffer {id}: {e}");
+            }
         }
         // Leaving a buffer: move WeeChat's read marker to its end (like switching in the TUI).
-        if let Some(prev) = previous.filter(|p| Some(*p) != buffer)
-            && self.sync_read_state()
-            && let Ok(conn) = self.connection().await
-        {
-            let _ = conn.input(prev, "/buffer set unread").await;
+        let shown = |id: BufferId| buffer == Some(id) || beside == Some(id);
+        for prev in previous.buffer.into_iter().chain(previous.beside).filter(|p| !shown(*p)) {
+            if self.sync_read_state()
+                && let Ok(conn) = self.connection().await
+            {
+                let _ = conn.input(prev, "/buffer set unread").await;
+            }
         }
-        if focused && let Some(id) = buffer {
+        for id in read {
             self.mark_read(id).await;
         }
     }
@@ -61,20 +65,24 @@ impl Core {
     /// A line arrived in the buffer being read: tell WeeChat it was read once its buffer has
     /// been quiet for [`READ_SYNC_DELAY`].
     pub(super) fn read_later(&self, buffer_id: BufferId) {
-        self.state().pending_read = Some((buffer_id, tokio::time::Instant::now() + READ_SYNC_DELAY));
+        let due = tokio::time::Instant::now() + READ_SYNC_DELAY;
+        {
+            let pending = &mut self.state().pending_read;
+            pending.retain(|(id, _)| *id != buffer_id);
+            pending.push((buffer_id, due));
+        }
         self.read_kick.notify_one();
     }
 
     /// Tell WeeChat now about lines read in `only` (any buffer if `None`), if some wait.
     pub(super) async fn flush_pending_read(&self, only: Option<BufferId>) {
-        let taken = {
+        let taken: Vec<BufferId> = {
             let pending = &mut self.state().pending_read;
-            match *pending {
-                Some((id, _)) if only.is_none_or(|o| o == id) => pending.take().map(|(id, _)| id),
-                _ => None,
-            }
+            let taken = pending.iter().filter(|(id, _)| only.is_none_or(|o| o == *id)).map(|(id, _)| *id).collect();
+            pending.retain(|(id, _)| only.is_some_and(|o| o != *id));
+            taken
         };
-        if let Some(id) = taken {
+        for id in taken {
             self.sync_read(id).await;
         }
     }
@@ -145,8 +153,7 @@ pub const READ_SYNC_DELAY: Duration = Duration::from_secs(2);
 /// When the pending read is due, if there is one (no lock is held after this returns).
 pub(super) fn pending_read_due(core: &std::sync::Weak<Core>) -> Option<tokio::time::Instant> {
     let core = core.upgrade()?;
-    let pending = core.state().pending_read;
-    pending.map(|(_, due)| due)
+    core.state().pending_read.iter().map(|(_, due)| *due).min()
 }
 
 /// Tell WeeChat about lines read in the buffer being read, once it has been quiet for
@@ -165,16 +172,16 @@ pub(super) async fn read_syncer(core: std::sync::Weak<Core>) {
                 continue;
             }
             let Some(c) = core.upgrade() else { return };
-            let due_id = {
+            let due_ids: Vec<BufferId> = {
                 let pending = &mut c.state().pending_read;
-                match *pending {
-                    Some((id, due)) if tokio::time::Instant::now() >= due => pending.take().map(|_| id),
-                    _ => None,
-                }
+                let now = tokio::time::Instant::now();
+                let due = pending.iter().filter(|(_, due)| now >= *due).map(|(id, _)| *id).collect();
+                pending.retain(|(_, due)| now < *due);
+                due
             };
-            if let Some(id) = due_id {
+            // Then on to the next one due, if another buffer waits.
+            for id in due_ids {
                 c.sync_read(id).await;
-                break;
             }
         }
     }
@@ -214,8 +221,8 @@ pub(super) async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
                 core.hotlist_kick.notify_one();
                 continue;
             };
-            // Never show unread counts on the buffer being looked at.
-            if let (true, Some(id)) = (view.focused, view.buffer) {
+            // Never show unread counts on the buffers being looked at.
+            for id in view.read() {
                 deltas.retain(|d| !matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id));
                 let model = &mut core.state().model;
                 if model.local_read_mode() {

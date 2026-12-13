@@ -11,7 +11,8 @@
   import Embeds from './Embeds.svelte';
   import Spans from './Spans.svelte';
 
-  let { buffer }: { buffer: BufferState } = $props();
+  /** `beside`: the pane not typed in, in a split view (its own "new" marker, no find). */
+  let { buffer, beside = false }: { buffer: BufferState; beside?: boolean } = $props();
 
   const STEP = 200;
   let el: HTMLDivElement;
@@ -30,7 +31,7 @@
   const rowCache = new RowCache();
   const rows = $derived(
     rowCache.rows(buffer.meta.id, visible, {
-      readMarker: app.marker,
+      readMarker: beside ? app.splitMarker : app.marker,
       showEvents: app.prefs.show_join_part,
       away: buffer.away,
       showFiltered: !app.prefs.hide_filtered_lines,
@@ -141,6 +142,8 @@
     const hits = app.findHits;
     const hit = hits[app.findAt];
     void rows;
+    // The highlights are the page's: the pane typed in paints them.
+    if (beside) return;
     untrack(() => {
       if (!find || !hit) {
         findShown = '';
@@ -153,7 +156,7 @@
       (line ? showLine(line) : tick()).then(() => paintFind(find.query, hits, hit));
     });
   });
-  $effect(() => clearFind);
+  $effect(() => (beside ? undefined : clearFind));
 
   function clearFind() {
     if (!PAINTS) return;

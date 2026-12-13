@@ -117,6 +117,17 @@
     );
   });
 
+  // Split view (W3): the core hears when the other pane shows or hides (the window's width,
+  // the Mentions view), so it counts as read only while on screen. A closed buffer ends it.
+  let splitShown = false;
+  $effect(() => {
+    if (app.split !== null && !app.store.buffers[app.split]) app.split = null;
+    const shown = !!app.splitBuffer;
+    if (shown === splitShown) return;
+    splitShown = shown;
+    untrack(() => app.notifyView());
+  });
+
   // Sizes (lib/sizes.ts), from the theme's own tuning: the size factors, panel widths, nick
   // column, row spacing and dialog zoom as variables on <html>, replaced when the theme changes.
   let sizeProps: string[] = [];
@@ -380,6 +391,18 @@
     <main>
       {#if app.view === 'mentions'}
         <MentionsView />
+      {:else if app.buffer && app.splitBuffer}
+        <!-- Split view (W3): each pane stays on its side as the focus moves between them. -->
+        {@const left = app.splitLeft ? app.buffer : app.splitBuffer}
+        {@const right = app.splitLeft ? app.splitBuffer : app.buffer}
+        <div class="split" data-split>
+          {#key left.meta.id}
+            <BufferView buffer={left} pane={app.splitLeft ? 'current' : 'beside'} />
+          {/key}
+          {#key right.meta.id}
+            <BufferView buffer={right} pane={app.splitLeft ? 'beside' : 'current'} />
+          {/key}
+        </div>
       {:else if app.buffer}
         {#key app.buffer.meta.id}
           <BufferView buffer={app.buffer} />
@@ -570,6 +593,15 @@
     inset: 0;
     z-index: 100;
     pointer-events: none;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+  .split > :global(.view + .view) {
+    border-left: 1px solid var(--border);
   }
   .update-offer {
     position: fixed;

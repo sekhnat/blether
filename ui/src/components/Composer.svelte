@@ -136,8 +136,9 @@
     });
     tick().then(() => {
       autosize();
-      // On Android focusing raises the keyboard over half the screen: only when tapped.
-      if (!ANDROID) ta?.focus();
+      // On Android focusing raises the keyboard over half the screen: only when tapped. In a
+      // split view, only the pane typed in takes the focus (the other one would become it).
+      if (!ANDROID && meta.id === app.current) ta?.focus();
     });
     return () => {
       clearTimeout(draftTimer);

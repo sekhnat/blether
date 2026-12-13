@@ -353,9 +353,9 @@ pub struct Model {
     /// Read state kept in Blether only (read-state sync with WeeChat off): the last line
     /// read per buffer. `None` while sync is on.
     local_read: Option<HashMap<BufferId, LineId>>,
-    /// The buffer being read (shown in a focused window): its new lines are read as they
-    /// arrive, so they do not count in its hotlist.
-    focused: Option<BufferId>,
+    /// The buffers being read (shown in a focused window; two in a split view): their new
+    /// lines are read as they arrive, so they do not count in their hotlists.
+    focused: Vec<BufferId>,
     /// Lines kept per buffer, if not [`MAX_LINES`] (the UI fixture's recording, to trim).
     max_lines: Option<usize>,
 }
@@ -533,7 +533,7 @@ impl Model {
                 let view = LineView::from_line(line);
                 // Optimistic hotlist update; reconciled with GET /api/hotlist by the app. Not for
                 // the buffer being read: its lines are read as they arrive.
-                if view.displayed && !view.self_msg && (0..4).contains(&view.notify_level) && self.focused != Some(*buffer_id) {
+                if view.displayed && !view.self_msg && (0..4).contains(&view.notify_level) && !self.focused.contains(buffer_id) {
                     state.hotlist.counts[view.notify_level as usize] += 1;
                     out.push(Delta::Hotlist { buffer_id: *buffer_id, hotlist: state.hotlist });
                 }
@@ -630,9 +630,9 @@ impl Model {
         out
     }
 
-    /// The buffer being read, if any (see [`Model::apply`]'s `LineAdded`).
-    pub fn set_focused(&mut self, id: Option<BufferId>) {
-        self.focused = id;
+    /// The buffers being read, if any (see [`Model::apply`]'s `LineAdded`).
+    pub fn set_focused(&mut self, ids: &[BufferId]) {
+        self.focused = ids.to_vec();
     }
 
     pub fn local_read_mode(&self) -> bool {
@@ -787,7 +787,7 @@ mod tests {
     fn lines_in_the_focused_buffer_do_not_count() {
         let mut model = Model::new();
         model.reset(None, &[buffer(1, "core.a"), buffer(2, "core.b")], &[], 0);
-        model.set_focused(Some(1));
+        model.set_focused(&[1]);
 
         let deltas = model.apply(&message(1, 10));
         assert_eq!(hotlist_deltas(&deltas, 1), 0, "{deltas:?}");
@@ -804,11 +804,21 @@ mod tests {
     fn lines_count_again_once_the_buffer_is_not_focused() {
         let mut model = Model::new();
         model.reset(None, &[buffer(1, "core.a")], &[], 0);
-        model.set_focused(Some(1));
+        model.set_focused(&[1]);
         model.apply(&message(1, 10));
-        model.set_focused(None);
+        model.set_focused(&[]);
         let deltas = model.apply(&message(1, 11));
         assert_eq!(hotlist_deltas(&deltas, 1), 1);
         assert_eq!(model.hotlist(1).counts, [0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn lines_in_both_panes_of_a_split_view_do_not_count() {
+        let mut model = Model::new();
+        model.reset(None, &[buffer(1, "core.a"), buffer(2, "core.b"), buffer(3, "core.c")], &[], 0);
+        model.set_focused(&[1, 2]);
+        assert_eq!(hotlist_deltas(&model.apply(&message(1, 10)), 1), 0);
+        assert_eq!(hotlist_deltas(&model.apply(&message(2, 11)), 2), 0);
+        assert_eq!(hotlist_deltas(&model.apply(&message(3, 12)), 3), 1);
     }
 }

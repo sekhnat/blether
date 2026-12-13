@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { platformText } from '../lib/platform';
+  import { ANDROID, platformText } from '../lib/platform';
+  import { layout } from '../lib/layout.svelte';
   import { badge as badgeOf, heat } from '../lib/activity';
   import { app } from '../lib/app.svelte';
   import { kindGlyph, shortLabel, sidebarGroups, topMatch } from '../lib/format';
@@ -81,6 +82,10 @@
           app.openFind();
         },
       },
+      // Split view (W3): on a window wide enough for two (Ctrl+click does the same).
+      ...(layout.splitFits && !ANDROID && m.id !== app.current
+        ? [{ id: 'beside', label: 'Open beside', icon: 'plus' as const, onSelect: () => app.openBeside(m.id) }]
+        : []),
       { id: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => app.togglePin(m) },
       m.hidden
         ? { id: 'unhide', label: 'Unhide', icon: 'eye', onSelect: () => run('/buffer unhide') }
@@ -329,10 +334,11 @@
                 <button
                   class="item"
                   class:active={app.view === 'buffer' && app.current === m.id}
+                  class:beside={!!app.splitBuffer && app.split === m.id}
                   class:unread={unread(m)}
                   class:pinned={it.pinned}
                   class:hidden={m.hidden}
-                  onclick={() => app.select(m.id)}
+                  onclick={(e) => ((e.ctrlKey || e.metaKey) && layout.splitFits && !ANDROID ? app.openBeside(m.id) : app.select(m.id))}
                   oncontextmenu={(e) => onItemMenu(e, m)}
                   onpointerdown={(e) => onPressStart(e, m)}
                   onpointerup={onPressEnd}
@@ -538,6 +544,10 @@
   .item.hidden {
     opacity: 0.6;
     font-style: italic;
+  }
+  /* Split view: the buffer shown in the other pane. */
+  .item.beside {
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .item.active {
     background: var(--bg-active);

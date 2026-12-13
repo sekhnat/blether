@@ -184,6 +184,10 @@ preferences are replaced only when asked.
   buffer shown or in every buffer, by words, nick, date or only mentions of you. It covers every
   line WeeChat still holds (by default 4096 per buffer), not only those loaded, and, with the
   history on this computer, older ones too; a result opens its buffer at that line.
+- **Split view:** Ctrl+click a buffer in the list (or "Open beside" in its menu) to show it
+  beside the current one, on a window at least 1200 px wide. Each pane has its own header,
+  messages and message box; clicking or typing in one makes it the current buffer, and both are
+  read while shown. A pane's × closes it.
 - **Find in the buffer** (Ctrl+F, Ctrl+K → "Find in this buffer", or a buffer's menu, which
   is how Android offers it): finds a word in the lines loaded, highlights every match in place
   and shows "2 of 7"; Enter goes to the older match, Shift+Enter to the newer one, and Escape

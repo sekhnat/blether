@@ -841,6 +841,46 @@ try {
     await until('closed, unpainted', () => js(`return !document.querySelector('[data-find]') && !CSS.highlights.has('find')`));
   });
 
+  await step('split view: a buffer opened beside; each pane sends to its own buffer, and both are read (W3)', async () => {
+    await windowSize(1500, 900);
+    await openBuffer('irc.ergo.#blether', 'blether');
+    // Ctrl+click in the buffer list opens it beside.
+    await js(`document.querySelector('.sidebar .item[data-buffer="irc.ergo.#weechat"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))`);
+    const panes = () => js(`return JSON.stringify([...document.querySelectorAll('[data-split] [data-pane]')].map(p => [p.dataset.buffer, p.dataset.pane]))`);
+    await until('two panes, #blether typed in', async () => (await panes()) === JSON.stringify([['irc.ergo.#blether', 'current'], ['irc.ergo.#weechat', 'beside']]));
+    await shot('06s-split');
+
+    // Each pane sends to its own buffer; typing in the right one makes it the one typed in,
+    // and the panes keep their sides.
+    const left = `left pane ${Date.now()}`;
+    const right = `right pane ${Date.now()}`;
+    await type('[data-pane="current"] .composer textarea', left + KEY.enter);
+    await until('the left line sent to #blether', () => ircLog('alice', '#blether').includes(left));
+    await type('[data-buffer="irc.ergo.#weechat"] .composer textarea', right + KEY.enter);
+    await until('the right line sent to #weechat', () => ircLog('alice', '#weechat').includes(right));
+    await until('#weechat typed in, on the right', async () => (await panes()) === JSON.stringify([['irc.ergo.#blether', 'beside'], ['irc.ergo.#weechat', 'current']]));
+
+    // Both panes are read: lines in either leave no unread count.
+    const said = Date.now();
+    dev('say', 'alice', '#blether', `both read ${said} a`);
+    dev('say', 'alice', '#weechat', `both read ${said} b`);
+    await until('both lines shown', async () => (await text('[data-split] .timeline .message')).filter((t) => t.includes(`both read ${said}`)).length === 2);
+    await sleep(1500);
+    const badges = await js(`return ['irc.ergo.#blether', 'irc.ergo.#weechat'].map(n => document.querySelector('.sidebar .item[data-buffer="' + n + '"] .badge')?.textContent ?? null)`);
+    if (badges.some((b) => b !== null)) throw new Error(`unread counts in the split's buffers: ${badges}`);
+
+    // Too narrow for two: one pane, then the split again when wide.
+    await windowSize(1100, 800);
+    await until('one pane', () => js(`return !document.querySelector('[data-split]')`));
+    await windowSize(1500, 900);
+    await until('the split again', () => js(`return !!document.querySelector('[data-split]')`));
+    // Closing the left pane leaves the right one, alone.
+    await click('[data-buffer="irc.ergo.#blether"][data-pane] [data-close-pane]');
+    await until('#weechat alone', async () => !(await js(`return !!document.querySelector('[data-split]')`)) && (await bufferTitle())?.includes('weechat'));
+    await windowSize(1240, 800);
+    await openBuffer('irc.ergo.#blether', 'blether');
+  });
+
   await step('nick, message and buffer menus: whois, op/deop, kick, quote, leave a channel (G6)', async () => {
     /** Run a command in a buffer of one of the dev WeeChats (main, alice, bob). */
     const fifo = (who, buffer, command) => writeFileSync(join(RUN, who, 'fifo'), `${buffer} *${command}\n`);

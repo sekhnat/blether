@@ -47,7 +47,7 @@ impl Core {
         }
         if kind == WatchKind::Message {
             let view = self.state().view;
-            if alerts(line, &buffer_kind, over) || (view.focused && view.buffer == Some(buffer_id)) {
+            if alerts(line, &buffer_kind, over) || view.reads(buffer_id) {
                 return;
             }
         }
@@ -120,7 +120,7 @@ impl Core {
 
     pub(super) fn handle_line(&self, buffer_id: BufferId, line: &LineView) -> bool {
         let view = self.state().view;
-        let viewing = view.focused && view.buffer == Some(buffer_id);
+        let viewing = view.reads(buffer_id);
         if viewing || !line.displayed || line.self_msg {
             return viewing;
         }

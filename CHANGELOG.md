@@ -12,6 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   into its message box, a file to the upload sheet.
 - Android: every theme, not only Cyber, with the status and navigation bars in the theme's
   background.
+- Split view on the desktop: Ctrl+click a buffer (or "Open beside" in its menu) to show two
+  buffers side by side, each with its own message box; both are read while shown.
 - Find in the buffer (Ctrl+F, or a buffer's menu): matches in the loaded lines highlighted in
   place, stepped through with Enter and Shift+Enter, and handed to message search for older ones.
 - Linux builds for aarch64 (64-bit ARM): AppImage, `.deb` and `blether-aarch64.tar.gz`, which

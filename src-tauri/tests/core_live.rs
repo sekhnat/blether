@@ -395,7 +395,7 @@ async fn notifications_and_read_state_follow_the_view() {
     let (core, rec) = connected(&wc).await;
     let seen = rec.buffer_id("core.seen").await;
     let other = rec.buffer_id("core.other").await;
-    core.set_view(Some(seen), true).await;
+    core.set_view(Some(seen), None, true).await;
 
     wc.command("/tk_print core.seen notify_highlight,nick_a a ping in viewed buffer");
     wc.command("/tk_print core.other notify_highlight,nick_b b ping elsewhere");
@@ -429,7 +429,7 @@ async fn notifications_and_read_state_follow_the_view() {
     assert_eq!(unread.counts[1..], [1, 1, 1], "message/private/highlight in `other` (self msg excluded)");
 
     // Switching to `other` marks it read on WeeChat too.
-    core.set_view(Some(other), true).await;
+    core.set_view(Some(other), None, true).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let hot = wc.get("/api/hotlist");
     assert!(hot.as_array().unwrap().iter().all(|h| h["buffer_id"].as_f64().unwrap() as i64 != other), "{hot}");
@@ -446,7 +446,7 @@ async fn focused_buffer_lines_make_no_hotlist_traffic() {
     let (core, rec) = connected(&wc).await;
     let read = rec.buffer_id("core.read").await;
     let other = rec.buffer_id("core.other").await;
-    core.set_view(Some(read), true).await;
+    core.set_view(Some(read), None, true).await;
     let mark = rec.events.lock().unwrap().len();
     let lines_in = |n: usize| {
         let rec = rec.clone();
@@ -486,7 +486,7 @@ async fn focused_buffer_lines_make_no_hotlist_traffic() {
     print(5);
     lines_in(10).await;
     assert!(weechat_counts(&wc, read).is_some_and(|c| c.iter().any(|n| *n > 0)));
-    core.set_view(Some(other), true).await;
+    core.set_view(Some(other), None, true).await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
     while weechat_counts(&wc, read).is_some_and(|c| c.iter().any(|n| *n > 0)) {
         assert!(tokio::time::Instant::now() < deadline, "switching buffers did not clear WeeChat's hotlist within 1 s");
@@ -494,9 +494,48 @@ async fn focused_buffer_lines_make_no_hotlist_traffic() {
     }
 
     // Shown but not focused: the lines count.
-    core.set_view(Some(read), false).await;
+    core.set_view(Some(read), None, false).await;
     print(10);
     poll("5 unread messages", || local_counts(&core, read) == [0, 5, 0, 0]).await;
+}
+
+/// A split view (W3): lines in either pane are read, in Blether and in WeeChat; a buffer in
+/// neither counts.
+#[tokio::test(flavor = "multi_thread")]
+async fn both_panes_of_a_split_view_are_read() {
+    let Some(wc) = tk::Builder::default()
+        .script("lines.py")
+        .command("/buffer add left")
+        .command("/buffer add right")
+        .command("/buffer add other")
+        .start()
+    else {
+        return;
+    };
+    let (core, rec) = connected(&wc).await;
+    let left = rec.buffer_id("core.left").await;
+    let right = rec.buffer_id("core.right").await;
+    let other = rec.buffer_id("core.other").await;
+    core.set_view(Some(left), Some(right), true).await;
+    for buffer in ["left", "right", "other"] {
+        for i in 0..3 {
+            wc.command(&format!("/tk_print core.{buffer} notify_message,nick_x x line {i}"));
+        }
+    }
+    poll("3 unread messages in the buffer in neither pane", || local_counts(&core, other) == [0, 3, 0, 0]).await;
+    assert_eq!(local_counts(&core, left), [0; 4]);
+    assert_eq!(local_counts(&core, right), [0; 4]);
+    // WeeChat is told of both, after their quiet time.
+    poll("both panes read in WeeChat", || {
+        [left, right].iter().all(|id| weechat_counts(&wc, *id).is_none_or(|c| c.iter().all(|n| *n == 0)))
+    })
+    .await;
+    assert!(weechat_counts(&wc, other).is_some_and(|c| c.iter().any(|n| *n > 0)));
+
+    // The split closed: the other pane's lines count again.
+    core.set_view(Some(left), None, true).await;
+    wc.command("/tk_print core.right notify_message,nick_x x after the split");
+    poll("the closed pane counts again", || local_counts(&core, right) == [0, 1, 0, 0]).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -631,9 +670,9 @@ async fn read_state_stays_local_when_sync_is_off() {
     wc.command("/tk_print core.r notify_highlight,nick_b b two");
     poll("lines counted", || local_counts(&core, r) == [0, 1, 0, 1]).await;
 
-    core.set_view(Some(r), true).await;
+    core.set_view(Some(r), None, true).await;
     assert_eq!(local_counts(&core, r), [0; 4]);
-    core.set_view(Some(elsewhere), true).await; // leaving does not move WeeChat's marker either
+    core.set_view(Some(elsewhere), None, true).await; // leaving does not move WeeChat's marker either
     for _ in 0..2 {
         core.reconcile_hotlist_soon();
         tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -730,7 +769,7 @@ async fn sound_follows_focus_preferences_and_rate_limit() {
     };
 
     // Window unfocused: notification with the sound.
-    core.set_view(Some(seen), false).await;
+    core.set_view(Some(seen), None, false).await;
     let a = ping(&rec).await.expect("alert");
     assert_eq!((a.notify, a.sound, a.buffer_id), (true, Some(Sound::Theme), other));
     // A second one within 2 s: notified, silent.
@@ -739,7 +778,7 @@ async fn sound_follows_focus_preferences_and_rate_limit() {
 
     // Focused (looking at another buffer): no sound unless asked for.
     tokio::time::sleep(blether_lib::core::SOUND_INTERVAL).await;
-    core.set_view(Some(seen), true).await;
+    core.set_view(Some(seen), None, true).await;
     let a = ping(&rec).await.expect("alert");
     assert_eq!(a.sound, None);
     core.set_prefs(Prefs { sound_when_focused: true, ..prefs.clone() });
@@ -748,7 +787,7 @@ async fn sound_follows_focus_preferences_and_rate_limit() {
 
     // Sound without notifications, with a custom file.
     tokio::time::sleep(blether_lib::core::SOUND_INTERVAL).await;
-    core.set_view(Some(seen), false).await;
+    core.set_view(Some(seen), None, false).await;
     core.set_prefs(Prefs { notifications: false, sound: SoundMode::File, sound_file: Some("/x/ding.oga".into()), ..prefs.clone() });
     let a = ping(&rec).await.expect("alert");
     assert_eq!((a.notify, a.sound), (false, Some(Sound::File("/x/ding.oga".into()))));
@@ -770,7 +809,7 @@ async fn notifications_can_be_muted_or_always_on_per_buffer() {
     let prefs = Prefs { sound: SoundMode::Theme, notifications: true, ..Prefs::default() };
     let (core, rec) = connected_with(&wc, prefs).await;
     let seen = rec.buffer_id("core.seen").await;
-    core.set_view(Some(seen), false).await;
+    core.set_view(Some(seen), None, false).await;
     let overrides = HashMap::from([(
         "test".to_owned(),
         HashMap::from([("core.busy".to_owned(), NotifyOverride::Mute), ("core.quiet".to_owned(), NotifyOverride::Always)]),
@@ -816,7 +855,7 @@ async fn mentions_are_reported_in_any_buffer_and_again_after_a_resync() {
     let (core, rec) = connected(&wc).await;
     let seen = rec.buffer_id("core.seen").await;
     // Read and focused, or muted: a mention all the same.
-    core.set_view(Some(seen), true).await;
+    core.set_view(Some(seen), None, true).await;
     core.set_notify_overrides(HashMap::from([(
         "test".to_owned(),
         HashMap::from([("core.busy".to_owned(), NotifyOverride::Mute)]),
@@ -916,7 +955,7 @@ async fn watched_nicks_alert_once_for_joins_messages_and_quits() {
     let (core, rec) = connected_with(&wc, prefs.clone()).await;
     let seen = rec.buffer_id("core.seen").await;
     let a = rec.buffer_id("core.a").await;
-    core.set_view(Some(seen), false).await;
+    core.set_view(Some(seen), None, false).await;
     core.set_watch(HashMap::from([("test".to_owned(), vec!["Alice".to_owned(), "bob".to_owned()])]));
     core.set_notify_overrides(HashMap::from([("test".to_owned(), HashMap::from([("core.muted".to_owned(), NotifyOverride::Mute)]))]));
     let watch_alerts = |rec: &Recorder| {
@@ -1051,7 +1090,7 @@ async fn many_buffers_sync_without_their_lines_until_shown() {
     assert_eq!(b40.hotlist.counts, [0, 1, 0, 0], "counts come from WeeChat's hotlist");
 
     // Shown: its lines and nicklist arrive.
-    core.set_view(Some(b40.meta.id), false).await;
+    core.set_view(Some(b40.meta.id), None, false).await;
     let loaded = rec
         .wait(|evs| {
             evs.iter().find_map(|e| match delta(e) {
@@ -1236,7 +1275,7 @@ async fn a_new_query_alerts_for_its_message_not_its_backlog() {
     };
     let (core, rec) = connected(&wc).await;
     let seen = rec.buffer_id("core.seen").await;
-    core.set_view(Some(seen), false).await;
+    core.set_view(Some(seen), None, false).await;
 
     // As a query from someone: the buffer opens, the logger replays the last lines (tagged
     // notify_none), then the message comes.
@@ -1261,7 +1300,7 @@ async fn an_irc_query_from_someone_new_alerts() {
     let Some(bob) = tk::Builder::default().command(server("bob")).command("/connect e").start() else { return };
     let (core, rec) = connected(&wc).await;
     let srv = rec.buffer_id("irc.server.e").await;
-    core.set_view(Some(srv), false).await;
+    core.set_view(Some(srv), None, false).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
 
     bob.command("/msg -server e ada hello from bob");

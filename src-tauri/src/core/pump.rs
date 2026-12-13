@@ -65,20 +65,21 @@ impl Core {
                 self.state().search_cache.remove(*buffer_id);
             }
         }
-        let mut viewed_line = None;
+        // The buffers being read that got lines (one per pane at most).
+        let mut viewed_line: Vec<BufferId> = Vec::new();
         for d in &deltas {
             if let Delta::LineAdded { buffer_id, line } = d {
                 self.record_mentions(*buffer_id, [line.as_ref()]);
                 self.watch_line(*buffer_id, line);
-                if self.handle_line(*buffer_id, line) {
-                    viewed_line = Some(*buffer_id);
+                if self.handle_line(*buffer_id, line) && !viewed_line.contains(buffer_id) {
+                    viewed_line.push(*buffer_id);
                 }
             }
         }
-        if let Some(id) = viewed_line {
+        for &id in &viewed_line {
             self.read_later(id);
         }
-        if events.iter().any(|ev| matches!(ev, Event::LineAdded { buffer_id, .. } if Some(*buffer_id) != viewed_line)) {
+        if events.iter().any(|ev| matches!(ev, Event::LineAdded { buffer_id, .. } if !viewed_line.contains(buffer_id))) {
             self.hotlist_kick.notify_one();
         }
         deltas
@@ -172,8 +173,8 @@ pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedRec
                         s.weechat_version = Some(version.weechat_version.clone());
                     });
                     // The shown buffer is read.
-                    let view = core.state().view;
-                    if let (true, Some(id)) = (view.focused, view.buffer) {
+                    let read = core.state().view.read();
+                    for id in read {
                         core.mark_read(id).await;
                     }
                     if core.history().is_some() {

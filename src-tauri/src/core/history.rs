@@ -235,8 +235,7 @@ impl Core {
     pub(super) fn fresh_model(&self) -> Model {
         let mut model = Model::new();
         model.set_local_read(!self.sync_read_state());
-        let view = self.state().view;
-        model.set_focused(view.buffer.filter(|_| view.focused));
+        model.set_focused(&self.state().view.read());
         model
     }
 }

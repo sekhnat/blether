@@ -215,8 +215,14 @@ pub(crate) async fn search(app: State<'_, App>, buffer_ids: Vec<BufferId>, query
 }
 
 #[tauri::command]
-pub(crate) async fn set_view(handle: AppHandle, app: State<'_, App>, buffer_id: Option<BufferId>, focused: bool) -> Result<(), String> {
-    app.core.set_view(buffer_id, focused).await;
+pub(crate) async fn set_view(
+    handle: AppHandle,
+    app: State<'_, App>,
+    buffer_id: Option<BufferId>,
+    beside: Option<BufferId>,
+    focused: bool,
+) -> Result<(), String> {
+    app.core.set_view(buffer_id, beside, focused).await;
     // Remember the buffer for "Reopen last buffer", by full name (ids change on restart).
     let name = buffer_id.and_then(|id| app.core.buffer_name(id));
     if let (Some(name), Some(profile)) = (name, app.core.status().profile_id) {

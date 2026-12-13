@@ -15,7 +15,9 @@
   import Spans from './Spans.svelte';
   import Timeline from './Timeline.svelte';
 
-  let { buffer }: { buffer: BufferState } = $props();
+  /** `pane`: in a split view (W3), the pane typed in (`current`) or the other (`beside`). */
+  let { buffer, pane = 'only' }: { buffer: BufferState; pane?: 'only' | 'current' | 'beside' } = $props();
+  const beside = $derived(pane === 'beside');
   let topicOpen = $state(false);
   let headerHeight = $state(56);
 
@@ -24,14 +26,15 @@
   const keys = $derived(app.prefs.show_buffer_keys ? (m.keys ?? []).filter((k) => k.command.startsWith('/')) : []);
   // Beside the chat when the window is wide enough (and the preference is on); otherwise an
   // overlay opened from the Members button.
-  const showNicklist = $derived(
-    layout.nicklistInline && app.prefs.show_nicklist && m.has_nicklist && buffer.nicklist.nicks.length > 0,
-  );
-  const nicklistOverlay = $derived(!layout.nicklistInline && layout.nicklistOpen && m.has_nicklist);
+  // In a split view there is no room for a member list beside each pane: it is an overlay, in
+  // the pane typed in, as on a narrow window.
+  const nicklistInline = $derived(layout.nicklistInline && pane === 'only');
+  const showNicklist = $derived(nicklistInline && app.prefs.show_nicklist && m.has_nicklist && buffer.nicklist.nicks.length > 0);
+  const nicklistOverlay = $derived(!nicklistInline && !beside && layout.nicklistOpen && m.has_nicklist);
   // The search panel takes the member list's place (beside the chat, or over it when narrow).
-  const searchInline = $derived(app.searchOpen && layout.nicklistInline);
-  const searchOverlay = $derived(app.searchOpen && !layout.nicklistInline);
-  const membersOn = $derived(layout.nicklistInline ? app.prefs.show_nicklist : layout.nicklistOpen);
+  const searchInline = $derived(app.searchOpen && nicklistInline);
+  const searchOverlay = $derived(app.searchOpen && !nicklistInline && !beside);
+  const membersOn = $derived(nicklistInline ? app.prefs.show_nicklist : layout.nicklistOpen && !beside);
   // With the buffer list in a drawer: is anything elsewhere asking for attention?
   const attentionElsewhere = $derived(
     !layout.sidebarInline &&
@@ -108,12 +111,21 @@
   const initial = (nick: string) => nick.replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?';
 
   function toggleNicklist() {
-    if (layout.nicklistInline) app.savePrefs({ ...app.prefs, show_nicklist: !app.prefs.show_nicklist });
+    if (nicklistInline) app.savePrefs({ ...app.prefs, show_nicklist: !app.prefs.show_nicklist });
     else layout.nicklistOpen = !layout.nicklistOpen;
   }
 </script>
 
-<div class="view" class:with-nicklist={showNicklist || searchInline}>
+<!-- svelte-ignore a11y_no_static_element_interactions (focus follows a click or Tab into the pane) -->
+<div
+  class="view"
+  class:with-nicklist={showNicklist || searchInline}
+  class:beside
+  data-pane={pane}
+  data-buffer={m.name}
+  onpointerdowncapture={() => beside && app.focusPane(m.id)}
+  onfocusincapture={() => beside && app.focusPane(m.id)}
+>
   <section class="main">
     <header bind:offsetHeight={headerHeight}>
       {#if !layout.sidebarInline}
@@ -221,6 +233,11 @@
             {#if memberCount}<span class="count">{memberCount}</span>{/if}
           </button>
         {/if}
+        {#if pane !== 'only'}
+          <button class="icon-btn" title="Close this pane" aria-label="Close this pane" data-close-pane onclick={() => app.closePane(m.id)}>
+            <Icon name="x" size={16} />
+          </button>
+        {/if}
       </div>
     </header>
     {#if keys.length}
@@ -233,11 +250,11 @@
     {#if previewMenu}
       <ContextMenu items={previewItems} x={previewMenu.x} y={previewMenu.y} label="Previews" onClose={() => (previewMenu = null)} />
     {/if}
-    {#if app.find}<FindBar />{/if}
+    {#if app.find && !beside}<FindBar />{/if}
     {#if app.look.gauge}
-      <div class="with-gauge"><Timeline {buffer} /><ActivityGauge {buffer} /></div>
+      <div class="with-gauge"><Timeline {buffer} {beside} /><ActivityGauge {buffer} /></div>
     {:else}
-      <Timeline {buffer} />
+      <Timeline {buffer} {beside} />
     {/if}
     <Composer meta={m} />
   </section>
@@ -255,6 +272,10 @@
 </div>
 
 <style>
+  /* Split view: the pane not typed in is a little quieter. */
+  .view.beside > .main > header {
+    opacity: 0.72;
+  }
   .keys {
     display: flex;
     gap: 6px;

@@ -227,7 +227,24 @@ pub trait Shell: Send + Sync + 'static {
 #[derive(Debug, Clone, Copy, Default)]
 struct View {
     focused: bool,
+    /// The buffer shown (in a split view, the pane being typed in).
     buffer: Option<BufferId>,
+    /// The other pane's buffer in a split view (W3).
+    beside: Option<BufferId>,
+}
+
+impl View {
+    /// The buffers being read: those shown, while the window has the focus.
+    fn read(&self) -> Vec<BufferId> {
+        if !self.focused {
+            return Vec::new();
+        }
+        self.buffer.into_iter().chain(self.beside.filter(|b| Some(*b) != self.buffer)).collect()
+    }
+
+    fn reads(&self, id: BufferId) -> bool {
+        self.focused && (self.buffer == Some(id) || self.beside == Some(id))
+    }
 }
 
 struct Active {
@@ -267,9 +284,9 @@ struct State {
     /// Each buffer as WeeChat last described it (without lines), for the history to show it
     /// offline even when turned on after the sync.
     descriptions: HashMap<BufferId, weechat_api::Buffer>,
-    /// The buffer being read got lines that WeeChat does not know were read yet, and when to
-    /// tell it ([`READ_SYNC_DELAY`] after the last one; [`read_syncer`] does).
-    pending_read: Option<(BufferId, tokio::time::Instant)>,
+    /// Buffers being read got lines that WeeChat does not know were read yet, and when to
+    /// tell it ([`READ_SYNC_DELAY`] after the last one; [`read_syncer`] does). One per pane.
+    pending_read: Vec<(BufferId, tokio::time::Instant)>,
     last_sound: Option<Instant>,
     /// The last page of older lines asked for, per buffer ([`next_page`]); reset at each sync.
     pages: HashMap<BufferId, usize>,
@@ -287,7 +304,7 @@ impl State {
         self.stored.clear();
         self.from_store.clear();
         self.descriptions.clear();
-        self.pending_read = None;
+        self.pending_read.clear();
         self.pages.clear();
     }
 }
@@ -400,7 +417,7 @@ impl Core {
             && state.stored.is_empty()
             && state.from_store.is_empty()
             && state.descriptions.is_empty()
-            && state.pending_read.is_none()
+            && state.pending_read.is_empty()
             && state.pages.is_empty()
     }
 

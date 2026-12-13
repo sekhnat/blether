@@ -6,6 +6,8 @@ import type { MenuEntry } from '../components/ContextMenu.svelte';
 import { announcement, isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plain, serverMatches, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { findHits } from './find';
+import { layout } from './layout.svelte';
+import { closePane, focusPane, openBeside, type Panes } from './split';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { ANDROID } from './platform';
 import { applyDeltas, emptyStore, type BufferState, type Store } from './store';
@@ -392,9 +394,82 @@ class AppState {
     this.notifyView();
   }
 
-  private notifyView() {
+  /** Tell the core what is shown: the buffer, and in a split view the other pane's. */
+  notifyView() {
     // While the Mentions view is shown, no buffer is being read.
-    invoke('set_view', { bufferId: this.view === 'mentions' ? null : this.current, focused: this.focused }).catch(() => {});
+    const beside = this.splitBuffer ? this.split : null;
+    invoke('set_view', { bufferId: this.view === 'mentions' ? null : this.current, beside, focused: this.focused }).catch(() => {});
+  }
+
+  // ---- split view (W3, lib/split.ts) ----
+
+  /** The buffer in the pane not typed in, in a split view. */
+  split = $state<number | null>(null);
+  /** Whether the pane typed in (the current buffer's) is the left one. */
+  splitLeft = $state(true);
+  /** The other pane's "new" marker, as `marker` is the current one's. */
+  splitMarker = $state<number | null>(null);
+
+  /** The other pane's buffer while the split is shown (the buffer view, a wide window). */
+  get splitBuffer(): BufferState | null {
+    if (this.split === null || this.view !== 'buffer' || !layout.splitFits) return null;
+    return this.store.buffers[this.split] ?? null;
+  }
+
+  private get panes(): Panes {
+    return { current: this.current, split: this.split, left: this.splitLeft, marker: this.marker, splitMarker: this.splitMarker };
+  }
+
+  private setPanes(p: Panes) {
+    this.current = p.current;
+    this.split = p.split;
+    this.splitLeft = p.left;
+    this.marker = p.marker;
+    this.splitMarker = p.splitMarker;
+  }
+
+  /** Where a buffer's "new" marker goes when it is shown: after the last line read. */
+  private markerFor(id: number): number | null {
+    const b = this.store.buffers[id];
+    if (!b) return null;
+    const marker = this.readMarkers.get(id) ?? b.meta.last_read_line_id;
+    const last = b.lines[b.lines.length - 1];
+    return last && marker >= 0 && last.id > marker ? marker : null;
+  }
+
+  /** The buffer of a pane leaves it: what it had is read from here on. */
+  private leaving(id: number | null) {
+    if (id === null) return;
+    const lines = this.store.buffers[id]?.lines;
+    const last = lines?.[lines.length - 1];
+    if (last) this.readMarkers.set(id, last.id);
+  }
+
+  /** Show a buffer beside the current one ("Open beside", Ctrl+click in the buffer list). */
+  openBeside(id: number) {
+    if (!this.store.buffers[id] || id === this.current || id === this.split) return;
+    if (this.current === null) return this.select(id);
+    this.leaving(this.split);
+    this.view = 'buffer';
+    this.setPanes(openBeside(this.panes, id, this.markerFor(id)));
+    this.notifyView();
+  }
+
+  /** The other pane is clicked or typed in: it becomes the current buffer. */
+  focusPane(id: number) {
+    if (id !== this.split) return;
+    this.find = null;
+    this.setPanes(focusPane(this.panes, id));
+    this.notifyView();
+  }
+
+  /** A pane's close button: the split ends, the other pane stays. */
+  closePane(id: number) {
+    if (this.split === null) return;
+    this.leaving(id);
+    if (id === this.current) this.find = null;
+    this.setPanes(closePane(this.panes, id));
+    this.notifyView();
   }
 
   // ---- "Set up your IRC" for This computer (G18) ----
@@ -713,20 +788,20 @@ class AppState {
   }
 
   select(id: number) {
-    const prev = this.current;
-    if (prev !== null) {
-      const lines = this.store.buffers[prev]?.lines;
-      const last = lines?.[lines.length - 1];
-      if (last) this.readMarkers.set(prev, last.id);
+    // Shown in the other pane of a split: typed in there.
+    if (id === this.split && this.splitBuffer) {
+      this.view = 'buffer';
+      return this.focusPane(id);
     }
+    if (id === this.split) this.split = null;
+    const prev = this.current;
+    this.leaving(prev);
     const b = this.store.buffers[id];
     if (!b) return;
     this.view = 'buffer';
     if (id !== this.current) this.find = null;
     this.current = id;
-    const marker = this.readMarkers.get(id) ?? b.meta.last_read_line_id;
-    const last = b.lines[b.lines.length - 1];
-    this.marker = last && marker >= 0 && last.id > marker ? marker : null;
+    this.marker = this.markerFor(id);
     this.notifyView();
   }
 
