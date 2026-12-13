@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.19.1" date="2026-12-13">
+      <description>
+        <p>Settings fit phones and narrow windows: nothing cut off on the right, controls under their label when there is no room beside it, theme names inside their cards.</p>
+      </description>
+    </release>
     <release version="0.19.0" date="2026-12-13">
       <description>
         <p>Formatting and colours in the message box, on the desktop and Android; WeeChat's encrypted /secure data unlocked from a pop-up, with the passphrase optionally remembered.</p>

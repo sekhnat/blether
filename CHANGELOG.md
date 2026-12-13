@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-13
+
 ### Fixed
 
 - Settings fit a phone and a narrow window: nothing is cut off on the right any more (the
@@ -176,7 +178,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/sekhnat/blether/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/sekhnat/blether/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/sekhnat/blether/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/sekhnat/blether/compare/v0.16.0...v0.17.0

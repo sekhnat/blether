@@ -1,0 +1,1 @@
+Settings fit phones and narrow windows: nothing cut off on the right, controls under their label when there is no room beside it, theme names inside their cards.
