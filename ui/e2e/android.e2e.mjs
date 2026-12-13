@@ -382,6 +382,14 @@ try {
     await a.sleep(300);
   });
 
+  // Without "Stay connected", Android freezes Blether a few seconds to a minute after it leaves
+  // the screen (the cached-apps freezer), and nothing notifies until it is opened again. The
+  // notification steps run with it on, as anyone who wants notifications has it.
+  await step('notifications are checked with "Stay connected" on', async () => {
+    await setBackground(true);
+    check(serviceRunning(), 'no foreground service');
+  });
+
   await step('Back closes the drawer, then leaves Blether running', async () => {
     const open = `document.querySelector('.shell').classList.contains('open')`;
     if (await p.js(open)) await click('button[aria-label="Buffers"]');
@@ -490,6 +498,8 @@ try {
       timeout: 20000,
     });
     await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await setBackground(false);
+    await until('the foreground service to stop', () => !serviceRunning());
   });
 
   await step("the text follows Android's font size", async () => {

@@ -331,8 +331,10 @@ What differs from the desktop:
   A server that refuses the key and takes no password says so, rather than asking for one.
 - **Changing networks** (Wi-Fi to mobile data, or back after none): Blether reconnects at once,
   reopening the SSH tunnel, instead of waiting to notice the old connection is gone.
-- **In the background:** after five minutes off screen Blether disconnects, and reconnects when
-  it is opened again, catching up on what was missed; back sooner, it checks the connection at
+- **In the background:** Android pauses an app soon after it leaves the screen (from a few
+  seconds to a minute), so without **Stay connected in the background** (below) highlights and
+  private messages notify only in that moment. After five minutes off screen Blether
+  disconnects, and reconnects when it is opened again, catching up on what was missed; back sooner, it checks the connection at
   once and replaces it if it died meanwhile. Off screen it checks on the relay every two minutes
   instead of every 30 seconds, to wake the phone's radio less; over SSH that check is the only
   one (it goes through the tunnel, which is reopened when it goes unanswered). Settings →
