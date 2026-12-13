@@ -93,6 +93,8 @@ class BletherPlugin(private val first: Activity) : Plugin(first) {
   fun takeOpenRequest(invoke: Invoke) {
     // A reopened activity's first intent (from a notification) has not reached onNewIntent.
     take(activityOf(invoke).intent)
+    // Shut: kept until the lock opens (MainActivity.unlock).
+    if ((activityOf(invoke) as? MainActivity)?.locked == true) return invoke.resolve(JSObject())
     val request = openRequest
     openRequest = null
     invoke.resolve(JSObject().put("buffer", request?.first).put("text", request?.second))
@@ -104,6 +106,7 @@ class BletherPlugin(private val first: Activity) : Plugin(first) {
   @Command
   fun takeShareRequest(invoke: Invoke) {
     take(activityOf(invoke).intent)
+    if ((activityOf(invoke) as? MainActivity)?.locked == true) return invoke.resolve(JSObject())
     val share = shareRequest
     shareRequest = null
     val uri = share?.uri
@@ -147,6 +150,13 @@ class BletherPlugin(private val first: Activity) : Plugin(first) {
       null
     }
     return name?.substringAfterLast('/')?.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "shared"
+  }
+
+  /** Whether the app lock can be turned on: the phone has a screen lock. */
+  @Command
+  fun appLockAvailable(invoke: Invoke) {
+    val activity = activityOf(invoke) as? MainActivity
+    invoke.resolve(JSObject().put("available", activity?.canLock() == true))
   }
 
   /** Whether notifications may be shown; asks once (Android 13+) when they may not. */

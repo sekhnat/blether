@@ -391,6 +391,10 @@ What differs from the desktop:
 - **Tablets and foldables:** a window at least 720 px wide keeps the buffer list beside the chat
   (from 1000 px the member list too), as on the desktop, with the desktop's one-row message box
   (still with the completion button); the swipe that opens the list on a phone is off then.
+- **App lock:** Settings → Connection → **Lock Blether** (off by default): immediately, or after
+  one or five minutes off screen, Blether asks for your fingerprint or the phone's PIN, pattern or
+  password when it comes back (and when it starts), and Recents shows no picture of it. A
+  notification tapped or a share waits until it is open. It needs a screen lock set in Android.
 - **Sharing into Blether:** Share → Blether in another app asks which buffer or person it goes
   to. Text goes into that buffer's message box, to edit before sending; a file (an image, or
   anything else) goes to the upload sheet, as an attached file does. With uploads off it says

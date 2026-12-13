@@ -738,6 +738,47 @@ try {
     if (await p.js(open)) await click('button[aria-label="Buffers"]');
   });
 
+  await step('the app lock asks for the PIN when Blether comes back, and the PIN opens it (A4)', async () => {
+    const PIN = '1234';
+    const screen = () => {
+      a.adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
+      return a.adb('shell', 'cat', '/sdcard/ui.xml');
+    };
+    const setLock = async (value) => {
+      await openSettings('Connection');
+      await click(`[data-setting="app_lock"] [data-value="${value}"]`);
+      await p.until(`document.querySelector('[data-setting="app_lock"] [data-value="${value}"]').classList.contains('on')`, { what: `lock: ${value}` });
+      a.key(4);
+      await a.sleep(500);
+    };
+    // Without a screen lock it cannot be turned on.
+    await openSettings('Connection');
+    await click('[data-setting="app_lock"] [data-value="now"]');
+    await p.until(`/screen lock/.test(document.querySelector('[data-setting="app_lock"] small')?.textContent)`, { what: 'asked for a screen lock first' });
+    check(await p.js(`document.querySelector('[data-setting="app_lock"] [data-value="off"]').classList.contains('on')`), 'the lock turned on with no screen lock');
+    a.key(4);
+    await a.sleep(500);
+
+    a.adb('shell', 'locksettings', 'set-pin', PIN);
+    try {
+      await setLock('now');
+      a.key(3);
+      await a.sleep(1500);
+      a.adb('shell', 'am', 'start', '-n', `${a.PACKAGE}/.MainActivity`);
+      // Android's PIN prompt, over the cover (uiautomator sees the window in front only).
+      await until('the lock', () => /Unlock Blether|Blether is locked/.test(screen()), 15000);
+      await a.sleep(1500);
+      a.shot('app-lock');
+      a.adb('shell', 'input', 'text', PIN);
+      a.key(66);
+      await until('the lock to open', () => !/Unlock Blether|Blether is locked/.test(screen()), 15000);
+      check(!(await p.js('document.hidden')), 'Blether is not shown after unlocking');
+    } finally {
+      await setLock('off').catch(() => {});
+      a.adb('shell', 'locksettings', 'clear', '--old', PIN);
+    }
+  });
+
   await step('stays connected in the background when asked, even swiped away', async () => {
     await setBackground(true);
     check(serviceRunning(), 'no foreground service');

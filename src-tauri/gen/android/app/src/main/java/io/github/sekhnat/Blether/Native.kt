@@ -54,6 +54,9 @@ object Native {
   /** Back with something open in the page (MainActivity): the page closes it. */
   @JvmStatic external fun backPressed()
 
+  /** The app lock was opened (MainActivity): what waited for it is taken (Rust). */
+  @JvmStatic external fun unlocked()
+
   /** Connect when the phone starts ([BootReceiver]): start Blether's core and connect, with
    *  no activity; false if nothing connects. */
   @JvmStatic external fun bootConnect(config: String, data: String, cache: String): Boolean
@@ -107,6 +110,15 @@ object Native {
 
   @JvmStatic fun bootConfig(on: Boolean, config: String, data: String, cache: String) {
     bootPrefs(context).edit().putBoolean("on", on).putString("config", config).putString("data", data).putString("cache", cache).apply()
+  }
+
+  /** The app lock (MainActivity): after how many seconds off screen Blether locks, -1 for
+   *  never. Written by Rust (Settings → Connection → Lock Blether); read before Rust starts. */
+  fun lockPrefs(context: Context) = context.getSharedPreferences("lock", Context.MODE_PRIVATE)
+
+  @JvmStatic fun appLock(after: Int) {
+    lockPrefs(context).edit().putInt("after", after).apply()
+    MainActivity.lockChanged()
   }
 
   @JvmStatic fun secretGet(account: String): String? = Secrets.get(context, account)

@@ -435,6 +435,7 @@ pub fn run() {
         mobile::haptic,
         mobile::set_back_wanted,
         mobile::system_bars,
+        mobile::app_lock_available,
     ]);
     builder
         .plugin(tauri_plugin_dialog::init())

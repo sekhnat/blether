@@ -2,14 +2,28 @@ package io.github.sekhnat.Blether
 
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.lang.ref.WeakReference
 
 class MainActivity : TauriActivity() {
   /** Back is handled here ([back]), in every activity, rather than by Wry. */
@@ -52,6 +66,110 @@ class MainActivity : TauriActivity() {
     // In every activity of the process (Blether reopened after a swipe-away gets a new one,
     // whose Back Tauri does not handle).
     onBackPressedDispatcher.addCallback(this, back)
+    current = WeakReference(this)
+    applyRecents()
+  }
+
+  // ---- The app lock (Settings → Connection → Lock Blether) ----
+
+  /** The cover over the page while Blether is locked ([lock]). */
+  private var cover: View? = null
+
+  /** Shut: the page is covered, and notifications tapped or shares wait ([BletherPlugin]). */
+  val locked: Boolean get() = cover != null
+
+  private fun lockAfter() = Native.lockPrefs(this).getInt("after", -1)
+
+  /** Fingerprint or face, or the phone's PIN, pattern or password. */
+  private val authenticators =
+    if (Build.VERSION.SDK_INT >= 30) BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    else BiometricManager.Authenticators.BIOMETRIC_WEAK
+
+  /** Whether the phone can unlock Blether: it has a screen lock. */
+  fun canLock(): Boolean =
+    if (Build.VERSION.SDK_INT >= 30) BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    else getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
+
+  /** Back on screen: locked if it was off screen as long as the setting says (or Blether just
+   *  started). Not after a pause alone (the shade, a permission dialog). */
+  private fun maybeLock() {
+    val after = lockAfter()
+    val since = stoppedAt
+    stoppedAt = -1
+    if (after < 0 || locked || since < 0) return
+    if (SystemClock.elapsedRealtime() - since >= after * 1000L) lock()
+  }
+
+  private fun lock() {
+    if (!canLock()) {
+      // No screen lock any more: Blether would stay shut for good.
+      Log.w("blether", "app lock: the phone has no screen lock; not locking")
+      return
+    }
+    val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt() }
+    val c = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER
+      setBackgroundColor(bars)
+      // Touches stop here, not on the page under it.
+      isClickable = true
+      contentDescription = "Blether is locked"
+      addView(TextView(context).apply {
+        text = "Blether is locked"
+        setTextColor(if (barsLight) Color.BLACK else Color.WHITE)
+        textSize = 18f
+        gravity = Gravity.CENTER
+      })
+      addView(Button(context).apply {
+        text = "Unlock"
+        setOnClickListener { prompt() }
+      }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16f) })
+    }
+    addContentView(c, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    cover = c
+    prompt()
+  }
+
+  private fun prompt() {
+    val info = BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Blether")
+    if (Build.VERSION.SDK_INT >= 30) {
+      info.setAllowedAuthenticators(authenticators)
+    } else {
+      @Suppress("DEPRECATION")
+      info.setDeviceCredentialAllowed(true)
+    }
+    BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+      override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = unlock()
+
+      // Cancelled or failed: the cover stays, with Unlock to try again.
+      override fun onAuthenticationError(code: Int, message: CharSequence) {
+        Log.i("blether", "app lock: $message")
+      }
+    }).authenticate(info.build())
+  }
+
+  private fun unlock() {
+    cover?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    cover = null
+    Native.unlocked()
+  }
+
+  /** While the lock is on, Recents shows no picture of Blether. */
+  fun applyRecents() {
+    val on = lockAfter() >= 0
+    if (Build.VERSION.SDK_INT >= 33) {
+      setRecentsScreenshotEnabled(!on)
+    } else if (on) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+  }
+
+  override fun onStop() {
+    super.onStop()
+    // Leaving for the PIN screen while locked does not count.
+    if (!locked) stoppedAt = SystemClock.elapsedRealtime()
   }
 
   /** From the page (`system_bars`): the theme's background behind the status and navigation
@@ -94,11 +212,23 @@ class MainActivity : TauriActivity() {
     // and a connection problem shows in the page itself.
     Notifications.seen(this)
     Notifications.clearProblem(this)
+    maybeLock()
   }
 
   companion object {
     /** The bars' colour: at first the Cyber theme's darkest background (its top bar). */
     private var bars = Color.rgb(0x05, 0x06, 0x08)
     private var barsLight = false
+
+    /** When Blether last left the screen ([SystemClock.elapsedRealtime]); 0 when it has just
+     *  started, -1 once checked ([maybeLock]). */
+    private var stoppedAt = 0L
+
+    private var current: WeakReference<MainActivity>? = null
+
+    /** The lock setting changed ([Native.appLock]). */
+    fun lockChanged() {
+      current?.get()?.let { a -> a.runOnUiThread { a.applyRecents() } }
+    }
   }
 }

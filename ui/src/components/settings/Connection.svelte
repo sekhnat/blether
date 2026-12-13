@@ -35,6 +35,17 @@
       .then((a) => (autostart = a))
       .catch((e) => (autostartError = String(e)));
   });
+  // The app lock (Android): only with a screen lock to open it with.
+  let lockError = $state<string | null>(null);
+  async function setLock(value: string) {
+    lockError = null;
+    if (value !== 'off' && !(await invoke<boolean>('app_lock_available').catch(() => false))) {
+      lockError = "Set a screen lock (a PIN, pattern or password) in Android's settings first.";
+      return;
+    }
+    prefs.app_lock = value;
+  }
+
   async function setAutostart(enabled: boolean, tray: boolean) {
     autostartError = null;
     try {
@@ -206,6 +217,21 @@
   {/if}
 {/if}
 <Toggles bind:prefs list={TOGGLES.Connection} />
+{#if ANDROID}
+  <div class="row" data-setting="app_lock">
+    <span
+      >Lock Blether<small
+        >{lockError ??
+          "Your fingerprint or the phone's PIN opens it again, and Recents shows no picture of it. Immediately, or after this long off screen."}</small
+      ></span
+    >
+    <div class="seg">
+      {#each [['off', 'Off'], ['now', 'Immediately'], ['1m', '1 minute'], ['5m', '5 minutes']] as [v, label] (v)}
+        <button class:on={prefs.app_lock === v} data-value={v} onclick={() => setLock(v)}>{label}</button>
+      {/each}
+    </div>
+  </div>
+{/if}
 <div class="row" data-settings-transfer>
   <span
     >Settings file<small

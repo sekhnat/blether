@@ -20,6 +20,7 @@ export const DEFAULT_PREFS: Prefs = {
   theme_tuning: {},
   layout: 'cozy',
   motion: 'system',
+  app_lock: 'off',
   notifications: true,
   show_join_part: true,
   hide_filtered_lines: true,

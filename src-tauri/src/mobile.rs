@@ -82,6 +82,7 @@ mod bridge {
     const PROBLEM: Method = ("problem", "(Ljava/lang/String;Ljava/lang/String;)V");
     const CLEAR_PROBLEM: Method = ("clearProblem", "()V");
     const BOOT_CONFIG: Method = ("bootConfig", "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+    const APP_LOCK: Method = ("appLock", "(I)V");
     const FONT_SCALE: Method = ("fontScale", "()F");
     const SECRET_GET: Method = ("secretGet", "(Ljava/lang/String;)Ljava/lang/String;");
     const SECRET_SET: Method = ("secretSet", "(Ljava/lang/String;Ljava/lang/String;)Z");
@@ -96,6 +97,7 @@ mod bridge {
         PROBLEM,
         CLEAR_PROBLEM,
         BOOT_CONFIG,
+        APP_LOCK,
         FONT_SCALE,
         SECRET_GET,
         SECRET_SET,
@@ -122,6 +124,7 @@ mod bridge {
             native("reply", "(JLjava/lang/String;)Ljava/lang/String;", reply as *mut c_void),
             native("markRead", "(J)V", mark_read as *mut c_void),
             native("fontScaleChanged", "(F)V", font_scale_changed as *mut c_void),
+            native("unlocked", "()V", unlocked as *mut c_void),
         ];
         if let Err(e) = env.register_native_methods(&class, &natives) {
             let _ = env.exception_clear();
@@ -144,6 +147,18 @@ mod bridge {
         tauri::async_runtime::spawn(async move {
             tracing::info!("network changed: reconnecting");
             core.network_changed().await;
+        });
+    }
+
+    /// `Native.unlocked()`: the app lock was opened (MainActivity). A notification tapped or a
+    /// share while it was locked waited for this: taken now ([`super::take_requests`]).
+    extern "system" fn unlocked(_env: JNIEnv, _class: JClass) {
+        use tauri::Manager;
+        let Some(handle) = APP.get().cloned() else { return };
+        tauri::async_runtime::spawn(async move {
+            let Some(window) = handle.get_webview_window("main") else { return };
+            let (app, native) = (handle.state::<crate::App>(), handle.state::<super::Native>());
+            super::take_requests(&app, window.as_ref(), &native).await;
         });
     }
 
@@ -236,6 +251,11 @@ mod bridge {
         let array = env.new_long_array(values.len() as i32)?;
         env.set_long_array_region(&array, 0, values)?;
         Ok(JObject::from(array))
+    }
+
+    /// Lock after this many seconds off screen; -1: no lock.
+    pub fn app_lock(after: i32) -> Result<(), String> {
+        with(|env, class| call(env, class, APP_LOCK, &[JValue::Int(after)]).map(drop))
     }
 
     pub fn boot_config(on: bool, dirs: &weechat_local::Dirs) -> Result<(), String> {
@@ -562,9 +582,11 @@ pub(crate) fn remember_dirs(dirs: &weechat_local::Dirs) {
 /// with which directories (its receiver starts Blether before Tauri, which gives them).
 pub(crate) fn android_config(prefs: &Prefs) {
     let highlights = prefs.service_highlights();
+    let lock = prefs.lock_after().map_or(-1, |s| s as i32);
     let boot = DIRS.get().map(|dirs| (prefs.boots(), dirs.clone()));
     in_background("Android settings", move || {
         bridge::service_highlights(highlights)?;
+        bridge::app_lock(lock)?;
         if let Some((on, dirs)) = boot {
             bridge::boot_config(on, &dirs)?;
         }
@@ -802,12 +824,20 @@ pub(crate) async fn app_visible(
         let _ = native.call(&webview, "requestNotifications", serde_json::Value::Null).await;
     }
 
+    take_requests(&app, &webview, &native).await;
+    Ok(())
+}
+
+/// What Android left for the page: a notification tapped (open its buffer, with an unsent
+/// reply), or something shared into Blether (ask where it goes). None while the app lock is
+/// shut: then they are taken once it opens (`Native.unlocked`).
+pub(crate) async fn take_requests(app: &App, webview: &tauri::Webview, native: &Native) {
     #[derive(Deserialize)]
     struct OpenRequest {
         buffer: Option<i64>,
         text: Option<String>,
     }
-    match native.call(&webview, "takeOpenRequest", serde_json::Value::Null).await.map(serde_json::from_value::<OpenRequest>) {
+    match native.call(webview, "takeOpenRequest", serde_json::Value::Null).await.map(serde_json::from_value::<OpenRequest>) {
         Ok(Ok(OpenRequest { buffer: Some(buffer_id), text })) => {
             tracing::info!("opening buffer {buffer_id} from a notification");
             app.shell.emit(UiEvent::OpenBuffer { buffer_id, text });
@@ -822,7 +852,7 @@ pub(crate) async fn app_visible(
         text: Option<String>,
         path: Option<String>,
     }
-    match native.call(&webview, "takeShareRequest", serde_json::Value::Null).await.map(serde_json::from_value::<ShareRequest>) {
+    match native.call(webview, "takeShareRequest", serde_json::Value::Null).await.map(serde_json::from_value::<ShareRequest>) {
         Ok(Ok(ShareRequest { text, path })) if text.is_some() || path.is_some() => {
             tracing::info!("shared into Blether: {}", if path.is_some() { "a file" } else { "text" });
             app.shell.emit(UiEvent::Share { text, path, unreadable: false });
@@ -835,7 +865,6 @@ pub(crate) async fn app_visible(
             app.shell.emit(UiEvent::Share { text: None, path: None, unreadable: true });
         }
     }
-    Ok(())
 }
 
 /// Android's font size (1 = default): the page's text is scaled by it (MainActivity keeps the
@@ -864,6 +893,14 @@ pub(crate) async fn haptic(webview: tauri::Webview, native: State<'_, Native>) -
 #[tauri::command]
 pub(crate) async fn set_back_wanted(webview: tauri::Webview, native: State<'_, Native>, wanted: bool) -> Result<(), String> {
     native.call(&webview, "setBackWanted", serde_json::json!({ "wanted": wanted })).await.map(drop)
+}
+
+/// Whether the app lock can be turned on: the phone has a screen lock (PIN, pattern, password
+/// or a fingerprint).
+#[tauri::command]
+pub(crate) async fn app_lock_available(webview: tauri::Webview, native: State<'_, Native>) -> Result<bool, String> {
+    let answer = native.call(&webview, "appLockAvailable", serde_json::Value::Null).await?;
+    Ok(answer.get("available").and_then(|v| v.as_bool()).unwrap_or(false))
 }
 
 /// The theme's background behind Android's status and navigation bars (`#rrggbb`), and

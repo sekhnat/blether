@@ -112,6 +112,9 @@ pub struct Prefs {
     pub layout: String,
     /// Animations: `system` (as the desktop or phone says), `reduce` (none) or `full`.
     pub motion: String,
+    /// Android: lock Blether (fingerprint or the phone's PIN) when it comes back on screen:
+    /// `off`, `now`, `1m` or `5m` (after that long off screen).
+    pub app_lock: String,
     pub notifications: bool,
     pub show_join_part: bool,
     /// Lines WeeChat's filters (`/filter`) hide are hidden here too; off, they show dimmed.
@@ -289,6 +292,16 @@ impl Prefs {
         self.connect_on_boot && self.background_connection
     }
 
+    /// After how many seconds off screen Blether locks (Android), or None when it does not.
+    pub fn lock_after(&self) -> Option<u32> {
+        match self.app_lock.as_str() {
+            "now" => Some(0),
+            "1m" => Some(60),
+            "5m" => Some(300),
+            _ => None,
+        }
+    }
+
     /// Highlights in the background connection's notification (Android): asked for, and
     /// possible.
     pub fn service_highlights(&self) -> bool {
@@ -371,6 +384,7 @@ impl Default for Prefs {
             cyber_frameless: None,
             layout: "cozy".into(),
             motion: "system".into(),
+            app_lock: "off".into(),
             notifications: true,
             show_join_part: true,
             hide_filtered_lines: true,

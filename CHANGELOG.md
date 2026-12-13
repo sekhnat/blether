@@ -20,6 +20,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   AppStream metadata, installed with the `.deb` too, for software centres.
 - Android tablets and foldables: on a wide screen, the buffer list beside the chat and the
   desktop's one-row message box.
+- Android: an app lock (Settings → Connection → Lock Blether): the fingerprint or the phone's PIN
+  opens Blether again, immediately or after one or five minutes off screen, and Recents shows no
+  picture of it.
 
 ### Fixed
 

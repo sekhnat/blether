@@ -504,6 +504,11 @@ export interface Mention {
 }
 export interface Prefs {
   /**
+   * Android: lock Blether (fingerprint or the phone's PIN) when it comes back on screen:
+   * `off`, `now`, `1m` or `5m` (after that long off screen).
+   */
+  app_lock: string;
+  /**
    * Android: keep the connection open in the background (a foreground service with a
    * persistent notification); off, Blether disconnects five minutes after leaving the screen.
    */
