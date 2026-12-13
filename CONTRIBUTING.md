@@ -27,7 +27,8 @@ CI also checks the workspace with the oldest Rust it supports (`rust-version` in
 - `node ui/e2e/android.e2e.mjs` on an emulator, for anything Android shows.
 
 **Changes users notice** get a line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md), and
-the README is updated where it describes what changed.
+the README or the guide in [`docs/`](docs/) (features, Android, updates, files and privacy) is
+updated where it describes what changed.
 
 **Style.** Clippy's warnings are errors, and unsafe code is denied (`[workspace.lints]`). No
 formatter is enforced: keep to the style of the file you change.

@@ -190,6 +190,20 @@ BLETHER_E2E_SCALE=2 BLETHER_E2E_SCREEN=1280x900 node ui/e2e/screenshots.mjs /tmp
 
 `theme-picker.webp` and `theme-settings.webp` are the dialog cut out of `settings-themes-abyss.png`
 and, with `BLETHER_SHOTS_EXTRA=1`, `settings-theme-river.png` (`magick … -crop 1600x1380+480+170`).
+`docs/screenshots/png/` holds Constellation, Cyber and Light at 1600×1100 for the AppStream
+metainfo.
+
+The Android screenshots come from `ui/e2e/android-screenshots.mjs`, which stages the same
+conversation (`ui/e2e/stage.mjs`) and takes the shots on the emulator, with a clean status bar
+(SystemUI's demo mode). They are scaled to 540×1200 for `docs/screenshots/android/` (`cwebp -q 90
+-resize 540 1200`) and for F-Droid's `fastlane/metadata/android/en-US/images/phoneScreenshots/`:
+
+```sh
+scripts/dev-relay.sh start
+env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1280x1024x24" \
+  ~/Android/Sdk/emulator/emulator -avd <name> -no-snapshot-save -no-audio -no-boot-anim &
+node ui/e2e/android-screenshots.mjs /tmp/blether-android-shots
+```
 
 Notes on the end-to-end tests:
 
