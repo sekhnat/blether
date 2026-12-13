@@ -284,7 +284,6 @@ pub(crate) async fn delete_profile(app: State<'_, App>, id: String) -> Result<()
 
 #[tauri::command]
 pub(crate) fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Result<(), String> {
-    prefs.for_platform();
     {
         let stored = &app.settings.lock().unwrap().prefs;
         // A choice made in Settings, or one made earlier, means no need to ask on close.

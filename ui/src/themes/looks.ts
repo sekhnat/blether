@@ -1,5 +1,4 @@
-// The looks besides Cyber, and the fonts they use: only the desktop build has them (the
-// Android app is Cyber only; see main.ts).
+// The looks besides Cyber, and the fonts they use.
 import './fonts.css';
 import './river.css';
 import './constellation.css';

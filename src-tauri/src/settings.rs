@@ -284,17 +284,6 @@ pub struct Tuning {
 }
 
 impl Prefs {
-    /// The theme on Android, the only one its build includes.
-    pub const ANDROID_THEME: &str = "cyber";
-
-    /// What this platform does not offer: Android has only Cyber (a settings file from a
-    /// desktop keeps its other values, which apply there again).
-    pub fn for_platform(&mut self) {
-        if cfg!(target_os = "android") {
-            self.theme = Self::ANDROID_THEME.into();
-        }
-    }
-
     /// Connect when the phone starts (Android): asked for, and possible.
     pub fn boots(&self) -> bool {
         self.connect_on_boot && self.background_connection
@@ -368,7 +357,8 @@ pub enum SoundMode {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
-            theme: if cfg!(target_os = "android") { Self::ANDROID_THEME } else { "system" }.into(),
+            // Android starts in Cyber, whose look its notifications share.
+            theme: if cfg!(target_os = "android") { "cyber" } else { "system" }.into(),
             theme_accents: BTreeMap::new(),
             cyber_accent: "acid".into(),
             theme_tuning: BTreeMap::new(),
@@ -510,7 +500,6 @@ impl Settings {
         if s.migrate() || folded {
             let _ = s.save();
         }
-        s.prefs.for_platform();
         s
     }
 

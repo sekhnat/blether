@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - Android: Share → Blether from other apps. Blether asks which buffer it goes to; text goes
   into its message box, a file to the upload sheet.
+- Android: every theme, not only Cyber, with the status and navigation bars in the theme's
+  background.
 
 ## [0.17.0] - 2026-12-13
 

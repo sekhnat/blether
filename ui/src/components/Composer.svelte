@@ -601,7 +601,8 @@
       {/if}
     </div>
   </div>
-  {#if app.look.hints}
+  {#if app.look.hints && !ANDROID}
+    <!-- Keys, so not on Android. -->
     <div class="hints" data-composer-hints>
       {#each app.look.hints as [key, label] (key)}<span><b>{key}</b> {label}</span>{/each}
     </div>

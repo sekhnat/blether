@@ -33,34 +33,32 @@
   }
 </script>
 
-{#if !ANDROID}
-  <div class="looks-block" data-setting="theme">
-    <span class="looks-label" id="theme-label">Theme</span>
-    <div class="looks" role="radiogroup" aria-labelledby="theme-label">
-      {#each LOOKS as l (l.id)}
-        <button
-          class="look"
-          class:on={prefs.theme === l.id}
-          role="radio"
-          aria-checked={prefs.theme === l.id}
-          data-value={l.id}
-          onclick={() => setTheme(l.id)}
+<div class="looks-block" data-setting="theme">
+  <span class="looks-label" id="theme-label">Theme</span>
+  <div class="looks" role="radiogroup" aria-labelledby="theme-label">
+    {#each LOOKS as l (l.id)}
+      <button
+        class="look"
+        class:on={prefs.theme === l.id}
+        role="radio"
+        aria-checked={prefs.theme === l.id}
+        data-value={l.id}
+        onclick={() => setTheme(l.id)}
+      >
+        <span
+          class="swatch"
+          class:system={l.id === 'system'}
+          style:--sw-bg={l.swatch.bg}
+          style:--sw-accent={l.swatch.accent}
+          style:--sw-fg={l.swatch.fg}
+          aria-hidden="true"><span class="sw-dot"></span><span class="sw-bar"></span></span
         >
-          <span
-            class="swatch"
-            class:system={l.id === 'system'}
-            style:--sw-bg={l.swatch.bg}
-            style:--sw-accent={l.swatch.accent}
-            style:--sw-fg={l.swatch.fg}
-            aria-hidden="true"><span class="sw-dot"></span><span class="sw-bar"></span></span
-          >
-          <span class="look-name">{l.name}</span>
-        </button>
-      {/each}
-    </div>
+        <span class="look-name">{l.name}</span>
+      </button>
+    {/each}
   </div>
-{/if}
-{#if !ANDROID && prefs.theme !== 'cyber'}
+</div>
+{#if prefs.theme !== 'cyber'}
   <div class="row" data-setting="layout">
     <span>Message layout</span>
     <div class="seg">
@@ -78,11 +76,11 @@
   </div>
 </div>
 <div class="row" data-setting="theme_more">
-  {#if ANDROID}
-    <span>Accent, sizes, layout and bar<small>Blether's Cyber look.</small></span>
-  {:else}
-    <span>{current.accents.length || current.id === 'cyber' ? 'Accent, sizes' : 'Text size'}, layout, bar and window frame<small>Each theme keeps its own.</small></span>
-  {/if}
+  <span
+    >{current.accents.length || current.id === 'cyber' ? 'Accent, sizes' : 'Text size'}, layout{ANDROID ? ' and bar' : ', bar and window frame'}<small
+      >Each theme keeps its own.</small
+    ></span
+  >
   <button class="btn" onclick={() => (section = 'Theme')}>{current.name} settings</button>
 </div>
 {#if !ANDROID}

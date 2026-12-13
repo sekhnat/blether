@@ -322,7 +322,8 @@ The screenshots show a conversation staged on a local IRC server; see
 
 ## Android
 
-Blether also runs on Android phones and tablets (Android 8 or later), in the Cyber theme only.
+Blether also runs on Android phones and tablets (Android 8 or later), with all of its themes
+(Cyber at first).
 Every release and the `latest-main` prerelease have `blether-<version>-arm64.apk` for phones and
 `blether-<version>-x86_64.apk` for Chromebooks and emulators: open it on the device and allow the
 browser or file manager to install apps when Android asks. Later versions install over it,
@@ -379,6 +380,9 @@ What differs from the desktop:
   to. Text goes into that buffer's message box, to edit before sending; a file (an image, or
   anything else) goes to the upload sheet, as an attached file does. With uploads off it says
   so, with a way to Settings → Uploads.
+- **Themes:** all of them, each with its own settings, except the window frame and the
+  interface and message fonts. The status and navigation bars take the theme's background.
+  Notifications keep Cyber's look whatever the theme.
 - **Text size** follows Android's font size, times Blether's own setting; the app does not zoom
   on a pinch.
 - **Updates:** Settings → About → **Check now** looks for a newer APK on the chosen channel

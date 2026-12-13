@@ -399,10 +399,54 @@ try {
     await openSettings('Appearance');
     const sections = await p.js(`[...document.querySelectorAll('[data-section-link]')].map(b => b.dataset.sectionLink)`);
     check(!sections.includes('Keyboard'), `sections: ${sections}`);
-    check(!(await p.js(`!!document.querySelector('[data-setting="theme"]')`)), 'the theme picker is shown');
+    check(!(await p.js(`!!document.querySelector('[data-setting="font_family"]')`)), 'the font setting is shown');
     a.shot('settings');
     a.key(4);
     await a.sleep(300);
+  });
+
+  await step('every theme, with the two-row message box and the system bars in its colours (A3)', async () => {
+    // A pixel of a screenshot, as [r, g, b].
+    const pixel = (file, x, y) => execFileSync('magick', [file, '-format', `%[fx:int(255*r)],%[fx:int(255*g)],%[fx:int(255*b)]`, '-crop', `1x1+${x}+${y}`, 'info:'], { encoding: 'utf8' }).split(',').map(Number);
+    const near = (c1, c2) => c1.every((v, i) => Math.abs(v - c2[i]) <= 24);
+    await openSettings('Appearance');
+    const themes = await p.js(`[...document.querySelectorAll('[data-setting="theme"] [data-value]')].map(b => b.dataset.value)`);
+    check(themes.length >= 12 && themes.includes('cyber') && themes.includes('river'), `themes: ${themes}`);
+    a.key(4);
+    await a.sleep(300);
+    const bad = [];
+    for (const theme of [...themes.filter((t) => t !== 'cyber'), 'cyber']) {
+      await openSettings('Appearance');
+      await click(`[data-setting="theme"] [data-value="${theme}"]`);
+      a.key(4);
+      await a.sleep(300);
+      const open = `document.querySelector('.shell').classList.contains('open')`;
+      if (await p.js(open)) await click('button[aria-label="Buffers"]');
+      await p.until(`!${open} && document.documentElement.dataset.theme === ${JSON.stringify(theme === 'system' ? undefined : theme)}`, { what: `${theme} shown` });
+      await a.sleep(700); // the drawer's slide out, and the bars' new colour
+      const layout = await p.js(`(() => {
+        const r = (s) => document.querySelector('.composer ' + s).getBoundingClientRect();
+        const [at, send, ta, me] = [r('[data-complete]'), r('button.send'), r('textarea'), r('.me')];
+        return {
+          above: at.bottom <= send.top + 1 && Math.abs(at.right - send.right) < 2,
+          beside: ta.right <= send.left && Math.abs(ta.bottom - send.bottom) < 6,
+          nick: me.bottom <= ta.top + 2 && me.right < at.left,
+          inside: send.right <= innerWidth && send.bottom <= innerHeight,
+          // Nothing about keys: no hints under the box, no Ctrl+K chip.
+          keys: !document.querySelector('[data-composer-hints], [data-pulse-jump]'),
+        };
+      })()`);
+      if (!Object.values(layout).every(Boolean)) bad.push(`${theme} composer: ${JSON.stringify(layout)}`);
+      // The status bar (above the page) matches the top of the page just below it.
+      // (In the middle, where the page's colour is taken and the bar has no icons; p.top is
+      // the status bar's height.)
+      await p.measure();
+      const x = Math.round(await p.js(`innerWidth * devicePixelRatio / 2`));
+      const file = a.shot(`theme-${theme}`);
+      const [bar, below] = [pixel(file, x, 4), pixel(file, x, p.top + 2)];
+      if (!near(bar, below)) bad.push(`${theme} bars: ${bar} over ${below}`);
+    }
+    check(!bad.length, bad.join('\n'));
   });
 
   // Without "Stay connected", Android freezes Blether a few seconds to a minute after it leaves

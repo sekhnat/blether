@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ANDROID } from '../lib/platform';
   // The Constellation theme's pulse bar above the shell: the buffer you are in, then a chip for
   // each buffer with unread lines (mentions first, then private messages, then the busiest).
   import { active } from '../lib/activity';
@@ -30,7 +31,8 @@
       </button>
     {/each}
   </nav>
-  <button class="jump" onclick={() => (app.switcherOpen = true)}>Jump to…<kbd>Ctrl K</kbd></button>
+  <!-- Not on Android: no Ctrl+K there, and the buffer list has Jump to…. -->
+  {#if !ANDROID}<button class="jump" data-pulse-jump onclick={() => (app.switcherOpen = true)}>Jump to…<kbd>Ctrl K</kbd></button>{/if}
   <button class="conn" title="Connections" onclick={() => (app.connectOpen = true)}>
     <span class="state {app.status.state}"></span>{app.profile?.name ?? 'WeeChat'}{#if pulseState}<small title={app.status.message ?? undefined}>{pulseState}</small>{/if}
   </button>

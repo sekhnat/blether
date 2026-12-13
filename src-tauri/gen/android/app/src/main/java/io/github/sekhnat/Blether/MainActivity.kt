@@ -36,11 +36,12 @@ class MainActivity : TauriActivity() {
     // Android 15 and later always draw the app behind the status and navigation bars. The page
     // is kept clear of them instead: the content view is padded by the bars, the display cutout
     // and the keyboard, so the WebView is exactly the free area (and the message box stays
-    // above the keyboard). The bars show Cyber's background, with light icons.
-    enableEdgeToEdge(SystemBarStyle.dark(BARS), SystemBarStyle.dark(BARS))
+    // above the keyboard). The bars show the theme's background ([setBars]; Cyber's until the
+    // page says), with icons that stand out on it.
+    enableEdgeToEdge(barStyle(), barStyle())
     super.onCreate(savedInstanceState)
     val content = findViewById<View>(android.R.id.content)
-    content.setBackgroundColor(BARS)
+    content.setBackgroundColor(bars)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       val free = insets.getInsets(
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
@@ -52,6 +53,19 @@ class MainActivity : TauriActivity() {
     // whose Back Tauri does not handle).
     onBackPressedDispatcher.addCallback(this, back)
   }
+
+  /** From the page (`system_bars`): the theme's background behind the status and navigation
+   *  bars, and whether it is light (dark icons then). Kept for a new activity. */
+  fun setBars(color: Int, light: Boolean) {
+    runOnUiThread {
+      bars = color
+      barsLight = light
+      enableEdgeToEdge(barStyle(), barStyle())
+      findViewById<View>(android.R.id.content).setBackgroundColor(color)
+    }
+  }
+
+  private fun barStyle() = if (barsLight) SystemBarStyle.light(bars, bars) else SystemBarStyle.dark(bars)
 
   /** From the page (`set_back_wanted`): whether Back has something to close there. */
   fun setBackWanted(wanted: Boolean) {
@@ -83,7 +97,8 @@ class MainActivity : TauriActivity() {
   }
 
   companion object {
-    /** The Cyber theme's darkest background (its top bar). */
-    private val BARS = Color.rgb(0x05, 0x06, 0x08)
+    /** The bars' colour: at first the Cyber theme's darkest background (its top bar). */
+    private var bars = Color.rgb(0x05, 0x06, 0x08)
+    private var barsLight = false
   }
 }

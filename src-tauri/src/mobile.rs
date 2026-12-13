@@ -866,6 +866,13 @@ pub(crate) async fn set_back_wanted(webview: tauri::Webview, native: State<'_, N
     native.call(&webview, "setBackWanted", serde_json::json!({ "wanted": wanted })).await.map(drop)
 }
 
+/// The theme's background behind Android's status and navigation bars (`#rrggbb`), and
+/// whether it is light, for dark icons.
+#[tauri::command]
+pub(crate) async fn system_bars(webview: tauri::Webview, native: State<'_, Native>, color: String, light: bool) -> Result<(), String> {
+    native.call(&webview, "setBars", serde_json::json!({ "color": color, "light": light })).await.map(drop)
+}
+
 /// A new key for an SSH connection (Ed25519): its public line, to copy into the server's
 /// `~/.ssh/authorized_keys`. It is kept when the connection is saved.
 #[tauri::command]

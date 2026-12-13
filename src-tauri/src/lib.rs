@@ -434,6 +434,7 @@ pub fn run() {
         mobile::system_font_scale,
         mobile::haptic,
         mobile::set_back_wanted,
+        mobile::system_bars,
     ]);
     builder
         .plugin(tauri_plugin_dialog::init())

@@ -18,6 +18,7 @@
   import Switcher from './components/Switcher.svelte';
   import PulseBar from './components/PulseBar.svelte';
   import StatusLine from './components/StatusLine.svelte';
+  import { hex, isLight, topColor } from './lib/bars';
   import TopBar from './components/TopBar.svelte';
   import { app } from './lib/app.svelte';
   import { factor, sizeVars } from './lib/sizes';
@@ -87,6 +88,32 @@
     else delete root.dataset.scheme;
     root.style.setProperty('--scale', String(fontScale()));
     document.body.classList.toggle('mono', p.monospace);
+  });
+
+  // Android: the status and navigation bars take the theme's background (lib/bars.ts), once
+  // the theme's styles apply; again when the system's light or dark changes (System theme).
+  let systemDark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
+  onMount(() => {
+    const q = matchMedia('(prefers-color-scheme: dark)');
+    const on = () => (systemDark = q.matches);
+    q.addEventListener('change', on);
+    return () => q.removeEventListener('change', on);
+  });
+  let barsSent = '';
+  $effect(() => {
+    if (!ANDROID) return;
+    void [app.prefs.theme, app.prefs.cyber_accent, accentOf(app.prefs), app.tuned.bar, showChat, systemDark];
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const c = topColor();
+        if (!c) return;
+        const color = hex(c);
+        const light = isLight(c);
+        if (`${color}${light}` === barsSent) return;
+        barsSent = `${color}${light}`;
+        invoke('system_bars', { color, light }).catch(() => {});
+      }),
+    );
   });
 
   // Sizes (lib/sizes.ts), from the theme's own tuning: the size factors, panel widths, nick

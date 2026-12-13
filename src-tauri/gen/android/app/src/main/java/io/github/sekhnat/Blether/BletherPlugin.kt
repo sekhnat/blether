@@ -31,6 +31,13 @@ class BackArgs {
   var wanted: Boolean = false
 }
 
+@InvokeArg
+class BarsArgs {
+  /** `#rrggbb`. */
+  var color: String = "#050608"
+  var light: Boolean = false
+}
+
 /** Upload's limit (up1::MAX_BYTES): a shared file is copied up to one byte past it. */
 private const val SHARE_LIMIT = 50_000_000L
 
@@ -171,6 +178,20 @@ class BletherPlugin(private val first: Activity) : Plugin(first) {
   fun setBackWanted(invoke: Invoke) {
     val args = invoke.parseArgs(BackArgs::class.java)
     (activityOf(invoke) as? MainActivity)?.setBackWanted(args.wanted)
+    invoke.resolve()
+  }
+
+  /** The theme's background behind the system bars ([MainActivity.setBars]). */
+  @Command
+  fun setBars(invoke: Invoke) {
+    val args = invoke.parseArgs(BarsArgs::class.java)
+    val color = try {
+      android.graphics.Color.parseColor(args.color)
+    } catch (e: IllegalArgumentException) {
+      invoke.reject("not a colour: ${args.color}")
+      return
+    }
+    (activityOf(invoke) as? MainActivity)?.setBars(color, args.light)
     invoke.resolve()
   }
 
