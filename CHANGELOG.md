@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Command help: under the command suggestions, WeeChat's own help for the command selected
+  (what it does and its syntax), also while its arguments are typed.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added

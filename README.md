@@ -213,7 +213,8 @@ preferences are replaced only when asked.
   undone (`/unset`, `/reload`, `/server del`, `/secure del`…), run code on WeeChat's computer
   (`/exec`) or act on other people or many buffers (`/kick`, `/ban`, `/allchan`…) ask before
   they run; their harmless forms (`/upgrade -save`, `/relay list`…) do not. The list marks the
-  commands that can ask.
+  commands that can ask. Under it, WeeChat's own help for the command selected says what it does
+  and shows its syntax, and stays while its arguments are typed (Escape hides it).
 - Pasting or sending text that IRC would get as more than 5 separate messages (one per line)
   asks first: send them all, or keep the text in the message box. The number of lines is set in
   Settings → Messages; 0 never asks.

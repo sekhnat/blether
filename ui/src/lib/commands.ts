@@ -1,5 +1,6 @@
 // WeeChat commands typed in the message box: the word being typed (for suggestions), and the
-// commands that ask before they run.
+// commands that ask before they run, and WeeChat's help for them.
+import HELP from './command-help.json';
 
 /** The command word being typed: the text up to the caret, when the text is a command
  *  (`/` but not `//`, which sends a line starting with `/`) and the caret is still in its
@@ -18,6 +19,28 @@ export function acceptCommand(text: string, command: string): { text: string; cu
   const rest = text.replace(/^\S*/, '').replace(/^[ \t]/, '');
   const head = `${command} `;
   return { text: head + rest, cursor: head.length };
+}
+
+/** WeeChat's help for one of its commands: what it does, and its syntax (a line per form). */
+export interface CommandHelp {
+  name: string;
+  description: string;
+  args: string[];
+}
+
+/** WeeChat's own help for a command (`/join` or `join`), if it is one of WeeChat's or of its
+ *  standard plugins (command-help.json, scripts/command-help.sh). Scripts' commands have none. */
+export function commandHelp(command: string | null): CommandHelp | null {
+  if (!command) return null;
+  const name = command.replace(/^\//, '').toLowerCase();
+  const entry = (HELP.commands as Record<string, { description: string; args: string[] }>)[name];
+  return entry && Object.hasOwn(HELP.commands, name) ? { name, ...entry } : null;
+}
+
+/** The command whose arguments are being typed: its first word, once a space follows it. */
+export function typedCommand(text: string, caret: number): string | null {
+  const m = text.match(/^\/([^\s/]\S*)\s/);
+  return m && !text.startsWith('//') && caret > m[1].length ? `/${m[1]}` : null;
 }
 
 /** Why a command asks before it runs. */

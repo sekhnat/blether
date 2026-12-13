@@ -60,6 +60,13 @@ These are checked in. Update them in the same change that makes them stale.
   cargo run -q -p blether --example ui_contract | node ui/scripts/gen-types.mjs
   ```
 
+- **`ui/src/lib/command-help.json`**: WeeChat's help for its commands, from its `--doc-gen`.
+  Regenerate it when WeeChat's major version changes (it needs `weechat-headless`):
+
+  ```sh
+  scripts/command-help.sh
+  ```
+
 - **`ui/src/lib/fixtures/session.json`**: the deltas of a session recorded from a real WeeChat,
   which the page's reducer replays (`store.test.ts`). Record it again after changing the model
   or what it records. It contains every kind of `Delta`; keep it that way when adding one.

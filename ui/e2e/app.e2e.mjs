@@ -324,9 +324,16 @@ try {
     await clearComposer();
     await type('.composer textarea', '/jo');
     await until('suggestions for /jo', async () => (await suggested()).includes('/join'));
+    // WeeChat's help for the suggestion selected (the first), then for the command typed.
+    const help = () => js(`const h = document.querySelector('[data-command-help]'); return h ? h.dataset.commandHelp + ' ' + h.textContent : null`);
+    await until("/join's help under the list", async () => /^join .*<channel1>.*join a channel/s.test((await help()) ?? ''));
     await type('.composer textarea', KEY.tab);
     await until('the suggestion taken', async () => (await composerValue()) === '/join ');
     await until('no suggestions after the command word', async () => (await suggested()).length === 0);
+    await until("/join's syntax while its arguments are typed", async () => ((await help()) ?? '').startsWith('join '));
+    await shot('05-command-help');
+    await type('.composer textarea', KEY.escape);
+    await until('the help hidden', async () => (await help()) === null);
     // A bare / lists the commands; those that can ask are marked; Escape hides the list.
     await clearComposer();
     await type('.composer textarea', '/');

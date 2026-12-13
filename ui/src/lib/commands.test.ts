@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { acceptCommand, commandQuery, dangerousCommand, mayAsk } from './commands';
+import HELP from './command-help.json';
+import { acceptCommand, commandHelp, commandQuery, dangerousCommand, mayAsk, typedCommand } from './commands';
 
 describe('commandQuery', () => {
   it('is the command word up to the caret', () => {
@@ -119,3 +120,35 @@ describe('dangerousCommand', () => {
     expect(mayAsk('hasOwnProperty')).toBe(false);
   });
 });
+
+describe('commandHelp', () => {
+  it("gives WeeChat's own help for its commands and its plugins'", () => {
+    const join = commandHelp('/join');
+    expect(join?.description).toBe('join a channel');
+    expect(join?.args[0]).toContain('<channel1>');
+    expect(commandHelp('BUFFER')?.args.length).toBeGreaterThan(3);
+    expect(commandHelp('/no_such_command')).toBeNull();
+    expect(commandHelp('/toString')).toBeNull();
+    expect(commandHelp(null)).toBeNull();
+  });
+
+  it('has an entry, with a description and a syntax, for every command', () => {
+    const all = Object.values((HELP as { commands: Record<string, { description: string; args: string[] }> }).commands);
+    expect(all.length).toBeGreaterThan(100);
+    for (const c of all) {
+      expect(typeof c.description).toBe('string');
+      expect(Array.isArray(c.args)).toBe(true);
+    }
+  });
+});
+
+describe('typedCommand', () => {
+  it('is the first word once its arguments are being typed', () => {
+    expect(typedCommand('/join #a', 8)).toBe('/join');
+    expect(typedCommand('/join ', 6)).toBe('/join');
+    expect(typedCommand('/join', 5)).toBeNull();
+    expect(typedCommand('//join x', 8)).toBeNull();
+    expect(typedCommand('hello /join x', 13)).toBeNull();
+  });
+});
+

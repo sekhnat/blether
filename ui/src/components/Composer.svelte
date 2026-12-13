@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { ANDROID, platformText } from '../lib/platform';
   import { applyCompletion, completedCommand, cpLen, pasteSheet } from '../lib/format';
-  import { acceptCommand, commandQuery, dangerousCommand, mayAsk } from '../lib/commands';
+  import { acceptCommand, commandHelp, commandQuery, dangerousCommand, mayAsk, typedCommand } from '../lib/commands';
   import type { BufferMeta, Completion } from '../lib/types';
   import Icon from './Icon.svelte';
 
@@ -60,6 +60,9 @@
   $effect(() => {
     if (suggestSel >= shown.length) suggestSel = 0;
   });
+  // WeeChat's help: for the suggestion selected, or for the command whose arguments are being
+  // typed (Escape hides it, as the list, until the next edit).
+  const help = $derived(shown.length ? commandHelp(shown[suggestSel] ?? null) : suggestHidden ? null : commandHelp(typedCommand(text, caret)));
   function moveSuggestion(by: number) {
     suggestMoved = true;
     suggestSel = (suggestSel + by + shown.length) % shown.length;
@@ -375,6 +378,12 @@
         return;
       }
     }
+    if (e.key === 'Escape' && help && !cycle) {
+      e.preventDefault();
+      e.stopPropagation();
+      suggestHidden = true;
+      return;
+    }
     if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       complete();
@@ -467,6 +476,14 @@
           {#if asks}<span class="asks" title="Blether asks before running it">{asks}</span>{/if}
         </button>
       {/each}
+    </div>
+  {/if}
+  {#if help && !cycle}
+    <div class="command-help" data-command-help={help.name}>
+      <div class="usage"><span class="name">/{help.name}</span>{#if help.args[0]}&nbsp;{help.args[0]}{/if}</div>
+      {#each help.args.slice(1, 4) as line, i (i)}<div class="usage more">{line}</div>{/each}
+      {#if help.args.length > 4}<div class="usage more">…</div>{/if}
+      <div class="what">{help.description}</div>
     </div>
   {/if}
   {#if error}<div class="error">{error}</div>{/if}
@@ -703,6 +720,30 @@
   .suggestions .sel .asks {
     color: inherit;
     opacity: 0.85;
+  }
+  .command-help {
+    padding: calc(6px * var(--k-composer-completion, 1)) calc(10px * var(--k-composer-completion, 1));
+    margin-bottom: calc(6px * var(--k-composer-completion, 1));
+    border-radius: calc(10px * var(--k-composer-completion, 1));
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    font-size: calc(0.85em * var(--f-composer-completion, 1));
+    color: var(--fg-muted);
+  }
+  .command-help .usage {
+    font-family: var(--font-mono, monospace);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .command-help .usage.more {
+    padding-left: 2ch;
+  }
+  .command-help .name {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .command-help .what {
+    margin-top: 2px;
   }
   .completions {
     display: flex;

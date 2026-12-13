@@ -266,6 +266,9 @@ try {
     a.shot('command-suggestions');
     await click('[data-command-suggestions] [data-command="/join"]');
     await p.until(`document.querySelector('.composer textarea').value === '/join '`, { what: 'the suggestion taken' });
+    // WeeChat's help for it while its arguments are typed.
+    await p.until(`document.querySelector('[data-command-help]')?.dataset.commandHelp === 'join'`, { what: "/join's help" });
+    a.shot('command-help');
     await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = '';
       t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   });

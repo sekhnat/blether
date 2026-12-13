@@ -1,0 +1,1071 @@
+{
+ "weechat": "4.10.5",
+ "commands": {
+  "action": {
+   "description": "send a CTCP action to a nick or channel",
+   "args": [
+    "[-server <server>] <target>[,<target>...] <text>"
+   ]
+  },
+  "admin": {
+   "description": "find information about the administrator of the server",
+   "args": [
+    "[<target>]"
+   ]
+  },
+  "alias": {
+   "description": "list, add or remove command aliases",
+   "args": [
+    "list [<name>]",
+    "add|addreplace <name> [<command>[;<command>...]]",
+    "addcompletion|addreplacecompletion <completion> <name> [<command>[;<command>...]]",
+    "del <name>|<mask>...",
+    "rename <name> <new_name>",
+    "missing"
+   ]
+  },
+  "allbuf": {
+   "description": "execute a command on all buffers",
+   "args": [
+    "<command>"
+   ]
+  },
+  "allchan": {
+   "description": "execute a command on all channels of all connected servers",
+   "args": [
+    "[-current] [-parted|-all] [-exclude=<channel>[,<channel>...]] <command>",
+    "[-current] [-parted|-all] [-include=<channel>[,<channel>...]] <command>"
+   ]
+  },
+  "allpv": {
+   "description": "execute a command on all private buffers of all connected servers",
+   "args": [
+    "[-current] [-exclude=<nick>[,<nick>...]] <command>",
+    "[-current] [-include=<nick>[,<nick>...]] <command>"
+   ]
+  },
+  "allserv": {
+   "description": "execute a command on all connected servers",
+   "args": [
+    "[-exclude=<server>[,<server>...]] <command>",
+    "[-include=<server>[,<server>...]] <command>"
+   ]
+  },
+  "auth": {
+   "description": "authenticate with SASL",
+   "args": [
+    "[<username> <password>]"
+   ]
+  },
+  "autojoin": {
+   "description": "configure the \"autojoin\" server option",
+   "args": [
+    "add [<channel>...]",
+    "addraw <channel1>[,<channel2>...] [<key1>[,<key2>...]]",
+    "del [<channel>...]",
+    "apply",
+    "join",
+    "sort [buffer]"
+   ]
+  },
+  "away": {
+   "description": "set or remove away status",
+   "args": [
+    "[-all] [<message>]"
+   ]
+  },
+  "ban": {
+   "description": "ban nicks or hosts",
+   "args": [
+    "[<channel>] [<nick>...]"
+   ]
+  },
+  "bar": {
+   "description": "manage bars",
+   "args": [
+    "list|listfull|listitems",
+    "add|addreplace <name> <type>[,<conditions>] <position> <size> <separator> <item1>[,<item2>...]",
+    "default [input|title|status|nicklist]",
+    "rename <name> <new_name>",
+    "del <name>|<mask>...",
+    "set <name> <option> <value>",
+    "hide|show|toggle <name>",
+    "scroll <name> <window> <scroll_value>"
+   ]
+  },
+  "buffer": {
+   "description": "manage buffers",
+   "args": [
+    "list",
+    "add [-free] [-switch] <name>",
+    "clear [<id>|<number>|<name>|-merged|-all [<id>|<number>|<name>...]]",
+    "move <number>|-|+",
+    "swap <id1>|<number1>|<name1> [<id2>|<number2>|<name2>]",
+    "cycle <id>|<number>|<name>...",
+    "merge <id>|<number>|<name>",
+    "unmerge [<number>|-all]",
+    "hide [<id>|<number>|<name>|-all [<id>|<number>|<name>...]]",
+    "unhide [<id>|<number>|<name>|-all [<id>|<number>|<name>...]]",
+    "switch [-previous]",
+    "zoom",
+    "renumber [<number1> [<number2> [<start>]]]",
+    "close [<n1>[-<n2>]|<name>...]",
+    "notify [<level>]",
+    "listvar [<id>|<number>|<name>]",
+    "setvar <name> [<value>]",
+    "delvar <name>",
+    "set <property> [<value>]",
+    "setauto <property> [<value>]",
+    "get <property>",
+    "jump smart|last_displayed|prev_visited|next_visited",
+    "<id>|<number>|-|+|<name>"
+   ]
+  },
+  "buflist": {
+   "description": "bar item with list of buffers",
+   "args": [
+    "enable|disable|toggle",
+    "bar",
+    "refresh [<item>[,<item>...]]"
+   ]
+  },
+  "cap": {
+   "description": "client capability negotiation",
+   "args": [
+    "ls",
+    "list",
+    "req|ack [<capability>...]",
+    "end"
+   ]
+  },
+  "charset": {
+   "description": "change charset for current buffer",
+   "args": [
+    "decode|encode <charset>",
+    "reset"
+   ]
+  },
+  "color": {
+   "description": "define color aliases and display palette of colors",
+   "args": [
+    "alias <color> <name>",
+    "unalias <color>",
+    "reset",
+    "term2rgb <color>",
+    "rgb2term <rgb> [<limit>]",
+    "-o"
+   ]
+  },
+  "command": {
+   "description": "launch explicit WeeChat or plugin command",
+   "args": [
+    "[-buffer <name>] <plugin> <command>",
+    "-s <command>[;<command>...]"
+   ]
+  },
+  "connect": {
+   "description": "connect to IRC server(s)",
+   "args": [
+    "[<server>...] [-<option>[=<value>]] [-no<option>] [-nojoin] [-switch]",
+    "-all|-auto|-open [-nojoin] [-switch]"
+   ]
+  },
+  "ctcp": {
+   "description": "send a CTCP message (Client-To-Client Protocol)",
+   "args": [
+    "[-server <server>] <target>[,<target>...] <type> [<arguments>]"
+   ]
+  },
+  "cursor": {
+   "description": "free movement of cursor on screen to execute actions on specific areas of screen",
+   "args": [
+    "go chat|<bar> [top_left|top_right|bottom_left|bottom_right]",
+    "go <x>,<y>",
+    "move up|down|left|right|top_left|top_right|bottom_left|bottom_right|edge_top|edge_bottom|edge_left|edge_right|area_up|area_down|area_left|area_right",
+    "stop"
+   ]
+  },
+  "cycle": {
+   "description": "leave and rejoin a channel",
+   "args": [
+    "[<channel>[,<channel>...]] [<message>]"
+   ]
+  },
+  "dcc": {
+   "description": "start a DCC (passive file transfer or direct chat)",
+   "args": [
+    "chat <nick>",
+    "send <nick> <file>"
+   ]
+  },
+  "debug": {
+   "description": "debug functions",
+   "args": [
+    "list",
+    "set <plugin> <level>",
+    "dump [<plugin>]",
+    "hooks [<plugin_mask> [<hook_type>...]]",
+    "buffer|certs|color|dirs|infolists|key|libs|memory|tags|term|url|windows",
+    "callbacks <duration>[<unit>]",
+    "mouse|cursor [verbose]",
+    "hdata [free]",
+    "time <command>",
+    "unicode <string>",
+    "whitespace"
+   ]
+  },
+  "dehalfop": {
+   "description": "remove channel half-operator status from nick(s)",
+   "args": [
+    "<nick>...",
+    "* -yes"
+   ]
+  },
+  "deop": {
+   "description": "remove channel operator status from nick(s)",
+   "args": [
+    "<nick>...",
+    "* -yes"
+   ]
+  },
+  "devoice": {
+   "description": "remove voice from nick(s)",
+   "args": [
+    "<nick>...",
+    "* -yes"
+   ]
+  },
+  "die": {
+   "description": "shutdown the server",
+   "args": [
+    "[<target>]"
+   ]
+  },
+  "disconnect": {
+   "description": "disconnect from one or all IRC servers",
+   "args": [
+    "[<server>|-all|-pending [<reason>]]"
+   ]
+  },
+  "eval": {
+   "description": "evaluate expression",
+   "args": [
+    "[-n|-s] [-e] [-d] <expression>",
+    "[-n] [-d [-d]] -c <expression1> <operator> <expression2>"
+   ]
+  },
+  "exec": {
+   "description": "execute external commands",
+   "args": [
+    "-list",
+    "[-sh|-nosh] [-bg|-nobg] [-stdin|-nostdin] [-buffer <name>] [-l|-o|-oc|-n|-nf] [-oerr] [-cl|-nocl] [-sw|-nosw] [-ln|-noln] [-flush|-noflush] [-color ansi|auto|irc|weechat|strip] [-rc|-norc] [-timeout <timeout>] [-name <name>] [-pipe <command>] [-hsignal <name>] <command>",
+    "-in <id> <text>",
+    "-inclose <id> [<text>]",
+    "-signal <id> <signal>",
+    "-kill <id>",
+    "-killall",
+    "-set <id> <property> <value>",
+    "-del <id>|-all [<id>...]"
+   ]
+  },
+  "fifo": {
+   "description": "fifo plugin configuration",
+   "args": [
+    "enable|disable|toggle"
+   ]
+  },
+  "filter": {
+   "description": "filter messages in buffers, to hide/show them according to tags or regex",
+   "args": [
+    "list",
+    "enable|disable|toggle [<name>|<mask>|@...]",
+    "add|addreplace <name> <buffer>[,<buffer>...] <tags> <regex>",
+    "rename <name> <new_name>",
+    "recreate <name>",
+    "del <name>|<mask>..."
+   ]
+  },
+  "fset": {
+   "description": "fast set WeeChat and plugins options",
+   "args": [
+    "-bar",
+    "-refresh",
+    "-up|-down [<number>]",
+    "-left|-right [<percent>]",
+    "-go <line>|end",
+    "-toggle",
+    "-add [<value>]",
+    "-reset",
+    "-unset",
+    "-set",
+    "-setnew",
+    "-append",
+    "-mark",
+    "-format",
+    "-export [-help|-nohelp] <filename>",
+    "-import <filename>",
+    "<filter>"
+   ]
+  },
+  "guile": {
+   "description": "list/load/unload scripts",
+   "args": [
+    "list|listfull [<name>]",
+    "load [-q] <filename>",
+    "autoload",
+    "reload|unload [-q] [<name>]",
+    "eval [-o|-oc] <code>",
+    "version"
+   ]
+  },
+  "halfop": {
+   "description": "give channel half-operator status to nick(s)",
+   "args": [
+    "<nick>...",
+    "* -yes"
+   ]
+  },
+  "help": {
+   "description": "display help about commands and options",
+   "args": [
+    "-list|-listfull [<plugin>...]",
+    "<command>",
+    "<option>"
+   ]
+  },
+  "history": {
+   "description": "show buffer command history",
+   "args": [
+    "clear",
+    "<value>"
+   ]
+  },
+  "hotlist": {
+   "description": "manage hotlist",
+   "args": [
+    "add [low|message|private|highlight]",
+    "clear [<level>]",
+    "remove",
+    "restore [-all]"
+   ]
+  },
+  "ignore": {
+   "description": "ignore nicks/hosts from servers or channels",
+   "args": [
+    "list",
+    "add|addreplace [re:]<nick> [<server> [<channel>]]",
+    "del <number>|-all"
+   ]
+  },
+  "info": {
+   "description": "get information describing the server",
+   "args": [
+    "[<target>]"
+   ]
+  },
+  "input": {
+   "description": "functions for command line",
+   "args": [
+    "<action> [<arguments>]"
+   ]
+  },
+  "invite": {
+   "description": "invite a nick on a channel",
+   "args": [
+    "<nick>... [<channel>]"
+   ]
+  },
+  "ison": {
+   "description": "check if a nick is currently on IRC",
+   "args": [
+    "<nick>..."
+   ]
+  },
+  "item": {
+   "description": "manage custom bar items",
+   "args": [
+    "list",
+    "add|addreplace <name> \"<conditions>\" \"<content>\"",
+    "rename <name> <new_name>",
+    "refresh <name>|<mask>...",
+    "recreate <name>",
+    "del <name>|<mask>..."
+   ]
+  },
+  "join": {
+   "description": "join a channel",
+   "args": [
+    "[-noswitch] [-server <server>] [<channel1>[,<channel2>...]] [<key1>[,<key2>...]]"
+   ]
+  },
+  "key": {
+   "description": "bind/unbind keys",
+   "args": [
+    "[list|listdefault|listdiff] [<context>]",
+    "bind <key> [<command> [<args>]]",
+    "bindctxt <context> <key> [<command> [<args>]]",
+    "unbind <key>",
+    "unbindctxt <context> <key>",
+    "reset <key>",
+    "resetctxt <context> <key>",
+    "resetall -yes [<context>]",
+    "missing [<context>]",
+    "legacy <key>..."
+   ]
+  },
+  "kick": {
+   "description": "kick a user out of a channel",
+   "args": [
+    "[<channel>] <nick> [<reason>]"
+   ]
+  },
+  "kickban": {
+   "description": "kick a user out of a channel and ban the host",
+   "args": [
+    "[<channel>] <nick> [<reason>]"
+   ]
+  },
+  "kill": {
+   "description": "close client-server connection",
+   "args": [
+    "<nick> [<reason>]"
+   ]
+  },
+  "knock": {
+   "description": "send a notice to an invitation-only channel, requesting an invite",
+   "args": [
+    "<channel> [<message>]"
+   ]
+  },
+  "layout": {
+   "description": "manage buffers/windows layouts",
+   "args": [
+    "store [<name>] [buffers|windows]",
+    "apply [<name>] [buffers|windows]",
+    "leave",
+    "del [<name>] [buffers|windows]",
+    "rename <name> <new_name>"
+   ]
+  },
+  "links": {
+   "description": "list all server names which are known by the server answering the query",
+   "args": [
+    "[[<target>] <server_mask>]"
+   ]
+  },
+  "list": {
+   "description": "list channels and their topics",
+   "args": [
+    "[-server <server>] [<channel>[,<channel>...]] [<target>]",
+    "[-server <server>] [-raw *|<regex>]",
+    "-up|-down [<number>]",
+    "-left|-right [<percent>]",
+    "-go <line>|end",
+    "-join",
+    "-export <filename>"
+   ]
+  },
+  "logger": {
+   "description": "logger plugin configuration",
+   "args": [
+    "list",
+    "set <level>",
+    "flush",
+    "disable"
+   ]
+  },
+  "lua": {
+   "description": "list/load/unload scripts",
+   "args": [
+    "list|listfull [<name>]",
+    "load [-q] <filename>",
+    "autoload",
+    "reload|unload [-q] [<name>]",
+    "eval [-o|-oc] <code>",
+    "version"
+   ]
+  },
+  "lusers": {
+   "description": "get statistics about the size of the IRC network",
+   "args": [
+    "[<mask> [<target>]]"
+   ]
+  },
+  "map": {
+   "description": "show a graphical map of the IRC network",
+   "args": []
+  },
+  "me": {
+   "description": "send a CTCP action to remote host",
+   "args": [
+    "<message>"
+   ]
+  },
+  "mode": {
+   "description": "change channel or user mode",
+   "args": [
+    "[<channel>] [+|-]o|p|s|i|t|n|m|l|b|e|v|k [<arguments>]",
+    "<nick> [+|-]i|s|w|o"
+   ]
+  },
+  "motd": {
+   "description": "get the \"Message Of The Day\"",
+   "args": [
+    "[<target>]"
+   ]
+  },
+  "mouse": {
+   "description": "mouse control",
+   "args": [
+    "enable|disable|toggle [<delay>]"
+   ]
+  },
+  "msg": {
+   "description": "send message to a nick or channel",
+   "args": [
+    "[-server <server>] <target>[,<target>...] <text>"
+   ]
+  },
+  "mute": {
+   "description": "execute a command silently",
+   "args": [
+    "[-core|-current|-buffer <name>] <command>"
+   ]
+  },
+  "names": {
+   "description": "list nicks on channels",
+   "args": [
+    "[-count | -x] [<channel>[,<channel>...]]"
+   ]
+  },
+  "nick": {
+   "description": "change current nick",
+   "args": [
+    "[-all] <nick>"
+   ]
+  },
+  "notice": {
+   "description": "send notice message to user",
+   "args": [
+    "[-server <server>] <target> <text>"
+   ]
+  },
+  "notify": {
+   "description": "add a notification for presence or away status of nicks on servers",
+   "args": [
+    "add|addreplace <nick> [<server> [-away]]",
+    "del <nick>|-all [<server>]"
+   ]
+  },
+  "op": {
+   "description": "give channel operator status to nick(s)",
+   "args": [
+    "<nick>...",
+    "* -yes"
+   ]
+  },
+  "oper": {
+   "description": "get operator privileges",
+   "args": [
+    "<user> <password>"
+   ]
+  },
+  "part": {
+   "description": "leave a channel",
+   "args": [
+    "[<channel>[,<channel>...]] [<message>]"
+   ]
+  },
+  "perl": {
+   "description": "list/load/unload scripts",
+   "args": [
+    "list|listfull [<name>]",
+    "load [-q] <filename>",
+    "autoload",
+    "reload|unload [-q] [<name>]",
+    "eval [-o|-oc] <code>",
+    "version"
+   ]
+  },
+  "ping": {
+   "description": "send a ping to server",
+   "args": [
+    "<target1> [<target2>]"
+   ]
+  },
+  "pipe": {
+   "description": "redirect command output to a buffer, a file or a hsignal",
+   "args": [
+    "[-buffer <name>|-file <filename>|-hsignal <name>] [-color strip|keep|ansi] [-concat <separator>] [-strip <chars>] [-skipempty] [-c] [-o] [-g] [-nl] <command>"
+   ]
+  },
+  "plugin": {
+   "description": "list/load/unload plugins",
+   "args": [
+    "list [-o|-ol|-i|-il|<name>]",
+    "listfull [<name>]",
+    "load <filename> [<arguments>]",
+    "autoload [<arguments>]",
+    "reload [<name>|* [<arguments>]]",
+    "unload [<name>]"
+   ]
+  },
+  "pong": {
+   "description": "answer to a ping message",
+   "args": [
+    "<daemon> [<daemon2>]"
+   ]
+  },
+  "print": {
+   "description": "display text on a buffer",
+   "args": [
+    "[-buffer <id>|<number>|<name>] [-newbuffer <name>] [-free] [-switch] [-core|-current] [-y <line>] [-escape] [-date <date>] [-tags <tags>] [-action|-error|-join|-network|-quit] [<text>]",
+    "-stdout|-stderr [<text>]",
+    "-beep"
+   ]
+  },
+  "proxy": {
+   "description": "manage proxies",
+   "args": [
+    "list",
+    "add|addreplace <name> <type> <address> <port> [<username> [<password>]]",
+    "del <name>|<mask>...",
+    "set <name> <option> <value>"
+   ]
+  },
+  "python": {
+   "description": "list/load/unload scripts",
+   "args": [
+    "list|listfull [<name>]",
+    "load [-q] <filename>",
+    "autoload",
+    "reload|unload [-q] [<name>]",
+    "eval [-o|-oc] <code>",
+    "version"
+   ]
+  },
+  "query": {
+   "description": "send a private message to a nick",
+   "args": [
+    "[-noswitch] [-server <server>] <nick>[,<nick>...] [<text>]"
+   ]
+  },
+  "quiet": {
+   "description": "quiet nicks or hosts",
+   "args": [
+    "[<channel>] [<nick>...]"
+   ]
+  },
+  "quit": {
+   "description": "quit WeeChat",
+   "args": [
+    "[-yes] [<arguments>]"
+   ]
+  },
+  "quote": {
+   "description": "send raw data to server without parsing",
+   "args": [
+    "[-server <server>] <data>"
+   ]
+  },
+  "reconnect": {
+   "description": "reconnect to server(s)",
+   "args": [
+    "<server>... [-nojoin] [-switch]",
+    "-all [-nojoin] [-switch]"
+   ]
+  },
+  "rehash": {
+   "description": "tell the server to reload its config file",
+   "args": [
+    "[<option>]"
+   ]
+  },
+  "relay": {
+   "description": "relay control",
+   "args": [
+    "list|listfull|listrelay",
+    "add|addreplace <name> <port>|<path>",
+    "del|start|restart|stop <name>",
+    "raw",
+    "tlscertkey"
+   ]
+  },
+  "reload": {
+   "description": "reload configuration files from disk",
+   "args": [
+    "[<file>...]"
+   ]
+  },
+  "remote": {
+   "description": "control of remote relay servers",
+   "args": [
+    "list|listfull [<name>]",
+    "add|addreplace <name> <url> [-<option>[=<value>]]",
+    "connect|reconnect|disconnect|del <name>",
+    "send <name> <json>",
+    "rename <name> <new_name>",
+    "togglecmd"
+   ]
+  },
+  "remove": {
+   "description": "force a user to leave a channel",
+   "args": [
+    "[<channel>] <nick> [<reason>]"
+   ]
+  },
+  "repeat": {
+   "description": "execute a command several times",
+   "args": [
+    "[-interval <delay>[<unit>]] <count> <command>"
+   ]
+  },
+  "reset": {
+   "description": "reset config options",
+   "args": [
+    "<option>",
+    "-mask <option>"
+   ]
+  },
+  "restart": {
+   "description": "tell the server to restart itself",
+   "args": [
+    "[<target>]"
+   ]
+  },
+  "rules": {
+   "description": "request the server rules",
+   "args": []
+  },
+  "sajoin": {
+   "description": "force a user to join channel(s)",
+   "args": [
+    "<nick> <channel>[,<channel>...]"
+   ]
+  },
+  "samode": {
+   "description": "change mode on channel, without having operator status",
+   "args": [
+    "[<channel>] <mode>"
+   ]
+  },
+  "sanick": {
+   "description": "force a user to use another nick",
+   "args": [
+    "<nick> <new_nick>"
+   ]
+  },
+  "sapart": {
+   "description": "force a user to leave channel(s)",
+   "args": [
+    "<nick> <channel>[,<channel>...]"
+   ]
+  },
+  "saquit": {
+   "description": "force a user to quit server with a reason",
+   "args": [
+    "<nick> <reason>"
+   ]
+  },
+  "save": {
+   "description": "save configuration files to disk",
+   "args": [
+    "[<file>...]"
+   ]
+  },
+  "script": {
+   "description": "WeeChat script manager",
+   "args": [
+    "enable",
+    "list [-o|-ol|-i|-il]",
+    "search <text>",
+    "show <script>",
+    "load|unload|reload <script>...",
+    "autoload|noautoload|toggleautoload <script>...",
+    "install|remove|installremove|hold [-q] <script>...",
+    "upgrade",
+    "update",
+    "-up|-down [<number>]",
+    "-go <line>|end"
+   ]
+  },
+  "secure": {
+   "description": "manage secured data (passwords or private data encrypted in file sec.conf)",
+   "args": [
+    "passphrase <passphrase>|-delete",
+    "decrypt <passphrase>|-discard",
+    "set <name> <value>",
+    "del <name>"
+   ]
+  },
+  "server": {
+   "description": "list, add or remove IRC servers",
+   "args": [
+    "list|listfull [-connected] [<name>]",
+    "add|addreplace <name> <hostname>[/<port>] [-<option>[=<value>]] [-no<option>]",
+    "copy|rename <name> <new_name>",
+    "reorder <name>...",
+    "open <name>|-all [<name>...]",
+    "del <name>",
+    "deloutq|jump",
+    "raw [<filter>]"
+   ]
+  },
+  "service": {
+   "description": "register a new service",
+   "args": [
+    "<nick> <reserved> <distribution> <type> <reserved> <info>"
+   ]
+  },
+  "servlist": {
+   "description": "list services currently connected to the network",
+   "args": [
+    "[<mask> [<type>]]"
+   ]
+  },
+  "set": {
+   "description": "set config options and environment variables",
+   "args": [
+    "[<option> [<value>]]",
+    "diff [<option>...]",
+    "env [<variable> [<value>]]"
+   ]
+  },
+  "setname": {
+   "description": "set real name",
+   "args": [
+    "<realname>"
+   ]
+  },
+  "spell": {
+   "description": "spell plugin configuration",
+   "args": [
+    "enable|disable|toggle",
+    "listdict",
+    "setdict -|<dict>[,<dict>...]",
+    "deldict",
+    "addword [<dict>] <word>"
+   ]
+  },
+  "squery": {
+   "description": "deliver a message to a service",
+   "args": [
+    "<service> <text>"
+   ]
+  },
+  "squit": {
+   "description": "disconnect server links",
+   "args": [
+    "<target> <comment>"
+   ]
+  },
+  "stats": {
+   "description": "query statistics about server",
+   "args": [
+    "[<query> [<target>]]"
+   ]
+  },
+  "summon": {
+   "description": "give users who are on a host running an IRC server a message asking them to please join IRC",
+   "args": [
+    "<user> [<target> [<channel>]]"
+   ]
+  },
+  "sys": {
+   "description": "system actions",
+   "args": [
+    "get rlimit|rusage",
+    "malloc_trim [<size>]",
+    "suspend",
+    "waitpid <number>"
+   ]
+  },
+  "tcl": {
+   "description": "list/load/unload scripts",
+   "args": [
+    "list|listfull [<name>]",
+    "load [-q] <filename>",
+    "autoload",
+    "reload|unload [-q] [<name>]",
+    "eval [-o|-oc] <code>",
+    "version"
+   ]
+  },
+  "theme": {
+   "description": "manage color themes",
+   "args": [
+    "[list [-backups]]",
+    "apply <name>",
+    "reset",
+    "save <name>",
+    "rename <old> <new>",
+    "del <name>",
+    "info <name>"
+   ]
+  },
+  "time": {
+   "description": "query local time from server",
+   "args": [
+    "[<target>]"
+   ]
+  },
+  "toggle": {
+   "description": "toggle value of a config option",
+   "args": [
+    "<option> [<value>...]"
+   ]
+  },
+  "topic": {
+   "description": "get/set channel topic",
+   "args": [
+    "[<channel>] [<topic>|-delete]"
+   ]
+  },
+  "trace": {
+   "description": "find the route to specific server",
+   "args": [
+    "[<target>]"
+   ]
+  },
+  "trigger": {
+   "description": "manage triggers, the Swiss Army knife for WeeChat",
+   "args": [
+    "list [-o|-ol|-i|-il]",
+    "listfull",
+    "listdefault",
+    "add|addoff|addreplace <name> <hook> [\"<arguments>\" [\"<conditions>\" [\"<regex>\" [\"<command>\" [\"<return_code>\" [\"<post_action>\"]]]]]]",
+    "addinput [<hook>]",
+    "input|output|recreate <name>",
+    "set <name> <option> <value>",
+    "rename|copy <name> <new_name>",
+    "enable|disable|toggle [<name>|<mask>...]",
+    "restart <name>|<mask>...",
+    "show <name>",
+    "del <name>|<mask>...",
+    "restore <name>|<mask>...",
+    "default -yes",
+    "monitor [<filter>]"
+   ]
+  },
+  "unban": {
+   "description": "unban nicks or hosts",
+   "args": [
+    "[<channel>] <nick>|<number>|<n1>-<n2>..."
+   ]
+  },
+  "unquiet": {
+   "description": "unquiet nicks or hosts",
+   "args": [
+    "[<channel>] <nick>|<number>|<n1>-<n2>..."
+   ]
+  },
+  "unset": {
+   "description": "unset/reset config options",
+   "args": [
+    "<option>",
+    "-mask <option>"
+   ]
+  },
+  "upgrade": {
+   "description": "save WeeChat session and reload the WeeChat binary without disconnecting from servers",
+   "args": [
+    "[-yes] [<path_to_binary>|-save|-quit]",
+    "-o|-ol"
+   ]
+  },
+  "uptime": {
+   "description": "show WeeChat uptime",
+   "args": [
+    "[-o|-ol]"
+   ]
+  },
+  "userhost": {
+   "description": "return a list of information about nicks",
+   "args": [
+    "<nick>..."
+   ]
+  },
+  "users": {
+   "description": "list of users logged into the server",
+   "args": [
+    "[<target>]"
+   ]
+  },
+  "version": {
+   "description": "show WeeChat version and compilation date",
+   "args": [
+    "[-o|-ol] [-v]"
+   ]
+  },
+  "voice": {
+   "description": "give voice to nick(s)",
+   "args": [
+    "<nick>...",
+    "* -yes"
+   ]
+  },
+  "wait": {
+   "description": "schedule a command execution in future",
+   "args": [
+    "<number>[<unit>] <command>"
+   ]
+  },
+  "wallchops": {
+   "description": "send a notice to channel ops",
+   "args": [
+    "[<channel>] <text>"
+   ]
+  },
+  "wallops": {
+   "description": "send a message to all currently connected users who have set the \"w\" user mode for themselves",
+   "args": [
+    "<text>"
+   ]
+  },
+  "who": {
+   "description": "generate a query which returns a list of information",
+   "args": [
+    "[<mask> [o]]"
+   ]
+  },
+  "whois": {
+   "description": "query information about user(s)",
+   "args": [
+    "[<target>] [<nick>[,<nick>...]]"
+   ]
+  },
+  "whowas": {
+   "description": "ask for information about a nick which no longer exists",
+   "args": [
+    "<nick>[,<nick>...] [<count> [<target>]]"
+   ]
+  },
+  "window": {
+   "description": "manage windows",
+   "args": [
+    "list",
+    "-1|+1|b#|up|down|left|right [-window <number>]",
+    "<number>",
+    "splith|splitv [-window <number>] [<pct>]",
+    "resize [-window <number>] [h|v][+|-]<pct>",
+    "balance",
+    "merge [-window <number>] [all]",
+    "close [-window <number>]",
+    "page_up|page_down [-window <number>]",
+    "refresh",
+    "scroll [-window <number>] [+|-]<value>[s|m|h|d|M|y]",
+    "scroll_horiz [-window <number>] [+|-]<value>[%]",
+    "scroll_up|scroll_down|scroll_top|scroll_bottom|scroll_beyond_end|scroll_previous_highlight|scroll_next_highlight|scroll_unread [-window <number>]",
+    "swap [-window <number>] [up|down|left|right]",
+    "zoom [-window <number>]",
+    "bare [<delay>]"
+   ]
+  },
+  "xfer": {
+   "description": "xfer control",
+   "args": [
+    "[list|listfull]"
+   ]
+  }
+ }
+}
