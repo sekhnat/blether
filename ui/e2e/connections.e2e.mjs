@@ -282,8 +282,9 @@ try {
     const all = await text('.timeline .message');
     if (!all.includes('history line 1') || all.length !== 1500)
       throw new Error(`got ${all.length} lines, first ${all[0]}, start marker ${await js(`return !!document.querySelector('.history.start')`)}`);
-    // 300 initial lines, 200 rendered: one window step, then pages of 400 up to 1500.
-    const expected = [[200, 300], [300, 700], [700, 1100], [1100, 1500]];
+    // 300 initial lines, 200 rendered: one window step, then pages of 400 and 800 (each twice
+    // the last) up to 1500.
+    const expected = [[200, 300], [300, 700], [700, 1500]];
     if (JSON.stringify(changes.map((c) => [c.from, c.to])) !== JSON.stringify(expected))
       throw new Error(`unexpected history steps ${JSON.stringify(changes)}`);
     if (!changes.every((c) => c.anchored)) throw new Error(`scroll position jumped: ${JSON.stringify(changes)}`);
