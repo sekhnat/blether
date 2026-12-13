@@ -6,6 +6,8 @@
   import { acceptCommand, commandHelp, commandQuery, dangerousCommand, mayAsk, typedCommand } from '../lib/commands';
   import type { BufferMeta, Completion } from '../lib/types';
   import Icon from './Icon.svelte';
+  import EmojiPicker from './EmojiPicker.svelte';
+  import { acceptEmoji, emojiQuery, loadEmoji, matchEmoji, useEmoji, type Emoji } from '../lib/emoji';
 
   let { meta }: { meta: BufferMeta } = $props();
 
@@ -57,15 +59,51 @@
     const list = suggestions.filter((c) => c.toLowerCase().startsWith(q));
     return list.length === 1 && list[0].toLowerCase() === q ? [] : list;
   });
+  // Emoji for a `:shortcode` being typed (in the same list, when no command is suggested).
+  let emojiList = $state<Emoji[] | null>(null);
+  const emojiWord = $derived(query === null ? emojiQuery(text, caret) : null);
   $effect(() => {
-    if (suggestSel >= shown.length) suggestSel = 0;
+    if (emojiWord !== null && !emojiList) loadEmoji().then((d) => (emojiList = d.emoji));
   });
+  const emojiShown = $derived(emojiWord !== null && emojiList && !suggestHidden ? matchEmoji(emojiList, emojiWord, 8) : []);
+  /** How many suggestions are shown: commands, or else emoji. */
+  const suggestCount = $derived(shown.length || emojiShown.length);
+  $effect(() => {
+    if (suggestSel >= suggestCount) suggestSel = 0;
+  });
+  function acceptEmojiSuggestion(e: Emoji) {
+    const r = acceptEmoji(text, caret, e.char);
+    useEmoji(e.char);
+    text = r.text;
+    keepDraft();
+    tick().then(() => {
+      ta.focus();
+      ta.setSelectionRange(r.cursor, r.cursor);
+      caret = r.cursor;
+      autosize();
+    });
+  }
+  /** The emoji picker (desktop): an emoji goes in at the caret. */
+  let pickerOpen = $state(false);
+  function pickEmoji(char: string) {
+    useEmoji(char);
+    pickerOpen = false;
+    const at = ta?.selectionStart ?? text.length;
+    text = text.slice(0, at) + char + text.slice(at);
+    keepDraft();
+    tick().then(() => {
+      ta.focus();
+      ta.setSelectionRange(at + char.length, at + char.length);
+      caret = at + char.length;
+      autosize();
+    });
+  }
   // WeeChat's help: for the suggestion selected, or for the command whose arguments are being
   // typed (Escape hides it, as the list, until the next edit).
   const help = $derived(shown.length ? commandHelp(shown[suggestSel] ?? null) : suggestHidden ? null : commandHelp(typedCommand(text, caret)));
   function moveSuggestion(by: number) {
     suggestMoved = true;
-    suggestSel = (suggestSel + by + shown.length) % shown.length;
+    suggestSel = (suggestSel + by + suggestCount) % suggestCount;
     tick().then(() => suggestBox?.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }));
   }
   function acceptSuggestion(command: string) {
@@ -359,7 +397,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (shown.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (suggestCount && !e.ctrlKey && !e.altKey && !e.metaKey) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         moveSuggestion(e.key === 'ArrowDown' ? 1 : -1);
@@ -368,7 +406,8 @@
       if ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'Enter' && !e.shiftKey && !e.isComposing && suggestMoved)) {
         e.preventDefault();
         cycle = null;
-        acceptSuggestion(shown[suggestSel]);
+        if (shown.length) acceptSuggestion(shown[suggestSel]);
+        else acceptEmojiSuggestion(emojiShown[suggestSel]);
         return;
       }
       if (e.key === 'Escape') {
@@ -433,6 +472,11 @@
       <Icon name="at" size={17} />
     </button>
   {/if}
+  {#if !ANDROID}
+    <button class="attach" onclick={() => (pickerOpen = !pickerOpen)} title="Emoji" aria-label="Emoji" aria-expanded={pickerOpen} data-emoji-picker>
+      <Icon name="smile" size={17} />
+    </button>
+  {/if}
   {#if app.uploadsOn}
     <button class="attach" onclick={attach} title="Upload a file" data-attach>
       <Icon name="paperclip" size={17} />
@@ -478,6 +522,27 @@
       {/each}
     </div>
   {/if}
+  {#if emojiShown.length && !shown.length && !cycle}
+    <div class="suggestions emoji" role="listbox" aria-label="Emoji" data-emoji-suggestions bind:this={suggestBox}>
+      {#each emojiShown as e, i (e.char)}
+        <button
+          type="button"
+          role="option"
+          aria-selected={i === suggestSel}
+          class:sel={i === suggestSel}
+          data-emoji={e.char}
+          tabindex="-1"
+          onpointerdown={(ev) => ev.preventDefault()}
+          onclick={() => acceptEmojiSuggestion(e)}
+        >
+          <span class="char">{e.char}</span>
+          <span class="name">:{e.codes[0] ?? e.name.replaceAll(' ', '_')}:</span>
+          <span class="asks">{e.name}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if pickerOpen}<EmojiPicker onpick={pickEmoji} onclose={() => (pickerOpen = false)} />{/if}
   {#if help && !cycle}
     <div class="command-help" data-command-help={help.name}>
       <div class="usage"><span class="name">/{help.name}</span>{#if help.args[0]}&nbsp;{help.args[0]}{/if}</div>
@@ -716,6 +781,13 @@
     margin-left: auto;
     font-size: 0.82em;
     color: var(--danger);
+  }
+  .suggestions.emoji .char {
+    font-size: 1.2em;
+    width: 1.4em;
+  }
+  .suggestions.emoji .asks {
+    color: var(--fg-faint);
   }
   .suggestions .sel .asks {
     color: inherit;

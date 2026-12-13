@@ -13,6 +13,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Words that mention you (WeeChat's `weechat.look.highlight`), in Settings → Notifications.
 - Away: set from the ⋯ menu or Ctrl+K, shown while away, and ended with "I'm back".
 - Saved messages: "Save" in a message's menu, listed in the Mentions view's Saved tab.
+- Emoji: `:shortcode` suggestions as they are typed, and a picker on the desktop.
 
 ## [0.16.0] - 2026-12-13
 

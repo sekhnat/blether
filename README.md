@@ -223,6 +223,9 @@ preferences are replaced only when asked.
   they run; their harmless forms (`/upgrade -save`, `/relay list`…) do not. The list marks the
   commands that can ask. Under it, WeeChat's own help for the command selected says what it does
   and shows its syntax, and stays while its arguments are typed (Escape hides it).
+- **Emoji:** typing `:` and a few letters (`:thumbsu`) suggests emoji in the same list as
+  commands; on the desktop, the smiley button opens a picker with search, groups and the ones
+  used last.
 - Pasting or sending text that IRC would get as more than 5 separate messages (one per line)
   asks first: send them all, or keep the text in the message box. The number of lines is set in
   Settings → Messages; 0 never asks.

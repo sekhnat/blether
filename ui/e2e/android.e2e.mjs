@@ -266,6 +266,14 @@ try {
     a.shot('command-suggestions');
     await click('[data-command-suggestions] [data-command="/join"]');
     await p.until(`document.querySelector('.composer textarea').value === '/join '`, { what: 'the suggestion taken' });
+    // A :shortcode suggests emoji; a tap takes one (the keyboard's own emoji are there too).
+    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.focus(); t.value = ':crab';
+      t.setSelectionRange(5, 5); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await p.until(`document.querySelector('[data-emoji-suggestions] [data-emoji="🦀"]')`, { what: 'the 🦀 suggestion' });
+    await click('[data-emoji-suggestions] [data-emoji="🦀"]');
+    await p.until(`document.querySelector('.composer textarea').value === '🦀'`, { what: 'the emoji taken' });
+    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = '/join ';
+      t.setSelectionRange(6, 6); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     // WeeChat's help for it while its arguments are typed.
     await p.until(`document.querySelector('[data-command-help]')?.dataset.commandHelp === 'join'`, { what: "/join's help" });
     a.shot('command-help');

@@ -317,6 +317,28 @@ try {
   });
 
   // After the switcher steps: the commands sent here give WeeChat's core buffer activity.
+  await step('emoji: a :shortcode is suggested as it is typed, and the picker puts one at the caret (B5)', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await clearComposer();
+    await type('.composer textarea', 'nice :thumbsu');
+    await until('👍 suggested', () => js(`return !!document.querySelector('[data-emoji-suggestions] [data-emoji="👍"]')`));
+    await type('.composer textarea', KEY.tab);
+    await until('the shortcode replaced', async () => (await composerValue()) === 'nice 👍');
+    await click('[data-emoji-picker]');
+    await until('the picker', () => js(`return !!document.querySelector('[data-emoji-panel]')`));
+    await type('[data-emoji-panel] .search', 'crab');
+    await until('🦀 found', () => js(`return !!document.querySelector('[data-emoji-panel] [data-emoji="🦀"]')`));
+    await shot('05-emoji-picker');
+    await click('[data-emoji-panel] [data-emoji="🦀"]');
+    await until('🦀 in the box, the picker closed', async () => (await composerValue()) === 'nice 👍🦀' && !(await js(`return !!document.querySelector('[data-emoji-panel]')`)));
+    // Used last: first among the recent ones.
+    await click('[data-emoji-picker]');
+    await until('recent emoji', () => js(`return document.querySelector('[data-emoji-recent] [data-emoji]')?.dataset.emoji === '🦀'`));
+    await type('[data-emoji-panel] .search', KEY.escape);
+    await until('the picker closed', () => js(`return !document.querySelector('[data-emoji-panel]')`));
+    await clearComposer();
+  });
+
   await step('a /command is suggested as it is typed; dangerous ones ask first, Cancel keeps them', async () => {
     const suggested = () => text('[data-command-suggestions] [data-command] .name');
     const dialog = () => js(`return document.querySelector('.dialog.confirm h2')?.textContent ?? null`);
