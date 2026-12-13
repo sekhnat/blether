@@ -157,11 +157,12 @@ object Notifications {
   }
 
   /**
-   * After [replied]: Android handles a post and a cancel made together in either order, so the
-   * notification posted there (`posted`, its `when`) can stay after its cancel. While it is
-   * still shown, it is posted and cancelled again, after 1, 2, 4, 8 and 15 s (the shade may stay
-   * open a while; on the main thread, nothing if Blether's process ends). A notification of a
-   * newer message for the buffer has another `when`, and stays.
+   * After [replied]: Android handles a post and a cancel made together in either order, and
+   * may drop the update, so the notification replied to (or the update posted there, whose
+   * `when` is `posted`) can stay after its cancel. While one from then or before is still
+   * shown, it is posted and cancelled again, after 1, 2, 4, 8 and 15 s (the shade may stay open
+   * a while; on the main thread, nothing if Blether's process ends). A notification of a newer
+   * message for the buffer is from later, and stays.
    */
   fun cancelReplied(context: Context, buffer: Long, posted: Long?) {
     if (posted == null) return
@@ -170,7 +171,8 @@ object Notifications {
       handler.postDelayed({
         synchronized(this) {
           val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == tag(buffer) }
-          if (shown?.notification?.`when` == posted) {
+          val at = shown?.notification?.`when`
+          if (at != null && at <= posted) {
             Log.i("blether", "replied-to notification still shown: posting and cancelling it again")
             repost(context, buffer)
             cancel(context, longArrayOf(buffer))
