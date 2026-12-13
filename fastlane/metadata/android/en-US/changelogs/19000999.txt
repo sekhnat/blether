@@ -1,0 +1,1 @@
+Formatting and colours in the message box, on the desktop and Android; WeeChat's encrypted /secure data unlocked from a pop-up, with the passphrase optionally remembered.
