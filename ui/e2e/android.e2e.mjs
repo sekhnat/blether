@@ -473,7 +473,8 @@ try {
     collapseShade();
     await until('the notification to go after the reply', () => !notifications().some((n) => n.text === 'reply to me'), 15000);
     const sent = await lastMessages('irc.ergo.bob');
-    check(sent.includes('pong from the shade'), `bob's query in WeeChat: ${JSON.stringify(sent)}`);
+    // The keyboard may capitalise the first word.
+    check(sent.at(-1)?.toLowerCase() === 'pong from the shade', `bob's query in WeeChat: ${JSON.stringify(sent)}`);
   });
 
   await step('Mark read in a notification clears it, in WeeChat too', async () => {
