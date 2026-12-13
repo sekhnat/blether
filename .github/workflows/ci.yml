@@ -79,6 +79,13 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Rust tests
         run: cargo test --workspace
+      - name: The page's types match Rust's
+        run: |
+          cargo run -q -p blether --example ui_contract | node ui/scripts/gen-types.mjs
+          git diff --exit-code ui/src/lib/generated.ts || {
+            echo "::error::ui/src/lib/generated.ts is not what the Rust types give: run the command at its top and commit it"
+            exit 1
+          }
       - name: UI type check
         run: pnpm -C ui check
       - name: UI tests

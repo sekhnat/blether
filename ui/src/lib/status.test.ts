@@ -11,6 +11,7 @@ const st = (s: Partial<Status>): Status => ({
   weechat_version: null,
   reason: null,
   latency_ms: null,
+  offline_history: false,
   ...s,
 });
 

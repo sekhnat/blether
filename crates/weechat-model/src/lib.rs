@@ -18,7 +18,7 @@ pub use color::Span;
 pub const MAX_LINES: usize = 4000;
 
 /// Buffer metadata for the UI (no lines, no nicks).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct BufferMeta {
     pub id: BufferId,
     pub name: String,
@@ -83,7 +83,7 @@ impl BufferMeta {
 }
 
 /// A line ready for display.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct LineView {
     pub id: LineId,
     /// For free-content buffers: line number (-1 otherwise).
@@ -137,7 +137,7 @@ impl LineView {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct NickGroupView {
     pub id: NickId,
     pub parent_id: NickId,
@@ -148,7 +148,7 @@ pub struct NickGroupView {
     pub visible: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct NickView {
     pub id: NickId,
     pub group_id: NickId,
@@ -190,7 +190,7 @@ impl NickView {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct Nicklist {
     pub groups: Vec<NickGroupView>,
     pub nicks: Vec<NickView>,
@@ -214,7 +214,7 @@ impl Nicklist {
 }
 
 /// Unread state of a buffer: counts per notify level `[low, message, private, highlight]`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct Hotlist {
     pub counts: [u32; 4],
 }
@@ -230,7 +230,7 @@ impl Hotlist {
 }
 
 /// Full state of one buffer, as sent to the UI on reset.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct BufferSnapshot {
     pub meta: BufferMeta,
     pub lines: Vec<LineView>,
@@ -246,7 +246,7 @@ pub struct BufferSnapshot {
 }
 
 /// The gap left while Blether was not connected, filled from WeeChat on reconnect (G19).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct Away {
     /// Date (ms) of the newest line seen before: the lines after it are from while away.
     pub after: i64,
@@ -255,7 +255,7 @@ pub struct Away {
 }
 
 /// Incremental update for the UI.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Delta {
     /// Replace everything (after (re)connection).
@@ -356,11 +356,22 @@ pub struct Model {
     /// The buffer being read (shown in a focused window): its new lines are read as they
     /// arrive, so they do not count in its hotlist.
     focused: Option<BufferId>,
+    /// Lines kept per buffer, if not [`MAX_LINES`] (the UI fixture's recording, to trim).
+    max_lines: Option<usize>,
 }
 
 impl Model {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A model keeping at most `max` lines per buffer instead of [`MAX_LINES`].
+    pub fn with_max_lines(max: usize) -> Self {
+        Model { max_lines: Some(max), ..Self::default() }
+    }
+
+    fn max_lines(&self) -> usize {
+        self.max_lines.unwrap_or(MAX_LINES)
     }
 
     /// Replace all state with a fresh sync result.
@@ -511,6 +522,7 @@ impl Model {
                 }
             }
             Event::LineAdded { buffer_id, line } => {
+                let max_lines = self.max_lines();
                 let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
                 // Already loaded: lines fetched after subscribing (initial sync) can include
                 // lines whose events are still queued. Line ids increase within a buffer.
@@ -526,8 +538,8 @@ impl Model {
                 }
                 state.lines.push_back(view.clone());
                 out.push(Delta::LineAdded { buffer_id: *buffer_id, line: Box::new(view) });
-                if state.lines.len() > MAX_LINES {
-                    let excess = state.lines.len() - MAX_LINES;
+                if state.lines.len() > max_lines {
+                    let excess = state.lines.len() - max_lines;
                     state.lines.drain(..excess);
                     state.has_more = true;
                     let before_id = state.lines.front().map_or(0, |l| l.id);
@@ -673,13 +685,14 @@ impl Model {
     /// nicks; `requested` = N): its lines, followed by the lines added since that the fetch
     /// did not include, and its nicklist. `None` if the buffer is unknown or already loaded.
     pub fn load_buffer(&mut self, full: &Buffer, requested: i32) -> Option<Delta> {
+        let max_lines = self.max_lines();
         let state = self.buffers.get_mut(&full.id).filter(|s| !s.loaded)?;
         let mut lines: VecDeque<LineView> = full.lines.iter().flatten().map(LineView::from_line).collect();
         state.has_more = requested != 0 && lines.len() >= requested.unsigned_abs() as usize;
         let newest = lines.back().map(|l| l.id);
         lines.extend(state.lines.drain(..).filter(|l| newest.is_none_or(|n| l.id > n)));
-        if lines.len() > MAX_LINES {
-            lines.drain(..lines.len() - MAX_LINES);
+        if lines.len() > max_lines {
+            lines.drain(..lines.len() - max_lines);
             state.has_more = true;
         }
         state.lines = lines;

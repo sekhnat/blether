@@ -102,7 +102,7 @@ struct Style {
 }
 
 /// A run of text with one style. Serialized compactly for the UI.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default, schemars::JsonSchema)]
 pub struct Span {
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]

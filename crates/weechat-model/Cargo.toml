@@ -10,6 +10,7 @@ license.workspace = true
 weechat-api.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+schemars.workspace = true
 
 [dev-dependencies]
 weechat-testkit.workspace = true

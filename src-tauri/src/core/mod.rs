@@ -61,7 +61,7 @@ pub const EAGER_FIRST: usize = 25;
 /// Lines fetched at most per buffer to fill the gap since the last visit (G19).
 pub const CATCH_UP_LINES: usize = weechat_model::MAX_LINES;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnState {
     #[default]
@@ -72,7 +72,7 @@ pub enum ConnState {
     Failed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Problem {
     Auth { message: String },
@@ -103,7 +103,7 @@ impl From<FatalError> for Problem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default, schemars::JsonSchema)]
 pub struct Status {
     pub state: ConnState,
     pub profile_id: Option<String>,
@@ -121,7 +121,7 @@ pub struct Status {
 }
 
 /// WeeChat announced the end of the connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DropReason {
     /// `/upgrade`: WeeChat restarts itself (announced on plain connections only).
@@ -144,7 +144,7 @@ impl DropReason {
 }
 
 /// What Settings → Connection shows about the relay ([`Core::connection_info`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default, schemars::JsonSchema)]
 pub struct ConnectionInfo {
     pub weechat_version: Option<String>,
     pub relay_api_version: Option<String>,
@@ -153,7 +153,7 @@ pub struct ConnectionInfo {
 }
 
 /// Events pushed to the UI.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UiEvent {
     Status { status: Status },
@@ -183,7 +183,8 @@ pub enum UiEvent {
     /// Everything was marked read (from the window or the tray): mentions count as seen.
     AllRead,
     /// Android's font size changed (its scale, 1 = default): the page's text follows it.
-    #[cfg(mobile)]
+    /// (Sent only on Android; declared everywhere, as the page's types come from here.)
+    #[cfg_attr(desktop, allow(dead_code))]
     SystemFontScale { scale: f32 },
 }
 

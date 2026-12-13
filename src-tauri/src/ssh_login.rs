@@ -19,7 +19,7 @@ use crate::core::Core;
 use crate::secrets::{self, Backend, Kind};
 use crate::settings::{Profile, Target};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SshPromptKind {
     Password,
@@ -39,7 +39,7 @@ impl SshPromptKind {
 }
 
 /// A question for the user, shown as a pop-up.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct SshPrompt {
     pub id: u64,
     pub profile_id: String,

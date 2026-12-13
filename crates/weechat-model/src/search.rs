@@ -108,7 +108,7 @@ impl SearchQuery {
 }
 
 /// A matching line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct Hit {
     pub line_id: LineId,
     pub date: i64,

@@ -88,7 +88,7 @@ pub const SEARCH_LIMIT_ONE: usize = 2000;
 pub const SEARCH_LIMIT_ALL: usize = 500;
 
 /// A search hit and its buffer.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct BufferHit {
     pub buffer_id: BufferId,
     #[serde(flatten)]
@@ -96,7 +96,7 @@ pub struct BufferHit {
 }
 
 /// Hits, newest first; `truncated` when there were more than the limit.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct SearchResults {
     pub hits: Vec<BufferHit>,
     pub truncated: bool,

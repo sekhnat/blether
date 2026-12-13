@@ -3,6 +3,7 @@
     {
       "buffers": [
         {
+          "away": null,
           "has_more": false,
           "hotlist": {
             "counts": [
@@ -14,7 +15,7 @@
           },
           "lines": [
             {
-              "date": 1796847164888,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -33,7 +34,7 @@
               "y": -1
             },
             {
-              "date": 1796847164888,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -52,7 +53,7 @@
               "y": -1
             },
             {
-              "date": 1796847164888,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -71,7 +72,7 @@
               "y": -1
             },
             {
-              "date": 1796847164888,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -90,7 +91,7 @@
               "y": -1
             },
             {
-              "date": 1796847164888,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -109,7 +110,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -140,7 +141,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -158,7 +159,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -176,7 +177,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -194,7 +195,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -216,7 +217,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -234,7 +235,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -252,7 +253,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -270,7 +271,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -284,7 +285,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -302,7 +303,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -316,7 +317,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -334,7 +335,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -352,7 +353,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -370,7 +371,7 @@
               "y": -1
             },
             {
-              "date": 1796847164889,
+              "date": 1797157691751,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -388,7 +389,7 @@
               "y": -1
             },
             {
-              "date": 1796847164892,
+              "date": 1797157691754,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -411,7 +412,7 @@
               "y": -1
             },
             {
-              "date": 1796847164892,
+              "date": 1797157691755,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -434,7 +435,7 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691769,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -452,7 +453,7 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691769,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -492,7 +493,7 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691769,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -536,7 +537,7 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691769,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -580,14 +581,14 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691769,
               "displayed": true,
               "event": false,
               "highlight": false,
               "id": 26,
               "message": [
                 {
-                  "text": "relay: listening on port 46373 (relay: ipv4.api, IPv4)"
+                  "text": "relay: listening on port 33135 (relay: ipv4.api, IPv4)"
                 }
               ],
               "nick": null,
@@ -598,14 +599,14 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691769,
               "displayed": true,
               "event": false,
               "highlight": false,
               "id": 27,
               "message": [
                 {
-                  "text": "relay: relay \"ipv4.api\" (port: 46373) added"
+                  "text": "relay: relay \"ipv4.api\" (port: 33135) added"
                 }
               ],
               "nick": null,
@@ -616,14 +617,14 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691770,
               "displayed": true,
               "event": false,
               "highlight": false,
               "id": 28,
               "message": [
                 {
-                  "text": "relay: listening on path /tmp/weechat-testkit-dSd5xs/api.sock (relay: unix.api, UNIX)"
+                  "text": "relay: listening on path /tmp/weechat-testkit-TbXQzH/api.sock (relay: unix.api, UNIX)"
                 }
               ],
               "nick": null,
@@ -634,14 +635,14 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691770,
               "displayed": true,
               "event": false,
               "highlight": false,
               "id": 29,
               "message": [
                 {
-                  "text": "relay: relay \"unix.api\" (path: /tmp/weechat-testkit-dSd5xs/api.sock) added"
+                  "text": "relay: relay \"unix.api\" (path: /tmp/weechat-testkit-TbXQzH/api.sock) added"
                 }
               ],
               "nick": null,
@@ -652,14 +653,14 @@
               "y": -1
             },
             {
-              "date": 1796847164905,
+              "date": 1797157691770,
               "displayed": true,
               "event": false,
               "highlight": false,
               "id": 30,
               "message": [
                 {
-                  "text": "python: loading script \"/home/caan9/Documents/Projects/IRCApp/crates/weechat-testkit/fixtures/lines.py\""
+                  "text": "python: loading script \"/home/caan9/Documents/Projects/blether/crates/weechat-testkit/fixtures/lines.py\""
                 }
               ],
               "nick": null,
@@ -670,7 +671,7 @@
               "y": -1
             },
             {
-              "date": 1796847164912,
+              "date": 1797157691777,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -688,14 +689,14 @@
               "y": -1
             },
             {
-              "date": 1796847164912,
+              "date": 1797157691777,
               "displayed": true,
               "event": false,
               "highlight": false,
               "id": 32,
               "message": [
                 {
-                  "text": "python: loading script \"/home/caan9/Documents/Projects/IRCApp/crates/weechat-testkit/fixtures/nicklist.py\""
+                  "text": "python: loading script \"/home/caan9/Documents/Projects/blether/crates/weechat-testkit/fixtures/nicklist.py\""
                 }
               ],
               "nick": null,
@@ -706,7 +707,7 @@
               "y": -1
             },
             {
-              "date": 1796847164919,
+              "date": 1797157691784,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -724,7 +725,7 @@
               "y": -1
             },
             {
-              "date": 1796847164928,
+              "date": 1797157691794,
               "displayed": true,
               "event": false,
               "highlight": false,
@@ -742,11 +743,12 @@
               "y": -1
             }
           ],
+          "loaded": true,
           "meta": {
             "free": false,
             "has_nicklist": false,
             "hidden": false,
-            "id": 1796847164888804,
+            "id": 1797157691751307,
             "input": "",
             "input_multiline": false,
             "input_position": 0,
@@ -782,6 +784,7 @@
           }
         },
         {
+          "away": null,
           "has_more": false,
           "hotlist": {
             "counts": [
@@ -792,11 +795,12 @@
             ]
           },
           "lines": [],
+          "loaded": true,
           "meta": {
             "free": false,
             "has_nicklist": false,
             "hidden": false,
-            "id": 1796847164928470,
+            "id": 1797157691791999,
             "input": "",
             "input_multiline": false,
             "input_position": 0,
@@ -825,6 +829,7 @@
           }
         },
         {
+          "away": null,
           "has_more": false,
           "hotlist": {
             "counts": [
@@ -835,11 +840,12 @@
             ]
           },
           "lines": [],
+          "loaded": true,
           "meta": {
             "free": false,
             "has_nicklist": false,
             "hidden": false,
-            "id": 1796847164928501,
+            "id": 1797157691792135,
             "input": "",
             "input_multiline": false,
             "input_position": 0,
@@ -866,6 +872,51 @@
             "groups": [],
             "nicks": []
           }
+        },
+        {
+          "away": null,
+          "has_more": false,
+          "hotlist": {
+            "counts": [
+              0,
+              30,
+              0,
+              0
+            ]
+          },
+          "lines": [],
+          "loaded": false,
+          "meta": {
+            "free": false,
+            "has_nicklist": false,
+            "hidden": false,
+            "id": 1797157691792152,
+            "input": "",
+            "input_multiline": false,
+            "input_position": 0,
+            "keys": [],
+            "kind": "user",
+            "label": "later",
+            "last_read_line_id": -1,
+            "local_variables": {
+              "name": "later",
+              "plugin": "core",
+              "type": "user"
+            },
+            "modes": "",
+            "name": "core.later",
+            "nick": null,
+            "nicklist_case_sensitive": false,
+            "number": 4,
+            "plugin": "core",
+            "server": null,
+            "short_name": "later",
+            "title": []
+          },
+          "nicklist": {
+            "groups": [],
+            "nicks": []
+          }
         }
       ],
       "type": "reset",
@@ -882,7 +933,7 @@
         "free": false,
         "has_nicklist": false,
         "hidden": false,
-        "id": 1796847164928470,
+        "id": 1797157691791999,
         "input": "",
         "input_multiline": false,
         "input_position": 0,
@@ -924,7 +975,7 @@
       "type": "buffer_updated"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "hotlist": {
         "counts": [
           1,
@@ -936,9 +987,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "line": {
-        "date": 1796847165272,
+        "date": 1797157692140,
         "displayed": true,
         "event": true,
         "highlight": false,
@@ -962,7 +1013,7 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "hotlist": {
         "counts": [
           2,
@@ -974,9 +1025,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "line": {
-        "date": 1796847165272,
+        "date": 1797157692140,
         "displayed": true,
         "event": true,
         "highlight": false,
@@ -1000,7 +1051,7 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "hotlist": {
         "counts": [
           3,
@@ -1012,9 +1063,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "line": {
-        "date": 1796847165272,
+        "date": 1797157692140,
         "displayed": true,
         "event": true,
         "highlight": false,
@@ -1038,7 +1089,7 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "hotlist": {
         "counts": [
           3,
@@ -1050,9 +1101,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "line": {
-        "date": 1796847165272,
+        "date": 1797157692140,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1092,7 +1143,7 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "hotlist": {
         "counts": [
           3,
@@ -1104,9 +1155,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "line": {
-        "date": 1796847165272,
+        "date": 1797157692140,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1135,7 +1186,7 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "hotlist": {
         "counts": [
           3,
@@ -1147,9 +1198,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "line": {
-        "date": 1796847165272,
+        "date": 1797157692140,
         "displayed": true,
         "event": false,
         "highlight": true,
@@ -1182,9 +1233,9 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "line": {
-        "date": 1796847165273,
+        "date": 1797157692140,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1215,7 +1266,7 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "hotlist": {
         "counts": [
           3,
@@ -1227,9 +1278,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "line": {
-        "date": 1796847165273,
+        "date": 1797157692140,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1258,7 +1309,7 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928501,
+      "buffer_id": 1797157691792135,
       "hotlist": {
         "counts": [
           0,
@@ -1270,9 +1321,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164928501,
+      "buffer_id": 1797157691792135,
       "line": {
-        "date": 1796847165273,
+        "date": 1797157692140,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1301,10 +1352,10 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "group": {
         "color": "green",
-        "id": 1796847165273157,
+        "id": 1797157692140818,
         "name": "o",
         "parent_id": 0,
         "sort_key": "000|o",
@@ -1313,10 +1364,10 @@
       "type": "nick_group_upsert"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "group": {
         "color": "green",
-        "id": 1796847165273186,
+        "id": 1797157692140853,
         "name": "v",
         "parent_id": 0,
         "sort_key": "001|v",
@@ -1325,11 +1376,11 @@
       "type": "nick_group_upsert"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "nick": {
         "color": "lightgreen",
-        "group_id": 1796847165273157,
-        "id": 1796847165273205,
+        "group_id": 1797157692140818,
+        "id": 1797157692140872,
         "name": "alice",
         "prefix": "@",
         "prefix_color": "lightgreen",
@@ -1338,11 +1389,11 @@
       "type": "nick_upsert"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "nick": {
         "color": "lightgreen",
-        "group_id": 1796847165273186,
-        "id": 1796847165273227,
+        "group_id": 1797157692140853,
+        "id": 1797157692140892,
         "name": "bob",
         "prefix": "",
         "prefix_color": "lightgreen",
@@ -1351,11 +1402,11 @@
       "type": "nick_upsert"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "nick": {
         "color": "lightgreen",
         "group_id": 0,
-        "id": 1796847165273242,
+        "id": 1797157692140908,
         "name": "carol",
         "prefix": "",
         "prefix_color": "lightgreen",
@@ -1364,11 +1415,11 @@
       "type": "nick_upsert"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "nick": {
         "color": "lightgreen",
         "group_id": 0,
-        "id": 1796847165273257,
+        "id": 1797157692140922,
         "name": "dave",
         "prefix": "",
         "prefix_color": "lightgreen",
@@ -1377,11 +1428,11 @@
       "type": "nick_upsert"
     },
     {
-      "buffer_id": 1796847164928470,
+      "buffer_id": 1797157691791999,
       "nick": {
         "color": "lightgreen",
-        "group_id": 1796847165273186,
-        "id": 1796847165273227,
+        "group_id": 1797157692140853,
+        "id": 1797157692140892,
         "name": "bob",
         "prefix": "+",
         "prefix_color": "lightgreen",
@@ -1390,12 +1441,12 @@
       "type": "nick_upsert"
     },
     {
-      "buffer_id": 1796847164928470,
-      "nick_id": 1796847165273257,
+      "buffer_id": 1797157691791999,
+      "nick_id": 1797157692140922,
       "type": "nick_removed"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "hotlist": {
         "counts": [
           2,
@@ -1407,9 +1458,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "line": {
-        "date": 1796847165273,
+        "date": 1797157692140,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1430,6 +1481,7 @@
     },
     {
       "buffer": {
+        "away": null,
         "has_more": false,
         "hotlist": {
           "counts": [
@@ -1440,11 +1492,12 @@
           ]
         },
         "lines": [],
+        "loaded": true,
         "meta": {
           "free": false,
           "has_nicklist": false,
           "hidden": false,
-          "id": 1796847165312218,
+          "id": 1797157692180626,
           "input": "",
           "input_multiline": false,
           "input_position": 0,
@@ -1461,7 +1514,7 @@
           "name": "core.scratch",
           "nick": null,
           "nicklist_case_sensitive": false,
-          "number": 4,
+          "number": 5,
           "plugin": "core",
           "server": null,
           "short_name": "scratch",
@@ -1476,15 +1529,16 @@
     },
     {
       "ids": [
-        1796847164888804,
-        1796847164928470,
-        1796847164928501,
-        1796847165312218
+        1797157691751307,
+        1797157691791999,
+        1797157691792135,
+        1797157691792152,
+        1797157692180626
       ],
       "type": "buffer_order"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "hotlist": {
         "counts": [
           3,
@@ -1496,9 +1550,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "line": {
-        "date": 1796847165312,
+        "date": 1797157692180,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1522,7 +1576,7 @@
         "free": false,
         "has_nicklist": false,
         "hidden": false,
-        "id": 1796847165312218,
+        "id": 1797157692180626,
         "input": "",
         "input_multiline": false,
         "input_position": 0,
@@ -1549,10 +1603,11 @@
     },
     {
       "ids": [
-        1796847164888804,
-        1796847165312218,
-        1796847164928470,
-        1796847164928501
+        1797157691751307,
+        1797157692180626,
+        1797157691791999,
+        1797157691792135,
+        1797157691792152
       ],
       "type": "buffer_order"
     },
@@ -1561,7 +1616,7 @@
         "free": false,
         "has_nicklist": false,
         "hidden": false,
-        "id": 1796847164888804,
+        "id": 1797157691751307,
         "input": "",
         "input_multiline": false,
         "input_position": 0,
@@ -1595,10 +1650,11 @@
     },
     {
       "ids": [
-        1796847165312218,
-        1796847164888804,
-        1796847164928470,
-        1796847164928501
+        1797157692180626,
+        1797157691751307,
+        1797157691791999,
+        1797157691792135,
+        1797157691792152
       ],
       "type": "buffer_order"
     },
@@ -1607,7 +1663,7 @@
         "free": false,
         "has_nicklist": true,
         "hidden": false,
-        "id": 1796847164928470,
+        "id": 1797157691791999,
         "input": "",
         "input_multiline": false,
         "input_position": 0,
@@ -1650,10 +1706,11 @@
     },
     {
       "ids": [
-        1796847165312218,
-        1796847164888804,
-        1796847164928470,
-        1796847164928501
+        1797157692180626,
+        1797157691751307,
+        1797157691791999,
+        1797157691792135,
+        1797157691792152
       ],
       "type": "buffer_order"
     },
@@ -1662,7 +1719,7 @@
         "free": false,
         "has_nicklist": false,
         "hidden": false,
-        "id": 1796847164928501,
+        "id": 1797157691792135,
         "input": "",
         "input_multiline": false,
         "input_position": 0,
@@ -1689,15 +1746,56 @@
     },
     {
       "ids": [
-        1796847165312218,
-        1796847164888804,
-        1796847164928470,
-        1796847164928501
+        1797157692180626,
+        1797157691751307,
+        1797157691791999,
+        1797157691792135,
+        1797157691792152
       ],
       "type": "buffer_order"
     },
     {
-      "buffer_id": 1796847164888804,
+      "meta": {
+        "free": false,
+        "has_nicklist": false,
+        "hidden": false,
+        "id": 1797157691792152,
+        "input": "",
+        "input_multiline": false,
+        "input_position": 0,
+        "keys": [],
+        "kind": "user",
+        "label": "later",
+        "last_read_line_id": -1,
+        "local_variables": {
+          "name": "later",
+          "plugin": "core",
+          "type": "user"
+        },
+        "modes": "",
+        "name": "core.later",
+        "nick": null,
+        "nicklist_case_sensitive": false,
+        "number": 5,
+        "plugin": "core",
+        "server": null,
+        "short_name": "later",
+        "title": []
+      },
+      "type": "buffer_updated"
+    },
+    {
+      "ids": [
+        1797157692180626,
+        1797157691751307,
+        1797157691791999,
+        1797157691792135,
+        1797157691792152
+      ],
+      "type": "buffer_order"
+    },
+    {
+      "buffer_id": 1797157691751307,
       "hotlist": {
         "counts": [
           4,
@@ -1709,9 +1807,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "line": {
-        "date": 1796847165314,
+        "date": 1797157692182,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1735,7 +1833,7 @@
         "free": false,
         "has_nicklist": false,
         "hidden": false,
-        "id": 1796847165312218,
+        "id": 1797157692180626,
         "input": "",
         "input_multiline": false,
         "input_position": 0,
@@ -1757,11 +1855,11 @@
       "type": "buffer_updated"
     },
     {
-      "buffer_id": 1796847165312218,
+      "buffer_id": 1797157692180626,
       "type": "buffer_closed"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "hotlist": {
         "counts": [
           5,
@@ -1773,9 +1871,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "line": {
-        "date": 1796847165315,
+        "date": 1797157692183,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1795,7 +1893,7 @@
       "type": "line_added"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "hotlist": {
         "counts": [
           6,
@@ -1807,9 +1905,9 @@
       "type": "hotlist"
     },
     {
-      "buffer_id": 1796847164888804,
+      "buffer_id": 1797157691751307,
       "line": {
-        "date": 1796847165316,
+        "date": 1797157692185,
         "displayed": true,
         "event": false,
         "highlight": false,
@@ -1827,15 +1925,3086 @@
         "y": -1
       },
       "type": "line_added"
+    },
+    {
+      "buffer": {
+        "away": null,
+        "has_more": false,
+        "hotlist": {
+          "counts": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "lines": [],
+        "loaded": true,
+        "meta": {
+          "free": false,
+          "has_nicklist": false,
+          "hidden": false,
+          "id": 1797157692186509,
+          "input": "",
+          "input_multiline": false,
+          "input_position": 0,
+          "keys": [],
+          "kind": "user",
+          "label": "busy",
+          "last_read_line_id": -1,
+          "local_variables": {
+            "name": "busy",
+            "plugin": "core",
+            "type": "user"
+          },
+          "modes": "",
+          "name": "core.busy",
+          "nick": null,
+          "nicklist_case_sensitive": false,
+          "number": 5,
+          "plugin": "core",
+          "server": null,
+          "short_name": "busy",
+          "title": []
+        },
+        "nicklist": {
+          "groups": [],
+          "nicks": []
+        }
+      },
+      "type": "buffer_opened"
+    },
+    {
+      "ids": [
+        1797157691751307,
+        1797157691791999,
+        1797157691792135,
+        1797157691792152,
+        1797157692186509
+      ],
+      "type": "buffer_order"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692186,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 0,
+        "message": [
+          {
+            "text": "busy 0"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          2,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692186,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 1,
+        "message": [
+          {
+            "text": "busy 1"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          3,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692186,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 2,
+        "message": [
+          {
+            "text": "busy 2"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          4,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692186,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 3,
+        "message": [
+          {
+            "text": "busy 3"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          5,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692186,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 4,
+        "message": [
+          {
+            "text": "busy 4"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          6,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692186,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 5,
+        "message": [
+          {
+            "text": "busy 5"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          7,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 6,
+        "message": [
+          {
+            "text": "busy 6"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          8,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 7,
+        "message": [
+          {
+            "text": "busy 7"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          9,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 8,
+        "message": [
+          {
+            "text": "busy 8"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          10,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 9,
+        "message": [
+          {
+            "text": "busy 9"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          11,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 10,
+        "message": [
+          {
+            "text": "busy 10"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          12,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 11,
+        "message": [
+          {
+            "text": "busy 11"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          13,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 12,
+        "message": [
+          {
+            "text": "busy 12"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          14,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 13,
+        "message": [
+          {
+            "text": "busy 13"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          15,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 14,
+        "message": [
+          {
+            "text": "busy 14"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          16,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 15,
+        "message": [
+          {
+            "text": "busy 15"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          17,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 16,
+        "message": [
+          {
+            "text": "busy 16"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          18,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 17,
+        "message": [
+          {
+            "text": "busy 17"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          19,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 18,
+        "message": [
+          {
+            "text": "busy 18"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          20,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 19,
+        "message": [
+          {
+            "text": "busy 19"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          21,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 20,
+        "message": [
+          {
+            "text": "busy 20"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          22,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 21,
+        "message": [
+          {
+            "text": "busy 21"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          23,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 22,
+        "message": [
+          {
+            "text": "busy 22"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          24,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 23,
+        "message": [
+          {
+            "text": "busy 23"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          25,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 24,
+        "message": [
+          {
+            "text": "busy 24"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          26,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692187,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 25,
+        "message": [
+          {
+            "text": "busy 25"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          27,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692188,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 26,
+        "message": [
+          {
+            "text": "busy 26"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          28,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692188,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 27,
+        "message": [
+          {
+            "text": "busy 27"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          29,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 28,
+        "message": [
+          {
+            "text": "busy 28"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          30,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 29,
+        "message": [
+          {
+            "text": "busy 29"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          31,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 30,
+        "message": [
+          {
+            "text": "busy 30"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          32,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 31,
+        "message": [
+          {
+            "text": "busy 31"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          33,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 32,
+        "message": [
+          {
+            "text": "busy 32"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          34,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 33,
+        "message": [
+          {
+            "text": "busy 33"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          35,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 34,
+        "message": [
+          {
+            "text": "busy 34"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          36,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 35,
+        "message": [
+          {
+            "text": "busy 35"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          37,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 36,
+        "message": [
+          {
+            "text": "busy 36"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          38,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 37,
+        "message": [
+          {
+            "text": "busy 37"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          39,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 38,
+        "message": [
+          {
+            "text": "busy 38"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          40,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 39,
+        "message": [
+          {
+            "text": "busy 39"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          41,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 40,
+        "message": [
+          {
+            "text": "busy 40"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "before_id": 1,
+      "buffer_id": 1797157692186509,
+      "type": "lines_trimmed"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          42,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 41,
+        "message": [
+          {
+            "text": "busy 41"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "before_id": 2,
+      "buffer_id": 1797157692186509,
+      "type": "lines_trimmed"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          43,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 42,
+        "message": [
+          {
+            "text": "busy 42"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "before_id": 3,
+      "buffer_id": 1797157692186509,
+      "type": "lines_trimmed"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          44,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 43,
+        "message": [
+          {
+            "text": "busy 43"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "before_id": 4,
+      "buffer_id": 1797157692186509,
+      "type": "lines_trimmed"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "hotlist": {
+        "counts": [
+          0,
+          45,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 44,
+        "message": [
+          {
+            "text": "busy 44"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 1,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_message",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "before_id": 5,
+      "buffer_id": 1797157692186509,
+      "type": "lines_trimmed"
+    },
+    {
+      "buffer_id": 1797157691751307,
+      "hotlist": {
+        "counts": [
+          7,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157691751307,
+      "line": {
+        "date": 1797157692190,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 40,
+        "message": [
+          {
+            "text": "marker-5"
+          }
+        ],
+        "nick": null,
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "before_id": 1,
+      "buffer_id": 1797157691751307,
+      "type": "lines_trimmed"
+    },
+    {
+      "meta": {
+        "free": false,
+        "has_nicklist": false,
+        "hidden": false,
+        "id": 1797157692186509,
+        "input": "",
+        "input_multiline": false,
+        "input_position": 0,
+        "keys": [],
+        "kind": "user",
+        "label": "busy",
+        "last_read_line_id": -1,
+        "local_variables": {
+          "name": "busy",
+          "plugin": "core",
+          "type": "user"
+        },
+        "modes": "",
+        "name": "core.busy",
+        "nick": null,
+        "nicklist_case_sensitive": false,
+        "number": 5,
+        "plugin": "core",
+        "server": null,
+        "short_name": "busy",
+        "title": []
+      },
+      "type": "buffer_updated"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "type": "lines_cleared"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "group": {
+        "color": "green",
+        "id": 1797157692192545,
+        "name": "x",
+        "parent_id": 0,
+        "sort_key": "002|x",
+        "visible": true
+      },
+      "type": "nick_group_upsert"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "nick": {
+        "color": "lightgreen",
+        "group_id": 1797157692192545,
+        "id": 1797157692192573,
+        "name": "erin",
+        "prefix": "",
+        "prefix_color": "lightgreen",
+        "visible": true
+      },
+      "type": "nick_upsert"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "nick_id": 1797157692192573,
+      "type": "nick_removed"
+    },
+    {
+      "buffer_id": 1797157692186509,
+      "group_id": 1797157692192545,
+      "type": "nick_group_removed"
+    },
+    {
+      "buffer_id": 1797157691751307,
+      "hotlist": {
+        "counts": [
+          8,
+          0,
+          0,
+          0
+        ]
+      },
+      "type": "hotlist"
+    },
+    {
+      "buffer_id": 1797157691751307,
+      "line": {
+        "date": 1797157692192,
+        "displayed": true,
+        "event": false,
+        "highlight": false,
+        "id": 41,
+        "message": [
+          {
+            "text": "marker-6"
+          }
+        ],
+        "nick": null,
+        "notify_level": 0,
+        "prefix": [],
+        "self_msg": false,
+        "tags": [],
+        "y": -1
+      },
+      "type": "line_added"
+    },
+    {
+      "before_id": 2,
+      "buffer_id": 1797157691751307,
+      "type": "lines_trimmed"
+    },
+    {
+      "buffer_id": 1797157691792135,
+      "line": {
+        "date": 1797157692140,
+        "displayed": false,
+        "event": false,
+        "highlight": false,
+        "id": 0,
+        "message": [
+          {
+            "text": "psst"
+          }
+        ],
+        "nick": "bob",
+        "notify_level": 2,
+        "prefix": [
+          {
+            "text": "bob"
+          }
+        ],
+        "self_msg": false,
+        "tags": [
+          "notify_private",
+          "nick_bob",
+          "irc_privmsg",
+          "log1"
+        ],
+        "y": -1
+      },
+      "type": "line_updated"
+    },
+    {
+      "buffer": {
+        "away": null,
+        "has_more": true,
+        "hotlist": {
+          "counts": [
+            0,
+            30,
+            0,
+            0
+          ]
+        },
+        "lines": [
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 20,
+            "message": [
+              {
+                "text": "earlier 20"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 21,
+            "message": [
+              {
+                "text": "earlier 21"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 22,
+            "message": [
+              {
+                "text": "earlier 22"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 23,
+            "message": [
+              {
+                "text": "earlier 23"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 24,
+            "message": [
+              {
+                "text": "earlier 24"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 25,
+            "message": [
+              {
+                "text": "earlier 25"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 26,
+            "message": [
+              {
+                "text": "earlier 26"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 27,
+            "message": [
+              {
+                "text": "earlier 27"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 28,
+            "message": [
+              {
+                "text": "earlier 28"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 29,
+            "message": [
+              {
+                "text": "earlier 29"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          }
+        ],
+        "loaded": true,
+        "meta": {
+          "free": false,
+          "has_nicklist": false,
+          "hidden": false,
+          "id": 1797157691792152,
+          "input": "",
+          "input_multiline": false,
+          "input_position": 0,
+          "keys": [],
+          "kind": "user",
+          "label": "later",
+          "last_read_line_id": -1,
+          "local_variables": {
+            "name": "later",
+            "plugin": "core",
+            "type": "user"
+          },
+          "modes": "",
+          "name": "core.later",
+          "nick": null,
+          "nicklist_case_sensitive": false,
+          "number": 5,
+          "plugin": "core",
+          "server": null,
+          "short_name": "later",
+          "title": []
+        },
+        "nicklist": {
+          "groups": [],
+          "nicks": []
+        }
+      },
+      "type": "buffer_loaded"
+    },
+    {
+      "buffer_id": 1797157691792152,
+      "has_more": true,
+      "lines": [
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 0,
+          "message": [
+            {
+              "text": "earlier 0"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 1,
+          "message": [
+            {
+              "text": "earlier 1"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 2,
+          "message": [
+            {
+              "text": "earlier 2"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 3,
+          "message": [
+            {
+              "text": "earlier 3"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 4,
+          "message": [
+            {
+              "text": "earlier 4"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 5,
+          "message": [
+            {
+              "text": "earlier 5"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 6,
+          "message": [
+            {
+              "text": "earlier 6"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 7,
+          "message": [
+            {
+              "text": "earlier 7"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 8,
+          "message": [
+            {
+              "text": "earlier 8"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 9,
+          "message": [
+            {
+              "text": "earlier 9"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 10,
+          "message": [
+            {
+              "text": "earlier 10"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 11,
+          "message": [
+            {
+              "text": "earlier 11"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 12,
+          "message": [
+            {
+              "text": "earlier 12"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 13,
+          "message": [
+            {
+              "text": "earlier 13"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691792,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 14,
+          "message": [
+            {
+              "text": "earlier 14"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691793,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 15,
+          "message": [
+            {
+              "text": "earlier 15"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691793,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 16,
+          "message": [
+            {
+              "text": "earlier 16"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691793,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 17,
+          "message": [
+            {
+              "text": "earlier 17"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691793,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 18,
+          "message": [
+            {
+              "text": "earlier 18"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        },
+        {
+          "date": 1797157691793,
+          "displayed": true,
+          "event": false,
+          "highlight": false,
+          "id": 19,
+          "message": [
+            {
+              "text": "earlier 19"
+            }
+          ],
+          "nick": "alice",
+          "notify_level": 1,
+          "prefix": [
+            {
+              "text": "alice"
+            }
+          ],
+          "self_msg": false,
+          "tags": [
+            "notify_message",
+            "nick_alice",
+            "irc_privmsg",
+            "log1"
+          ],
+          "y": -1
+        }
+      ],
+      "type": "lines_prepended"
+    },
+    {
+      "away": {
+        "after": 1797157691793,
+        "complete": true
+      },
+      "buffer_id": 1797157691792152,
+      "type": "buffer_away"
     }
   ],
   "final": {
     "buffers": [
       {
-        "has_more": false,
+        "away": null,
+        "has_more": true,
         "hotlist": {
           "counts": [
-            6,
+            8,
             0,
             0,
             0
@@ -1843,45 +5012,7 @@
         },
         "lines": [
           {
-            "date": 1796847164888,
-            "displayed": true,
-            "event": false,
-            "highlight": false,
-            "id": 0,
-            "message": [
-              {
-                "fg": "@chat_nick",
-                "text": "  ___       __         ______________        _____ "
-              }
-            ],
-            "nick": null,
-            "notify_level": 0,
-            "prefix": [],
-            "self_msg": false,
-            "tags": [],
-            "y": -1
-          },
-          {
-            "date": 1796847164888,
-            "displayed": true,
-            "event": false,
-            "highlight": false,
-            "id": 1,
-            "message": [
-              {
-                "fg": "@chat_nick",
-                "text": "  __ |     / /___________  ____/__  /_______ __  /_"
-              }
-            ],
-            "nick": null,
-            "notify_level": 0,
-            "prefix": [],
-            "self_msg": false,
-            "tags": [],
-            "y": -1
-          },
-          {
-            "date": 1796847164888,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -1900,7 +5031,7 @@
             "y": -1
           },
           {
-            "date": 1796847164888,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -1919,7 +5050,7 @@
             "y": -1
           },
           {
-            "date": 1796847164888,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -1938,7 +5069,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -1969,7 +5100,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -1987,7 +5118,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2005,7 +5136,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2023,7 +5154,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2045,7 +5176,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2063,7 +5194,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2081,7 +5212,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2099,7 +5230,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2113,7 +5244,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2131,7 +5262,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2145,7 +5276,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2163,7 +5294,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2181,7 +5312,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2199,7 +5330,7 @@
             "y": -1
           },
           {
-            "date": 1796847164889,
+            "date": 1797157691751,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2217,7 +5348,7 @@
             "y": -1
           },
           {
-            "date": 1796847164892,
+            "date": 1797157691754,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2240,7 +5371,7 @@
             "y": -1
           },
           {
-            "date": 1796847164892,
+            "date": 1797157691755,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2263,7 +5394,7 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691769,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2281,7 +5412,7 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691769,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2321,7 +5452,7 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691769,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2365,7 +5496,7 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691769,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2409,14 +5540,14 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691769,
             "displayed": true,
             "event": false,
             "highlight": false,
             "id": 26,
             "message": [
               {
-                "text": "relay: listening on port 46373 (relay: ipv4.api, IPv4)"
+                "text": "relay: listening on port 33135 (relay: ipv4.api, IPv4)"
               }
             ],
             "nick": null,
@@ -2427,14 +5558,14 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691769,
             "displayed": true,
             "event": false,
             "highlight": false,
             "id": 27,
             "message": [
               {
-                "text": "relay: relay \"ipv4.api\" (port: 46373) added"
+                "text": "relay: relay \"ipv4.api\" (port: 33135) added"
               }
             ],
             "nick": null,
@@ -2445,14 +5576,14 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691770,
             "displayed": true,
             "event": false,
             "highlight": false,
             "id": 28,
             "message": [
               {
-                "text": "relay: listening on path /tmp/weechat-testkit-dSd5xs/api.sock (relay: unix.api, UNIX)"
+                "text": "relay: listening on path /tmp/weechat-testkit-TbXQzH/api.sock (relay: unix.api, UNIX)"
               }
             ],
             "nick": null,
@@ -2463,14 +5594,14 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691770,
             "displayed": true,
             "event": false,
             "highlight": false,
             "id": 29,
             "message": [
               {
-                "text": "relay: relay \"unix.api\" (path: /tmp/weechat-testkit-dSd5xs/api.sock) added"
+                "text": "relay: relay \"unix.api\" (path: /tmp/weechat-testkit-TbXQzH/api.sock) added"
               }
             ],
             "nick": null,
@@ -2481,14 +5612,14 @@
             "y": -1
           },
           {
-            "date": 1796847164905,
+            "date": 1797157691770,
             "displayed": true,
             "event": false,
             "highlight": false,
             "id": 30,
             "message": [
               {
-                "text": "python: loading script \"/home/caan9/Documents/Projects/IRCApp/crates/weechat-testkit/fixtures/lines.py\""
+                "text": "python: loading script \"/home/caan9/Documents/Projects/blether/crates/weechat-testkit/fixtures/lines.py\""
               }
             ],
             "nick": null,
@@ -2499,7 +5630,7 @@
             "y": -1
           },
           {
-            "date": 1796847164912,
+            "date": 1797157691777,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2517,14 +5648,14 @@
             "y": -1
           },
           {
-            "date": 1796847164912,
+            "date": 1797157691777,
             "displayed": true,
             "event": false,
             "highlight": false,
             "id": 32,
             "message": [
               {
-                "text": "python: loading script \"/home/caan9/Documents/Projects/IRCApp/crates/weechat-testkit/fixtures/nicklist.py\""
+                "text": "python: loading script \"/home/caan9/Documents/Projects/blether/crates/weechat-testkit/fixtures/nicklist.py\""
               }
             ],
             "nick": null,
@@ -2535,7 +5666,7 @@
             "y": -1
           },
           {
-            "date": 1796847164919,
+            "date": 1797157691784,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2553,7 +5684,7 @@
             "y": -1
           },
           {
-            "date": 1796847164928,
+            "date": 1797157691794,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2571,7 +5702,7 @@
             "y": -1
           },
           {
-            "date": 1796847165273,
+            "date": 1797157692140,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2589,7 +5720,7 @@
             "y": -1
           },
           {
-            "date": 1796847165312,
+            "date": 1797157692180,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2607,7 +5738,7 @@
             "y": -1
           },
           {
-            "date": 1796847165314,
+            "date": 1797157692182,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2625,7 +5756,7 @@
             "y": -1
           },
           {
-            "date": 1796847165315,
+            "date": 1797157692183,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2643,7 +5774,7 @@
             "y": -1
           },
           {
-            "date": 1796847165316,
+            "date": 1797157692185,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2659,13 +5790,50 @@
             "self_msg": false,
             "tags": [],
             "y": -1
+          },
+          {
+            "date": 1797157692190,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 40,
+            "message": [
+              {
+                "text": "marker-5"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
+          },
+          {
+            "date": 1797157692192,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 41,
+            "message": [
+              {
+                "text": "marker-6"
+              }
+            ],
+            "nick": null,
+            "notify_level": 0,
+            "prefix": [],
+            "self_msg": false,
+            "tags": [],
+            "y": -1
           }
         ],
+        "loaded": true,
         "meta": {
           "free": false,
           "has_nicklist": false,
           "hidden": false,
-          "id": 1796847164888804,
+          "id": 1797157691751307,
           "input": "",
           "input_multiline": false,
           "input_position": 0,
@@ -2701,6 +5869,7 @@
         }
       },
       {
+        "away": null,
         "has_more": false,
         "hotlist": {
           "counts": [
@@ -2712,7 +5881,7 @@
         },
         "lines": [
           {
-            "date": 1796847165272,
+            "date": 1797157692140,
             "displayed": true,
             "event": true,
             "highlight": false,
@@ -2734,7 +5903,7 @@
             "y": -1
           },
           {
-            "date": 1796847165272,
+            "date": 1797157692140,
             "displayed": true,
             "event": true,
             "highlight": false,
@@ -2756,7 +5925,7 @@
             "y": -1
           },
           {
-            "date": 1796847165272,
+            "date": 1797157692140,
             "displayed": true,
             "event": true,
             "highlight": false,
@@ -2778,7 +5947,7 @@
             "y": -1
           },
           {
-            "date": 1796847165272,
+            "date": 1797157692140,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2816,7 +5985,7 @@
             "y": -1
           },
           {
-            "date": 1796847165272,
+            "date": 1797157692140,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2843,7 +6012,7 @@
             "y": -1
           },
           {
-            "date": 1796847165272,
+            "date": 1797157692140,
             "displayed": true,
             "event": false,
             "highlight": true,
@@ -2874,7 +6043,7 @@
             "y": -1
           },
           {
-            "date": 1796847165273,
+            "date": 1797157692140,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2903,7 +6072,7 @@
             "y": -1
           },
           {
-            "date": 1796847165273,
+            "date": 1797157692140,
             "displayed": true,
             "event": false,
             "highlight": false,
@@ -2930,11 +6099,12 @@
             "y": -1
           }
         ],
+        "loaded": true,
         "meta": {
           "free": false,
           "has_nicklist": true,
           "hidden": false,
-          "id": 1796847164928470,
+          "id": 1797157691791999,
           "input": "",
           "input_multiline": false,
           "input_position": 0,
@@ -2977,7 +6147,7 @@
           "groups": [
             {
               "color": "green",
-              "id": 1796847165273157,
+              "id": 1797157692140818,
               "name": "o",
               "parent_id": 0,
               "sort_key": "000|o",
@@ -2985,7 +6155,7 @@
             },
             {
               "color": "green",
-              "id": 1796847165273186,
+              "id": 1797157692140853,
               "name": "v",
               "parent_id": 0,
               "sort_key": "001|v",
@@ -2995,8 +6165,8 @@
           "nicks": [
             {
               "color": "lightgreen",
-              "group_id": 1796847165273157,
-              "id": 1796847165273205,
+              "group_id": 1797157692140818,
+              "id": 1797157692140872,
               "name": "alice",
               "prefix": "@",
               "prefix_color": "lightgreen",
@@ -3004,8 +6174,8 @@
             },
             {
               "color": "lightgreen",
-              "group_id": 1796847165273186,
-              "id": 1796847165273227,
+              "group_id": 1797157692140853,
+              "id": 1797157692140892,
               "name": "bob",
               "prefix": "+",
               "prefix_color": "lightgreen",
@@ -3014,7 +6184,7 @@
             {
               "color": "lightgreen",
               "group_id": 0,
-              "id": 1796847165273242,
+              "id": 1797157692140908,
               "name": "carol",
               "prefix": "",
               "prefix_color": "lightgreen",
@@ -3024,6 +6194,7 @@
         }
       },
       {
+        "away": null,
         "has_more": false,
         "hotlist": {
           "counts": [
@@ -3035,8 +6206,8 @@
         },
         "lines": [
           {
-            "date": 1796847165273,
-            "displayed": true,
+            "date": 1797157692140,
+            "displayed": false,
             "event": false,
             "highlight": false,
             "id": 0,
@@ -3062,11 +6233,12 @@
             "y": -1
           }
         ],
+        "loaded": true,
         "meta": {
           "free": false,
           "has_nicklist": false,
           "hidden": false,
-          "id": 1796847164928501,
+          "id": 1797157691792135,
           "input": "",
           "input_multiline": false,
           "input_position": 0,
@@ -3093,12 +6265,918 @@
           "groups": [],
           "nicks": []
         }
+      },
+      {
+        "away": {
+          "after": 1797157691793,
+          "complete": true
+        },
+        "has_more": true,
+        "hotlist": {
+          "counts": [
+            0,
+            30,
+            0,
+            0
+          ]
+        },
+        "lines": [
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 0,
+            "message": [
+              {
+                "text": "earlier 0"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 1,
+            "message": [
+              {
+                "text": "earlier 1"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 2,
+            "message": [
+              {
+                "text": "earlier 2"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 3,
+            "message": [
+              {
+                "text": "earlier 3"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 4,
+            "message": [
+              {
+                "text": "earlier 4"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 5,
+            "message": [
+              {
+                "text": "earlier 5"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 6,
+            "message": [
+              {
+                "text": "earlier 6"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 7,
+            "message": [
+              {
+                "text": "earlier 7"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 8,
+            "message": [
+              {
+                "text": "earlier 8"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 9,
+            "message": [
+              {
+                "text": "earlier 9"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 10,
+            "message": [
+              {
+                "text": "earlier 10"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 11,
+            "message": [
+              {
+                "text": "earlier 11"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 12,
+            "message": [
+              {
+                "text": "earlier 12"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 13,
+            "message": [
+              {
+                "text": "earlier 13"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691792,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 14,
+            "message": [
+              {
+                "text": "earlier 14"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 15,
+            "message": [
+              {
+                "text": "earlier 15"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 16,
+            "message": [
+              {
+                "text": "earlier 16"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 17,
+            "message": [
+              {
+                "text": "earlier 17"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 18,
+            "message": [
+              {
+                "text": "earlier 18"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 19,
+            "message": [
+              {
+                "text": "earlier 19"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 20,
+            "message": [
+              {
+                "text": "earlier 20"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 21,
+            "message": [
+              {
+                "text": "earlier 21"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 22,
+            "message": [
+              {
+                "text": "earlier 22"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691793,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 23,
+            "message": [
+              {
+                "text": "earlier 23"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 24,
+            "message": [
+              {
+                "text": "earlier 24"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 25,
+            "message": [
+              {
+                "text": "earlier 25"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 26,
+            "message": [
+              {
+                "text": "earlier 26"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 27,
+            "message": [
+              {
+                "text": "earlier 27"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 28,
+            "message": [
+              {
+                "text": "earlier 28"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          },
+          {
+            "date": 1797157691794,
+            "displayed": true,
+            "event": false,
+            "highlight": false,
+            "id": 29,
+            "message": [
+              {
+                "text": "earlier 29"
+              }
+            ],
+            "nick": "alice",
+            "notify_level": 1,
+            "prefix": [
+              {
+                "text": "alice"
+              }
+            ],
+            "self_msg": false,
+            "tags": [
+              "notify_message",
+              "nick_alice",
+              "irc_privmsg",
+              "log1"
+            ],
+            "y": -1
+          }
+        ],
+        "loaded": true,
+        "meta": {
+          "free": false,
+          "has_nicklist": false,
+          "hidden": false,
+          "id": 1797157691792152,
+          "input": "",
+          "input_multiline": false,
+          "input_position": 0,
+          "keys": [],
+          "kind": "user",
+          "label": "later",
+          "last_read_line_id": -1,
+          "local_variables": {
+            "name": "later",
+            "plugin": "core",
+            "type": "user"
+          },
+          "modes": "",
+          "name": "core.later",
+          "nick": null,
+          "nicklist_case_sensitive": false,
+          "number": 5,
+          "plugin": "core",
+          "server": null,
+          "short_name": "later",
+          "title": []
+        },
+        "nicklist": {
+          "groups": [],
+          "nicks": []
+        }
+      },
+      {
+        "away": null,
+        "has_more": false,
+        "hotlist": {
+          "counts": [
+            0,
+            45,
+            0,
+            0
+          ]
+        },
+        "lines": [],
+        "loaded": true,
+        "meta": {
+          "free": false,
+          "has_nicklist": false,
+          "hidden": false,
+          "id": 1797157692186509,
+          "input": "",
+          "input_multiline": false,
+          "input_position": 0,
+          "keys": [],
+          "kind": "user",
+          "label": "busy",
+          "last_read_line_id": -1,
+          "local_variables": {
+            "name": "busy",
+            "plugin": "core",
+            "type": "user"
+          },
+          "modes": "",
+          "name": "core.busy",
+          "nick": null,
+          "nicklist_case_sensitive": false,
+          "number": 5,
+          "plugin": "core",
+          "server": null,
+          "short_name": "busy",
+          "title": []
+        },
+        "nicklist": {
+          "groups": [],
+          "nicks": []
+        }
       }
     ],
     "order": [
-      1796847164888804,
-      1796847164928470,
-      1796847164928501
+      1797157691751307,
+      1797157691791999,
+      1797157691792135,
+      1797157691792152,
+      1797157692186509
     ]
   }
 }

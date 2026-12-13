@@ -9,7 +9,7 @@ import { ANDROID } from './platform';
 import { applyDeltas, emptyStore, type BufferState, type Store } from './store';
 import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, Settings, SshPrompt, Status, Target, UiEvent } from './types';
 
-const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null };
+const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null, offline_history: false };
 
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
@@ -608,11 +608,11 @@ class AppState {
   }
 
   /** A notification's buffer to open once it is known (Blether was still connecting). */
-  private pendingOpen: { buffer_id: number; text?: string } | null = null;
+  private pendingOpen: { buffer_id: number; text?: string | null } | null = null;
 
   /** Show a notification's buffer; with text (a reply that could not be sent from it), that
    *  goes into its message box. */
-  private openFromNotification(e: { buffer_id: number; text?: string }) {
+  private openFromNotification(e: { buffer_id: number; text?: string | null }) {
     this.pendingOpen = null;
     this.select(e.buffer_id);
     if (e.text) this.insert(e.text, true);

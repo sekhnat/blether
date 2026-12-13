@@ -33,6 +33,7 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.0.0",
     "@tsconfig/svelte": "^5.0.4",
+    "json-schema-to-typescript": "^16.0.0",
     "svelte": "^5.40.0",
     "svelte-check": "^4.3.0",
     "typescript": "^5.9.0",

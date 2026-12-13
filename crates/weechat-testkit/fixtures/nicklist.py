@@ -9,7 +9,7 @@ def _buf(name):
 
 
 def cmd_cb(data, buffer, args):
-    # /tk_nick <buffer> add|prefix|remove|group <nick-or-group> [value]
+    # /tk_nick <buffer> add|prefix|remove|group|ungroup <nick-or-group> [value]
     argv = args.split()
     if len(argv) < 3:
         return weechat.WEECHAT_RC_ERROR
@@ -25,6 +25,8 @@ def cmd_cb(data, buffer, args):
     elif action == "prefix":
         n = weechat.nicklist_search_nick(b, "", name)
         weechat.nicklist_nick_set(b, n, "prefix", value)
+    elif action == "ungroup":
+        weechat.nicklist_remove_group(b, weechat.nicklist_search_group(b, "", name))
     elif action == "remove":
         n = weechat.nicklist_search_nick(b, "", name)
         weechat.nicklist_remove_nick(b, n)

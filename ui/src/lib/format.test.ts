@@ -107,7 +107,8 @@ describe('buildRows (recorded #rust lines)', () => {
   });
 
   it('notes where the lines from this computer end and where the time away began (G19)', () => {
-    const lines = rust.lines.filter((l) => !l.event);
+    // A second apart (recorded lines can share one).
+    const lines = rust.lines.filter((l) => !l.event).map((l, i) => ({ ...l, date: 1_000_000 + i * 1000 }));
     // The first two as if loaded from the local history: ids of their own, below -1.
     const stored = lines.slice(0, 2).map((l, i) => ({ ...l, id: -10 + i }));
     const all = [...stored, ...lines.slice(2)];
