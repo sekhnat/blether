@@ -15,6 +15,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Find in the buffer (Ctrl+F, or a buffer's menu): matches in the loaded lines highlighted in
   place, stepped through with Enter and Shift+Enter, and handed to message search for older ones.
 
+### Fixed
+
+- Android: a notification replied to from the shade no longer stays after the reply is sent
+  (Android could handle its last update after its removal).
+
 ## [0.17.0] - 2026-12-13
 
 ### Added

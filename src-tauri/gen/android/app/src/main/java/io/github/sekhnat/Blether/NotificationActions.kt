@@ -26,11 +26,11 @@ class NotificationActions : BroadcastReceiver() {
             if (!text.isNullOrEmpty()) {
               val why = Native.reply(buffer, text)
               if (why == null) {
-                // Sent: the buffer is read, which removes the notification. Android handles the
-                // update that ends its "replied" state after a cancel sent with it, so once more.
-                Notifications.replied(app, buffer, text)
-                Thread.sleep(1000)
-                Notifications.cancel(app, longArrayOf(buffer))
+                // Sent: the buffer is read, which removes the notification. Android keeps one
+                // replied to until the app updates it, and may then handle the update after the
+                // cancel: while that update is still shown, it is cancelled again (for 15 s).
+                val posted = Notifications.replied(app, buffer, text)
+                Notifications.cancelReplied(app, buffer, posted)
               } else {
                 Notifications.notSent(app, buffer, text, why)
               }

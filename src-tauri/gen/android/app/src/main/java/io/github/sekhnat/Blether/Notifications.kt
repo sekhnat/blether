@@ -8,10 +8,13 @@ import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
@@ -128,24 +131,53 @@ object Notifications {
   /**
    * A reply from the notification was sent: it goes. Android keeps a notification replied to
    * from the shade ("lifetime extended") and ignores the app's cancel until the app updates it,
-   * so it is posted once more, quietly, with the reply, and then cancelled (again a moment
-   * later, by [NotificationActions], as Android may handle this cancel before the update).
+   * so it is posted once more, quietly, with the reply, and then cancelled. Returns the posted
+   * notification's `when`, which tells it from a later one ([cancelReplied]).
    */
-  @Synchronized fun replied(context: Context, buffer: Long, text: String) {
+  @Synchronized fun replied(context: Context, buffer: Long, text: String): Long? {
     val chat = chats[buffer]
-    if (chat != null) {
+    val posted = if (chat != null) {
       chat.lines.addLast(Line("you", text))
-      show(context, buffer, chat, null, null, quiet = true)
+      show(context, buffer, chat, null, null, quiet = true).`when`
     } else {
-      // Its lines went already (Rust saw the buffer read): post what is shown, quietly.
-      val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == tag(buffer) }
-      if (shown != null) {
-        val n = shown.notification
-        n.flags = n.flags or android.app.Notification.FLAG_ONLY_ALERT_ONCE
-        post(context, 0, tag(buffer), n)
-      }
+      // Its lines went already (Rust saw the buffer read): what is shown, once more.
+      repost(context, buffer)
     }
     cancel(context, longArrayOf(buffer))
+    return posted
+  }
+
+  /** Posts a buffer's notification again as it is shown, quietly; returns its `when`. */
+  private fun repost(context: Context, buffer: Long): Long? {
+    val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == tag(buffer) } ?: return null
+    val n = shown.notification
+    n.flags = n.flags or android.app.Notification.FLAG_ONLY_ALERT_ONCE
+    post(context, 0, tag(buffer), n)
+    return n.`when`
+  }
+
+  /**
+   * After [replied]: Android handles a post and a cancel made together in either order, so the
+   * notification posted there (`posted`, its `when`) can stay after its cancel. While it is
+   * still shown, it is posted and cancelled again, after 1, 2, 4, 8 and 15 s (the shade may stay
+   * open a while; on the main thread, nothing if Blether's process ends). A notification of a
+   * newer message for the buffer has another `when`, and stays.
+   */
+  fun cancelReplied(context: Context, buffer: Long, posted: Long?) {
+    if (posted == null) return
+    val handler = Handler(Looper.getMainLooper())
+    for (delay in longArrayOf(1000, 2000, 4000, 8000, 15000)) {
+      handler.postDelayed({
+        synchronized(this) {
+          val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == tag(buffer) }
+          if (shown?.notification?.`when` == posted) {
+            Log.i("blether", "replied-to notification still shown: posting and cancelling it again")
+            repost(context, buffer)
+            cancel(context, longArrayOf(buffer))
+          }
+        }
+      }, delay)
+    }
   }
 
   /** A reply from the notification could not be sent: said in it, and tapping it opens the
@@ -155,7 +187,8 @@ object Notifications {
     show(context, buffer, chat, "Not sent: $why", text)
   }
 
-  private fun show(context: Context, buffer: Long, chat: Chat, note: String?, unsent: String?, quiet: Boolean = note != null) {
+  /** Posts a buffer's notification; returns it. */
+  private fun show(context: Context, buffer: Long, chat: Chat, note: String?, unsent: String?, quiet: Boolean = note != null): android.app.Notification {
     val newest = note ?: chat.lines.lastOrNull()?.text ?: ""
     val pink = ContextCompat.getColor(context, R.color.cy_pink)
     val builder = NotificationCompat.Builder(context, MESSAGES)
@@ -179,7 +212,9 @@ object Notifications {
         .setShowsUserInterface(false)
         .build(),
     )
-    post(context, 0, tag(buffer), builder.build())
+    val n = builder.build()
+    post(context, 0, tag(buffer), n)
+    return n
   }
 
   /** The buffer's last lines, oldest first, each after its nick (unless the title is that
