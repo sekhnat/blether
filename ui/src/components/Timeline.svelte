@@ -321,13 +321,13 @@
       {@const msg = isMessage(l)}
       {@const action = l.tags.includes('irc_action')}
       {#if compact}
-        <div class="row c" class:filtered={!l.displayed} class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row c" class:filtered={!l.displayed} class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="article">
           <span class="time">{formatTime(l.date, h24)}</span>
           <button class="prefix" onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
           <span class="message"><Spans spans={l.message} context={ctx} /><Embeds line={l} meta={buffer.meta} /></span>
         </div>
       {:else if msg && !action}
-        <div class="row msg" class:filtered={!l.displayed} class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row msg" class:filtered={!l.displayed} class:continued={row.continued} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="article">
           {#if row.continued}
             <span class="gutter-time">{formatTime(l.date, h24)}</span>
           {:else}
@@ -347,7 +347,7 @@
           </div>
         </div>
       {:else if action}
-        <div class="row action" class:filtered={!l.displayed} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row action" class:filtered={!l.displayed} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="article">
           <span class="gutter-time">{formatTime(l.date, h24)}</span>
           <div class="message">
             <span class="star">∗</span>
@@ -357,7 +357,7 @@
           </div>
         </div>
       {:else}
-        <div class="row system" class:filtered={!l.displayed} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="listitem">
+        <div class="row system" class:filtered={!l.displayed} class:hl={l.highlight} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="article">
           <span class="time">{formatTime(l.date, h24)}</span>
           {#if plain(l.prefix).trim()}<span class="prefix"><Spans spans={l.prefix} /></span>{/if}
           <span class="message"><Spans spans={l.message} context={ctx} /></span>

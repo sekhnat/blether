@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { spanStyle, cssColor } from './colors';
 import session from './fixtures/session.json';
 import {
+  announcement,
   applyCompletion,
   buildRows,
   cpLen,
@@ -656,3 +657,24 @@ describe('irc:// links', () => {
     expect(linkLabel({ tls: true, host: '::1', port: 6697, channels: ['#a', '#b'], nick: null })).toBe('ircs://[::1]:6697/#a,#b');
   });
 });
+
+describe('announcement', () => {
+  const rust = (session.final.buffers as unknown as BufferSnapshot[]).find((b) => b.meta.name === 'core.#rust')!;
+  const msg = rust.lines.find((l) => !l.event && l.nick === 'alice' && !l.highlight)!;
+  const join = rust.lines.find((l) => l.event)!;
+  const mention = rust.lines.find((l) => l.highlight && !l.event)!;
+
+  it('tells every message in the buffer shown, and mentions elsewhere', () => {
+    expect(announcement(rust.meta, msg, true)).toBe(`alice: ${plain(msg.message)}`);
+    expect(announcement(rust.meta, msg, false)).toBeNull();
+    expect(announcement(rust.meta, mention, false)).toMatch(/^Mention in #rust from bob: /);
+  });
+
+  it('never tells joins, parts and quits, or lines of one\'s own', () => {
+    expect(join).toBeTruthy();
+    expect(announcement(rust.meta, join, true)).toBeNull();
+    expect(announcement(rust.meta, { ...msg, self_msg: true }, true)).toBeNull();
+    expect(announcement(rust.meta, { ...msg, displayed: false }, true)).toBeNull();
+  });
+});
+

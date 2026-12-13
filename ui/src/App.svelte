@@ -72,6 +72,9 @@
       if (family?.trim()) root.style.setProperty(prop, withFamily(family.trim(), stack));
       else root.style.removeProperty(prop);
     }
+    // Animations off when asked here, or by the system unless asked for here (app.css).
+    if (p.motion === 'reduce' || p.motion === 'full') root.dataset.motion = p.motion;
+    else delete root.dataset.motion;
     if (p.theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = p.theme;
     // The accent: Cyber's own setting, or the look's chosen one (lib/looks.ts).
@@ -354,6 +357,8 @@
 {/if}
 
 {#if app.switcherOpen && showChat}<Switcher />{/if}
+<!-- New messages and mentions, for screen readers (app.announce). -->
+<div class="sr-only" aria-live="polite" data-live-region>{app.announcement}</div>
 {#if app.settingsOpen}<SettingsDialog />{/if}
 {#if app.sharesOpen}
   {#await import('./components/SharesDialog.svelte') then shares}<shares.default />{/await}

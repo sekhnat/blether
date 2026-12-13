@@ -288,6 +288,10 @@ Threads, Riso, Abyss, Concrete and Ember. Each of the eight looks has four accen
 Blether remembers the accent chosen for each theme. Cyber and the eight looks bring their own
 fonts, so they look the same on any system.
 
+**Animations** (Settings → Appearance) follows the system's "reduce motion" setting by default,
+or can be turned always off or always on. Screen readers are told about new mentions, private
+messages and lines arriving in the buffer shown, but not about joins, parts or other events.
+
 Each theme also has a settings section of its own (Settings → Appearance → "<theme> settings"),
 remembered per theme:
 

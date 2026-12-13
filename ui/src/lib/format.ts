@@ -770,6 +770,18 @@ export function lineMention(m: BufferMeta, l: LineView): MentionItem | null {
   return { buffer: m.name, label: m.label, server: m.server, bufferId: m.id, date: l.date, lineId: l.id, nick: l.nick, text: plain(l.message), private: !l.highlight };
 }
 
+/** What a screen reader is told of a new line: in the buffer shown (`shown`), every message;
+ *  elsewhere, mentions and private messages. Joins, parts, quits and other events are not
+ *  announced, nor lines of one's own or hidden by WeeChat's filters. */
+export function announcement(m: BufferMeta, l: LineView, shown: boolean): string | null {
+  if (!l.displayed || l.self_msg || l.event) return null;
+  const text = plain(l.message);
+  if (shown) return l.nick ? `${l.nick}: ${text}` : text;
+  const it = lineMention(m, l);
+  if (!it) return null;
+  return `${it.private ? 'Private message' : 'Mention'} in ${m.label}${l.nick ? ` from ${l.nick}` : ''}: ${text}`;
+}
+
 /** Every [`lineMention`] of a buffer's lines, oldest first. */
 export function bufferMentions(m: BufferMeta, lines: LineView[]): MentionItem[] {
   const items: MentionItem[] = [];

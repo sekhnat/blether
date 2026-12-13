@@ -2,7 +2,7 @@
 
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { MenuEntry } from '../components/ContextMenu.svelte';
-import { isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plain, serverMatches, type PasteCheck } from './format';
+import { announcement, isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plain, serverMatches, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { ANDROID } from './platform';
@@ -17,6 +17,7 @@ export const DEFAULT_PREFS: Prefs = {
   cyber_accent: 'acid',
   theme_tuning: {},
   layout: 'cozy',
+  motion: 'system',
   notifications: true,
   show_join_part: true,
   hide_filtered_lines: true,
@@ -292,6 +293,24 @@ class AppState {
     const shownName = this.current !== null ? this.store.buffers[this.current]?.meta.name : undefined;
     this.store = applyDeltas(this.store, deltas);
     for (const d of deltas) this.afterDelta(d, shownName);
+    this.announce(deltas);
+  }
+
+  /** What the live region tells a screen reader now (format.ts `announcement`). */
+  announcement = $state('');
+  private announced = 0;
+
+  /** New lines for a screen reader: the last one worth telling of a batch. */
+  private announce(deltas: Delta[]) {
+    let said: string | null = null;
+    for (const d of deltas) {
+      if (d.type !== 'line_added') continue;
+      const meta = this.store.buffers[d.buffer_id]?.meta;
+      const shown = d.buffer_id === this.current && this.view === 'buffer' && document.hasFocus();
+      if (meta) said = announcement(meta, d.line, shown) ?? said;
+    }
+    // Alternating an invisible mark makes the same text twice a change, so it is told again.
+    if (said) this.announcement = said + (++this.announced % 2 ? '' : '\u200b');
   }
 
   private afterDelta(d: Delta, shownName: string | undefined) {

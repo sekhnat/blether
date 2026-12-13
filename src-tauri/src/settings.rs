@@ -110,6 +110,8 @@ pub struct Prefs {
     pub cyber_frameless: Option<bool>,
     /// `cozy` or `compact`.
     pub layout: String,
+    /// Animations: `system` (as the desktop or phone says), `reduce` (none) or `full`.
+    pub motion: String,
     pub notifications: bool,
     pub show_join_part: bool,
     /// Lines WeeChat's filters (`/filter`) hide are hidden here too; off, they show dimmed.
@@ -378,6 +380,7 @@ impl Default for Prefs {
             cyber_row_pad: None,
             cyber_frameless: None,
             layout: "cozy".into(),
+            motion: "system".into(),
             notifications: true,
             show_join_part: true,
             hide_filtered_lines: true,

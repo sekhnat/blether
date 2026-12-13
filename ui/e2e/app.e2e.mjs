@@ -207,6 +207,55 @@ try {
     if (!hl.some((t) => t.includes('can you check'))) throw new Error(`highlights: ${hl}`);
   });
 
+  await step('no serious accessibility problems on the main screen, in Settings, Mentions or a menu (axe) (B6)', async () => {
+    // axe-core, run in the page: what it reports as serious or critical fails the step.
+    const axeSource = readFileSync(join(ROOT, 'ui/node_modules/axe-core/axe.min.js'), 'utf8');
+    if (!(await js('return !!window.axe'))) await js(`${axeSource}; return true;`);
+    const problems = [];
+    const audit = async (where) => {
+      const found = await js(`return axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations
+        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+        .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 4).map((n) => n.target.join(' ')) })))`);
+      for (const f of found) problems.push({ where, ...f });
+    };
+    await audit('main screen');
+    await openSettings();
+    for (const section of ['Appearance', 'Notifications', 'Connection']) {
+      await click(`[data-section-link="${section}"]`);
+      await sleep(200);
+      await audit(`Settings, ${section}`);
+    }
+    await closeSettings();
+    // Opened from the page: a WebDriver right-click here makes later typing lose Shift.
+    await js(`const el = document.querySelector('.sidebar .item[title="irc.ergo.#blether"]'), r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 10, clientY: r.y + 5 }))`);
+    await until('the buffer menu', () => js(`return !!document.querySelector('[role=menu]')`));
+    await audit('a buffer menu');
+    await click('[role=menu] [data-menu-item=copy-name]');
+    await until('the menu closed', () => js(`return !document.querySelector('[role=menu]')`));
+    if (problems.length) throw new Error(`accessibility problems:\n${JSON.stringify(problems, null, 1)}`);
+
+    // A mention elsewhere is told to screen readers (joins and parts never are: format.test.ts).
+    const said = `blether: for the screen reader ${Date.now()}`;
+    dev('say', 'alice', '#weechat', said);
+    await until('the mention in the live region', () =>
+      js(`return document.querySelector('[data-live-region]')?.textContent.startsWith(arguments[0])`, `Mention in #weechat from alice: ${said}`),
+    );
+
+    // Animations off: none plays, whatever the system says.
+    await openSettings();
+    await click('[data-section-link="Appearance"]');
+    await click('[data-setting="motion"] [data-value="reduce"]');
+    await until('animations off', () =>
+      js(`const d = document.createElement('div'); d.style.transition = 'opacity 1s'; document.body.append(d);
+        const t = parseFloat(getComputedStyle(d).transitionDuration); d.remove();
+        return document.documentElement.dataset.motion === 'reduce' && t < 0.001`),
+    );
+    await click('[data-setting="motion"] [data-value="system"]');
+    await until('as the system says', () => js(`return document.documentElement.dataset.motion === undefined`));
+    await closeSettings();
+  });
+
   await step('collapses part/join and shows a private query with a badge', async () => {
     await until('query buffer', () => js(`return !!(${sidebarItem('irc.ergo.bob')})`));
     const badge = await js(`return ${sidebarItem('irc.ergo.bob')}.querySelector('.badge')?.className`);

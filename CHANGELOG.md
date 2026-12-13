@@ -14,6 +14,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Away: set from the ⋯ menu or Ctrl+K, shown while away, and ended with "I'm back".
 - Saved messages: "Save" in a message's menu, listed in the Mentions view's Saved tab.
 - Emoji: `:shortcode` suggestions as they are typed, and a picker on the desktop.
+- Animations, in Settings → Appearance: as the system says (the default), always off, or
+  always on. With the system's "reduce motion" on, Blether's animations and blinking stop.
+- Screen readers hear new mentions and private messages, and the lines arriving in the buffer
+  shown; joins, parts and other events are not read out.
+
+### Fixed
+
+- Faint text (timestamps, hints, events) has enough contrast to read, and the topic and each
+  message are exposed to screen readers as text and articles rather than as buttons.
 
 ## [0.16.0] - 2026-12-13
 

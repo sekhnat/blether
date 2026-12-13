@@ -147,9 +147,12 @@
           {#if m.modes}<span class="modes">{m.modes}</span>{/if}
         </h1>
         {#if plain(m.title).trim()}
-          <button class="topic" class:open={topicOpen} onclick={() => (topicOpen = !topicOpen)} title="Show full topic">
+          <!-- Not a button: it holds links. Its whole text is read out even when cut short on screen;
+               a click (not on a link) shows it in full. -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="topic" class:open={topicOpen} onclick={(e) => !(e.target as Element).closest('a') && (topicOpen = !topicOpen)} title="Show full topic">
             <Spans spans={m.title} context={m} />
-          </button>
+          </div>
         {/if}
       </div>
       {#if number}
@@ -415,6 +418,7 @@
     padding: 0 calc(5px * var(--k-header-title, 1));
   }
   .topic {
+    cursor: pointer;
     text-align: left;
     color: var(--fg-muted);
     font-size: calc(0.86em * var(--f-header-topic, 1));

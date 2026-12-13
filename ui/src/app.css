@@ -28,7 +28,7 @@
   --border-strong: #343747;
   --fg: #e7e8ef;
   --fg-muted: #a0a2b1;
-  --fg-faint: #6c6f80;
+  --fg-faint: #8a8d9e;
   --accent: #8b7cff;
   --accent-fg: #ffffff;
   --accent-soft: rgba(139, 124, 255, 0.16);
@@ -75,7 +75,7 @@
   --border-strong: #d4d4df;
   --fg: #1c1d26;
   --fg-muted: #5c5f70;
-  --fg-faint: #8e91a0;
+  --fg-faint: #696c7a;
   --accent: #6450f0;
   --accent-fg: #ffffff;
   --accent-soft: rgba(100, 80, 240, 0.1);
@@ -120,7 +120,7 @@
     --border-strong: #d4d4df;
     --fg: #1c1d26;
     --fg-muted: #5c5f70;
-    --fg-faint: #8e91a0;
+    --fg-faint: #696c7a;
     --accent: #6450f0;
     --accent-soft: rgba(100, 80, 240, 0.1);
     --teal: #0d9488;
@@ -613,3 +613,39 @@ svg.icon {
 :root[data-dialog-zoom] .dialog.settings .body {
   height: max(200px, calc(min(70vh, 88vh - 72px) / var(--dialog-zoom, 1)));
 }
+
+/* Reduced motion (Settings → Appearance → Animations): no animation or transition, as the
+   system asks (prefers-reduced-motion) unless Blether is set to show them, or when Blether is
+   set not to. Blinking and pulsing stop on their last frame. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) *,
+  :root:not([data-motion='full']) *::before,
+  :root:not([data-motion='full']) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Read out by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+

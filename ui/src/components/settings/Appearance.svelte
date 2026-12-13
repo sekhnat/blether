@@ -69,6 +69,14 @@
     </div>
   </div>
 {/if}
+<div class="row" data-setting="motion">
+  <span>Animations<small>System: as your {ANDROID ? 'phone' : 'desktop'} asks (reduced motion turns them off).</small></span>
+  <div class="seg">
+    {#each [['system', 'System'], ['reduce', 'Off'], ['full', 'On']] as [v, label] (v)}
+      <button class:on={prefs.motion === v} data-value={v} onclick={() => (prefs.motion = v)}>{label}</button>
+    {/each}
+  </div>
+</div>
 <div class="row" data-setting="theme_more">
   {#if ANDROID}
     <span>Accent, sizes, layout and bar<small>Blether's Cyber look.</small></span>

@@ -600,6 +600,10 @@ export interface Prefs {
   mono_font_family: string;
   monospace: boolean;
   /**
+   * Animations: `system` (as the desktop or phone says), `reduce` (none) or `full`.
+   */
+  motion: string;
+  /**
    * Clicking a member opens a private chat with them (off: mentions them).
    */
   nick_click_query: boolean;
