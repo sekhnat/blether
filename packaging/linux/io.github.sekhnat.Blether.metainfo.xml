@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.18.0" date="2026-12-13">
+      <description>
+        <p>Android push notifications (UnifiedPush, off by default), share into Blether, all themes, app lock, tablet layout, update checks; split view and find in the buffer; aarch64, AUR and Flatpak packaging; joins and parts never notify.</p>
+      </description>
+    </release>
     <release version="0.17.0" date="2026-12-13">
       <description>
         <p>Command help as you type; words that mention you and away status; saved messages; emoji; accessibility.</p>

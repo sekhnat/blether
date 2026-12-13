@@ -1,0 +1,1 @@
+Android push notifications (UnifiedPush, off by default), share into Blether, all themes, app lock, tablet layout, update checks; split view and find in the buffer; aarch64, AUR and Flatpak packaging; joins and parts never notify.
