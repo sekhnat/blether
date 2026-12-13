@@ -84,7 +84,8 @@
       }
     },
     "android": {
-      "minSdkVersion": 26
+      "minSdkVersion": 26,
+      "versionCode": 17000999
     }
   },
   "plugins": {

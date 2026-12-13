@@ -86,6 +86,14 @@
       <button class:on={channel === 'main'} data-value="main" onclick={() => (prefs.update_channel = 'main')}>Main</button>
     </div>
   </div>
+  <label class="row" data-setting="check_updates">
+    <span
+      >Check for updates automatically<small
+        >Once a day, when Blether opens, it looks for a newer version on GitHub and offers it to download. Android installs it.</small
+      ></span
+    >
+    <input type="checkbox" bind:checked={prefs.check_updates} />
+  </label>
   <div class="row">
     <span
       >{#if androidUpdate?.newer}<small data-update-result>Blether {androidUpdate.newer} is out: download and open it to install.</small

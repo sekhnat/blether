@@ -23,6 +23,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: an app lock (Settings → Connection → Lock Blether): the fingerprint or the phone's PIN
   opens Blether again, immediately or after one or five minutes off screen, and Recents shows no
   picture of it.
+- Android: Check for updates automatically (Settings → About, off by default): once a day, a
+  newer version is offered in a banner. The F-Droid listing and build recipe are prepared.
 
 ### Fixed
 

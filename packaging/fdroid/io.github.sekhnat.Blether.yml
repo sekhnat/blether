@@ -1,0 +1,46 @@
+# A draft of Blether's metadata for fdroiddata (metadata/io.github.sekhnat.Blether.yml there),
+# for the merge request that submits Blether to F-Droid. See docs/fdroid.md: the build steps
+# are what CI does (.github/workflows/packages.yml, job android), to be checked with
+# `fdroid build` and F-Droid's reviewers.
+Categories:
+  - Internet
+License: GPL-3.0-or-later
+AuthorName: sekhnat
+SourceCode: https://github.com/sekhnat/blether
+IssueTracker: https://github.com/sekhnat/blether/issues
+Changelog: https://github.com/sekhnat/blether/blob/main/CHANGELOG.md
+
+AutoName: Blether
+
+RepoType: git
+Repo: https://github.com/sekhnat/blether.git
+
+Builds:
+  - versionName: 0.18.0
+    versionCode: 18000999
+    commit: v0.18.0
+    subdir: src-tauri/gen/android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y build-essential curl nodejs npm
+      - npm install -g pnpm@10
+    output: build/outputs/apk/arm64/release/app-arm64-release-unsigned.apk
+    srclibs:
+      - rustup@1.28.2
+    prebuild:
+      - $$rustup$$/rustup-init.sh -y --default-toolchain stable --target aarch64-linux-android
+      - source $HOME/.cargo/env
+      - cargo install tauri-cli --version '^2' --locked
+    ndk: r28
+    build:
+      - source $HOME/.cargo/env
+      - cd ../../../..
+      - pnpm -C ui install --frozen-lockfile
+      - export NDK_HOME=$$NDK$$
+      - cargo tauri android build --apk --split-per-abi --target aarch64
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+UpdateCheckData: src-tauri/tauri.conf.json|"versionCode":\s*(\d+)|.|src-tauri/tauri.conf.json|"version":\s*"([\d.]+)"
+CurrentVersion: 0.18.0
+CurrentVersionCode: 18000999

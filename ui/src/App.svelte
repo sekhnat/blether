@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
+  import { openUrl } from '@tauri-apps/plugin-opener';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount, tick, untrack } from 'svelte';
@@ -393,6 +394,21 @@
 {/if}
 
 {#if app.switcherOpen && showChat}<Switcher />{/if}
+{#if app.updateOffer && showChat}
+  <!-- Android: a newer version found by the automatic check (Settings → About). -->
+  <div class="update-offer" role="status" data-update-offer>
+    <span>Blether {app.updateOffer.version} is out.</span>
+    <button
+      class="btn primary"
+      data-update-offer-download
+      onclick={() => {
+        openUrl(app.updateOffer!.url).catch(() => {});
+        app.dismissUpdate();
+      }}>Download</button
+    >
+    <button class="icon-btn" aria-label="Not now" title="Not now" data-update-offer-dismiss onclick={() => app.dismissUpdate()}>×</button>
+  </div>
+{/if}
 <!-- New messages and mentions, for screen readers (app.announce). -->
 <div class="sr-only" aria-live="polite" data-live-region>{app.announcement}</div>
 {#if app.settingsOpen}<SettingsDialog />{/if}
@@ -554,6 +570,26 @@
     inset: 0;
     z-index: 100;
     pointer-events: none;
+  }
+  .update-offer {
+    position: fixed;
+    z-index: 40;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: min(460px, calc(100vw - 24px));
+    padding: 8px 8px 8px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-elev);
+    color: var(--fg);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  }
+  .update-offer span {
+    flex: 1;
   }
   .fatal {
     padding: 40px;

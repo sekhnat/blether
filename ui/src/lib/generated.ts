@@ -514,6 +514,11 @@ export interface Prefs {
    */
   background_connection: boolean;
   /**
+   * Android: look for a newer APK on the channel, once a day when Blether comes on screen,
+   * and offer it (Settings → About; off by default).
+   */
+  check_updates: boolean;
+  /**
    * Closing the window keeps Blether running in the tray.
    */
   close_to_tray: boolean;

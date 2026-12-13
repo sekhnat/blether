@@ -779,6 +779,34 @@ try {
     }
   });
 
+  await step('with the automatic check on, a newer build on the channel is offered once, until dismissed (A6)', async () => {
+    const checkbox = `document.querySelector('[data-setting="check_updates"] input')`;
+    await openSettings('About');
+    await click('[data-setting="update_channel"] [data-value="main"]');
+    await p.js(`(() => { if (!${checkbox}.checked) ${checkbox}.click(); })()`);
+    a.key(4);
+    await a.sleep(500);
+    await p.js(`localStorage.removeItem('blether.update-checked'); localStorage.removeItem('blether.update-dismissed')`);
+    try {
+      // Opened again: the check runs (latest-main is always newer than this build's release).
+      a.key(3);
+      await a.sleep(1000);
+      a.adb('shell', 'am', 'start', '-n', `${a.PACKAGE}/.MainActivity`);
+      await p.until(`/Blether .*-main\\.\\d+ is out/.test(document.querySelector('[data-update-offer]')?.textContent ?? '')`, { what: 'the newer build offered', timeout: 30000 });
+      a.shot('update-offer');
+      await click('[data-update-offer-dismiss]');
+      await p.until(`!document.querySelector('[data-update-offer]')`, { what: 'the offer dismissed' });
+      // Not checked again today, and that version not offered again.
+      check(await p.js(`!!localStorage.getItem('blether.update-checked') && /-main\\./.test(localStorage.getItem('blether.update-dismissed') ?? '')`), 'the check or the dismissal not remembered');
+    } finally {
+      await openSettings('About');
+      await p.js(`(() => { if (${checkbox}.checked) ${checkbox}.click(); })()`);
+      await click('[data-setting="update_channel"] [data-value="releases"]');
+      a.key(4);
+      await a.sleep(500);
+    }
+  });
+
   await step('stays connected in the background when asked, even swiped away', async () => {
     await setBackground(true);
     check(serviceRunning(), 'no foreground service');

@@ -150,6 +150,9 @@ pub struct Prefs {
     /// releases. A string, so a value from a newer Blether does not make settings unreadable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<String>,
+    /// Android: look for a newer APK on the channel, once a day when Blether comes on screen,
+    /// and offer it (Settings → About; off by default).
+    pub check_updates: bool,
     /// Select the buffer viewed last time after connecting.
     pub restore_last_buffer: bool,
     pub mark_all_read_menu: bool,
@@ -403,6 +406,7 @@ impl Default for Prefs {
             highlights_in_service: false,
             update_automatically: true,
             update_channel: None,
+            check_updates: false,
             restore_last_buffer: true,
             mark_all_read_menu: true,
             mark_all_read_confirm: true,

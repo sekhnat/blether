@@ -63,12 +63,19 @@ mv "$meta.new" "$meta"
 sed -i "0,/^version = \"$current\"$/s//version = \"$version\"/" Cargo.toml
 sed -i "s/^  \"version\": \"$current\",$/  \"version\": \"$version\",/" src-tauri/tauri.conf.json ui/package.json
 grep -q "^version = \"$version\"$" Cargo.toml || fail "Cargo.toml's version was not changed"
+# Android's versionCode (scripts/android-version-code.sh), which F-Droid reads from
+# tauri.conf.json, and the release's line in F-Droid's listing (fastlane/).
+code=$(scripts/android-version-code.sh "$version")
+sed -i "s/^      \"versionCode\": [0-9]*$/      \"versionCode\": $code/" src-tauri/tauri.conf.json
+grep -q "^      \"versionCode\": $code$" src-tauri/tauri.conf.json || fail "src-tauri/tauri.conf.json's versionCode was not changed"
+fastlane=fastlane/metadata/android/en-US/changelogs/$code.txt
+printf '%s%s.\n' "$(printf '%s' "$summary" | cut -c1 | tr '[:lower:]' '[:upper:]')" "$(printf '%s' "$summary" | cut -c2-)" > "$fastlane"
 for f in src-tauri/tauri.conf.json ui/package.json; do
   grep -q "^  \"version\": \"$version\",$" "$f" || fail "$f's version was not changed"
 done
 cargo update -w --quiet
 
-git add CHANGELOG.md Cargo.toml Cargo.lock src-tauri/tauri.conf.json ui/package.json "$meta"
+git add CHANGELOG.md Cargo.toml Cargo.lock src-tauri/tauri.conf.json ui/package.json "$meta" "$fastlane"
 git commit -q -m "Version $version: $summary"
 git tag -a "v$version" -m "Blether $version"
 echo "release: committed and tagged v$version"

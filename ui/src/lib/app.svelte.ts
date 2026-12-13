@@ -13,6 +13,10 @@ import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcL
 
 const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null, offline_history: false };
 
+/** When the automatic update check last ran, and the version whose offer was dismissed. */
+const UPDATE_CHECKED = 'blether.update-checked';
+const UPDATE_DISMISSED = 'blether.update-dismissed';
+
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
   theme_accents: {},
@@ -21,6 +25,7 @@ export const DEFAULT_PREFS: Prefs = {
   layout: 'cozy',
   motion: 'system',
   app_lock: 'off',
+  check_updates: false,
   notifications: true,
   show_join_part: true,
   hide_filtered_lines: true,
@@ -214,6 +219,7 @@ class AppState {
       // opens the buffer of a notification that was tapped.
       const visible = () => {
         invoke('app_visible', { visible: !document.hidden }).catch(() => {});
+        if (!document.hidden) this.checkForUpdate().catch(() => {});
         if (!document.hidden) this.retryIfWaiting();
       };
       document.addEventListener('visibilitychange', visible);
@@ -221,6 +227,27 @@ class AppState {
       // Network changes are Android's to report (the WebView never fires `online`): see
       // Native.watchNetwork and Core::network_changed.
     }
+  }
+
+  // ---- Android: the automatic update check (A6) ----
+
+  /** A newer APK on the channel, offered in a banner (App.svelte) until downloaded or dismissed. */
+  updateOffer = $state<{ version: string; url: string } | null>(null);
+
+  /** Settings → About → Check for updates automatically: at most once a day, when Blether
+   *  comes on screen. A version dismissed is not offered again. */
+  async checkForUpdate() {
+    if (!ANDROID || !this.prefs.check_updates) return;
+    const last = Number(localStorage.getItem(UPDATE_CHECKED) ?? 0);
+    if (Date.now() - last < 24 * 3600_000) return;
+    localStorage.setItem(UPDATE_CHECKED, String(Date.now()));
+    const u = await invoke<{ newer: string | null; url: string | null }>('android_update', { check: true });
+    if (u.newer && u.url && localStorage.getItem(UPDATE_DISMISSED) !== u.newer) this.updateOffer = { version: u.newer, url: u.url };
+  }
+
+  dismissUpdate() {
+    if (this.updateOffer) localStorage.setItem(UPDATE_DISMISSED, this.updateOffer.version);
+    this.updateOffer = null;
   }
 
   /** Back on screen while waiting to reconnect: try now. */

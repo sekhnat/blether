@@ -405,8 +405,10 @@ What differs from the desktop:
 - **Text size** follows Android's font size, times Blether's own setting; the app does not zoom
   on a pinch.
 - **Updates:** Settings → About → **Check now** looks for a newer APK on the chosen channel
-  (Releases or Main) and offers to download it; Android installs it. Nothing is checked
-  automatically.
+  (Releases or Main) and offers to download it; Android installs it. With **Check for updates
+  automatically** (off by default) Blether looks once a day when it opens, and offers a newer
+  version in a banner until it is downloaded or dismissed. The files F-Droid needs are ready
+  ([docs/fdroid.md](docs/fdroid.md)); Blether is not on F-Droid yet.
 - The Back button closes the open panel or dialog first; with nothing open it leaves Blether
   running, like the Home button. Long-press opens the menus right-click opens on the desktop,
   with a short vibration; it selects no text (the message menu has Copy message and Quote).

@@ -1,0 +1,27 @@
+<p>WeeChat keeps your IRC connections and logs, on a server. Blether connects to it through WeeChat's relay API and gives it a modern app: buffers, mentions, search, notifications and media, while WeeChat stays the one place that holds everything.</p>
+
+<p><b>Reaching WeeChat</b></p>
+<ul>
+<li>A remote relay over HTTPS, with certificate pinning, or through a proxy such as Orbot.</li>
+<li>Over SSH, built in: Blether can make a key on the phone, use an imported key, or a password.</li>
+<li>Reconnects at once when the network changes.</li>
+</ul>
+
+<p><b>Chatting</b></p>
+<ul>
+<li>Buffers grouped by server, with unread counts, and a Mentions view of everything that mentioned you.</li>
+<li>Highlights and private messages notify, with Reply and Mark read in the notification.</li>
+<li>Search every line WeeChat holds; find a word in the buffer shown.</li>
+<li>WeeChat's completion and its help for each command as you type; emoji by :shortcode.</li>
+<li>Saved messages, a watch list of nicks, and words that mention you.</li>
+<li>Previews of images, videos and links, and encrypted file uploads; share into Blether from other apps.</li>
+</ul>
+
+<p><b>On Android</b></p>
+<ul>
+<li>Optionally stays connected in the background, and connects when the phone starts.</li>
+<li>An app lock with your fingerprint or the phone's PIN.</li>
+<li>Twelve themes, the system bars in each theme's colours, and a layout for tablets.</li>
+</ul>
+
+<p>Blether needs WeeChat 4.4 or later with its relay api enabled. It is free software under the GNU General Public License, version 3 or later.</p>
