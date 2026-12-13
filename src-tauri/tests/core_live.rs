@@ -240,6 +240,21 @@ async fn status_recovers_after_upgrade_save() {
     core.disconnect().await;
 }
 
+/// A disconnect forgets the connection at once: the model, the status, and what was kept about
+/// its buffers (search cache, scripts…), rather than waiting for the next sync.
+#[tokio::test(flavor = "multi_thread")]
+async fn disconnect_forgets_the_connection() {
+    let Some(wc) = tk::start() else { return };
+    let (core, rec) = connected(&wc).await;
+    let weechat = rec.buffer_id("core.weechat").await;
+    core.search(vec![weechat], SearchQuery { text: "anything".into(), ..SearchQuery::default() }).await.unwrap();
+    core.connection_info().await.unwrap();
+    assert!(!core.holds_no_connection(), "nothing was kept while connected");
+    core.disconnect().await;
+    assert!(core.holds_no_connection());
+    assert_eq!(core.status(), Status::default());
+}
+
 /// `/quit`: the status says WeeChat was stopped while Blether keeps trying.
 #[tokio::test(flavor = "multi_thread")]
 async fn status_says_when_weechat_stops() {

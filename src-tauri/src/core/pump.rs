@@ -9,14 +9,14 @@ impl Core {
     /// that failed), and the status stops saying so.
     pub(super) fn check_restart(self: &Arc<Self>) {
         let restarting = |s: &Status| s.state == ConnState::Connected && s.reason == Some(DropReason::Restarting);
-        if !restarting(&self.status.lock().unwrap()) {
+        if !restarting(&self.state().status) {
             return;
         }
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
             tokio::time::sleep(RESTART_SETTLE).await;
             let Some(core) = weak.upgrade() else { return };
-            if restarting(&core.status.lock().unwrap()) {
+            if restarting(&core.state().status) {
                 core.set_status(|s| {
                     if restarting(s) {
                         s.reason = None;
@@ -45,7 +45,7 @@ impl Core {
             }
         }
         let deltas: Vec<Delta> = {
-            let mut model = self.model.lock().unwrap();
+            let model = &mut self.state().model;
             events.iter().flat_map(|ev| model.apply(ev)).collect()
         };
         for ev in events {
@@ -55,14 +55,14 @@ impl Core {
                 }
                 Event::BufferOpened(b) | Event::BufferChanged { buffer: b, .. } => self.store_buffer(b),
                 Event::BufferClosed { buffer_id } => {
-                    self.descriptions.lock().unwrap().remove(buffer_id);
+                    self.state().descriptions.remove(buffer_id);
                 }
                 _ => {}
             }
         }
         for d in &deltas {
             if let Delta::LinesCleared { buffer_id } | Delta::BufferClosed { buffer_id } = d {
-                self.search_cache.lock().await.remove(buffer_id);
+                self.state().search_cache.remove(buffer_id);
             }
         }
         let mut viewed_line = None;
@@ -100,7 +100,7 @@ impl Core {
             self.shell.emit(UiEvent::Deltas { deltas });
         }
         if hot_changed {
-            let total = self.model.lock().unwrap().total_unread();
+            let total = self.state().model.total_unread();
             self.shell.unread_changed(total);
         }
     }
@@ -134,10 +134,10 @@ pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedRec
                     s.latency_ms = None;
                 }),
                 SessionUpdate::Synced { version, buffers, hotlist } => {
-                    *core.scripts.lock().await = None;
-                    core.search_cache.lock().await.clear();
-                    core.from_store.lock().unwrap().clear();
-                    core.descriptions.lock().unwrap().clear();
+                    core.state().scripts = None;
+                    core.state().search_cache.clear();
+                    core.state().from_store.clear();
+                    core.state().descriptions.clear();
                     // What the history held before this sync's lines are written (G19).
                     if let Some((store, profile)) = core.history() {
                         let stored = tokio::task::spawn_blocking(move || store.buffers(&profile)).await;
@@ -148,9 +148,9 @@ pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedRec
                                 .collect(),
                             _ => HashMap::new(),
                         };
-                        *core.stored.lock().unwrap() = stored;
+                        core.state().stored = stored;
                     }
-                    let delta = core.model.lock().unwrap().reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
+                    let delta = core.state().model.reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
                     // Mentions made while Blether was away arrive here, not as new lines.
                     if let Delta::Reset { buffers, .. } = &delta {
                         for b in buffers {
@@ -171,7 +171,7 @@ pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedRec
                         s.weechat_version = Some(version.weechat_version.clone());
                     });
                     // The shown buffer is read.
-                    let view = *core.view.lock().unwrap();
+                    let view = core.state().view;
                     if let (true, Some(id)) = (view.focused, view.buffer) {
                         core.mark_read(id).await;
                     }

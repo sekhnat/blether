@@ -221,12 +221,68 @@ impl Drop for Active {
     }
 }
 
+/// What belongs to the connection, under one lock ([`Core::state`]). The lock is never held
+/// across an `.await`, and [`Mirrors`] is never locked while it is held.
+#[derive(Default)]
+struct State {
+    model: Model,
+    status: Status,
+    view: View,
+    /// Scripts loaded in WeeChat, asked for once per connection.
+    scripts: Option<Vec<Script>>,
+    /// The alerts about watched nicks in progress (G17).
+    watch_state: WatchState,
+    /// Every line of the buffers searched (G15), fetched once per connection.
+    search_cache: HashMap<BufferId, Arc<Vec<LineView>>>,
+    /// The local history to keep for the connected profile (G19), if it is on.
+    history: Option<Arc<Store>>,
+    /// Per buffer (full name), the dates (ms) of its oldest and newest stored lines before the
+    /// last sync: what the history held from earlier visits.
+    stored: HashMap<String, (i64, i64)>,
+    /// Buffers whose oldest lines now come from the local history: older ones too.
+    from_store: HashSet<BufferId>,
+    /// Each buffer as WeeChat last described it (without lines), for the history to show it
+    /// offline even when turned on after the sync.
+    descriptions: HashMap<BufferId, weechat_api::Buffer>,
+    /// The buffer being read got lines that WeeChat does not know were read yet, and when to
+    /// tell it ([`READ_SYNC_DELAY`] after the last one; [`read_syncer`] does).
+    pending_read: Option<(BufferId, tokio::time::Instant)>,
+    last_sound: Option<Instant>,
+}
+
+impl State {
+    /// Forget the connection: the model (for an empty one), the status and what was kept
+    /// about its buffers.
+    fn clear_connection(&mut self, model: Model) {
+        self.model = model;
+        self.status = Status::default();
+        self.scripts = None;
+        self.watch_state = WatchState::default();
+        self.search_cache.clear();
+        self.stored.clear();
+        self.from_store.clear();
+        self.descriptions.clear();
+        self.pending_read = None;
+    }
+}
+
+/// Blether's settings as the core reads them ([`Core::mirrors`]), set by the page.
+struct Mirrors {
+    prefs: Prefs,
+    /// Watched nicks per profile id (settings' `watch`).
+    watch: HashMap<String, Vec<String>>,
+    /// Per-buffer notification overrides (settings' `notify_overrides`: profile id → buffer
+    /// full name → override), read for the connected profile.
+    notify_overrides: HashMap<String, HashMap<String, NotifyOverride>>,
+    /// Buffers (full names) whose lines are fetched with the sync besides the first
+    /// [`EAGER_FIRST`]: the pinned ones and the one to reopen (G24).
+    eager_names: Vec<String>,
+}
+
 pub struct Core {
     shell: Arc<dyn Shell>,
-    model: Mutex<Model>,
-    status: Mutex<Status>,
-    view: Mutex<View>,
-    prefs: Mutex<Prefs>,
+    state: Mutex<State>,
+    mirrors: Mutex<Mirrors>,
     active: AsyncMutex<Option<Active>>,
     hotlist_kick: Arc<Notify>,
     /// Bumped when Blether clears counts as read, before and once WeeChat was told: a hotlist
@@ -234,87 +290,57 @@ pub struct Core {
     read_epoch: AtomicU64,
     /// Reads being told to WeeChat ([`Core::reading`]): none is applied over them either.
     reads_in_flight: AtomicUsize,
-    last_sound: Mutex<Option<Instant>>,
     /// SSH prompts waiting for the user.
     ssh_prompts: Mutex<HashMap<u64, PendingPrompt>>,
     next_prompt: AtomicU64,
     /// Program ssh runs to ask for passwords (`SSH_ASKPASS`): this binary.
     askpass_program: Mutex<Option<PathBuf>>,
-    /// Scripts loaded in WeeChat, asked for once per connection.
-    scripts: AsyncMutex<Option<Vec<Script>>>,
-    /// Watched nicks per profile id (settings' `watch`), and the alerts in progress (G17).
-    watch: Mutex<HashMap<String, Vec<String>>>,
-    watch_state: Mutex<WatchState>,
-    /// Every line of the buffers searched (G15), fetched once per connection.
-    search_cache: AsyncMutex<HashMap<BufferId, Arc<Vec<LineView>>>>,
-    /// Per-buffer notification overrides (settings' `notify_overrides`: profile id → buffer
-    /// full name → override), read for the connected profile.
-    notify_overrides: Mutex<HashMap<String, HashMap<String, NotifyOverride>>>,
-    /// Buffers (full names) whose lines are fetched with the sync besides the first
-    /// [`EAGER_FIRST`]: the pinned ones and the one to reopen (G24).
-    eager_names: Mutex<Vec<String>>,
-    /// The local history to keep for the connected profile (G19), if it is on.
-    history: Mutex<Option<Arc<Store>>>,
-    /// Per buffer (full name), the dates (ms) of its oldest and newest stored lines before the
-    /// last sync: what the history held from earlier visits.
-    stored: Mutex<HashMap<String, (i64, i64)>>,
-    /// Buffers whose oldest lines now come from the local history: older ones too.
-    from_store: Mutex<HashSet<BufferId>>,
-    /// Each buffer as WeeChat last described it (without lines), for the history to show it
-    /// offline even when turned on after the sync.
-    descriptions: Mutex<HashMap<BufferId, weechat_api::Buffer>>,
     /// Bumped when the device's network changes ([`Core::network_changed`], Android), or
     /// when the relay stopped answering through Blether's own SSH tunnel: either way the
     /// tunnel is reopened.
     network: tokio::sync::watch::Sender<u64>,
     /// Blether is off screen (Android): the relay is pinged less often ([`PING_OFF_SCREEN`]).
     off_screen: AtomicBool,
-    /// The buffer being read got lines that WeeChat does not know were read yet, and when to
-    /// tell it ([`READ_SYNC_DELAY`] after the last one; [`read_syncer`] does).
-    pending_read: Mutex<Option<(BufferId, tokio::time::Instant)>>,
     read_kick: Arc<Notify>,
 }
 
 impl Core {
     pub fn new(shell: Arc<dyn Shell>, prefs: Prefs) -> Arc<Core> {
-        let mut model = Model::new();
-        model.set_local_read(!prefs.sync_read_state);
+        let mut state = State::default();
+        state.model.set_local_read(!prefs.sync_read_state);
         Arc::new(Core {
             shell,
-            model: Mutex::new(model),
-            status: Mutex::new(Status::default()),
-            view: Mutex::new(View::default()),
-            prefs: Mutex::new(prefs),
+            state: Mutex::new(state),
+            mirrors: Mutex::new(Mirrors { prefs, watch: HashMap::new(), notify_overrides: HashMap::new(), eager_names: Vec::new() }),
             active: AsyncMutex::new(None),
             hotlist_kick: Arc::new(Notify::new()),
             read_epoch: AtomicU64::new(0),
             reads_in_flight: AtomicUsize::new(0),
-            last_sound: Mutex::new(None),
             ssh_prompts: Mutex::new(HashMap::new()),
             next_prompt: AtomicU64::new(1),
             askpass_program: Mutex::new(std::env::current_exe().ok()),
-            scripts: AsyncMutex::new(None),
-            notify_overrides: Mutex::new(HashMap::new()),
-            eager_names: Mutex::new(Vec::new()),
-            history: Mutex::new(None),
-            stored: Mutex::new(HashMap::new()),
-            from_store: Mutex::new(HashSet::new()),
-            descriptions: Mutex::new(HashMap::new()),
-            search_cache: AsyncMutex::new(HashMap::new()),
-            watch: Mutex::new(HashMap::new()),
-            watch_state: Mutex::new(WatchState::default()),
             network: tokio::sync::watch::channel(0).0,
             off_screen: AtomicBool::new(false),
-            pending_read: Mutex::new(None),
             read_kick: Arc::new(Notify::new()),
         })
     }
 
+    /// The connection's state, locked. Not across an `.await`, and not while [`Core::mirrors`]
+    /// is locked.
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+
+    /// The settings the core reads, locked (briefly: nothing else is locked under it).
+    fn mirrors(&self) -> std::sync::MutexGuard<'_, Mirrors> {
+        self.mirrors.lock().unwrap()
+    }
+
     pub fn set_prefs(&self, prefs: Prefs) {
-        let deltas = self.model.lock().unwrap().set_local_read(!prefs.sync_read_state);
-        *self.prefs.lock().unwrap() = prefs;
+        let deltas = self.state().model.set_local_read(!prefs.sync_read_state);
+        self.mirrors().prefs = prefs;
         self.emit_deltas(deltas);
-        if !self.model.lock().unwrap().local_read_mode() {
+        if !self.state().model.local_read_mode() {
             // Back to WeeChat's counts.
             self.hotlist_kick.notify_one();
         }
@@ -322,7 +348,7 @@ impl Core {
 
     /// Full name of a buffer (`irc.libera.#weechat`), stable across WeeChat restarts.
     pub fn buffer_name(&self, id: BufferId) -> Option<String> {
-        self.model.lock().unwrap().meta(id).map(|m| m.name.clone())
+        self.state().model.meta(id).map(|m| m.name.clone())
     }
 
     /// Report a problem that stops connecting before any attempt (e.g. no password).
@@ -332,14 +358,29 @@ impl Core {
         });
     }
 
+    /// Nothing is kept about a connection: true after [`Core::disconnect`] (for tests).
+    #[doc(hidden)]
+    pub fn holds_no_connection(&self) -> bool {
+        let state = self.state();
+        state.model.buffer_ids().is_empty()
+            && state.status == Status::default()
+            && state.scripts.is_none()
+            && state.watch_state.is_empty()
+            && state.search_cache.is_empty()
+            && state.stored.is_empty()
+            && state.from_store.is_empty()
+            && state.descriptions.is_empty()
+            && state.pending_read.is_none()
+    }
+
     pub fn status(&self) -> Status {
-        self.status.lock().unwrap().clone()
+        self.state().status.clone()
     }
 
     fn set_status(&self, f: impl FnOnce(&mut Status)) {
         let status = {
-            let mut s = self.status.lock().unwrap();
-            f(&mut s);
+            let s = &mut self.state().status;
+            f(s);
             s.clone()
         };
         self.shell.emit(UiEvent::Status { status });
@@ -347,8 +388,8 @@ impl Core {
 
     /// Full current state for a (re)attaching UI.
     pub fn snapshot(&self) -> Delta {
-        let m = self.model.lock().unwrap();
-        Delta::Reset { buffers: m.snapshots(), version: m.version.clone() }
+        let state = self.state();
+        Delta::Reset { buffers: state.model.snapshots(), version: state.model.version.clone() }
     }
 
     /// Send text or a command. Multi-line text on buffers without multiline input is sent
@@ -359,7 +400,7 @@ impl Core {
     /// (in the background: WeeChat tells clients nothing when its filters change).
     pub async fn send_input(self: &Arc<Self>, buffer_id: BufferId, text: &str) -> Result<(), String> {
         let conn = self.connection().await?;
-        let multiline = self.model.lock().unwrap().meta(buffer_id).is_some_and(|m| m.input_multiline);
+        let multiline = self.state().model.meta(buffer_id).is_some_and(|m| m.input_multiline);
         let mut filters = false;
         for cmd in split_input(text, multiline) {
             conn.input(buffer_id, &cmd).await.map_err(|e| e.to_string())?;
@@ -383,20 +424,20 @@ impl Core {
     pub async fn refresh_filters(&self) -> Result<(), String> {
         let conn = self.connection().await?;
         let held: Vec<(BufferId, usize)> = {
-            let model = self.model.lock().unwrap();
+            let model = &self.state().model;
             model.buffer_ids().into_iter().map(|id| (id, model.weechat_line_count(id))).filter(|(_, n)| *n > 0).collect()
         };
         for (id, count) in held {
             let count = i32::try_from(count).unwrap_or(i32::MAX);
             // A buffer closed meanwhile: skip it.
             let Ok(lines) = conn.lines(id, -count, Colors::Strip).await else { continue };
-            let deltas = self.model.lock().unwrap().refresh_displayed(id, &lines);
+            let deltas = self.state().model.refresh_displayed(id, &lines);
             if !deltas.is_empty() {
                 self.emit_deltas(deltas);
             }
         }
         // Search skips filtered lines: fetch them again next time.
-        self.search_cache.lock().await.clear();
+        self.state().search_cache.clear();
         Ok(())
     }
 
@@ -412,22 +453,28 @@ impl Core {
 
     /// Whether WeeChat has a buffer with this full name.
     pub fn has_buffer(&self, name: &str) -> bool {
-        self.model.lock().unwrap().find_by_name(name).is_some()
+        self.state().model.find_by_name(name).is_some()
     }
 
     /// Versions and loaded scripts of the connected WeeChat. Scripts are fetched the first
     /// time and kept until the next (re)connection.
     pub async fn connection_info(&self) -> Result<ConnectionInfo, String> {
         let conn = self.connection().await?;
-        let version = self.model.lock().unwrap().version.clone();
-        let mut cached = self.scripts.lock().await;
-        if cached.is_none() {
-            *cached = Some(conn.scripts().await.map_err(|e| e.to_string())?);
-        }
+        let version = self.state().model.version.clone();
+        // Asked for without the lock held; two asking at once both fetch them.
+        let cached = self.state().scripts.clone();
+        let scripts = match cached {
+            Some(scripts) => scripts,
+            None => {
+                let scripts = conn.scripts().await.map_err(|e| e.to_string())?;
+                self.state().scripts = Some(scripts.clone());
+                scripts
+            }
+        };
         Ok(ConnectionInfo {
             weechat_version: version.as_ref().map(|v| v.weechat_version.clone()),
             relay_api_version: version.map(|v| v.relay_api_version),
-            scripts: cached.clone().unwrap_or_default(),
+            scripts,
         })
     }
 

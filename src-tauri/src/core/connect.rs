@@ -250,7 +250,7 @@ impl Core {
         let mut cfg = SessionConfig::new(resolved.endpoint, credentials);
         cfg.initial_lines = INITIAL_LINES;
         cfg.colors = Colors::Weechat;
-        cfg.eager = Some(Eager { first: EAGER_FIRST, names: self.eager_names.lock().unwrap().clone() });
+        cfg.eager = Some(Eager { first: EAGER_FIRST, names: self.mirrors().eager_names.clone() });
         cfg.ping_interval = self.ping_interval();
         let (session, rx) = Session::start(cfg);
         tasks.push(tokio::spawn(pump(Arc::downgrade(self), rx)));
@@ -268,8 +268,13 @@ impl Core {
         let old = self.active.lock().await.take();
         if old.is_some() {
             drop(old);
-            *self.model.lock().unwrap() = self.fresh_model();
-            self.set_status(|s| *s = Status::default());
+            let model = self.fresh_model();
+            let status = {
+                let mut state = self.state();
+                state.clear_connection(model);
+                state.status.clone()
+            };
+            self.shell.emit(UiEvent::Status { status });
             self.emit_deltas(vec![Delta::Reset { buffers: vec![], version: None }]);
         }
     }

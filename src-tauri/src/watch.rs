@@ -76,6 +76,11 @@ pub struct WatchState {
 }
 
 impl WatchState {
+    /// No alert in progress.
+    pub fn is_empty(&self) -> bool {
+        self.windows.is_empty()
+    }
+
     pub fn on_event(&mut self, nick: &str, kind: WatchKind, buffer: BufferId, label: &str, now: Instant) -> Step {
         let key = (nick.to_lowercase(), kind);
         if let Some(w) = self.windows.get_mut(&key)

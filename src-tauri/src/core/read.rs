@@ -4,12 +4,12 @@ use super::*;
 
 impl Core {
     pub(super) fn sync_read_state(&self) -> bool {
-        self.prefs.lock().unwrap().sync_read_state
+        self.mirrors().prefs.sync_read_state
     }
 
     /// Re-send the unread total to the shell (after indicator settings change).
     pub fn refresh_unread(&self) {
-        let total = self.model.lock().unwrap().total_unread();
+        let total = self.state().model.total_unread();
         self.shell.unread_changed(total);
     }
 
@@ -30,11 +30,11 @@ impl Core {
     pub async fn set_view(&self, buffer: Option<BufferId>, focused: bool) {
         let read = buffer.filter(|_| focused);
         let (previous, was_read) = {
-            let mut v = self.view.lock().unwrap();
-            let prev = (v.buffer, v.buffer.filter(|_| v.focused));
-            *v = View { focused, buffer };
-            self.model.lock().unwrap().set_focused(read);
-            prev
+            let mut state = self.state();
+            let v = state.view;
+            state.view = View { focused, buffer };
+            state.model.set_focused(read);
+            (v.buffer, v.buffer.filter(|_| v.focused))
         };
         // The buffer read until now no longer is (another one shown, or the window left):
         // what it got meanwhile was read.
@@ -61,14 +61,14 @@ impl Core {
     /// A line arrived in the buffer being read: tell WeeChat it was read once its buffer has
     /// been quiet for [`READ_SYNC_DELAY`].
     pub(super) fn read_later(&self, buffer_id: BufferId) {
-        *self.pending_read.lock().unwrap() = Some((buffer_id, tokio::time::Instant::now() + READ_SYNC_DELAY));
+        self.state().pending_read = Some((buffer_id, tokio::time::Instant::now() + READ_SYNC_DELAY));
         self.read_kick.notify_one();
     }
 
     /// Tell WeeChat now about lines read in `only` (any buffer if `None`), if some wait.
     pub(super) async fn flush_pending_read(&self, only: Option<BufferId>) {
         let taken = {
-            let mut pending = self.pending_read.lock().unwrap();
+            let pending = &mut self.state().pending_read;
             match *pending {
                 Some((id, _)) if only.is_none_or(|o| o == id) => pending.take().map(|(id, _)| id),
                 _ => None,
@@ -83,12 +83,12 @@ impl Core {
     /// read-state sync on (its own hotlist counted them), or record the read locally.
     pub(super) async fn sync_read(&self, buffer_id: BufferId) {
         if !self.sync_read_state() {
-            let deltas = self.model.lock().unwrap().mark_read_local(buffer_id);
+            let deltas = self.state().model.mark_read_local(buffer_id);
             self.emit_deltas(deltas);
             return;
         }
         let _reading = self.reading();
-        let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
+        let delta = self.state().model.clear_hotlist(buffer_id);
         self.emit_deltas(delta.into_iter().collect());
         if let Ok(conn) = self.connection().await {
             let _ = conn.input(buffer_id, "/hotlist remove").await;
@@ -98,12 +98,12 @@ impl Core {
     pub async fn mark_read(&self, buffer_id: BufferId) {
         if !self.sync_read_state() {
             // Blether only: WeeChat's hotlist and read marker stay as they are.
-            let deltas = self.model.lock().unwrap().mark_read_local(buffer_id);
+            let deltas = self.state().model.mark_read_local(buffer_id);
             self.emit_deltas(deltas);
             return;
         }
         let _reading = self.reading();
-        let delta = self.model.lock().unwrap().clear_hotlist(buffer_id);
+        let delta = self.state().model.clear_hotlist(buffer_id);
         if let Some(d) = delta {
             self.emit_deltas(vec![d]);
             if let Ok(conn) = self.connection().await {
@@ -116,7 +116,7 @@ impl Core {
     /// marker moves to the end and its hotlist is cleared (seen by the TUI and other clients).
     pub async fn mark_all_read(&self) -> Result<(), String> {
         let _reading = self.reading();
-        let deltas = self.model.lock().unwrap().clear_all_hotlists();
+        let deltas = self.state().model.clear_all_hotlists();
         self.emit_deltas(deltas);
         self.shell.emit(UiEvent::AllRead);
         self.refresh_unread();
@@ -145,7 +145,7 @@ pub const READ_SYNC_DELAY: Duration = Duration::from_secs(2);
 /// When the pending read is due, if there is one (no lock is held after this returns).
 pub(super) fn pending_read_due(core: &std::sync::Weak<Core>) -> Option<tokio::time::Instant> {
     let core = core.upgrade()?;
-    let pending = *core.pending_read.lock().unwrap();
+    let pending = core.state().pending_read;
     pending.map(|(_, due)| due)
 }
 
@@ -166,7 +166,7 @@ pub(super) async fn read_syncer(core: std::sync::Weak<Core>) {
             }
             let Some(c) = core.upgrade() else { return };
             let due_id = {
-                let mut pending = c.pending_read.lock().unwrap();
+                let pending = &mut c.state().pending_read;
                 match *pending {
                     Some((id, due)) if tokio::time::Instant::now() >= due => pending.take().map(|_| id),
                     _ => None,
@@ -202,9 +202,9 @@ pub(super) async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
         let Ok(conn) = core.connection().await else { continue };
         let epoch = core.read_epoch.load(Ordering::SeqCst);
         if let Ok(entries) = conn.hotlist().await {
-            let view = *core.view.lock().unwrap();
+            let view = core.state().view;
             let deltas = {
-                let mut model = core.model.lock().unwrap();
+                let model = &mut core.state().model;
                 // Something was read meanwhile, or is being told to WeeChat: its answer may
                 // predate it. Checked under the model's lock, which the read clears it under.
                 let read = core.read_epoch.load(Ordering::SeqCst) != epoch || core.reads_in_flight.load(Ordering::SeqCst) > 0;
@@ -217,7 +217,7 @@ pub(super) async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
             // Never show unread counts on the buffer being looked at.
             if let (true, Some(id)) = (view.focused, view.buffer) {
                 deltas.retain(|d| !matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id));
-                let mut model = core.model.lock().unwrap();
+                let model = &mut core.state().model;
                 if model.local_read_mode() {
                     deltas.extend(model.mark_read_local(id));
                 } else if let Some(d) = model.clear_hotlist(id) {

@@ -5,18 +5,18 @@ use super::*;
 impl Core {
     /// Replace the per-buffer notification overrides (all profiles, as in the settings).
     pub fn set_notify_overrides(&self, overrides: HashMap<String, HashMap<String, NotifyOverride>>) {
-        *self.notify_overrides.lock().unwrap() = overrides;
+        self.mirrors().notify_overrides = overrides;
     }
 
     /// The override of a buffer (by full name) in the connected profile.
     pub(super) fn notify_override(&self, buffer: &str) -> Option<NotifyOverride> {
-        let profile = self.status.lock().unwrap().profile_id.clone()?;
-        self.notify_overrides.lock().unwrap().get(&profile)?.get(buffer).copied()
+        let profile = self.state().status.profile_id.clone()?;
+        self.mirrors().notify_overrides.get(&profile)?.get(buffer).copied()
     }
 
     /// Replace the watch lists (all profiles, as in the settings).
     pub fn set_watch(&self, watch: HashMap<String, Vec<String>>) {
-        *self.watch.lock().unwrap() = watch;
+        self.mirrors().watch = watch;
     }
 
     /// A line by a watched nick: a join, a message or a quit to tell about (G17). Muted
@@ -25,19 +25,19 @@ impl Core {
     pub(super) fn watch_line(self: &Arc<Self>, buffer_id: BufferId, line: &LineView) {
         let Some(nick) = line.nick.as_deref() else { return };
         let watched = {
-            let profile = self.status.lock().unwrap().profile_id.clone();
-            let lists = self.watch.lock().unwrap();
+            let profile = self.state().status.profile_id.clone();
+            let lists = &self.mirrors().watch;
             profile.and_then(|p| lists.get(&p)).is_some_and(|l| crate::watch::is_watched(l, nick))
         };
         if !watched {
             return;
         }
         let prefs = {
-            let p = self.prefs.lock().unwrap();
+            let p = &self.mirrors().prefs;
             WatchPrefs { join: p.watch_join, message: p.watch_message, quit: p.watch_quit }
         };
         let Some(kind) = watch_kind(line, prefs) else { return };
-        let Some((label, buffer_kind, name)) = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone()))
+        let Some((label, buffer_kind, name)) = self.state().model.meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone()))
         else {
             return;
         };
@@ -46,13 +46,13 @@ impl Core {
             return;
         }
         if kind == WatchKind::Message {
-            let view = *self.view.lock().unwrap();
+            let view = self.state().view;
             if alerts(line, &buffer_kind, over) || (view.focused && view.buffer == Some(buffer_id)) {
                 return;
             }
         }
         let body = line.plain_text();
-        let step = self.watch_state.lock().unwrap().on_event(nick, kind, buffer_id, &label, Instant::now());
+        let step = self.state().watch_state.on_event(nick, kind, buffer_id, &label, Instant::now());
         match step {
             WatchStep::Send => self.watch_alert(nick, kind, &[(buffer_id, label)], body),
             WatchStep::Gather => {
@@ -61,7 +61,7 @@ impl Core {
                 tokio::spawn(async move {
                     tokio::time::sleep(crate::watch::GATHER).await;
                     let Some(core) = core.upgrade() else { return };
-                    let buffers = core.watch_state.lock().unwrap().flush(&nick, kind);
+                    let buffers = core.state().watch_state.flush(&nick, kind);
                     if !buffers.is_empty() {
                         core.watch_alert(&nick, kind, &buffers, body);
                     }
@@ -72,8 +72,8 @@ impl Core {
     }
 
     pub(super) fn watch_alert(&self, nick: &str, kind: WatchKind, buffers: &[(BufferId, String)], text: String) {
-        let notify = self.prefs.lock().unwrap().notifications;
-        let focused = self.view.lock().unwrap().focused;
+        let notify = self.mirrors().prefs.notifications;
+        let focused = self.state().view.focused;
         let sound = self.sound_for(focused);
         if !notify && sound.is_none() {
             return;
@@ -101,8 +101,8 @@ impl Core {
         if lines.peek().is_none() {
             return;
         }
-        let Some(profile) = self.status.lock().unwrap().profile_id.clone() else { return };
-        let Some((buffer, label)) = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.name.clone(), m.label.clone())) else {
+        let Some(profile) = self.state().status.profile_id.clone() else { return };
+        let Some((buffer, label)) = self.state().model.meta(buffer_id).map(|m| (m.name.clone(), m.label.clone())) else {
             return;
         };
         for l in lines {
@@ -119,19 +119,19 @@ impl Core {
     }
 
     pub(super) fn handle_line(&self, buffer_id: BufferId, line: &LineView) -> bool {
-        let view = *self.view.lock().unwrap();
+        let view = self.state().view;
         let viewing = view.focused && view.buffer == Some(buffer_id);
         if viewing || !line.displayed || line.self_msg {
             return viewing;
         }
-        let meta = self.model.lock().unwrap().meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone()));
+        let meta = self.state().model.meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone()));
         let (label, kind, name) = meta.unwrap_or_default();
         // Before the sound: `sound_for` counts the sounds it hands out.
         if !alerts(line, &kind, self.notify_override(&name)) {
             return viewing;
         }
         let private = line.notify_level == 2 || kind == "private";
-        let notify = self.prefs.lock().unwrap().notifications;
+        let notify = self.mirrors().prefs.notifications;
         let sound = self.sound_for(view.focused);
         if !notify && sound.is_none() {
             return viewing;
@@ -150,7 +150,7 @@ impl Core {
     /// long enough ago ([`SOUND_INTERVAL`]).
     pub(super) fn sound_for(&self, focused: bool) -> Option<Sound> {
         let sound = {
-            let p = self.prefs.lock().unwrap();
+            let p = &self.mirrors().prefs;
             if focused && !p.sound_when_focused {
                 return None;
             }
@@ -160,7 +160,7 @@ impl Core {
                 SoundMode::File => Sound::File(p.sound_file.clone().filter(|f| !f.is_empty())?),
             }
         };
-        let mut last = self.last_sound.lock().unwrap();
+        let last = &mut self.state().last_sound;
         let now = Instant::now();
         if last.is_some_and(|t| now.duration_since(t) < SOUND_INTERVAL) {
             return None;

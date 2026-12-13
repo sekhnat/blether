@@ -17,12 +17,12 @@ impl Core {
             Err(_) => None,
         };
         let ids: Vec<BufferId> = {
-            let model = self.model.lock().unwrap();
+            let model = &self.state().model;
             buffer_ids.into_iter().filter(|id| model.meta(*id).is_some_and(|m| !m.free)).collect()
         };
         let missing: Vec<BufferId> = match &conn {
             Some(_) => {
-                let cache = self.search_cache.lock().await;
+                let cache = &self.state().search_cache;
                 ids.iter().filter(|id| !cache.contains_key(id)).copied().collect()
             }
             None => vec![],
@@ -36,7 +36,7 @@ impl Core {
             .collect()
             .await;
         let cached: Vec<(BufferId, Arc<Vec<LineView>>)> = {
-            let mut cache = self.search_cache.lock().await;
+            let cache = &mut self.state().search_cache;
             for (id, lines) in fetched {
                 let lines = lines.map_err(|e| e.to_string())?;
                 cache.insert(id, Arc::new(lines.iter().map(LineView::from_line).collect()));
@@ -50,9 +50,8 @@ impl Core {
             // Lines that arrived after the fetch are in the model (all of them, offline).
             let newest = fetched.last().map(|l| l.id);
             let newer: Vec<LineView> = self
+                .state()
                 .model
-                .lock()
-                .unwrap()
                 .lines(id)
                 .into_iter()
                 .filter(|l| newest.is_none_or(|n| l.id > n))
