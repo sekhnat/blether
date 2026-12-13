@@ -1,0 +1,1 @@
+{"code": 0, "message": "OK", "event_name": "buffer_line_added", "buffer_id": 1709932823238637, "body": {"id": 0, "y": -1, "date": "2024-03-09T08:47:41.000000Z", "date_printed": "2024-03-09T08:47:41.000000Z", "displayed": true, "highlight": false, "notify_level": 0, "prefix": "", "message": "hello", "tags": ["no_filter"]}}

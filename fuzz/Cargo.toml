@@ -1,0 +1,94 @@
+# Fuzz targets for the parsers of what comes from outside: the relay, servers and files.
+#
+#   cargo +nightly fuzz run <target>            (cargo install cargo-fuzz)
+#   cargo +nightly fuzz run <target> <file>     replays a crash it wrote to fuzz/artifacts/
+#
+# The corpora start from the unit tests' inputs (fuzz/corpus/<target>). CI runs each target
+# for 60 seconds every night (.github/workflows/fuzz.yml).
+[package]
+name = "blether-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+weechat-api = { path = "../crates/weechat-api", features = ["fuzzing"] }
+weechat-model = { path = "../crates/weechat-model" }
+up1 = { path = "../crates/up1" }
+blether = { path = "../src-tauri" }
+
+# Its own workspace: built only by cargo-fuzz.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "color_parse"
+path = "fuzz_targets/color_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "endpoint_parse"
+path = "fuzz_targets/endpoint_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proxy_parse"
+path = "fuzz_targets/proxy_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "event_from_frame"
+path = "fuzz_targets/event_from_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "totp_code"
+path = "fuzz_targets/totp_code.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "up1_decrypt"
+path = "fuzz_targets/up1_decrypt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings_parse"
+path = "fuzz_targets/settings_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "irc_link"
+path = "fuzz_targets/irc_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http_response"
+path = "fuzz_targets/http_response.rs"
+test = false
+doc = false
+bench = false

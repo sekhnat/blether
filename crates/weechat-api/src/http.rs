@@ -115,6 +115,13 @@ fn too_large(limit: usize) -> Error {
     Error::Http(format!("response larger than {} MiB", limit >> 20))
 }
 
+/// Read a response from these bytes, as from a server (the fuzz targets' entry point).
+#[cfg(feature = "fuzzing")]
+pub fn fuzz_read_response(mut bytes: &[u8]) {
+    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("a runtime");
+    let _ = runtime.block_on(read_response(&mut bytes, "GET", 1 << 20));
+}
+
 /// Read one response (the connection is closed after it) of at most `limit` bytes of body.
 async fn read_response<S: AsyncRead + Unpin>(stream: &mut S, method: &str, limit: usize) -> Result<HttpResponse> {
     let mut buf = Vec::with_capacity(4096);

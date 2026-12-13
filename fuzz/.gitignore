@@ -1,0 +1,6 @@
+target/
+artifacts/
+coverage/
+# What a run adds to a corpus stays local; the seeds are committed.
+corpus/*/*
+!corpus/*/seed-*

@@ -1,0 +1,1 @@
+{"code": 0, "message": "OK", "event_name": "nicklist_nick_added", "buffer_id": 1, "body": {"id": 2, "parent_group_id": 1, "prefix": "@", "prefix_color_name": "", "prefix_color": "", "name": "alice", "color_name": "", "color": "", "visible": true}}
