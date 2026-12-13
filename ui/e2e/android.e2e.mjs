@@ -634,6 +634,20 @@ try {
     const count = (text) => log().split(text).length - 1;
     const wake = () => a.adb('shell', 'am', 'broadcast', '-a', 'io.github.sekhnat.Blether.TEST_WAKE', '-p', a.PACKAGE);
     a.adb('logcat', '-c');
+    // Off by default: a push is ignored, and Settings shows only the switch.
+    await openSettings('Notifications');
+    const toggle = `document.querySelector('[data-setting="push_notifications"] input')`;
+    await p.until(toggle, { what: 'the push notifications switch' });
+    check(!(await p.js(`${toggle}.checked`)), 'push notifications on by default');
+    check(!(await p.js(`document.querySelector('[data-push]')`)), 'push setup shown while off');
+    wake();
+    await until('the push to be ignored', () => log().includes('push ignored: push notifications are off'));
+    await p.js(`${toggle}.click()`);
+    await p.until(`document.querySelector('[data-push]')`, { what: 'push setup once on' });
+    await a.sleep(1000);
+    check(settingsFile().prefs.push_notifications === true, 'push_notifications not saved');
+    a.key(4);
+    await a.sleep(300);
     a.key(3);
     await a.sleep(1000);
     // As after five minutes off screen.

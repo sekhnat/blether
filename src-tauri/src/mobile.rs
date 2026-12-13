@@ -90,6 +90,7 @@ mod bridge {
     const CLEAR_PROBLEM: Method = ("clearProblem", "()V");
     const BOOT_CONFIG: Method = ("bootConfig", "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     const APP_LOCK: Method = ("appLock", "(I)V");
+    const PUSH_ENABLED: Method = ("pushEnabled", "(Z)V");
     const FONT_SCALE: Method = ("fontScale", "()F");
     const SECRET_GET: Method = ("secretGet", "(Ljava/lang/String;)Ljava/lang/String;");
     const SECRET_SET: Method = ("secretSet", "(Ljava/lang/String;Ljava/lang/String;)Z");
@@ -105,6 +106,7 @@ mod bridge {
         CLEAR_PROBLEM,
         BOOT_CONFIG,
         APP_LOCK,
+        PUSH_ENABLED,
         FONT_SCALE,
         SECRET_GET,
         SECRET_SET,
@@ -277,6 +279,11 @@ mod bridge {
     /// Lock after this many seconds off screen; -1: no lock.
     pub fn app_lock(after: i32) -> Result<(), String> {
         with(|env, class| call(env, class, APP_LOCK, &[JValue::Int(after)]).map(drop))
+    }
+
+    /// Whether pushes are acted on (`PushService`, preference `push_notifications`).
+    pub fn push_enabled(on: bool) -> Result<(), String> {
+        with(|env, class| call(env, class, PUSH_ENABLED, &[JValue::Bool(u8::from(on))]).map(drop))
     }
 
     pub fn boot_config(on: bool, dirs: &weechat_local::Dirs) -> Result<(), String> {
@@ -604,10 +611,12 @@ pub(crate) fn remember_dirs(dirs: &weechat_local::Dirs) {
 pub(crate) fn android_config(prefs: &Prefs) {
     let highlights = prefs.service_highlights();
     let lock = prefs.lock_after().map_or(-1, |s| s as i32);
+    let push = prefs.push_notifications;
     let boot = DIRS.get().map(|dirs| (prefs.boots(), dirs.clone()));
     in_background("Android settings", move || {
         bridge::service_highlights(highlights)?;
         bridge::app_lock(lock)?;
+        bridge::push_enabled(push)?;
         if let Some((on, dirs)) = boot {
             bridge::boot_config(on, &dirs)?;
         }

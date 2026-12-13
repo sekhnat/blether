@@ -60,8 +60,13 @@ class PushService : UnifiedPushService() {
     fun prefs(context: Context) = context.getSharedPreferences("push", Context.MODE_PRIVATE)
 
     /** Run [WakeWorker] now, as expedited work, which Android allows from the background. A
-     *  push while one runs is handled after it, so none is lost. */
+     *  push while one runs is handled after it, so none is lost. Nothing while push
+     *  notifications are off (the default). */
     fun wake(context: Context) {
+      if (!prefs(context).getBoolean("enabled", false)) {
+        Log.i(TAG, "push ignored: push notifications are off")
+        return
+      }
       val work = OneTimeWorkRequest.Builder(WakeWorker::class.java).setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build()
       WorkManager.getInstance(context).enqueueUniqueWork("wake", ExistingWorkPolicy.APPEND_OR_REPLACE, work)
     }

@@ -169,5 +169,5 @@
   <button class="btn" onclick={deleteMentions} disabled={!app.status.profile_id}>Delete mention history</button>
 </div>
 {#if ANDROID}
-  <PushSettings staying={prefs.background_connection} />
+  <PushSettings bind:prefs />
 {/if}

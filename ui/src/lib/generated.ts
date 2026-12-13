@@ -640,6 +640,11 @@ export interface Prefs {
    */
   pinned_section: boolean;
   /**
+   * Android: act on pushes from a UnifiedPush distributor (A1, Settings → Notifications;
+   * off by default). Off, the setup is hidden and a push is ignored.
+   */
+  push_notifications: boolean;
+  /**
    * A buffer with WeeChat's `pinned` local variable set counts as pinned.
    */
   respect_weechat_pinned: boolean;

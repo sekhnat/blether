@@ -131,6 +131,12 @@ object Native {
     MainActivity.lockChanged()
   }
 
+  /** Push notifications on or off (Settings → Notifications; off by default): off, a push is
+   *  ignored ([PushService.wake]). Written by Rust. */
+  @JvmStatic fun pushEnabled(on: Boolean) {
+    PushService.prefs(context).edit().putBoolean("enabled", on).apply()
+  }
+
   @JvmStatic fun secretGet(account: String): String? = Secrets.get(context, account)
 
   @JvmStatic fun secretSet(account: String, value: String): Boolean =

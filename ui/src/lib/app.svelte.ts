@@ -28,6 +28,7 @@ export const DEFAULT_PREFS: Prefs = {
   motion: 'system',
   app_lock: 'off',
   check_updates: false,
+  push_notifications: false,
   notifications: true,
   show_join_part: true,
   hide_filtered_lines: true,

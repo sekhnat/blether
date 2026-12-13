@@ -384,11 +384,11 @@ What differs from the desktop:
   highlights and private messages in that notification too, until Blether is opened; tapping
   one opens its buffer. Its card is dark whatever the system theme, which Android allows only
   for this notification, so highlights' own notifications follow the system theme.
-- **Push notifications** (Settings → Notifications → Push notifications, Android only) notify
-  highlights and private messages without staying connected, through
-  [UnifiedPush](https://unifiedpush.org): install a distributor such as
+- **Push notifications** (Settings → Notifications → Push notifications, Android only, off by
+  default) notify highlights and private messages without staying connected, through
+  [UnifiedPush](https://unifiedpush.org): turn them on, install a distributor such as
   [ntfy](https://ntfy.sh/docs/subscribe/phone/), choose it in Blether, then **Set up in
-  WeeChat** while connected. That adds a trigger (`blether_push_<id>`, one per phone) that posts
+  WeeChat** while connected. Off, Blether ignores pushes. That adds a trigger (`blether_push_<id>`, one per phone) that posts
   a fixed "wake" to the address the distributor gave, on each displayed highlight or private
   message that is not your own; the push carries no message text. It wakes Blether, which
   connects for about ten seconds, notifies what arrived (unread lines, at most five per buffer,

@@ -6,8 +6,12 @@
   import { invoke } from '@tauri-apps/api/core';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { app } from '../../lib/app.svelte';
+  import type { Prefs } from '../../lib/types';
 
-  let { staying }: { staying: boolean } = $props();
+  // Off by default: then the setup is hidden (unless a registration is left to turn off) and
+  // Android ignores pushes.
+  let { prefs = $bindable() }: { prefs: Prefs } = $props();
+  const staying = $derived(prefs.background_connection);
 
   type Push = {
     distributors: { id: string; name: string }[];
@@ -67,16 +71,28 @@
 </script>
 
 <p class="group">Push notifications</p>
-<div class="row" data-push data-push-state={setUp ? 'on' : registered ? 'registered' : push?.distributors.length ? 'off' : 'none'}>
+<label class="row" data-setting="push_notifications">
   <span
-    >Notify without staying connected<small data-push-status>{error ?? status}</small><small
+    >Notify without staying connected<small
       >{staying
         ? 'Not needed while “Stay connected in the background” is on.'
-        : 'WeeChat pings this phone on each highlight or private message, with no message text; Blether connects briefly and shows them. ntfy.sh allows 250 pushes a day: a busy WeeChat may need its own ntfy server.'}</small
+        : 'Through a push app such as ntfy: WeeChat pings this phone on each highlight or private message, with no message text; Blether connects briefly and shows them. ntfy.sh allows 250 pushes a day: a busy WeeChat may need its own ntfy server.'}</small
     ></span
   >
-</div>
-{#if push && !push.distributors.length}
+  <input type="checkbox" bind:checked={prefs.push_notifications} />
+</label>
+{#if prefs.push_notifications || registered}
+  <div class="row" data-push data-push-state={setUp ? 'on' : registered ? 'registered' : push?.distributors.length ? 'off' : 'none'}>
+    <span
+      >Status<small data-push-status
+        >{error ?? (prefs.push_notifications ? status : 'Off: pushes are ignored. Turn off below to remove WeeChat’s trigger too.')}</small
+      ></span
+    >
+  </div>
+{/if}
+{#if !(prefs.push_notifications || registered)}
+  <!-- Off: nothing more. -->
+{:else if push && !push.distributors.length}
   <div class="row">
     <span></span>
     <button class="btn" data-push-get-ntfy onclick={() => openUrl('https://ntfy.sh/docs/subscribe/phone/').catch(() => {})}>Get ntfy</button>

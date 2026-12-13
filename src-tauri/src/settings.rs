@@ -153,6 +153,9 @@ pub struct Prefs {
     /// Android: look for a newer APK on the channel, once a day when Blether comes on screen,
     /// and offer it (Settings → About; off by default).
     pub check_updates: bool,
+    /// Android: act on pushes from a UnifiedPush distributor (A1, Settings → Notifications;
+    /// off by default). Off, the setup is hidden and a push is ignored.
+    pub push_notifications: bool,
     /// Select the buffer viewed last time after connecting.
     pub restore_last_buffer: bool,
     pub mark_all_read_menu: bool,
@@ -407,6 +410,7 @@ impl Default for Prefs {
             update_automatically: true,
             update_channel: None,
             check_updates: false,
+            push_notifications: false,
             restore_last_buffer: true,
             mark_all_read_menu: true,
             mark_all_read_confirm: true,
