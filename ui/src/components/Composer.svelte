@@ -294,15 +294,23 @@
     if (!opts.pasted && guard('', value, '')) return;
     sending = true;
     error = null;
+    // Emptied at once: what is typed while WeeChat answers is the next message, and the sent
+    // line can show in the timeline before the answer comes.
+    text = '';
+    clearTimeout(draftTimer);
+    historyIndex = -1;
+    await tick();
+    autosize();
     try {
       await app.send(value);
-      text = '';
-      clearTimeout(draftTimer);
-      historyIndex = -1;
-      await tick();
-      autosize();
     } catch (e) {
       error = String(e);
+      // Not sent: back in the box, unless something new was typed meanwhile.
+      if (!text) {
+        text = value;
+        await tick();
+        autosize();
+      }
     } finally {
       sending = false;
     }
