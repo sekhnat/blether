@@ -587,6 +587,57 @@ try {
     relay('cmd', 'main', '/command -buffer irc.ergo.#rustacean * /part');
   });
 
+  await step('Share → Blether: text goes into the chosen buffer\'s message box; a file is offered for upload (A2)', async () => {
+    // Shared from another app, which has the screen: Blether comes back and asks where to.
+    const share = async (extras) => {
+      a.key(3);
+      await a.sleep(800);
+      a.adb('shell', `am start -a android.intent.action.SEND -n ${a.PACKAGE}/.MainActivity ${extras}`);
+      await p.until(`document.querySelector('.switcher[data-sharing]')`, { what: 'the Share to… switcher' });
+      check(!(await p.js(`!!document.querySelector('.switcher [data-palette="action"], .switcher [data-palette="command"]')`)), 'actions offered to share to');
+    };
+    const choose = async (name) => {
+      await p.js(`(() => { const i = document.querySelector('.switcher input'); i.value = ${JSON.stringify(name)};
+        i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await p.until(`document.querySelector('.switcher [data-palette="buffer"]')?.textContent.includes(${JSON.stringify(name)})`, { what: `${name} offered` });
+      await click('.switcher [data-palette="buffer"]');
+      await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.#${name}'`, { what: `#${name} shown` });
+    };
+
+    await share(`-t text/plain --es android.intent.extra.TEXT "shared from another app"`);
+    a.shot('share-to');
+    await choose('blether');
+    await p.until(`document.querySelector('.composer textarea').value.trimEnd() === 'shared from another app'`, { what: 'the shared text in the message box' });
+    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+
+    // A file, by a content:// URI (the app's own FileProvider, over its cache).
+    a.adb('push', join(ROOT, 'src-tauri/icons/32x32.png'), '/data/local/tmp/e2e-share.png');
+    a.adb('shell', `run-as ${a.PACKAGE} cp /data/local/tmp/e2e-share.png cache/e2e-share.png`);
+    const file = `-t image/png --eu android.intent.extra.STREAM content://${a.PACKAGE}.fileprovider/my_cache_images/e2e-share.png`;
+    // Uploads off: it says so, with a way to Settings.
+    await share(file);
+    await choose('blether');
+    await p.until(`document.querySelector('[data-upload-settings]')`, { what: 'uploads are off, with Settings' });
+    await click('[data-upload-settings]');
+    await p.until(`document.querySelector('[data-setting="upload_target"]')`, { what: 'Settings → Uploads' });
+    await click(`[data-setting="upload_target"] [data-value="up1"]`);
+    a.key(4);
+    await a.sleep(500);
+    // Uploads on: the file waits in the upload sheet (cancelled here: nothing is sent).
+    await share(file);
+    await choose('blether');
+    await p.until(`document.querySelector('[data-upload-sheet] strong')?.textContent === 'e2e-share.png' && document.querySelector('[data-upload-confirm]')`, { what: 'the shared file offered for upload' });
+    a.shot('share-upload');
+    await p.js(`[...document.querySelectorAll('[data-upload-sheet] button')].find((b) => b.textContent.trim() === 'Cancel').click()`);
+    await p.until(`!document.querySelector('[data-upload-sheet]')`, { what: 'the upload sheet closed' });
+    await openSettings('Uploads');
+    await click(`[data-setting="upload_target"] [data-value="off"]`);
+    a.key(4);
+    await a.sleep(500);
+    const open = `document.querySelector('.shell').classList.contains('open')`;
+    if (await p.js(open)) await click('button[aria-label="Buffers"]');
+  });
+
   await step('stays connected in the background when asked, even swiped away', async () => {
     await setBackground(true);
     check(serviceRunning(), 'no foreground service');

@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Android: Share → Blether from other apps. Blether asks which buffer it goes to; text goes
+  into its message box, a file to the upload sheet.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added

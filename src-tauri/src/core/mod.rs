@@ -177,6 +177,19 @@ pub enum UiEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    /// Android: something shared into Blether from another app (Share → Blether): `text` for a
+    /// buffer's message box, or `path`, a copy of a shared file, to upload. The page asks which
+    /// buffer. (Declared everywhere, as the page's types come from here.)
+    #[cfg_attr(desktop, allow(dead_code))]
+    Share {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// A file was shared but could not be read.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unreadable: bool,
+    },
     /// A notification's "Mark read": the buffer was marked read.
     MarkRead { buffer_id: BufferId },
     /// An `irc://` link to open (Blether is the desktop's handler for them).

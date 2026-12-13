@@ -39,6 +39,14 @@
                 <data android:scheme="irc" />
                 <data android:scheme="ircs" />
             </intent-filter>
+            <!-- Share → Blether: text goes into a buffer's message box, a file to Upload. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
         <service

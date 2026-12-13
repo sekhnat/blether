@@ -69,6 +69,17 @@
     {#if u.error}<p class="error" data-upload-error>{u.error}</p>{/if}
     <footer>
       <button class="btn" onclick={() => app.cancelUpload()} disabled={u.busy}>{u.file.id ? 'Cancel' : 'Close'}</button>
+      {#if u.settings}
+        <button
+          class="btn primary"
+          data-upload-settings
+          onclick={() => {
+            app.cancelUpload();
+            app.settingsSection = 'Uploads';
+            app.settingsOpen = true;
+          }}>Settings</button
+        >
+      {/if}
       {#if u.file.id}
         <button class="btn primary" bind:this={ok} onclick={() => app.confirmUpload()} disabled={u.busy} data-upload-confirm>
           {u.busy ? 'Uploading…' : 'Upload'}

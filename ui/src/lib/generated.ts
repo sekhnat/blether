@@ -215,6 +215,15 @@ export type UiEvent =
       text?: string | null;
     }
   | {
+      kind: 'share';
+      path?: string | null;
+      text?: string | null;
+      /**
+       * A file was shared but could not be read.
+       */
+      unreadable?: boolean;
+    }
+  | {
       buffer_id: number;
       kind: 'mark_read';
     }

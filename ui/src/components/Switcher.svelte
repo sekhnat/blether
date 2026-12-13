@@ -1,9 +1,14 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { app } from '../lib/app.svelte';
   // Jumps to buffers and people, and puts commands in the message box (nothing runs from here).
   import { completedCommand, cpLen, kindGlyph, nickIndex, paletteEntries, shortLabel } from '../lib/format';
   import Icon from './Icon.svelte';
+
+  // Sharing (Android's Share → Blether): only buffers and people, and the choice receives it.
+  const sharing = app.share !== null;
+  // Closed without a choice: the share is dropped.
+  onDestroy(() => (app.share = null));
 
   let query = $state('');
   let sel = $state(0);
@@ -19,7 +24,7 @@
   $effect(() => {
     const q = query;
     const id = ++asked;
-    if (!q.startsWith('/') || app.current === null) {
+    if (sharing || !q.startsWith('/') || app.current === null) {
       commands = [];
       return;
     }
@@ -60,7 +65,7 @@
       current: app.current,
       people,
       commands,
-      actions: ACTIONS,
+      actions: sharing ? [] : ACTIONS,
     }),
   );
 
@@ -72,8 +77,9 @@
 
   function choose(i: number) {
     const r = results[i];
+    if (sharing && r && (r.kind === 'buffer' || r.kind === 'person')) app.shareTo(r.kind === 'buffer' ? r.meta.id : r.person.target.id);
     app.switcherOpen = false;
-    if (!r) return;
+    if (!r || sharing) return;
     if (r.kind === 'buffer') app.select(r.meta.id);
     else if (r.kind === 'command') app.insert(r.command, 'command');
     else if (r.kind === 'action') runAction(r.key.slice('action:'.length));
@@ -103,10 +109,10 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (app.switcherOpen = false)}>
-  <div class="dialog switcher" role="dialog" aria-label="Jump to buffer">
+  <div class="dialog switcher" role="dialog" aria-label={sharing ? 'Share to a buffer' : 'Jump to buffer'} data-sharing={sharing || undefined}>
     {#if app.cyber}<div class="cy-bar"></div>{/if}
     {#if app.look.switcherChrome}
-      <div class="sw-title" data-switcher-title><span>Quick switch</span><span class="rule"></span><kbd>Esc</kbd></div>
+      <div class="sw-title" data-switcher-title><span>{sharing ? 'Share to…' : 'Quick switch'}</span><span class="rule"></span><kbd>Esc</kbd></div>
     {/if}
     <div class="search">
       {#if app.look.prompt}<span class="prompt">{app.look.prompt}</span>{:else}<Icon name="search" size={17} />{/if}
@@ -114,7 +120,11 @@
         bind:this={input}
         bind:value={query}
         onkeydown={onKey}
-        placeholder={app.look.switcherChrome ? 'Buffer, person or /command…' : 'Jump to a buffer, person or /command…'}
+        placeholder={sharing
+          ? 'Share to a buffer or person…'
+          : app.look.switcherChrome
+            ? 'Buffer, person or /command…'
+            : 'Jump to a buffer, person or /command…'}
       />
       {#if !app.look.switcherChrome}<kbd>Esc</kbd>{/if}
     </div>
@@ -148,7 +158,7 @@
       {/each}
     </ul>
     {#if app.look.switcherChrome}
-      <div class="sw-hints" data-switcher-hints><span><b>↑↓</b> move</span><span><b>Enter</b> open</span><span><b>/</b> commands</span><span><b>Alt+1–9</b> direct</span></div>
+      <div class="sw-hints" data-switcher-hints><span><b>↑↓</b> move</span><span><b>Enter</b> {sharing ? 'share' : 'open'}</span>{#if !sharing}<span><b>/</b> commands</span><span><b>Alt+1–9</b> direct</span>{/if}</div>
     {/if}
   </div>
 </div>

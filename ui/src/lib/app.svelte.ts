@@ -1,6 +1,7 @@
 // Reactive application state (Svelte 5 runes) bridging the Tauri core and the UI.
 
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { tick } from 'svelte';
 import type { MenuEntry } from '../components/ContextMenu.svelte';
 import { announcement, isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plain, serverMatches, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
@@ -126,7 +127,7 @@ class AppState {
   insertRequest = $state<{ bufferId: number; text: string; raw?: boolean; command?: boolean } | null>(null);
   /** A file waiting for the upload sheet (lazy-loaded) or being uploaded. */
   /** `restore`: put back what the upload would have replaced (pasted text), on cancel. */
-  upload = $state<{ file: Prepared; busy: boolean; error: string | null; restore?: () => void } | null>(null);
+  upload = $state<{ file: Prepared; busy: boolean; error: string | null; restore?: () => void; settings?: boolean } | null>(null);
 
   /** The open context menu (one at a time; drawn by App.svelte). */
   menu = $state<{ x: number; y: number; label: string; items: MenuEntry[] } | null>(null);
@@ -256,6 +257,11 @@ class AppState {
         // connecting (after a while off screen): then once the buffer is there.
         if (this.store.buffers[e.buffer_id]) this.openFromNotification(e);
         else this.pendingOpen = e;
+        break;
+      case 'share':
+        // Android's Share → Blether: the switcher asks which buffer (once connected).
+        if (e.unreadable) this.upload = { file: { id: '', name: 'File', size: 0, mime: '', preview: null }, busy: false, error: 'The shared file could not be read.' };
+        else this.offerShare({ text: e.text ?? null, path: e.path ?? null });
         break;
       case 'system_font_scale':
         this.systemFontScale = e.scale;
@@ -688,6 +694,41 @@ class AppState {
   /** Run a WeeChat command (or send text) on a buffer. */
   async command(bufferId: number, text: string) {
     await invoke('send_input', { bufferId, text });
+  }
+
+  /** Something shared into Blether (Android's Share), waiting for a buffer to be chosen in
+   *  the switcher: text for its message box, or a file to upload. */
+  share = $state<{ text: string | null; path: string | null } | null>(null);
+
+  /** Ask where a share goes: the switcher, opened afresh in its share mode. */
+  private offerShare(share: { text: string | null; path: string | null }) {
+    if (this.switcherOpen) {
+      // Open already (Ctrl+K): closed first, as it was opened to jump, not to share.
+      this.switcherOpen = false;
+      tick().then(() => this.offerShare(share));
+      return;
+    }
+    this.share = share;
+    this.switcherOpen = true;
+  }
+
+  /** The shared text or file goes to this buffer: the text into its message box, the file to
+   *  the upload sheet (or, with uploads off, a word about it with a way to Settings). */
+  async shareTo(bufferId: number) {
+    const share = this.share;
+    this.share = null;
+    if (!share) return;
+    this.select(bufferId);
+    if (share.text) this.insert(share.text, true);
+    else if (share.path && this.uploadsOn) await this.uploadPath(share.path);
+    else if (share.path) {
+      this.upload = {
+        file: { id: '', name: 'File', size: 0, mime: '', preview: null },
+        busy: false,
+        error: 'Uploads are off. Turn them on in Settings → Uploads, then share the file again.',
+        settings: true,
+      };
+    }
   }
 
   /** A notification's buffer to open once it is known (Blether was still connecting). */

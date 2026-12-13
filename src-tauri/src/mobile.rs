@@ -816,6 +816,25 @@ pub(crate) async fn app_visible(
         Ok(Err(e)) => tracing::warn!("takeOpenRequest: {e}"),
         Err(e) => tracing::warn!("{e}"),
     }
+
+    #[derive(Deserialize)]
+    struct ShareRequest {
+        text: Option<String>,
+        path: Option<String>,
+    }
+    match native.call(&webview, "takeShareRequest", serde_json::Value::Null).await.map(serde_json::from_value::<ShareRequest>) {
+        Ok(Ok(ShareRequest { text, path })) if text.is_some() || path.is_some() => {
+            tracing::info!("shared into Blether: {}", if path.is_some() { "a file" } else { "text" });
+            app.shell.emit(UiEvent::Share { text, path, unreadable: false });
+        }
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => tracing::warn!("takeShareRequest: {e}"),
+        // A shared file that could not be read (Kotlin rejects): the page says so.
+        Err(e) => {
+            tracing::warn!("{e}");
+            app.shell.emit(UiEvent::Share { text: None, path: None, unreadable: true });
+        }
+    }
     Ok(())
 }
 

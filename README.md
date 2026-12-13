@@ -375,6 +375,10 @@ What differs from the desktop:
   WeeChat (Blether checks WeeChat's unread list every minute, and soon after new lines).
 - **The message box** has two rows: your nick, a button for WeeChat's completion (there is no
   Tab key) and the attach button above; the text, across the box, beside Send below.
+- **Sharing into Blether:** Share → Blether in another app asks which buffer or person it goes
+  to. Text goes into that buffer's message box, to edit before sending; a file (an image, or
+  anything else) goes to the upload sheet, as an attached file does. With uploads off it says
+  so, with a way to Settings → Uploads.
 - **Text size** follows Android's font size, times Blether's own setting; the app does not zoom
   on a pinch.
 - **Updates:** Settings → About → **Check now** looks for a newer APK on the chosen channel

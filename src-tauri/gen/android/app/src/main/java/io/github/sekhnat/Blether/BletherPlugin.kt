@@ -2,9 +2,12 @@ package io.github.sekhnat.Blether
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.webkit.WebView
@@ -17,6 +20,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.File
 
 /**
  * Blether's Android calls that need the activity on screen, made from Rust (src-tauri/src/
@@ -27,11 +31,20 @@ class BackArgs {
   var wanted: Boolean = false
 }
 
+/** Upload's limit (up1::MAX_BYTES): a shared file is copied up to one byte past it. */
+private const val SHARE_LIMIT = 50_000_000L
+
 @TauriPlugin
 class BletherPlugin(private val first: Activity) : Plugin(first) {
   /** The buffer of a notification the user tapped, and text for its message box (a reply
    *  that was not sent), until Rust takes them ([takeOpenRequest]). */
   @Volatile private var openRequest: Pair<Long, String?>? = null
+
+  /** Text or a file shared into Blether from another app (Share → Blether), until Rust takes
+   *  it ([takeShareRequest]). */
+  @Volatile private var shareRequest: Share? = null
+
+  private class Share(val text: String?, val uri: Uri?)
 
   /** The activity of the page that called (Blether may have been reopened in a new one). */
   private fun activityOf(invoke: Invoke): Activity = invoke.activity ?: first
@@ -45,8 +58,21 @@ class BletherPlugin(private val first: Activity) : Plugin(first) {
     take(intent)
   }
 
-  /** A notification's intent: remember its buffer (once). */
+  /** A notification's intent: remember its buffer (once). A share: remember what was shared. */
   private fun take(intent: Intent?) {
+    if (intent?.action == Intent.ACTION_SEND) {
+      @Suppress("DEPRECATION")
+      val uri = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+      else intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+      val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+      if (uri != null || !text.isNullOrBlank()) shareRequest = Share(if (uri == null) text else null, uri)
+      // Taken once: a reopened activity keeps its intent.
+      intent.action = Intent.ACTION_MAIN
+      intent.removeExtra(Intent.EXTRA_STREAM)
+      intent.removeExtra(Intent.EXTRA_TEXT)
+      Log.i("blether", "shared into Blether: ${if (uri != null) "a file" else "text"}")
+      return
+    }
     if (intent?.hasExtra(Notifications.EXTRA_BUFFER) != true) return
     val buffer = intent.getLongExtra(Notifications.EXTRA_BUFFER, 0)
     openRequest = buffer to intent.getStringExtra(Notifications.EXTRA_TEXT)
@@ -63,6 +89,57 @@ class BletherPlugin(private val first: Activity) : Plugin(first) {
     val request = openRequest
     openRequest = null
     invoke.resolve(JSObject().put("buffer", request?.first).put("text", request?.second))
+  }
+
+  /** What was shared into Blether, once: its text, or a copy of its file in the cache (read
+   *  now, as the permission to read a shared file lasts only as long as the activity). The copy
+   *  stops just past the upload limit; Rust refuses a file that big. */
+  @Command
+  fun takeShareRequest(invoke: Invoke) {
+    take(activityOf(invoke).intent)
+    val share = shareRequest
+    shareRequest = null
+    val uri = share?.uri
+    if (uri == null) {
+      invoke.resolve(JSObject().put("text", share?.text))
+      return
+    }
+    val context = activityOf(invoke).applicationContext
+    Thread {
+      try {
+        val dir = File(context.cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
+        val file = File(dir, sharedName(context, uri))
+        context.contentResolver.openInputStream(uri).use { input ->
+          requireNotNull(input) { "nothing to read" }
+          file.outputStream().use { out ->
+            val buf = ByteArray(64 * 1024)
+            var total = 0L
+            while (total <= SHARE_LIMIT) {
+              val n = input.read(buf)
+              if (n < 0) break
+              out.write(buf, 0, n)
+              total += n
+            }
+          }
+        }
+        invoke.resolve(JSObject().put("path", file.absolutePath))
+      } catch (e: Exception) {
+        Log.w("blether", "reading a shared file: $e")
+        invoke.reject("The shared file could not be read.")
+      }
+    }.start()
+  }
+
+  /** A shared file's name, as its app gives it (a safe file name: no folders). */
+  private fun sharedName(context: Context, uri: Uri): String {
+    val name = try {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+      }
+    } catch (e: Exception) {
+      null
+    }
+    return name?.substringAfterLast('/')?.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "shared"
   }
 
   /** Whether notifications may be shown; asks once (Android 13+) when they may not. */
