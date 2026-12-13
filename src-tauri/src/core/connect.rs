@@ -17,9 +17,18 @@ impl Core {
     /// Blether went off screen or came back (Android): off screen the relay is pinged every
     /// [`PING_OFF_SCREEN`] instead of every [`PING_ON_SCREEN`], to wake the phone's radio less.
     pub async fn set_off_screen(&self, off: bool) {
-        self.off_screen.store(off, Ordering::Relaxed);
+        self.mark_off_screen(off);
         if let Some(a) = self.active.lock().await.as_ref() {
             a.session.set_ping_interval(self.ping_interval());
+        }
+    }
+
+    /// Only the flag of [`Core::set_off_screen`], for a core that is not connected yet (one
+    /// started with no window). Going off screen keeps the newest line seen ([`Core::notify_missed`]).
+    pub fn mark_off_screen(&self, off: bool) {
+        self.off_screen.store(off, Ordering::Relaxed);
+        if off {
+            self.save_alerted();
         }
     }
 
@@ -282,6 +291,7 @@ impl Core {
         let old = self.active.lock().await.take();
         if old.is_some() {
             drop(old);
+            self.save_alerted();
             let model = self.fresh_model();
             let status = {
                 let mut state = self.state();

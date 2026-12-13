@@ -32,6 +32,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - Android: a notification replied to from the shade no longer stays after the reply is sent
   (Android could handle its last update after its removal).
+- Android: highlights and private messages that arrive while Blether is reconnecting off screen
+  are notified once it is back, as they would have been live (at most five per buffer, unread
+  ones only, never twice).
 
 ## [0.17.0] - 2026-12-13
 

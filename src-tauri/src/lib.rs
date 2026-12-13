@@ -1,3 +1,4 @@
+pub mod alerted;
 mod alerts;
 mod commands;
 #[cfg(desktop)]
@@ -64,6 +65,10 @@ struct TauriShell {
     /// Mention history (`mentions.jsonl`), written while `mentions_history` is on.
     mentions: Arc<mentions::Mentions>,
     mentions_on: AtomicBool,
+    /// The newest line seen per profile (`alerted.json`): Android notifies what arrived after
+    /// it while disconnected (A1).
+    #[cfg(mobile)]
+    alerted: alerted::Alerted,
 }
 
 /// Which unread indicators are on (preferences `tray_badge`, `title_unread_count`).
@@ -90,6 +95,7 @@ impl TauriShell {
             indicators: Mutex::new(Indicators::from(&settings.prefs)),
             mentions: Arc::new(mentions::Mentions::open(mentions::path(), settings.prefs.mentions_history_days, now_ms())),
             mentions_on: AtomicBool::new(settings.prefs.mentions_history),
+            alerted: alerted::Alerted::open(alerted::path()),
         }
     }
 
@@ -153,6 +159,16 @@ impl Shell for TauriShell {
                 tracing::warn!("cannot keep a mention: {e}");
             }
         });
+    }
+
+    #[cfg(mobile)]
+    fn alerted_until(&self, profile_id: &str) -> Option<i64> {
+        self.alerted.get(profile_id)
+    }
+
+    #[cfg(mobile)]
+    fn set_alerted_until(&self, profile_id: &str, date: i64) {
+        self.alerted.set(profile_id, date);
     }
 
     fn ssh_secret_saved(&self, profile_id: &str, saved: bool) {

@@ -627,7 +627,10 @@ pub(crate) fn boot_connect(dirs: weechat_local::Dirs, force: bool) -> bool {
     };
     tracing::info!("connecting to {} with no window", profile.name);
     init(&settings.prefs);
-    let started = crate::start_core(std::sync::Arc::new(crate::TauriShell::new(&settings)), &settings, true);
+    let started = crate::start_core(std::sync::Arc::new(crate::TauriShell::new(&settings)), &settings, false);
+    // No page shows what arrives: what was missed is notified (A1).
+    started.core.mark_off_screen(true);
+    crate::connect_last(&started.core, &settings, &started.history);
     let _ = BOOT_CORE.set(started.core.clone());
     *BOOTED.lock().unwrap() = Some(started);
     true

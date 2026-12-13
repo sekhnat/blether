@@ -26,6 +26,7 @@ struct Recorder {
     alerts: Mutex<Vec<Alert>>,
     unread: Mutex<Option<Hotlist>>,
     mentions: Mutex<Vec<Mention>>,
+    alerted: Mutex<HashMap<String, i64>>,
 }
 
 impl Shell for Recorder {
@@ -48,6 +49,12 @@ impl Shell for Recorder {
     }
     fn mention(&self, mention: Mention) {
         self.mentions.lock().unwrap().push(mention);
+    }
+    fn alerted_until(&self, profile_id: &str) -> Option<i64> {
+        self.alerted.lock().unwrap().get(profile_id).copied()
+    }
+    fn set_alerted_until(&self, profile_id: &str, date: i64) {
+        self.alerted.lock().unwrap().insert(profile_id.to_owned(), date);
     }
 }
 
@@ -497,6 +504,77 @@ async fn focused_buffer_lines_make_no_hotlist_traffic() {
     core.set_view(Some(read), None, false).await;
     print(10);
     poll("5 unread messages", || local_counts(&core, read) == [0, 5, 0, 0]).await;
+}
+
+/// A1: off screen, a sync notifies the highlights and private messages that arrived while
+/// Blether was disconnected, unread and newer than any line seen before; on screen, or seen
+/// once already, they do not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sync_off_screen_notifies_what_was_missed() {
+    let Some(wc) = tk::Builder::default()
+        .script("lines.py")
+        .command("/buffer add busy")
+        .command("/buffer add seen")
+        .command("/buffer add pv")
+        .command("/command -buffer core.pv * /buffer set localvar_set_type private")
+        .start()
+    else {
+        return;
+    };
+    wc.command("/tk_print core.busy notify_highlight,nick_a a before the first connection");
+    let (core, rec) = connected(&wc).await;
+    let busy = rec.buffer_id("core.busy").await;
+    let pv = rec.buffer_id("core.pv").await;
+    // The first connection only notes what it has seen.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(rec.notifications.lock().unwrap().is_empty());
+    assert!(rec.alerted.lock().unwrap().contains_key("test"));
+
+    let reconnect = async |core: &Arc<Core>| {
+        core.disconnect().await;
+        rec.notifications.lock().unwrap().clear();
+        // Dates have a second's precision in some WeeChats: later than anything seen.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+    };
+    let resync = async |core: &Arc<Core>| {
+        let syncs = rec.events.lock().unwrap().len();
+        core.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
+        poll("the sync", || {
+            rec.events.lock().unwrap()[syncs..]
+                .iter()
+                .any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected))
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut got: Vec<(String, BufferId)> = rec.notifications.lock().unwrap().iter().map(|n| (n.1.clone(), n.2)).collect();
+        got.sort();
+        got
+    };
+
+    core.set_off_screen(true).await;
+    reconnect(&core).await;
+    wc.command("/tk_print core.busy notify_highlight,nick_b b mentioned you");
+    wc.command("/tk_print core.busy notify_message,nick_c c just talking");
+    wc.command("/tk_print core.busy notify_highlight,nick_me,self_msg me my own");
+    wc.command("/tk_print core.pv notify_private,nick_d d a private word");
+    // Read in WeeChat meanwhile (another client): not told.
+    wc.command("/tk_print core.seen notify_highlight,nick_e e read elsewhere");
+    wc.command("/command -buffer core.seen * /buffer set unread");
+    let got = resync(&core).await;
+    assert_eq!(got, [("a private word".to_owned(), pv), ("mentioned you".to_owned(), busy)]);
+
+    // Told once: the next sync has nothing new.
+    reconnect(&core).await;
+    assert_eq!(resync(&core).await, []);
+
+    // On screen, the page shows what came: no notification, and it counts as seen.
+    core.set_off_screen(false).await;
+    reconnect(&core).await;
+    wc.command("/tk_print core.busy notify_highlight,nick_f f while on screen");
+    assert_eq!(resync(&core).await, []);
+    core.set_off_screen(true).await;
+    reconnect(&core).await;
+    assert_eq!(resync(&core).await, []);
 }
 
 /// A split view (W3): lines in either pane are read, in Blether and in WeeChat; a buffer in

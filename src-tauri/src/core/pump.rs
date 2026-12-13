@@ -70,6 +70,7 @@ impl Core {
         for d in &deltas {
             if let Delta::LineAdded { buffer_id, line } = d {
                 self.record_mentions(*buffer_id, [line.as_ref()]);
+                self.saw_line(line.date);
                 self.watch_line(*buffer_id, line);
                 if self.handle_line(*buffer_id, line) && !viewed_line.contains(buffer_id) {
                     viewed_line.push(*buffer_id);
@@ -158,6 +159,8 @@ pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedRec
                         for b in buffers {
                             core.record_mentions(b.meta.id, &b.lines);
                         }
+                        // And what was missed meanwhile, told now if off screen (A1).
+                        core.notify_missed(buffers);
                     }
                     core.emit_deltas(vec![delta]);
                     for b in &buffers {

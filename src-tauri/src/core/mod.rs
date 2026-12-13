@@ -61,6 +61,9 @@ pub fn next_page(last: Option<usize>) -> usize {
 pub const EAGER_FIRST: usize = 25;
 /// Lines fetched at most per buffer to fill the gap since the last visit (G19).
 pub const CATCH_UP_LINES: usize = weechat_model::MAX_LINES;
+/// Lines notified at most per buffer for what arrived while Blether was disconnected (A1):
+/// as many as an Android notification lists.
+pub const MISSED_ALERTS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -222,6 +225,12 @@ pub trait Shell: Send + Sync + 'static {
     /// A line mentioned the user (mention history, G16). The same line can come again (in a
     /// resync, or as WeeChat's backlog after a restart): the receiver drops duplicates.
     fn mention(&self, _mention: Mention) {}
+    /// The newest line date (ms, WeeChat's clock) a connection to the profile has seen, kept
+    /// across runs: lines after it that arrive with a sync off screen are notified (A1).
+    fn alerted_until(&self, _profile_id: &str) -> Option<i64> {
+        None
+    }
+    fn set_alerted_until(&self, _profile_id: &str, _date: i64) {}
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -290,6 +299,9 @@ struct State {
     last_sound: Option<Instant>,
     /// The last page of older lines asked for, per buffer ([`next_page`]); reset at each sync.
     pages: HashMap<BufferId, usize>,
+    /// The profile connected to and the newest line date seen from it ([`Core::notify_missed`]),
+    /// kept through a disconnect.
+    alerted: Option<(String, i64)>,
 }
 
 impl State {

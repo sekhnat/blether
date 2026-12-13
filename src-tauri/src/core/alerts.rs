@@ -121,20 +121,29 @@ impl Core {
     pub(super) fn handle_line(&self, buffer_id: BufferId, line: &LineView) -> bool {
         let view = self.state().view;
         let viewing = view.reads(buffer_id);
-        if viewing || !line.displayed || line.self_msg {
-            return viewing;
+        if !viewing && let Some(alert) = self.line_alert(buffer_id, line, view.focused) {
+            self.shell.alert(alert);
+        }
+        viewing
+    }
+
+    /// The alert for a line, if it gives one (see [`alerts`]; not one's own or a hidden one)
+    /// and the preferences ask for a notification or a sound.
+    fn line_alert(&self, buffer_id: BufferId, line: &LineView, focused: bool) -> Option<Alert> {
+        if !line.displayed || line.self_msg {
+            return None;
         }
         let meta = self.state().model.meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone()));
         let (label, kind, name) = meta.unwrap_or_default();
         // Before the sound: `sound_for` counts the sounds it hands out.
         if !alerts(line, &kind, self.notify_override(&name)) {
-            return viewing;
+            return None;
         }
         let private = line.notify_level == 2 || kind == "private";
         let notify = self.mirrors().prefs.notifications;
-        let sound = self.sound_for(view.focused);
+        let sound = self.sound_for(focused);
         if !notify && sound.is_none() {
-            return viewing;
+            return None;
         }
         let nick = line.nick.clone().unwrap_or_else(|| line.prefix.iter().map(|s| s.text.as_str()).collect());
         let title = if private && !line.highlight { nick.clone() } else { format!("{nick} in {label}") };
@@ -142,8 +151,57 @@ impl Core {
         if body.chars().count() > 300 {
             body = body.chars().take(300).collect::<String>() + "…";
         }
-        self.shell.alert(Alert { title, body, buffer_id, nick: Some(nick), notify, sound, kind: AlertKind::Line });
-        viewing
+        Some(Alert { title, body, buffer_id, nick: Some(nick), notify, sound, kind: AlertKind::Line })
+    }
+
+    /// A line arrived while connected: whatever it notifies was told then.
+    pub(super) fn saw_line(&self, date: i64) {
+        if let Some((_, until)) = self.state().alerted.as_mut() {
+            *until = (*until).max(date);
+        }
+    }
+
+    /// A sync's buffers: while Blether is off screen (Android), the lines that arrived while it
+    /// was disconnected alert now as they would have live, at most [`MISSED_ALERTS`] per
+    /// buffer, and only unread ones newer than any seen before (the profile's "alerted until"
+    /// date, kept by the shell). The first connection to a profile only sets that date.
+    pub(super) fn notify_missed(&self, buffers: &[weechat_model::BufferSnapshot]) {
+        let Some(profile) = self.state().status.profile_id.clone() else { return };
+        let kept = self.state().alerted.clone().filter(|(p, _)| *p == profile).map(|(_, d)| d);
+        let since = kept.or_else(|| self.shell.alerted_until(&profile));
+        if let Some(since) = since
+            && self.off_screen.load(Ordering::Relaxed)
+        {
+            let view = self.state().view;
+            for b in buffers.iter().filter(|b| !view.reads(b.meta.id)) {
+                let unread = b.lines.iter().rposition(|l| l.id == b.meta.last_read_line_id).map_or(0, |i| i + 1);
+                let missed: Vec<Alert> = b.lines[unread..]
+                    .iter()
+                    .filter(|l| l.date > since)
+                    .filter_map(|l| self.line_alert(b.meta.id, l, view.focused))
+                    .collect();
+                let skip = missed.len().saturating_sub(MISSED_ALERTS);
+                if !missed.is_empty() {
+                    tracing::info!("{} missed alerts in a buffer", missed.len() - skip);
+                }
+                for alert in missed.into_iter().skip(skip) {
+                    self.shell.alert(alert);
+                }
+            }
+        }
+        let newest = buffers.iter().flat_map(|b| b.lines.iter()).map(|l| l.date).max();
+        if let Some(until) = since.into_iter().chain(newest).max() {
+            self.state().alerted = Some((profile.clone(), until));
+            self.shell.set_alerted_until(&profile, until);
+        }
+    }
+
+    /// Keep the newest line date seen (at a disconnect, or going off screen).
+    pub(super) fn save_alerted(&self) {
+        let alerted = self.state().alerted.clone();
+        if let Some((profile, until)) = alerted {
+            self.shell.set_alerted_until(&profile, until);
+        }
     }
 
     /// The sound for an alert now, if the preferences ask for one and the last sound was
