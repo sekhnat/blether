@@ -10,6 +10,23 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - The licence: Blether is free software under the GNU General Public License, version 3 or later.
 - This changelog, and `scripts/release.sh`, which makes a release from it.
+- `ARCHITECTURE.md` and `CONTRIBUTING.md`.
+
+### Changed
+
+- Scrolling far back loads older lines in pages that double (400, 800, 1600, up to 3200 lines),
+  reaching the start of a long buffer in fewer, smaller requests.
+- Message search keeps the lines it fetched in a compact form, within 32 MiB, and forgets the
+  buffers searched longest ago beyond that.
+- Disconnecting forgets the connection at once, and a connection waiting for an SSH password
+  no longer holds up Reconnect now or a network change.
+- Android: Settings says that without "Stay connected in the background", Android pauses
+  Blether soon after it leaves the screen, so nothing notifies until it is opened again.
+
+### Fixed
+
+- Text typed while a message is being sent is no longer erased when the send completes.
+- A line event older than the newest line held no longer appears out of order.
 
 ## [0.15.2] - 2026-12-13
 
