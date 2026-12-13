@@ -524,9 +524,10 @@ impl Model {
             Event::LineAdded { buffer_id, line } => {
                 let max_lines = self.max_lines();
                 let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
-                // Already loaded: lines fetched after subscribing (initial sync) can include
-                // lines whose events are still queued. Line ids increase within a buffer.
-                if state.lines.iter().rev().take_while(|l| l.id >= line.id).any(|l| l.id == line.id) {
+                // Line ids increase within a buffer: one not above the newest held was handled
+                // already (lines fetched after subscribing, at the initial sync, can include
+                // lines whose events are still queued) or trimmed since.
+                if state.lines.back().is_some_and(|l| l.id >= line.id) {
                     return out;
                 }
                 let view = LineView::from_line(line);

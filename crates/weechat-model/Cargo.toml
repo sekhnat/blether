@@ -15,6 +15,8 @@ schemars.workspace = true
 [dev-dependencies]
 weechat-testkit.workspace = true
 tokio.workspace = true
+proptest = "1"
+chrono.workspace = true
 
 [lints]
 workspace = true
