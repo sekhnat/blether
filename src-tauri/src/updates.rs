@@ -10,7 +10,7 @@
 //!
 //! A newer version is downloaded and checked against the public key in `tauri.conf.json`
 //! (`plugins.updater`). The AppImage is replaced by the updater plugin; a script install
-//! unpacks the `blether-x86_64.tar.gz` (key `linux-x86_64-tarball` in `latest.json`) and runs
+//! unpacks the `blether-<arch>.tar.gz` (key `linux-<arch>-tarball` in `latest.json`) and runs
 //! the `install.sh` inside it, which installs that copy as the original install did. Either
 //! takes effect on the next start; the window offers to restart now.
 //!
@@ -32,8 +32,8 @@ const FIRST_CHECK: Duration = Duration::from_secs(20);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// After the channel or the toggle changed: a short wait, so a quick back-and-forth checks once.
 const NUDGED: Duration = Duration::from_secs(3);
-/// The `latest.json` entry for the tarball that script installs update from.
-const TARBALL_TARGET: &str = "linux-x86_64-tarball";
+/// The `latest.json` entry for the tarball that script installs update from (this machine's).
+const TARBALL_TARGET: &str = if cfg!(target_arch = "aarch64") { "linux-aarch64-tarball" } else { "linux-x86_64-tarball" };
 /// Written by scripts/install.sh beside the program: `prefix=` and `channel=` lines.
 const MARKER: &str = ".blether-install";
 
@@ -45,7 +45,8 @@ pub enum Kind {
     AppImage(PathBuf),
     /// By scripts/install.sh: `binary` is `<prefix>/lib/blether/blether`.
     Script { prefix: PathBuf, binary: PathBuf, channel: Option<Channel> },
-    /// From a package (a program under /usr), updated by the package manager.
+    /// From a package (a program under /usr or /opt, or /app in a Flatpak), updated by the
+    /// package manager.
     Package,
     /// Anything else, e.g. `cargo run`.
     Dev,
@@ -76,7 +77,7 @@ impl Kind {
             let prefix = value("prefix=").map(PathBuf::from).unwrap_or_else(|| dir.join("../.."));
             return Kind::Script { prefix, binary: dir.join("blether"), channel: value("channel=").as_deref().and_then(Channel::parse) };
         }
-        if exe.starts_with("/usr") || exe.starts_with("/opt") { Kind::Package } else { Kind::Dev }
+        if exe.starts_with("/usr") || exe.starts_with("/opt") || exe.starts_with("/app") { Kind::Package } else { Kind::Dev }
     }
 
     fn supported(&self) -> bool {
@@ -244,7 +245,7 @@ pub fn start(app: AppHandle, prefs: fn(&AppHandle) -> (bool, Option<String>)) {
     });
 }
 
-/// Installs a downloaded (and verified) `blether-x86_64.tar.gz` over the script install in
+/// Installs a downloaded (and verified) `blether-<arch>.tar.gz` over the script install in
 /// `prefix`: unpacked into `<prefix>/lib/blether/.update`, then installed by its own install.sh.
 fn install_tarball(bytes: &[u8], prefix: &Path) -> Result<(), String> {
     let stage = prefix.join("lib/blether/.update");

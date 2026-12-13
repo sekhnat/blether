@@ -1,13 +1,13 @@
-# Builds the Linux packages: AppImage, .deb and blether-x86_64.tar.gz, the archive that
-# scripts/install.sh installs (Ubuntu 22.04, so they run on older systems too). Each is
-# started once; the tarball is also installed and uninstalled with the scripts.
+# Builds the Linux packages, for x86_64 and aarch64: AppImage, .deb and blether-<arch>.tar.gz,
+# the archive that scripts/install.sh installs (Ubuntu 22.04, so they run on older systems
+# too). Each is started once; the tarball is also installed and uninstalled with the scripts.
 #
 # Pull requests keep the packages as workflow artifacts. A push to main also publishes them
 # to the rolling prerelease `latest-main` (version <next patch>-main.<run number>, see
 # scripts/main-version.sh), which installs following Main update from. A tag vX.Y.Z (which
 # must match the version in src-tauri/tauri.conf.json) publishes them as a GitHub release.
-# Both carry latest.json for self-update (src-tauri/src/updates.rs): `linux-x86_64` is the
-# AppImage, `linux-x86_64-tarball` the archive. Both are signed with the
+# Both carry latest.json for self-update (src-tauri/src/updates.rs): `linux-<arch>` is the
+# AppImage, `linux-<arch>-tarball` the archive. Both are signed with the
 # TAURI_SIGNING_PRIVATE_KEY secret, whose public key is in tauri.conf.json (plugins.updater);
 # without the secret they are built unsigned, and nothing is published.
 #
@@ -37,8 +37,16 @@ concurrency:
 
 jobs:
   linux:
-    name: AppImage and .deb
-    runs-on: ubuntu-22.04
+    name: AppImage and .deb (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
     steps:
       - uses: actions/checkout@v7
 
@@ -62,7 +70,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: packages
+          key: packages-${{ matrix.arch }}
       - uses: pnpm/action-setup@v6
         with:
           version: 12
@@ -100,7 +108,7 @@ jobs:
         run: |
           scripts/make-tarball.sh target/release/blether target/release/bundle/tarball
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            cargo tauri signer sign target/release/bundle/tarball/blether-x86_64.tar.gz
+            cargo tauri signer sign target/release/bundle/tarball/blether-${{ matrix.arch }}.tar.gz
           fi
           ls -l target/release/bundle/tarball
 
@@ -108,7 +116,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends desktop-file-utils
           prefix=$(mktemp -d)
-          scripts/install.sh --file target/release/bundle/tarball/blether-x86_64.tar.gz --prefix "$prefix"
+          scripts/install.sh --file target/release/bundle/tarball/blether-${{ matrix.arch }}.tar.gz --prefix "$prefix"
           desktop-file-validate "$prefix/share/applications/blether.desktop"
           test "$(readlink "$prefix/bin/blether")" = "$prefix/lib/blether/blether"
           test "$(cat "$prefix/lib/blether/VERSION")" = "$BLETHER_VERSION"
@@ -141,19 +149,19 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: deb
+          name: deb-${{ matrix.arch }}
           path: target/release/bundle/deb/*.deb
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: tarball
+          name: tarball-${{ matrix.arch }}
           path: |
-            target/release/bundle/tarball/blether-x86_64.tar.gz
-            target/release/bundle/tarball/blether-x86_64.tar.gz.sig
+            target/release/bundle/tarball/blether-${{ matrix.arch }}.tar.gz
+            target/release/bundle/tarball/blether-${{ matrix.arch }}.tar.gz.sig
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: appimage
+          name: appimage-${{ matrix.arch }}
           path: |
             target/release/bundle/appimage/*.AppImage
             target/release/bundle/appimage/*.AppImage.sig
@@ -253,8 +261,9 @@ jobs:
         run: |
           ls -l dist
           # The AppImage's self-update reads latest.json from the latest release.
-          appimage=$(cd dist && ls *.AppImage)
-          for f in "$appimage" blether-x86_64.tar.gz; do
+          appimage=$(cd dist && ls *_amd64.AppImage)
+          appimage_arm=$(cd dist && ls *_aarch64.AppImage)
+          for f in "$appimage" "$appimage_arm" blether-x86_64.tar.gz blether-aarch64.tar.gz; do
             if [ ! -f "dist/$f.sig" ]; then
               echo "::error::no updater signature for $f: is the TAURI_SIGNING_PRIVATE_KEY secret set?"
               exit 1
@@ -273,10 +282,14 @@ jobs:
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg appimage "$url/$appimage" --arg appimage_sig "$(cat "dist/$appimage.sig")" \
             --arg tarball "$url/blether-x86_64.tar.gz" --arg tarball_sig "$(cat dist/blether-x86_64.tar.gz.sig)" \
+            --arg appimage_arm "$url/$appimage_arm" --arg appimage_arm_sig "$(cat "dist/$appimage_arm.sig")" \
+            --arg tarball_arm "$url/blether-aarch64.tar.gz" --arg tarball_arm_sig "$(cat dist/blether-aarch64.tar.gz.sig)" \
             --arg apk "$url/$apk" --arg apk_x86 "$url/$apk_x86" \
             '{version: $version, pub_date: $date, platforms: {
               "linux-x86_64": {url: $appimage, signature: $appimage_sig},
               "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig},
+              "linux-aarch64": {url: $appimage_arm, signature: $appimage_arm_sig},
+              "linux-aarch64-tarball": {url: $tarball_arm, signature: $tarball_arm_sig},
               "android-aarch64": {url: $apk, signature: ""},
               "android-x86_64": {url: $apk_x86, signature: ""}}}' > dist/latest.json
           cat dist/latest.json
@@ -308,8 +321,9 @@ jobs:
           TAG: latest-main
         run: |
           ls -l dist
-          appimage=$(cd dist && ls *.AppImage)
-          for f in "$appimage" blether-x86_64.tar.gz; do
+          appimage=$(cd dist && ls *_amd64.AppImage)
+          appimage_arm=$(cd dist && ls *_aarch64.AppImage)
+          for f in "$appimage" "$appimage_arm" blether-x86_64.tar.gz blether-aarch64.tar.gz; do
             if [ ! -f "dist/$f.sig" ]; then
               echo "::warning::no updater signature for $f (TAURI_SIGNING_PRIVATE_KEY not set): not published"
               exit 0
@@ -319,7 +333,9 @@ jobs:
           mkdir out
           cp "dist/$appimage" out/Blether_main_amd64.AppImage
           cp "dist/$appimage.sig" out/Blether_main_amd64.AppImage.sig
-          cp dist/blether-x86_64.tar.gz dist/blether-x86_64.tar.gz.sig out/
+          cp "dist/$appimage_arm" out/Blether_main_aarch64.AppImage
+          cp "dist/$appimage_arm.sig" out/Blether_main_aarch64.AppImage.sig
+          cp dist/blether-x86_64.tar.gz dist/blether-x86_64.tar.gz.sig dist/blether-aarch64.tar.gz dist/blether-aarch64.tar.gz.sig out/
           version=$(tar -xzOf out/blether-x86_64.tar.gz blether/VERSION)
           url="https://github.com/$GH_REPO/releases/download/$TAG"
           # The APK only when signed (an unsigned one cannot be installed or updated).
@@ -338,10 +354,14 @@ jobs:
             --arg notes "Built from $GITHUB_SHA" \
             --arg appimage "$url/Blether_main_amd64.AppImage" --arg appimage_sig "$(cat out/Blether_main_amd64.AppImage.sig)" \
             --arg tarball "$url/blether-x86_64.tar.gz" --arg tarball_sig "$(cat out/blether-x86_64.tar.gz.sig)" \
+            --arg appimage_arm "$url/Blether_main_aarch64.AppImage" --arg appimage_arm_sig "$(cat out/Blether_main_aarch64.AppImage.sig)" \
+            --arg tarball_arm "$url/blether-aarch64.tar.gz" --arg tarball_arm_sig "$(cat out/blether-aarch64.tar.gz.sig)" \
             --argjson android "$android" \
             '{version: $version, notes: $notes, pub_date: $date, platforms: ({
               "linux-x86_64": {url: $appimage, signature: $appimage_sig},
-              "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig}} + $android)}' > out/latest.json
+              "linux-x86_64-tarball": {url: $tarball, signature: $tarball_sig},
+              "linux-aarch64": {url: $appimage_arm, signature: $appimage_arm_sig},
+              "linux-aarch64-tarball": {url: $tarball_arm, signature: $tarball_arm_sig}} + $android)}' > out/latest.json
           cat out/latest.json
 
           notes="Built from every push to main: $version ($GITHUB_SHA). Not a tested release. Installs that follow Main (Settings → About → Updates from) update to it."

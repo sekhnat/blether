@@ -3,18 +3,19 @@
 # under ~/.local. Installed this way, Blether updates itself (Settings → About).
 #
 #   curl -fsSL https://raw.githubusercontent.com/sekhnat/blether/main/scripts/install.sh | sh
-#   sh install.sh [--channel releases|main] [--prefix DIR] [--file blether-x86_64.tar.gz]
+#   sh install.sh [--channel releases|main] [--prefix DIR] [--file blether-<arch>.tar.gz]
 #
 # Options:
 #   --channel releases|main  What to install and then update to: the latest release (default),
 #                            or the latest build of the main branch.
 #   --prefix DIR             Where to install (default ~/.local): DIR/lib/blether, DIR/bin,
 #                            DIR/share/applications and DIR/share/icons.
-#   --file TARBALL           Install this blether-x86_64.tar.gz instead of downloading one.
+#   --file TARBALL           Install this blether-x86_64.tar.gz (or -aarch64) instead of
+#                            downloading the one for this machine.
 #   --ignore-deps            Install even if libraries Blether needs are missing.
 #   --quiet                  Only print errors.
 #
-# Run from an unpacked blether-x86_64.tar.gz, it installs that copy (Blether updates itself
+# Run from an unpacked blether-<arch>.tar.gz, it installs that copy (Blether updates itself
 # this way). Uninstall with DIR/lib/blether/uninstall.sh.
 set -eu
 
@@ -53,7 +54,12 @@ while [ $# -gt 0 ]; do
 done
 
 case ${channel:-releases} in releases | main) ;; *) die "--channel is releases or main, not $channel" ;; esac
-[ "$(uname -m)" = x86_64 ] || die "builds are for x86_64 only; this is $(uname -m)"
+arch=$(uname -m)
+case $arch in
+  x86_64 | aarch64) ;;
+  arm64) arch=aarch64 ;;
+  *) die "builds are for x86_64 and aarch64; this is $arch" ;;
+esac
 if [ -z "$prefix" ]; then
   [ "$(id -u)" != 0 ] || die "this installs for one user; run it as that user (or give --prefix)"
   prefix=$HOME/.local
@@ -97,9 +103,9 @@ if [ -z "$from" ]; then
     # For tests: another server with the same files.
     base=${BLETHER_DOWNLOAD_BASE:-$base}
     say "Downloading Blether ($channel) from $base …"
-    fetch "$base/blether-x86_64.tar.gz" "$tmp/blether.tar.gz" || die "download failed: $base/blether-x86_64.tar.gz"
+    fetch "$base/blether-$arch.tar.gz" "$tmp/blether.tar.gz" || die "download failed: $base/blether-$arch.tar.gz"
     if command -v minisign >/dev/null 2>&1; then
-      fetch "$base/blether-x86_64.tar.gz.sig" "$tmp/blether.tar.gz.sig.b64" || die "download failed: the signature"
+      fetch "$base/blether-$arch.tar.gz.sig" "$tmp/blether.tar.gz.sig.b64" || die "download failed: the signature"
       base64 -d "$tmp/blether.tar.gz.sig.b64" > "$tmp/blether.minisig" || die "the signature is not readable"
       minisign -Vq -P "$PUBKEY" -m "$tmp/blether.tar.gz" -x "$tmp/blether.minisig" || die "the signature does not match: not installing"
       say "Signature checked."

@@ -47,6 +47,18 @@ awk -v v="$version" -v d="$today" -v cur="$current" '
 ' CHANGELOG.md > CHANGELOG.md.new
 mv CHANGELOG.md.new CHANGELOG.md
 
+# The release in the AppStream metadata, which software centres and Flathub list: the summary,
+# with a capital and escaped for XML.
+meta=packaging/linux/io.github.sekhnat.Blether.metainfo.xml
+said=$(printf '%s' "$summary" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+awk -v v="$version" -v d="$today" -v s="$said" '
+  { print }
+  /^  <releases>$/ {
+    printf "    <release version=\"%s\" date=\"%s\">\n      <description>\n        <p>%s%s.</p>\n      </description>\n    </release>\n", v, d, toupper(substr(s, 1, 1)), substr(s, 2)
+  }
+' "$meta" > "$meta.new"
+mv "$meta.new" "$meta"
+
 # The version: the workspace (every crate inherits it), the Tauri app and the page.
 sed -i "0,/^version = \"$current\"$/s//version = \"$version\"/" Cargo.toml
 sed -i "s/^  \"version\": \"$current\",$/  \"version\": \"$version\",/" src-tauri/tauri.conf.json ui/package.json
@@ -56,7 +68,7 @@ for f in src-tauri/tauri.conf.json ui/package.json; do
 done
 cargo update -w --quiet
 
-git add CHANGELOG.md Cargo.toml Cargo.lock src-tauri/tauri.conf.json ui/package.json
+git add CHANGELOG.md Cargo.toml Cargo.lock src-tauri/tauri.conf.json ui/package.json "$meta"
 git commit -q -m "Version $version: $summary"
 git tag -a "v$version" -m "Blether $version"
 echo "release: committed and tagged v$version"

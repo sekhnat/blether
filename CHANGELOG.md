@@ -14,6 +14,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   background.
 - Find in the buffer (Ctrl+F, or a buffer's menu): matches in the loaded lines highlighted in
   place, stepped through with Enter and Shift+Enter, and handed to message search for older ones.
+- Linux builds for aarch64 (64-bit ARM): AppImage, `.deb` and `blether-aarch64.tar.gz`, which
+  the install script picks on such machines and installs update from.
+- An AUR package (`packaging/aur/blether-bin`), a Flatpak manifest (`packaging/flatpak`) and
+  AppStream metadata, installed with the `.deb` too, for software centres.
 
 ### Fixed
 

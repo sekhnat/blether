@@ -115,6 +115,8 @@ class AppState {
   attached = $state(false);
 
   switcherOpen = $state(false);
+  /** In a Flatpak: no WeeChat on this computer, no start at login (`attach`). */
+  sandboxed = $state(false);
   settingsOpen = $state(false);
   /** The Settings section to open with (then cleared), else the first. */
   settingsSection = $state<string | null>(null);
@@ -186,8 +188,9 @@ class AppState {
   async init() {
     const channel = new Channel<UiEvent>();
     channel.onmessage = (e) => this.onEvent(e);
-    const info = await invoke<{ status: Status; settings: Settings; irc_link: IrcLink | null }>('attach', { channel });
+    const info = await invoke<{ status: Status; settings: Settings; irc_link: IrcLink | null; sandboxed: boolean }>('attach', { channel });
     this.settings = withDefaults(info.settings);
+    this.sandboxed = info.sandboxed;
     this.attached = true;
     if (info.irc_link) this.openIrcLink(info.irc_link);
     window.addEventListener('focus', () => this.setFocused(true));

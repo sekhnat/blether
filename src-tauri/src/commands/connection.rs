@@ -86,6 +86,9 @@ pub(crate) struct AttachInfo {
     settings: Settings,
     /// An `irc://` link Blether was started with (given once).
     irc_link: Option<irc_link::IrcLink>,
+    /// In a Flatpak sandbox: WeeChat on this computer (run by Blether, or its relay socket) and
+    /// starting at login are out of reach, so not offered.
+    sandboxed: bool,
 }
 
 #[tauri::command]
@@ -98,7 +101,8 @@ pub(crate) fn attach(app: State<'_, App>, channel: Channel<UiEvent>) -> AttachIn
     }
     *app.shell.channel.lock().unwrap() = Some(channel);
     let irc_link = app.pending_link.lock().unwrap().take();
-    AttachInfo { status, settings: app.settings.lock().unwrap().clone(), irc_link }
+    let sandboxed = std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists();
+    AttachInfo { status, settings: app.settings.lock().unwrap().clone(), irc_link, sandboxed }
 }
 
 #[tauri::command]

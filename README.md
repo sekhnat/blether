@@ -57,9 +57,9 @@ place that holds everything. It is built with Tauri 2 and Svelte 5.
 
 ## Installing
 
-Every [release](https://github.com/sekhnat/blether/releases) has an AppImage, a `.deb` and
-`blether-x86_64.tar.gz` for x86_64 Linux, and APKs for Android. The Linux builds are made on
-Ubuntu 22.04, so they run on that release and later.
+Every [release](https://github.com/sekhnat/blether/releases) has an AppImage, a `.deb` and a
+`blether-<arch>.tar.gz` for x86_64 and for aarch64 (64-bit ARM) Linux, and APKs for Android.
+The Linux builds are made on Ubuntu 22.04, so they run on that release and later.
 
 **Install script.** On any distribution, without root, for the current user:
 
@@ -67,14 +67,14 @@ Ubuntu 22.04, so they run on that release and later.
 curl -fsSL https://raw.githubusercontent.com/sekhnat/blether/main/scripts/install.sh | sh
 ```
 
-It downloads the latest release, checks it against Blether's signing key if `minisign` is
+It downloads the latest release for this machine (x86_64 or aarch64), checks it against Blether's signing key if `minisign` is
 installed, and puts the program in `~/.local/lib/blether` (with `blether` in `~/.local/bin`), a
 menu entry in `~/.local/share/applications` and icons in `~/.local/share/icons`. If a library
 Blether needs is missing, it says which, and the command that installs it on this distribution,
 before installing anything. Options (after `sh -s --`, or running a downloaded
 [`scripts/install.sh`](scripts/install.sh)): `--channel main` installs the latest build of the
 `main` branch instead, `--prefix DIR` installs somewhere else, `--file blether-x86_64.tar.gz`
-installs a downloaded archive. Running it again reinstalls or updates. To remove it:
+(or `-aarch64`) installs a downloaded archive. Running it again reinstalls or updates. To remove it:
 
 ```sh
 ~/.local/lib/blether/uninstall.sh            # keeps settings and profiles
@@ -84,9 +84,16 @@ installs a downloaded archive. Running it again reinstalls or updates. To remove
 **AppImage.** Download it, make it executable (`chmod +x Blether_*.AppImage`) and run it. It
 needs nothing installed except FUSE 2.
 
-**`.deb`.** `sudo apt install ./Blether_*_amd64.deb` on Debian, Ubuntu and their derivatives.
+**`.deb`.** `sudo apt install ./Blether_*_amd64.deb` (or `_arm64.deb`) on Debian, Ubuntu and
+their derivatives.
 
-**Arch Linux.** Build and install the package from a checkout with `cd packaging/arch && makepkg -si`.
+**Arch Linux.** The [`packaging/aur/blether-bin`](packaging/aur/blether-bin/PKGBUILD) package
+installs a release (`makepkg -si` there). To build from a checkout instead:
+`cd packaging/arch && makepkg -si`.
+
+**Flatpak.** [`packaging/flatpak`](packaging/flatpak/io.github.sekhnat.Blether.yml) builds one
+from a release. In it Blether connects to remote relays and over SSH; WeeChat on this computer
+and starting at login are not offered, and Flatpak updates it.
 
 **Android.** Install `blether-<version>-arm64.apk` from the release (details under
 [Android](#android)).

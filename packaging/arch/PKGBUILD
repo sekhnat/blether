@@ -2,10 +2,10 @@
 pkgname=blether
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='A modern, Linux-first desktop client for WeeChat (relay api)'
+pkgdesc='A modern desktop client for WeeChat (relay api)'
 arch=('x86_64' 'aarch64')
-url='https://weechat.org/'
-license=('unknown')
+url='https://github.com/sekhnat/blether'
+license=('GPL-3.0-or-later')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'libsecret' 'dbus' 'hicolor-icon-theme')
 makedepends=('cargo' 'nodejs' 'pnpm')
 optdepends=('weechat: run WeeChat on this computer ("This computer" connections)'
@@ -53,4 +53,6 @@ package() {
   install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/blether.png"
   install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/blether.png"
   install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/blether.svg"
+  install -Dm644 packaging/linux/io.github.sekhnat.Blether.metainfo.xml "$pkgdir/usr/share/metainfo/io.github.sekhnat.Blether.metainfo.xml"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

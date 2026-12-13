@@ -29,7 +29,8 @@
   let autostart = $state<Autostart | null>(null);
   let autostartError = $state<string | null>(null);
   $effect(() => {
-    if (ANDROID) return;
+    // A Flatpak's autostart entry would be written inside its sandbox, where nothing reads it.
+    if (ANDROID || app.sandboxed) return;
     invoke<Autostart>('autostart_status')
       .then((a) => (autostart = a))
       .catch((e) => (autostartError = String(e)));

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata: software centres (GNOME Software, Discover, Flathub) show Blether from
+     it. Installed by the .deb, the Arch packages and the Flatpak (packaging/flatpak). -->
+<component type="desktop-application">
+  <id>io.github.sekhnat.Blether</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Blether</name>
+  <summary>A modern desktop client for WeeChat</summary>
+  <developer id="io.github.sekhnat">
+    <name>sekhnat</name>
+  </developer>
+  <description>
+    <p>
+      WeeChat keeps your IRC connections and logs, on a server or on this computer. Blether
+      connects to it through WeeChat's relay API and gives it a native window: buffers,
+      mentions, search, notifications and media, while WeeChat stays the one place that holds
+      everything.
+    </p>
+    <ul>
+      <li>Reach WeeChat as a remote relay (with TLS pinning, a proxy or Tor) or over SSH</li>
+      <li>Highlights and private messages notify, with a Mentions view of everything that mentioned you</li>
+      <li>Search every line WeeChat holds, and find in the buffer shown</li>
+      <li>Previews of images, videos and links, and encrypted file uploads</li>
+      <li>Twelve themes, each with its own accent, sizes and layout</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">blether.desktop</launchable>
+  <url type="homepage">https://github.com/sekhnat/blether</url>
+  <url type="bugtracker">https://github.com/sekhnat/blether/issues</url>
+  <url type="vcs-browser">https://github.com/sekhnat/blether</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The Constellation theme: buffers with activity along the top, a channel and its members</caption>
+      <image>https://raw.githubusercontent.com/sekhnat/blether/main/docs/screenshots/png/constellation.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The Cyber theme</caption>
+      <image>https://raw.githubusercontent.com/sekhnat/blether/main/docs/screenshots/png/cyber.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The Light theme</caption>
+      <image>https://raw.githubusercontent.com/sekhnat/blether/main/docs/screenshots/png/light.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Network</category>
+    <category>Chat</category>
+    <category>IRCClient</category>
+  </categories>
+  <keywords>
+    <keyword>irc</keyword>
+    <keyword>weechat</keyword>
+    <keyword>chat</keyword>
+  </keywords>
+  <provides>
+    <binary>blether</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">720</display_length>
+  </requires>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="0.17.0" date="2026-12-13">
+      <description>
+        <p>Command help as you type; words that mention you and away status; saved messages; emoji; accessibility.</p>
+      </description>
+    </release>
+    <release version="0.16.0" date="2026-12-13">
+      <description>
+        <p>GPL licence and changelog; growing scrollback pages; a bounded search cache; text typed while sending no longer erased.</p>
+      </description>
+    </release>
+  </releases>
+</component>

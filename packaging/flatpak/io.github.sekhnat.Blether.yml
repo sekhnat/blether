@@ -1,0 +1,52 @@
+# Blether as a Flatpak, built from the release archives (blether-<arch>.tar.gz, x86_64 and
+# aarch64). packaging/flatpak/update.sh points it at a release. For Flathub this file goes in
+# the app's repository there, with Flathub's shared-modules as a git submodule (for the tray's
+# libayatana-appindicator); see docs/development.md, "The AUR and Flathub".
+#
+# In the sandbox Blether reaches WeeChat as a remote relay or over SSH. WeeChat on this computer
+# (run by Blether, or its relay socket) and starting at login are not offered there (`attach`
+# reports `sandboxed`), and updates come from Flatpak, not from Blether itself. The runtime has
+# no sound player Blether uses (canberra-gtk-play, pw-play): notifications sound as the desktop
+# plays them. GNOME 51 has WebKitGTK 4.1 (GTK 3), which Tauri needs, and ssh.
+app-id: io.github.sekhnat.Blether
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: blether
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Highlights and private messages.
+  - --talk-name=org.freedesktop.Notifications
+  # Passwords in the desktop keyring.
+  - --talk-name=org.freedesktop.secrets
+  # The tray icon.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # SSH connections: keys, ~/.ssh/config and known_hosts (a new host key is added there).
+  - --filesystem=~/.ssh
+modules:
+  - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
+
+  - name: blether
+    buildsystem: simple
+    sources:
+      - type: archive
+        only-arches: [x86_64]
+        url: https://github.com/sekhnat/blether/releases/download/v0.17.0/blether-x86_64.tar.gz
+        sha256: 0000000000000000000000000000000000000000000000000000000000000000
+      - type: archive
+        only-arches: [aarch64]
+        url: https://github.com/sekhnat/blether/releases/download/v0.17.0/blether-aarch64.tar.gz
+        sha256: 0000000000000000000000000000000000000000000000000000000000000000
+    build-commands:
+      - install -Dm755 blether /app/bin/blether
+      # Named for the app id, as Flatpak requires; the icon too.
+      - sed -e 's|^Exec=@EXEC@|Exec=blether|' -e 's|^Icon=blether$|Icon=io.github.sekhnat.Blether|' blether.desktop > io.github.sekhnat.Blether.desktop
+      - install -Dm644 io.github.sekhnat.Blether.desktop /app/share/applications/io.github.sekhnat.Blether.desktop
+      - for size in 32x32 64x64 128x128 256x256 512x512; do install -Dm644 icons/$size.png /app/share/icons/hicolor/$size/apps/io.github.sekhnat.Blether.png; done
+      - sed 's|<launchable type="desktop-id">blether.desktop</launchable>|<launchable type="desktop-id">io.github.sekhnat.Blether.desktop</launchable>|' io.github.sekhnat.Blether.metainfo.xml > metainfo.xml
+      - install -Dm644 metainfo.xml /app/share/metainfo/io.github.sekhnat.Blether.metainfo.xml
+      - install -Dm644 LICENSE /app/share/licenses/io.github.sekhnat.Blether/LICENSE

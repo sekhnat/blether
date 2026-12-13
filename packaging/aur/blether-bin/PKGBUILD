@@ -1,0 +1,40 @@
+# The AUR package blether-bin: Blether from the release archives (blether-<arch>.tar.gz), for
+# x86_64 and aarch64. packaging/aur/update.sh sets the version and checksums for a release and
+# writes .SRCINFO; publishing it to the AUR is done from the maintainer's account.
+pkgname=blether-bin
+pkgver=0.17.0
+pkgrel=1
+pkgdesc='A modern desktop client for WeeChat (relay api)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/sekhnat/blether'
+license=('GPL-3.0-or-later')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'libsecret' 'dbus' 'hicolor-icon-theme')
+optdepends=('weechat: run WeeChat on this computer ("This computer" connections)'
+            'openssh: connect to WeeChat over SSH'
+            'org.freedesktop.secrets: keep passwords in the desktop keyring (otherwise a private 0600 file)'
+            'libcanberra: notification sound (canberra-gtk-play)'
+            'pipewire-audio: notification sound (pw-play, if libcanberra is missing or event sounds are off)')
+provides=('blether')
+conflicts=('blether')
+options=('!strip' '!debug')
+source_x86_64=("blether-x86_64-$pkgver.tar.gz::$url/releases/download/v$pkgver/blether-x86_64.tar.gz")
+source_aarch64=("blether-aarch64-$pkgver.tar.gz::$url/releases/download/v$pkgver/blether-aarch64.tar.gz")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+# Installed by the package manager: Blether leaves updates to it (it updates itself only as
+# an AppImage or a scripts/install.sh install).
+package() {
+  cd blether
+  install -Dm755 blether "$pkgdir/usr/bin/blether"
+  sed 's|^Exec=@EXEC@|Exec=blether|' blether.desktop > blether.desktop.out
+  install -Dm644 blether.desktop.out "$pkgdir/usr/share/applications/blether.desktop"
+  for size in 32x32 64x64 128x128 256x256 512x512; do
+    install -Dm644 "icons/$size.png" "$pkgdir/usr/share/icons/hicolor/$size/apps/blether.png"
+  done
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  # In the archives from 0.18.0 on.
+  if [ -f io.github.sekhnat.Blether.metainfo.xml ]; then
+    install -Dm644 io.github.sekhnat.Blether.metainfo.xml "$pkgdir/usr/share/metainfo/io.github.sekhnat.Blether.metainfo.xml"
+  fi
+}

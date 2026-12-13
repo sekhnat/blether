@@ -14,8 +14,8 @@
     ['managed', 'laptop', 'This computer', 'Blether runs WeeChat for you'],
   ];
   /** What this platform can connect to: Android has no local WeeChat or relay socket (its SSH
-   *  tunnel is Blether's own, blether-ssh). */
-  const kinds = KINDS.filter(([k]) => !ANDROID || k === 'remote' || k === 'ssh');
+   *  tunnel is Blether's own, blether-ssh), nor has a Flatpak's sandbox. */
+  const kinds = KINDS.filter(([k]) => !(ANDROID || app.sandboxed) || k === 'remote' || k === 'ssh');
   /** Where saved passwords and secrets go (Android: the app's Keystore-protected storage). */
   const STORE = ANDROID ? 'on this device' : 'in your keyring';
 

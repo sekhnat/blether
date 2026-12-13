@@ -80,13 +80,13 @@ optionally `BLETHER_KEY_ALIAS`, default `blether`) name a keystore, or when
 ## Packages
 
 GitHub Actions ([`.github/workflows/packages.yml`](../.github/workflows/packages.yml)) builds the
-AppImage, the `.deb` and `blether-x86_64.tar.gz` ([`scripts/make-tarball.sh`](../scripts/make-tarball.sh))
-for every push and pull request, starts each of them once, and installs and uninstalls the
+AppImage, the `.deb` and `blether-<arch>.tar.gz` ([`scripts/make-tarball.sh`](../scripts/make-tarball.sh)),
+for x86_64 and for aarch64 (on GitHub's ARM runners), for every push and pull request, starts each of them once, and installs and uninstalls the
 archive with the scripts. Pull requests keep them as workflow artifacts. Every push to `main`
 also publishes them to the [`latest-main`](https://github.com/sekhnat/blether/releases/tag/latest-main)
 prerelease, which installs following Main update from. Pushing a tag `vX.Y.Z` that matches the
 version in `src-tauri/tauri.conf.json` publishes them as a GitHub release. Both carry the
-`latest.json` the updater reads (`linux-x86_64` is the AppImage, `linux-x86_64-tarball` the
+`latest.json` the updater reads (`linux-<arch>` is the AppImage, `linux-<arch>-tarball` the
 archive), signed in CI with the `TAURI_SIGNING_PRIVATE_KEY` secret.
 
 The same workflow builds the Android APKs (arm64 and x86_64). They are signed with the
@@ -108,8 +108,30 @@ scripts/release.sh --push 0.16.0 "a short list of the changes"    # or both at o
 It refuses unless `main` is checked out with no uncommitted changes, the version comes after the
 current one and the *Unreleased* section lists something. It moves that section under the new
 version, sets the version in `Cargo.toml`, `src-tauri/tauri.conf.json`, `ui/package.json` and
-`Cargo.lock`, commits "Version X: …" and tags `vX` ("Blether X"). The release's notes on GitHub
-are its changelog section ([`scripts/changelog-notes.sh`](../scripts/changelog-notes.sh)).
+`Cargo.lock`, adds the release to the AppStream metadata
+(`packaging/linux/io.github.sekhnat.Blether.metainfo.xml`), commits "Version X: …" and tags `vX`
+("Blether X"). The release's notes on GitHub are its changelog section
+([`scripts/changelog-notes.sh`](../scripts/changelog-notes.sh)).
+
+### The AUR and Flathub
+
+Both install a release's archives, so they are updated once the release is published (its
+Packages run has finished):
+
+- **AUR (`blether-bin`):** `packaging/aur/update.sh X.Y.Z` sets the version and checksums and
+  writes `.SRCINFO`. Copy `PKGBUILD` and `.SRCINFO` into a clone of
+  `ssh://aur@aur.archlinux.org/blether-bin.git`, commit and push, from the maintainer's AUR account.
+  `makepkg -f` in `packaging/aur/blether-bin` checks the package first.
+- **Flathub (`io.github.sekhnat.Blether`):** `packaging/flatpak/update.sh X.Y.Z` sets the archives'
+  URLs and checksums. The first submission is a pull request to
+  [flathub/flathub](https://github.com/flathub/flathub) with the manifest, following Flathub's
+  submission guide; later versions are commits to the app's own repository there, which also has
+  Flathub's [shared-modules](https://github.com/flathub/shared-modules) as a submodule (for the
+  tray's `libayatana-appindicator`). Build it locally with
+  `flatpak-builder --user --install build packaging/flatpak/io.github.sekhnat.Blether.yml` from a
+  directory that has `shared-modules` beside the manifest. The manifest uses GNOME 51, which
+  has WebKitGTK 4.1 (GTK 3), the WebView Tauri needs: check that a newer runtime still has it
+  (`libwebkit2gtk-4.1.so.0`) before moving to it.
 
 ## Testing
 

@@ -51,7 +51,8 @@
       "deb": {
         "desktopTemplate": "../packaging/linux/blether.desktop",
         "files": {
-          "/usr/share/doc/blether/copyright": "../LICENSE"
+          "/usr/share/doc/blether/copyright": "../LICENSE",
+          "/usr/share/metainfo/io.github.sekhnat.Blether.metainfo.xml": "../packaging/linux/io.github.sekhnat.Blether.metainfo.xml"
         },
         "recommends": [
           "weechat-headless",
@@ -67,7 +68,8 @@
       "rpm": {
         "desktopTemplate": "../packaging/linux/blether.desktop",
         "files": {
-          "/usr/share/licenses/blether/LICENSE": "../LICENSE"
+          "/usr/share/licenses/blether/LICENSE": "../LICENSE",
+          "/usr/share/metainfo/io.github.sekhnat.Blether.metainfo.xml": "../packaging/linux/io.github.sekhnat.Blether.metainfo.xml"
         },
         "recommends": [
           "weechat",
