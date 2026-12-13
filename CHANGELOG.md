@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-13
+
 ### Added
 
 - Command help: under the command suggestions, WeeChat's own help for the command selected
@@ -115,7 +117,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/sekhnat/blether/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/sekhnat/blether/compare/v0.15.2...v0.16.0
 [0.15.2]: https://github.com/sekhnat/blether/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/sekhnat/blether/compare/v0.15.0...v0.15.1
