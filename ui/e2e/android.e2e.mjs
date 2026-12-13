@@ -80,6 +80,7 @@ async function inShade(match, timeout = 8000) {
   const bounds = (n) => n?.match(/bounds="[^"]*"/)?.[0];
   let last;
   let expanded = false;
+  const opened = new Set();
   while (Date.now() < end) {
     await a.sleep(700);
     a.adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml');
@@ -102,6 +103,17 @@ async function inShade(match, timeout = 8000) {
     // Only where it stays: found in a heads-up banner, or in the shade while it still opens, a
     // tap lands on what is there a moment later (Blether's icon on the home screen).
     if (node && bounds(node) === bounds(last)) return node;
+    // Not there: it may be in a notification shown collapsed (Android expands only the first,
+    // and the connection notification can be above). Expand the next collapsed one.
+    if (!node) {
+      const collapsed = nodes.find((n) => n.includes('resource-id="android:id/expand_button"') && n.includes('content-desc="Expand"') && !opened.has(bounds(n)));
+      if (collapsed) {
+        opened.add(bounds(collapsed));
+        tapNode(collapsed);
+        last = undefined;
+        continue;
+      }
+    }
     last = node;
   }
   throw new Error('not in the notification shade');
