@@ -3,6 +3,7 @@ name = "up1"
 description = "Client side of Up1 encrypted file sharing (share.riseup.net): SJCL-compatible crypto, upload, download, delete"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]

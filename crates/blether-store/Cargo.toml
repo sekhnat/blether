@@ -3,6 +3,7 @@ name = "blether-store"
 description = "Blether's local history: the lines seen, per profile and buffer, in SQLite"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]

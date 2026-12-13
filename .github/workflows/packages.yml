@@ -241,6 +241,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -279,7 +280,9 @@ jobs:
               "android-aarch64": {url: $apk, signature: ""},
               "android-x86_64": {url: $apk_x86, signature: ""}}}' > dist/latest.json
           cat dist/latest.json
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
+          # The notes are the version's section of CHANGELOG.md (scripts/release.sh writes it).
+          scripts/changelog-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --notes-file notes.md \
             --title "Blether ${GITHUB_REF_NAME#v}"
 
   main-build:

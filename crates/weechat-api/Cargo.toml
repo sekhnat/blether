@@ -3,6 +3,7 @@ name = "weechat-api"
 description = "Async client for the WeeChat relay \"api\" protocol (HTTP + WebSocket)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]

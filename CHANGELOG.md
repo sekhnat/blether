@@ -1,0 +1,85 @@
+# Changelog
+
+What changed in each release of Blether, newest first. Each release's section is also its
+release notes on GitHub. The format follows [Keep a Changelog](https://keepachangelog.com/), and
+versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- The licence: Blether is free software under the GNU General Public License, version 3 or later.
+- This changelog, and `scripts/release.sh`, which makes a release from it.
+
+## [0.15.2] - 2026-12-13
+
+### Changed
+
+- Android: the message box has two rows: your nick, @ and Attach above; the text, across the
+  box, beside Send below.
+- A new README, with the icon; development notes moved to `docs/development.md`.
+
+### Fixed
+
+- Android: a long press opens the menu without also starting a text selection that spread
+  into the menu.
+- The message box no longer shows a scrollbar when its text fits.
+
+## [0.15.1] - 2026-12-12
+
+### Fixed
+
+- Android: the message box's @ and Attach sit side by side above Send.
+- Mark all read: a count no longer comes back when WeeChat's unread list was checked while the
+  read was still being sent.
+
+## [0.15.0] - 2026-12-12
+
+### Added
+
+- Command suggestions: typing a `/command` lists WeeChat's matching commands above the message
+  box. Commands that cut Blether off from WeeChat, cannot be undone, run code on WeeChat's
+  computer or act on other people or many buffers ask before they run.
+- A new icon, on the desktop and on Android.
+
+### Changed
+
+- Android: @ and Attach sit above Send in the message box.
+- Android: the app no longer zooms on a pinch.
+- The managed WeeChat ("This computer") runs as a hardened systemd user service, and starts
+  where user services cannot use namespaces (as on Ubuntu 24.04).
+- Queued events reach the page as one update, and the buffer being read causes no hotlist
+  traffic.
+
+### Fixed
+
+- "WeeChat restarting" no longer stays shown after `/upgrade -save`.
+- A hotlist check no longer brings back counts that were just read.
+- Timeline rows keep their identity across updates.
+- Links are opened only with a safe scheme; `secrets.json` is written atomically; HTTP requests
+  refuse line breaks and bound the response.
+
+## [0.14.0] - 2026-12-12
+
+### Added
+
+- Android notifications list a buffer's last lines, with Reply and Mark read, and go once the
+  buffer is read in Blether, another client or WeeChat.
+- Android: with "Stay connected in the background", a failed connection is told in a
+  "Disconnected" notification with Reconnect; Quit writes the local history first.
+- Android: text follows the system font size; a long press vibrates.
+- An x86_64 APK, for Chromebooks and emulators.
+
+### Changed
+
+- Android: off screen the relay is checked every 2 minutes instead of 30 seconds; without
+  "Stay connected", Blether disconnects after 5 minutes off screen instead of 1, and checks the
+  connection at once when it is back.
+- Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
+- Android: Back closes what is open, then leaves Blether running.
+
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.15.2...HEAD
+[0.15.2]: https://github.com/sekhnat/blether/compare/v0.15.1...v0.15.2
+[0.15.1]: https://github.com/sekhnat/blether/compare/v0.15.0...v0.15.1
+[0.15.0]: https://github.com/sekhnat/blether/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/sekhnat/blether/compare/v0.13.1...v0.14.0

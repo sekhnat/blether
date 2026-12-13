@@ -460,6 +460,7 @@ cargo tauri dev
 (desktop, Arch and Android), the project layout, how releases are made, and the test suites,
 which run against real WeeChat, IRC, SSH and Up1 servers rather than mocks. Bugs and ideas are
 welcome in the [issue tracker](https://github.com/sekhnat/blether/issues).
+What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licence
 

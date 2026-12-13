@@ -3,6 +3,7 @@ name = "blether-ssh"
 description = "SSH tunnel to a WeeChat relay in Rust (russh), for platforms without an ssh program (Android)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]

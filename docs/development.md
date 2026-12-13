@@ -96,9 +96,20 @@ they are built unsigned and kept only as workflow artifacts. `latest.json` lists
 ([`scripts/android-version-code.sh`](../scripts/android-version-code.sh)): a release's ends in 999,
 a build of main's in its run number, so each installs over the ones before it.
 
-A release is cut by setting the version in `Cargo.toml`, `src-tauri/tauri.conf.json` and
-`ui/package.json` (and `Cargo.lock`, with `cargo update -w`), committing, and pushing an
-annotated tag `vX.Y.Z`.
+Changes are listed under *Unreleased* in [`CHANGELOG.md`](../CHANGELOG.md) as they land. A
+release is cut with [`scripts/release.sh`](../scripts/release.sh):
+
+```sh
+scripts/release.sh 0.16.0 "a short list of the changes"           # commit and tag, to check first
+git push origin main && git push origin v0.16.0
+scripts/release.sh --push 0.16.0 "a short list of the changes"    # or both at once
+```
+
+It refuses unless `main` is checked out with no uncommitted changes, the version comes after the
+current one and the *Unreleased* section lists something. It moves that section under the new
+version, sets the version in `Cargo.toml`, `src-tauri/tauri.conf.json`, `ui/package.json` and
+`Cargo.lock`, commits "Version X: …" and tags `vX` ("Blether X"). The release's notes on GitHub
+are its changelog section ([`scripts/changelog-notes.sh`](../scripts/changelog-notes.sh)).
 
 ## Testing
 

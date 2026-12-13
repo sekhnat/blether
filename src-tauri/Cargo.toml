@@ -3,6 +3,7 @@ name = "blether"
 description = "A modern, Linux-first desktop client for WeeChat"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 default-run = "blether"
 
