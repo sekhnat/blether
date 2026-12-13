@@ -164,9 +164,25 @@ impl Core {
     }
 
     /// Connect to a profile (replacing any current connection).
+    ///
+    /// The endpoint is resolved and the tunnel opened (which can wait for an SSH password)
+    /// without the connection's lock: [`Core::retry_now`], [`Core::network_changed`] and the
+    /// others do not wait for the sign-in. A disconnect, or another connect, meanwhile abandons
+    /// this attempt.
     pub async fn connect(self: &Arc<Self>, profile: &Profile, credentials: Credentials) -> Result<(), String> {
         self.disconnect().await;
-        let mut active_guard = self.active.lock().await;
+        let attempt = self.attempt.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = || self.attempt.load(Ordering::SeqCst) == attempt;
+        // A failure is told only by the attempt still wanted.
+        let failed = |problem: Problem, message: &str| {
+            if current() {
+                self.set_status(|s| {
+                    s.state = ConnState::Failed;
+                    s.problem = Some(problem);
+                    s.message = Some(message.to_owned());
+                });
+            }
+        };
         self.set_status(|s| {
             *s = Status { state: ConnState::Connecting, profile_id: Some(profile.id.clone()), ..Status::default() }
         });
@@ -182,11 +198,7 @@ impl Core {
         let resolved = match Self::resolve(profile).await {
             Ok(r) => r,
             Err(message) => {
-                self.set_status(|s| {
-                    s.state = ConnState::Failed;
-                    s.problem = Some(Problem::Setup { message: message.clone() });
-                    s.message = Some(message.clone());
-                });
+                failed(Problem::Setup { message: message.clone() }, &message);
                 return Err(message);
             }
         };
@@ -204,11 +216,7 @@ impl Core {
                     Problem::Setup { message } => message.clone(),
                     _ => e.to_string(),
                 };
-                self.set_status(|s| {
-                    s.state = ConnState::Failed;
-                    s.problem = Some(problem);
-                    s.message = Some(message.clone());
-                });
+                failed(problem, &message);
                 message
             })?;
             tasks.push(tokio::spawn(supervise_rust_tunnel(Arc::downgrade(self), tunnel, rcfg, login)));
@@ -237,16 +245,20 @@ impl Core {
             login.end_run(opened.is_ok()).await;
             let tunnel = opened.map_err(|e| {
                 let message = ssh_error(&login, e);
-                self.set_status(|s| {
-                    s.state = ConnState::Failed;
-                    s.problem = Some(Problem::Setup { message: message.clone() });
-                    s.message = Some(message.clone());
-                });
+                failed(Problem::Setup { message: message.clone() }, &message);
                 message
             })?;
             tasks.push(tokio::spawn(supervise_tunnel(Arc::downgrade(self), tunnel, tcfg, login, server)));
         }
 
+        // Installed under the lock, unless a disconnect or a newer connect came meanwhile.
+        let mut active = self.active.lock().await;
+        if !current() {
+            for t in &tasks {
+                t.abort();
+            }
+            return Err(CONNECT_ABANDONED.to_owned());
+        }
         let mut cfg = SessionConfig::new(resolved.endpoint, credentials);
         cfg.initial_lines = INITIAL_LINES;
         cfg.colors = Colors::Weechat;
@@ -256,15 +268,17 @@ impl Core {
         tasks.push(tokio::spawn(pump(Arc::downgrade(self), rx)));
         tasks.push(tokio::spawn(hotlist_reconciler(Arc::downgrade(self))));
         tasks.push(tokio::spawn(read_syncer(Arc::downgrade(self))));
-        *active_guard = Some(Active { session, tasks });
+        *active = Some(Active { session, tasks });
         Ok(())
     }
 
     pub async fn disconnect(&self) {
-        // A connection waiting for an SSH password holds the lock: let it fail first.
+        // An attempt waiting for an SSH password ends now, without an answer.
         self.cancel_ssh_prompts();
         // Lines read meanwhile: tell WeeChat while there is a connection.
         self.flush_pending_read(None).await;
+        // An attempt still signing in is abandoned.
+        self.attempt.fetch_add(1, Ordering::SeqCst);
         let old = self.active.lock().await.take();
         if old.is_some() {
             drop(old);
@@ -312,6 +326,9 @@ pub(super) enum TunnelPlan {
     #[cfg(mobile)]
     Rust(blether_ssh::Config),
 }
+
+/// The error of a connection attempt that a disconnect or another connect replaced.
+pub const CONNECT_ABANDONED: &str = "connection abandoned";
 
 pub(super) const SSH_CANCELLED: &str = "SSH login cancelled";
 

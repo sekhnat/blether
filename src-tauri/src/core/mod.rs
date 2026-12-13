@@ -284,6 +284,9 @@ pub struct Core {
     state: Mutex<State>,
     mirrors: Mutex<Mirrors>,
     active: AsyncMutex<Option<Active>>,
+    /// Connection attempts, counted: bumped by each connect and disconnect, so an attempt
+    /// still signing in knows it was replaced ([`Core::connect`]).
+    attempt: AtomicU64,
     hotlist_kick: Arc<Notify>,
     /// Bumped when Blether clears counts as read, before and once WeeChat was told: a hotlist
     /// fetched across a bump may predate the read, and is not applied ([`hotlist_reconciler`]).
@@ -313,6 +316,7 @@ impl Core {
             state: Mutex::new(state),
             mirrors: Mutex::new(Mirrors { prefs, watch: HashMap::new(), notify_overrides: HashMap::new(), eager_names: Vec::new() }),
             active: AsyncMutex::new(None),
+            attempt: AtomicU64::new(0),
             hotlist_kick: Arc::new(Notify::new()),
             read_epoch: AtomicU64::new(0),
             reads_in_flight: AtomicUsize::new(0),
