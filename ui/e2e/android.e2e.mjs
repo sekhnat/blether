@@ -626,6 +626,66 @@ try {
     await until('the foreground service to stop', () => !serviceRunning());
   });
 
+  // A1: a push (here the debug build's TEST_WAKE broadcast, which starts the same work as a
+  // UnifiedPush message) wakes Blether while it is disconnected off screen: it connects, the
+  // sync notifies what arrived meanwhile, and it disconnects again.
+  await step('a push while disconnected off screen notifies what was missed, then disconnects again (A1)', async () => {
+    const log = () => a.adb('logcat', '-d', '-s', 'blether:V');
+    const count = (text) => log().split(text).length - 1;
+    const wake = () => a.adb('shell', 'am', 'broadcast', '-a', 'io.github.sekhnat.Blether.TEST_WAKE', '-p', a.PACKAGE);
+    a.adb('logcat', '-c');
+    a.key(3);
+    await a.sleep(1000);
+    // As after five minutes off screen.
+    await command('disconnect');
+    await a.sleep(500);
+    say('bob', 'blether', 'a push wakes me');
+    say('alice', '#weechat', 'blether: missed while away');
+    say('alice', '#weechat', 'nobody in particular');
+    await a.sleep(3000);
+    check(!notifications().some((n) => n.text === 'a push wakes me'), 'notified while disconnected?');
+
+    wake();
+    const q = await notified('a push wakes me', 30000);
+    check(q.title === 'bob', `title: ${q.title}`);
+    const h = await notified('blether: missed while away');
+    check(h.title === 'alice in #weechat', `title: ${h.title}`);
+    check(!notifications().some((n) => n.text === 'nobody in particular'), 'an ordinary line notified');
+    await until('the wake to disconnect again', () => log().includes('wake: disconnecting'), 40000);
+    check(count('missed alerts in a buffer') === 2, `missed alerts: ${count('missed alerts in a buffer')}`);
+
+    // A second push with nothing new: connects, tells nothing again.
+    wake();
+    await until('the second wake to end', () => count('wake: disconnecting') === 2, 50000);
+    check(count('missed alerts in a buffer') === 2, 'what was told was told again');
+
+    // With no process (Android ended it): the push starts Blether with no window.
+    a.adb('shell', 'am', 'kill', a.PACKAGE);
+    await until('the process to end', () => !pidOrNone());
+    say('bob', 'blether', 'while Blether was not running');
+    await a.sleep(3000);
+    wake();
+    await notified('while Blether was not running', 40000);
+    check(log().includes('wake: starting with no window'), 'not started with no window');
+    await until('the windowless wake to disconnect', () => count('wake: disconnecting') === 3, 50000);
+
+    // Opened afterwards (the same process): connected as on launch.
+    a.adb('shell', 'am', 'start', '-W', '-n', `${a.PACKAGE}/.MainActivity`);
+    await a.sleep(2000);
+    await attach();
+
+    // Settings: with no distributor on the phone, push notifications point to ntfy.
+    await openSettings('Notifications');
+    await p.until(`document.querySelector('[data-push-state="none"] [data-push-status]')?.innerText.includes('ntfy') && document.querySelector('[data-push-get-ntfy]')`, {
+      what: 'push notifications asking for a distributor',
+    });
+    await p.js(`document.querySelector('[data-push-get-ntfy]').scrollIntoView({ block: 'end', behavior: 'instant' })`);
+    await a.sleep(500);
+    a.shot('push-settings');
+    a.key(4);
+    await a.sleep(300);
+  });
+
   await step("the text follows Android's font size", async () => {
     const scale = () => p.js(`getComputedStyle(document.documentElement).getPropertyValue('--scale').trim()`);
     check((await scale()) === '1', `--scale at the default size: ${await scale()}`);

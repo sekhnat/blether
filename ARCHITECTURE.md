@@ -93,6 +93,21 @@ does.
 Both modes send the result to the page as the same deltas (`Hotlist`, `BufferUpdated`), so the
 page does not know which mode is on.
 
+## Notifications off screen, and pushes (Android)
+
+- **Live lines** alert in `Core::handle_line` (`core/alerts.rs`), unless their buffer is being
+  read.
+- **Lines missed while disconnected** arrive with a sync, not as new lines. While the core is
+  off screen, `Core::notify_missed` alerts the unread ones newer than the profile's
+  "alerted until" date: the newest line a connection has seen, kept by the shell in
+  `alerted.json` (`src-tauri/src/alerted.rs`).
+- **A push** (A1) reaches `PushService` (Kotlin), which runs `WakeWorker`. The worker calls
+  `Native.wake`, which is `mobile::wake` in Rust. That function connects with the app's core,
+  the window-less one, or a new one (`boot_connect`), and waits for the sync, whose
+  `notify_missed` posts the notifications. Ten seconds later it disconnects again.
+- **WeeChat's side** is a trigger built in `src-tauri/src/push.rs`. It posts a fixed body to
+  the UnifiedPush address, so no message text leaves WeeChat that way.
+
 ## The core's locks
 
 `Core` (`src-tauri/src/core/mod.rs`) has few locks, and the rules below keep them free of

@@ -366,7 +366,8 @@ What differs from the desktop:
   reopening the SSH tunnel, instead of waiting to notice the old connection is gone.
 - **In the background:** Android pauses an app soon after it leaves the screen (from a few
   seconds to a minute), so without **Stay connected in the background** (below) highlights and
-  private messages notify only in that moment. After five minutes off screen Blether
+  private messages notify only in that moment, unless **Push notifications** (below) are set
+  up. After five minutes off screen Blether
   disconnects, and reconnects when it is opened again, catching up on what was missed; back sooner, it checks the connection at
   once and replaces it if it died meanwhile. Off screen it checks on the relay every two minutes
   instead of every 30 seconds, to wake the phone's radio less; over SSH that check is the only
@@ -383,6 +384,20 @@ What differs from the desktop:
   highlights and private messages in that notification too, until Blether is opened; tapping
   one opens its buffer. Its card is dark whatever the system theme, which Android allows only
   for this notification, so highlights' own notifications follow the system theme.
+- **Push notifications** (Settings → Notifications → Push notifications, Android only) notify
+  highlights and private messages without staying connected, through
+  [UnifiedPush](https://unifiedpush.org): install a distributor such as
+  [ntfy](https://ntfy.sh/docs/subscribe/phone/), choose it in Blether, then **Set up in
+  WeeChat** while connected. That adds a trigger (`blether_push_<id>`, one per phone) that posts
+  a fixed "wake" to the address the distributor gave, on each displayed highlight or private
+  message that is not your own; the push carries no message text. It wakes Blether, which
+  connects for about ten seconds, notifies what arrived (unread lines, at most five per buffer,
+  never twice) and disconnects again. WeeChat's machine needs `curl` and WeeChat's `exec`
+  plugin, and must reach the push server. ntfy.sh takes up to 250 pushes a day per phone; a busy
+  WeeChat may need [its own ntfy server](https://docs.ntfy.sh/install/). **Send test** pings
+  the phone from WeeChat and shows when the push came; **Turn off** removes the trigger and the
+  registration. A connection that does not remember its password gets one "Open Blether to see
+  them" notification instead. With **Stay connected in the background** on, it is not needed.
 - **Notifications** are drawn in Cyber's style (a dark chamfered panel, the title in yellow
   capitals, the persistent one with a status light); sound, vibration and whether they show at
   all are set in Android's settings for Blether ("Highlights and private messages", "Connection
@@ -496,6 +511,9 @@ are used, or it looks for updates (below).
   stops writing; **Delete history** removes what is kept.
 - Uploaded files are encrypted with a key that is only in the link. The upload server does not
   receive the key.
+- With push notifications set up on Android, WeeChat's machine posts a fixed "wake" with no
+  message text to the push server the distributor uses (ntfy.sh, or another), on each highlight
+  or private message.
 - The AppImage and an install made by the install script look for updates on github.com,
   unless Settings → About → Update automatically is off. On Android, github.com is contacted
   only for Settings → About → Check now, and for the download it offers.

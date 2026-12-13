@@ -25,6 +25,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: an app lock (Settings → Connection → Lock Blether): the fingerprint or the phone's PIN
   opens Blether again, immediately or after one or five minutes off screen, and Recents shows no
   picture of it.
+- Android: push notifications without staying connected (Settings → Notifications), through a
+  UnifiedPush distributor such as ntfy. A WeeChat trigger, set up from Blether, pings the phone
+  on each highlight or private message, with no message text; Blether connects briefly, notifies
+  what arrived and disconnects again.
 - Android: Check for updates automatically (Settings → About, off by default): once a day, a
   newer version is offered in a banner. The F-Droid listing and build recipe are prepared.
 

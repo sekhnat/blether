@@ -64,6 +64,16 @@ object Native {
   /** The "Disconnected" notification's Reconnect; false if nothing connects. */
   @JvmStatic external fun reconnect(config: String, data: String, cache: String): Boolean
 
+  /** A push woke Blether ([WakeWorker]): connect briefly, notify what arrived, disconnect.
+   *  [WAKE_NEEDS_PASSWORD] if nothing can connect without a password prompt. */
+  @JvmStatic external fun wake(config: String, data: String, cache: String): Int
+
+  const val WAKE_NEEDS_PASSWORD = 1
+
+  /** The push distributor gave a new address ([PushService]): WeeChat's trigger is set up
+   *  with it if Blether is connected; false if it is not. Not on the main thread. */
+  @JvmStatic external fun pushEndpointChanged(id: String, endpoint: String): Boolean
+
   /** Quit: close the connection and write the local history, before the process ends. */
   @JvmStatic external fun quit()
 

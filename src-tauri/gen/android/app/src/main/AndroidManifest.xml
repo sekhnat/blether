@@ -58,6 +58,15 @@
                 android:value="Keeps the user's connection to their WeeChat relay (an IRC client) open while the app is in the background, so that highlights and private messages are notified, at the user's request." />
         </service>
 
+        <!-- Push notifications through a UnifiedPush distributor (Settings → Notifications). -->
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- A message notification's Reply and Mark read. -->
         <receiver
             android:name=".NotificationActions"

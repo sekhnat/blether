@@ -42,6 +42,8 @@ object Notifications {
   const val PROBLEMS = "problems"
   const val CONNECTION_ID = 1
   private const val PROBLEM_ID = 2
+  private const val OPEN_TO_SEE_ID = 3
+  const val CHECKING_ID = 4
   /** Extra of the intents a message notification sends: its buffer. */
   const val EXTRA_BUFFER = "io.github.sekhnat.Blether.BUFFER"
   /** Extra of the intent a notification opens: text for the buffer's message box (a reply
@@ -410,6 +412,38 @@ object Notifications {
       .addAction(0, "Reconnect", ConnectionService.reconnectIntent(context))
       .build()
     post(context, PROBLEM_ID, null, n)
+  }
+
+  /** A push came but Blether cannot connect without asking for the password ([WakeWorker]):
+   *  one notification that opens it. */
+  fun openToSee(context: Context) {
+    if (!enabled(context)) return
+    channels(context)
+    val title = "New messages in WeeChat"
+    val text = "Open Blether to see them"
+    val n = NotificationCompat.Builder(context, MESSAGES)
+      .setSmallIcon(R.drawable.ic_stat_blether)
+      .setColor(ContextCompat.getColor(context, R.color.cy_pink))
+      .setContentTitle(title)
+      .setContentText(text)
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setOnlyAlertOnce(true)
+      .setAutoCancel(true)
+      .setContentIntent(openApp(context, null))
+      .build()
+    post(context, OPEN_TO_SEE_ID, null, n)
+  }
+
+  /** The silent notification of a push's work while it runs, where Android needs one (before
+   *  Android 12, [WakeWorker.getForegroundInfo]). */
+  fun checking(context: Context): android.app.Notification {
+    channels(context)
+    return NotificationCompat.Builder(context, CONNECTION)
+      .setSmallIcon(R.drawable.ic_stat_blether)
+      .setContentTitle("Checking for messages…")
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setSilent(true)
+      .build()
   }
 
   fun clearProblem(context: Context) {

@@ -15,6 +15,7 @@ pub mod irc_link;
 pub mod irc_setup;
 pub mod media;
 pub mod mentions;
+pub mod push;
 pub mod saved;
 #[cfg(any(mobile, test))]
 mod read_notices;
@@ -452,6 +453,11 @@ pub fn run() {
         mobile::set_back_wanted,
         mobile::system_bars,
         mobile::app_lock_available,
+        mobile::push_state,
+        mobile::push_register,
+        mobile::push_setup,
+        mobile::push_test,
+        mobile::push_remove,
     ]);
     builder
         .plugin(tauri_plugin_dialog::init())
@@ -485,6 +491,10 @@ pub fn run() {
                 match mobile::take_booted() {
                     Some(started) => {
                         let _ = started.shell.app.set(handle.clone());
+                        // Disconnected again after a push woke it (A1): connect as on launch.
+                        if started.core.status().state == core::ConnState::Idle && settings.prefs.connect_on_launch {
+                            connect_last(&started.core, &settings, &started.history);
+                        }
                         started
                     }
                     None => start_core(Arc::new(TauriShell::new(&settings)), &settings, settings.prefs.connect_on_launch),

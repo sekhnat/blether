@@ -33,6 +33,13 @@ const CHECK_AFTER: Duration = Duration::from_secs(30);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(8);
 /// How long quitting waits for the connection to close and the history to be written.
 const QUIT_TIMEOUT: Duration = Duration::from_secs(3);
+/// A push woke Blether (A1): how long it waits for the connection and sync…
+const WAKE_CONNECT: Duration = Duration::from_secs(20);
+/// …and then stays, for lines still arriving, before disconnecting again.
+const WAKE_LINGER: Duration = Duration::from_secs(10);
+/// [`wake`]'s answers to Kotlin (`WakeWorker`).
+const WAKE_DONE: i32 = 0;
+const WAKE_NEEDS_PASSWORD: i32 = 1;
 /// Why a reply from a notification was not sent, when there is no connection.
 const NOT_CONNECTED: &str = "Blether is not connected";
 
@@ -63,7 +70,7 @@ mod bridge {
     use std::sync::OnceLock;
 
     use jni::objects::{GlobalRef, JClass, JObject, JString, JValue, JValueOwned};
-    use jni::sys::{jboolean, jfloat, jlong, jstring};
+    use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
     use jni::{JNIEnv, JavaVM, NativeMethod};
 
     static NATIVE: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
@@ -125,6 +132,8 @@ mod bridge {
             native("markRead", "(J)V", mark_read as *mut c_void),
             native("fontScaleChanged", "(F)V", font_scale_changed as *mut c_void),
             native("unlocked", "()V", unlocked as *mut c_void),
+            native("wake", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I", wake as *mut c_void),
+            native("pushEndpointChanged", "(Ljava/lang/String;Ljava/lang/String;)Z", push_endpoint_changed as *mut c_void),
         ];
         if let Err(e) = env.register_native_methods(&class, &natives) {
             let _ = env.exception_clear();
@@ -188,6 +197,18 @@ mod bridge {
     extern "system" fn reconnect<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, config: JString<'a>, data: JString<'a>, cache: JString<'a>) -> jboolean {
         let Some(dirs) = dirs(&mut env, &config, &data, &cache) else { return 0 };
         u8::from(super::reconnect(dirs))
+    }
+
+    /// `Native.wake(config, data, cache)`: a push (`WakeWorker`, A1): [`super::wake`].
+    extern "system" fn wake<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, config: JString<'a>, data: JString<'a>, cache: JString<'a>) -> jint {
+        let Some(dirs) = dirs(&mut env, &config, &data, &cache) else { return super::WAKE_DONE };
+        super::wake(dirs)
+    }
+
+    /// `Native.pushEndpointChanged(id, endpoint)` (`PushService`): [`super::push_endpoint_changed`].
+    extern "system" fn push_endpoint_changed<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, id: JString<'a>, endpoint: JString<'a>) -> jboolean {
+        let (Ok(id), Ok(endpoint)) = (env.get_string(&id).map(String::from), env.get_string(&endpoint).map(String::from)) else { return 0 };
+        u8::from(super::push_endpoint_changed(id, endpoint))
     }
 
     /// `Native.quit()`: the connection notification's Quit, before the process ends.
@@ -663,6 +684,97 @@ fn reconnect(dirs: weechat_local::Dirs) -> bool {
     tauri::async_runtime::block_on(async move { boot_connect(dirs, true) })
 }
 
+/// A push woke Blether (A1: WeeChat's trigger saw a highlight or a private message): connect
+/// briefly, off screen, so the sync notifies what arrived ([`crate::core::Core::notify_missed`]),
+/// then disconnect again, unless the page came on screen or "Stay connected" is on meanwhile.
+/// A connection already there is only checked. Runs in `WakeWorker`'s thread; Android keeps
+/// the process for it. [`WAKE_NEEDS_PASSWORD`] if nothing can connect without a prompt.
+fn wake(dirs: weechat_local::Dirs) -> i32 {
+    let visible = || get().is_some_and(|m| m.visible.load(Ordering::Relaxed));
+    let staying = || get().is_some_and(|m| m.background.load(Ordering::Relaxed));
+    tauri::async_runtime::block_on(async move {
+        if let Some(core) = current_core().filter(|c| c.status().state != ConnState::Idle) {
+            if !visible() {
+                tracing::info!("wake: already connected: checking the connection");
+                core.check_now().await;
+                tokio::time::sleep(WAKE_LINGER).await;
+            }
+            return WAKE_DONE;
+        }
+        // The app's core (parked off screen), the one started with no window, or a new one.
+        let mut parked = None;
+        let core = if let Some(app) = app_state() {
+            let profile = {
+                let settings = app.settings.lock().unwrap();
+                let id = get().and_then(|m| m.parked.lock().unwrap().clone()).or_else(|| settings.last_profile.clone());
+                let session = app.session_password.lock().unwrap().clone();
+                id.filter(|id| {
+                    settings.profile(id).is_some_and(crate::remembers_password) || session.as_ref().is_some_and(|(p, _)| p == id)
+                })
+            };
+            let Some(profile) = profile else {
+                tracing::info!("wake: no connection to make without a password prompt");
+                return WAKE_NEEDS_PASSWORD;
+            };
+            tracing::info!("wake: connecting");
+            app.core.set_off_screen(true).await;
+            if let Err(e) = crate::connect_saved(&app, &profile, None, None).await {
+                tracing::warn!("wake: {e}");
+            }
+            parked = Some(profile);
+            app.core.clone()
+        } else if let Some(core) = BOOT_CORE.get() {
+            let history = BOOTED.lock().unwrap().as_ref().map(|s| s.history.clone());
+            let settings = crate::Settings::load();
+            let remembered = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).is_some_and(crate::remembers_password);
+            let Some(history) = history.filter(|_| remembered) else {
+                tracing::info!("wake: no connection to make without a password prompt");
+                return WAKE_NEEDS_PASSWORD;
+            };
+            tracing::info!("wake: connecting, with no window");
+            core.mark_off_screen(true);
+            crate::connect_last(core, &settings, &history);
+            core.clone()
+        } else {
+            tracing::info!("wake: starting with no window");
+            if !boot_connect(dirs, true) {
+                return WAKE_NEEDS_PASSWORD;
+            }
+            let Some(core) = BOOT_CORE.get() else { return WAKE_DONE };
+            core.clone()
+        };
+
+        let start = tokio::time::Instant::now();
+        while core.status().state != ConnState::Connected && start.elapsed() < WAKE_CONNECT {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if core.status().state == ConnState::Connected {
+            tokio::time::sleep(WAKE_LINGER).await;
+        } else {
+            tracing::warn!("wake: not connected after {} s", WAKE_CONNECT.as_secs());
+        }
+        if visible() || staying() {
+            tracing::info!("wake: staying connected");
+            return WAKE_DONE;
+        }
+        tracing::info!("wake: disconnecting");
+        core.disconnect().await;
+        // Reconnected when Blether comes back on screen, as after five minutes off it.
+        if let (Some(profile), Some(m)) = (parked, get()) {
+            *m.parked.lock().unwrap() = Some(profile);
+        }
+        WAKE_DONE
+    })
+}
+
+/// The app's state, once Tauri runs (the activity was opened in this process).
+fn app_state() -> Option<tauri::State<'static, App>> {
+    #[cfg(target_os = "android")]
+    return bridge::APP.get().and_then(|a| a.try_state::<App>());
+    #[cfg(not(target_os = "android"))]
+    None
+}
+
 /// Quit from the connection notification: close the connection and write what is queued for
 /// the local history, before Kotlin ends the process.
 fn quit() {
@@ -904,6 +1016,61 @@ pub(crate) async fn set_back_wanted(webview: tauri::Webview, native: State<'_, N
 pub(crate) async fn app_lock_available(webview: tauri::Webview, native: State<'_, Native>) -> Result<bool, String> {
     let answer = native.call(&webview, "appLockAvailable", serde_json::Value::Null).await?;
     Ok(answer.get("available").and_then(|v| v.as_bool()).unwrap_or(false))
+}
+
+/// Push notifications (A1), as Android keeps them (`PushService`): the UnifiedPush
+/// distributors installed, the one chosen, the endpoint it gave, this device's trigger id and
+/// the endpoint set up in WeeChat, and when the last push came.
+#[tauri::command]
+pub(crate) async fn push_state(webview: tauri::Webview, native: State<'_, Native>) -> Result<serde_json::Value, String> {
+    native.call(&webview, "pushState", serde_json::Value::Null).await
+}
+
+/// Use this distributor (a package name), which gives an endpoint shortly.
+#[tauri::command]
+pub(crate) async fn push_register(webview: tauri::Webview, native: State<'_, Native>, distributor: String) -> Result<(), String> {
+    native.call(&webview, "pushRegister", serde_json::json!({ "distributor": distributor })).await.map(drop)
+}
+
+/// Add this device's trigger to WeeChat, pinging the endpoint the distributor gave.
+#[tauri::command]
+pub(crate) async fn push_setup(webview: tauri::Webview, app: State<'_, App>, native: State<'_, Native>) -> Result<(), String> {
+    let state = native.call(&webview, "pushState", serde_json::Value::Null).await?;
+    let endpoint = state.get("endpoint").and_then(|v| v.as_str()).ok_or("no push address yet")?;
+    let id = state.get("id").and_then(|v| v.as_str()).map(str::to_owned).unwrap_or_else(crate::push::new_id);
+    app.core.run_commands(crate::push::CORE_BUFFER, &crate::push::setup_commands(&id, endpoint)?).await?;
+    tracing::info!("push: trigger set up in WeeChat");
+    native.call(&webview, "pushConfigured", serde_json::json!({ "id": id, "endpoint": endpoint })).await.map(drop)
+}
+
+/// Ping the endpoint once from WeeChat, as the trigger would.
+#[tauri::command]
+pub(crate) async fn push_test(webview: tauri::Webview, app: State<'_, App>, native: State<'_, Native>) -> Result<(), String> {
+    let state = native.call(&webview, "pushState", serde_json::Value::Null).await?;
+    let endpoint = state.get("endpoint").and_then(|v| v.as_str()).ok_or("no push address yet")?;
+    app.core.run_commands(crate::push::CORE_BUFFER, &[crate::push::ping_command(endpoint)?]).await
+}
+
+/// Stop: the trigger leaves WeeChat (if connected) and the distributor forgets Blether.
+#[tauri::command]
+pub(crate) async fn push_remove(webview: tauri::Webview, app: State<'_, App>, native: State<'_, Native>) -> Result<(), String> {
+    let state = native.call(&webview, "pushState", serde_json::Value::Null).await?;
+    let weechat = match state.get("id").and_then(|v| v.as_str()) {
+        Some(id) => app.core.run_commands(crate::push::CORE_BUFFER, &crate::push::remove_commands(id)?).await,
+        None => Ok(()),
+    };
+    native.call(&webview, "pushUnregister", serde_json::Value::Null).await?;
+    weechat.map_err(|e| format!("Push is off here, but WeeChat's trigger stays until removed while connected ({e})"))
+}
+
+/// The distributor gave a new endpoint (`PushService`): WeeChat's trigger is set up with it
+/// now if Blether is connected. False if not (the page offers to set it up again).
+fn push_endpoint_changed(id: String, endpoint: String) -> bool {
+    let Some(core) = current_core() else { return false };
+    let Ok(commands) = crate::push::setup_commands(&id, &endpoint) else { return false };
+    let done = tauri::async_runtime::block_on(async move { core.run_commands(crate::push::CORE_BUFFER, &commands).await });
+    tracing::info!("push: new address: {}", if done.is_ok() { "WeeChat's trigger updated" } else { "not connected" });
+    done.is_ok()
 }
 
 /// The theme's background behind Android's status and navigation bars (`#rrggbb`), and

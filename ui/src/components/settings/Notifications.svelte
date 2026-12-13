@@ -5,6 +5,7 @@
   import type { Prefs } from '../../lib/types';
   import { ANDROID, platformText } from '../../lib/platform';
   import Toggles from './Toggles.svelte';
+  import PushSettings from './PushSettings.svelte';
   import { TOGGLES } from './toggles';
 
   let { prefs = $bindable() }: { prefs: Prefs } = $props();
@@ -167,3 +168,6 @@
   <span>Mention history<small>{mentionsDeleted ? 'Deleted.' : 'Remove the mentions kept for this connection.'}</small></span>
   <button class="btn" onclick={deleteMentions} disabled={!app.status.profile_id}>Delete mention history</button>
 </div>
+{#if ANDROID}
+  <PushSettings staying={prefs.background_connection} />
+{/if}

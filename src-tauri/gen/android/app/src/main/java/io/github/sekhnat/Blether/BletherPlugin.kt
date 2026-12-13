@@ -18,14 +18,27 @@ import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import org.unifiedpush.android.connector.UnifiedPush
 
 /**
  * Blether's Android calls that need the activity on screen, made from Rust (src-tauri/src/
  * mobile.rs), never from the page. Those that must also work in the background are in [Native].
  */
+@InvokeArg
+class PushRegisterArgs {
+  var distributor: String = ""
+}
+
+@InvokeArg
+class PushConfiguredArgs {
+  var id: String = ""
+  var endpoint: String = ""
+}
+
 @InvokeArg
 class BackArgs {
   var wanted: Boolean = false
@@ -157,6 +170,62 @@ class BletherPlugin(private val first: Activity) : Plugin(first) {
   fun appLockAvailable(invoke: Invoke) {
     val activity = activityOf(invoke) as? MainActivity
     invoke.resolve(JSObject().put("available", activity?.canLock() == true))
+  }
+
+  /** Push notifications (A1, [PushService]): the distributors installed (package and name),
+   *  the one used, its address for Blether, the trigger set up in WeeChat, the last push. */
+  @Command
+  fun pushState(invoke: Invoke) {
+    val context = activityOf(invoke).applicationContext
+    val pm = context.packageManager
+    val distributors = JSArray()
+    for (pkg in UnifiedPush.getDistributors(context)) {
+      val name = try {
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+      } catch (e: PackageManager.NameNotFoundException) {
+        pkg
+      }
+      distributors.put(JSObject().put("id", pkg).put("name", name))
+    }
+    val p = PushService.prefs(context)
+    val result = JSObject()
+      .put("distributors", distributors)
+      .put("distributor", UnifiedPush.getAckDistributor(context))
+      .put("endpoint", p.getString("endpoint", null))
+      .put("id", p.getString("id", null))
+      .put("configured", p.getString("configured", null))
+      .put("failed", p.getString("failed", null))
+    if (p.contains("last_push")) result.put("last_push", p.getLong("last_push", 0))
+    invoke.resolve(result)
+  }
+
+  /** Use a distributor; its address comes shortly ([PushService.onNewEndpoint]). */
+  @Command
+  fun pushRegister(invoke: Invoke) {
+    val args = invoke.parseArgs(PushRegisterArgs::class.java)
+    val context = activityOf(invoke).applicationContext
+    PushService.prefs(context).edit().remove("failed").apply()
+    UnifiedPush.saveDistributor(context, args.distributor)
+    UnifiedPush.register(context, messageForDistributor = "Blether: new messages in WeeChat")
+    invoke.resolve()
+  }
+
+  /** WeeChat's trigger was set up (Rust, `push_setup`): its id and the address it pings. */
+  @Command
+  fun pushConfigured(invoke: Invoke) {
+    val args = invoke.parseArgs(PushConfiguredArgs::class.java)
+    PushService.prefs(activityOf(invoke)).edit().putString("id", args.id).putString("configured", args.endpoint).apply()
+    invoke.resolve()
+  }
+
+  /** Push off: the distributor forgets Blether. */
+  @Command
+  fun pushUnregister(invoke: Invoke) {
+    val context = activityOf(invoke).applicationContext
+    UnifiedPush.unregister(context)
+    UnifiedPush.removeDistributor(context)
+    PushService.prefs(context).edit().remove("endpoint").remove("configured").remove("last_push").remove("failed").apply()
+    invoke.resolve()
   }
 
   /** Whether notifications may be shown; asks once (Android 13+) when they may not. */

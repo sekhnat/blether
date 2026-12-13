@@ -20,6 +20,7 @@
 <p><b>On Android</b></p>
 <ul>
 <li>Optionally stays connected in the background, and connects when the phone starts.</li>
+<li>Or push notifications through UnifiedPush (ntfy, for example): WeeChat wakes the phone, with no message text, and Blether connects briefly.</li>
 <li>An app lock with your fingerprint or the phone's PIN.</li>
 <li>Twelve themes, the system bars in each theme's colours, and a layout for tablets.</li>
 </ul>
