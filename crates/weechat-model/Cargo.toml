@@ -17,6 +17,11 @@ weechat-testkit.workspace = true
 tokio.workspace = true
 proptest = "1"
 chrono.workspace = true
+criterion = { version = "0.7", default-features = false }
+
+[[bench]]
+name = "model"
+harness = false
 
 [lints]
 workspace = true

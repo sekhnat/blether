@@ -1,0 +1,65 @@
+//! The model's hot path: lines and nicks applied, and colour codes parsed.
+//!
+//!   cargo bench -p weechat-model
+
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
+use weechat_api::{Buffer, Event, Line, Nick};
+use weechat_model::{Model, color};
+
+fn model() -> Model {
+    let mut model = Model::new();
+    let buffer = Buffer { id: 1, name: "irc.libera.#rust".into(), number: 1, lines: Some(vec![]), ..Buffer::default() };
+    model.reset(None, &[buffer], &[], -300);
+    model
+}
+
+fn line(id: i64) -> Line {
+    Line {
+        id,
+        date: chrono::DateTime::from_timestamp(1_700_000_000 + id, 0).unwrap(),
+        notify_level: 1,
+        prefix: "\u{19}F05alice".into(),
+        message: format!("message {id} with a link https://example.org/{id} and some \u{19}F04colour\u{1c} in it"),
+        tags: vec!["irc_privmsg".into(), "notify_message".into(), "nick_alice".into(), "log1".into()],
+        ..Line::default()
+    }
+}
+
+fn apply(c: &mut Criterion) {
+    let lines: Vec<Event> = (0..4000).map(|id| Event::LineAdded { buffer_id: 1, line: Box::new(line(id)) }).collect();
+    c.bench_function("apply 4000 lines to one buffer", |b| {
+        b.iter_batched(
+            model,
+            |mut m| {
+                for ev in &lines {
+                    black_box(m.apply(ev));
+                }
+            },
+            criterion::BatchSize::LargeInput,
+        )
+    });
+    let nicks: Vec<Event> =
+        (0..5000).map(|id| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, name: format!("nick{id}"), visible: true, ..Nick::default() }) }).collect();
+    c.bench_function("apply 5000 nicks", |b| {
+        b.iter_batched(
+            model,
+            |mut m| {
+                for ev in &nicks {
+                    black_box(m.apply(ev));
+                }
+            },
+            criterion::BatchSize::LargeInput,
+        )
+    });
+}
+
+fn colours(c: &mut Criterion) {
+    // 200 characters of text with 20 colour codes.
+    let text: String = (0..20).map(|i| format!("\u{19}F{:02}word{i:02} {}", i % 16, "x".repeat(4))).collect();
+    c.bench_function("parse a line of 200 characters with 20 colour codes", |b| b.iter(|| color::parse(black_box(&text))));
+}
+
+criterion_group!(benches, apply, colours);
+criterion_main!(benches);
