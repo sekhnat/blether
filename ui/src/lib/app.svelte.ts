@@ -96,6 +96,12 @@ class AppState {
   private mentionsProfile: string | null = null;
   /** Rows of the Mentions view: the history and what the loaded buffers hold. */
   mentions = $derived(mentionItems(this.mentionHistory, Object.values(this.store.mentions).flat(), Object.values(this.store.buffers).map((b) => b.meta), Date.now()));
+  /** The Mentions view's list: mentions, or the saved messages. */
+  mentionsTab = $state<'mentions' | 'saved'>('mentions');
+  /** The saved messages of the connected profile (saved.jsonl), oldest first. */
+  saved = $state<Mention[]>([]);
+  /** Rows of the Saved list: the saved lines, with their buffers in this session. */
+  savedItems = $derived(mentionItems(this.saved, [], Object.values(this.store.buffers).map((b) => b.meta), Date.now()));
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
   /** SSH password/passphrase questions waiting for the user, oldest first. */
@@ -220,7 +226,10 @@ class AppState {
       case 'status':
         this.status = e.status;
         if (e.status.profile_id && e.status.profile_id !== this.draftsProfile) this.loadDrafts(e.status.profile_id);
-        if (e.status.profile_id && e.status.profile_id !== this.mentionsProfile) this.loadMentions();
+        if (e.status.profile_id && e.status.profile_id !== this.mentionsProfile) {
+          this.loadMentions();
+          this.loadSaved();
+        }
         break;
       case 'deltas':
         this.onDeltas(e.deltas);
@@ -525,8 +534,36 @@ class AppState {
     }
   }
 
-  /** Show the Mentions view; what it lists counts as seen. */
-  openMentions() {
+  async loadSaved() {
+    const profileId = this.status.profile_id;
+    if (!profileId) return;
+    try {
+      this.saved = await invoke<Mention[]>('saved_lines', { profileId });
+    } catch {
+      this.saved = [];
+    }
+  }
+
+  /** The saved message that is this line, if it is saved (by buffer, date and text). */
+  savedLine(meta: BufferMeta, line: LineView): Mention | undefined {
+    const text = plain(line.message);
+    return this.saved.find((s) => s.buffer === meta.name && Math.abs(s.date - line.date) < 1000 && s.text === text);
+  }
+
+  /** Save a line to come back to, or unsave it. */
+  async toggleSaved(meta: BufferMeta, line: LineView) {
+    const profile = this.status.profile_id;
+    if (!profile) return;
+    const saved = this.savedLine(meta, line);
+    const entry: Mention = saved ?? { profile, date: line.date, buffer: meta.name, label: meta.label, line_id: line.id, nick: line.nick, text: plain(line.message) };
+    await invoke(saved ? 'unsave_line' : 'save_line', { line: entry });
+    await this.loadSaved();
+  }
+
+  /** Show the Mentions view (its Mentions or Saved list); what it lists counts as seen. */
+  openMentions(tab: 'mentions' | 'saved' = 'mentions') {
+    this.mentionsTab = tab;
+    if (tab === 'saved') this.loadSaved();
     this.view = 'mentions';
     this.switcherOpen = false;
     this.loadMentions();
@@ -720,6 +757,10 @@ class AppState {
     items.push({ id: 'copy-message', label: 'Copy message', icon: 'copy', onSelect: () => copy(text) });
     if (link) items.push({ id: 'copy-link', label: 'Copy link', icon: 'link', onSelect: () => copy(link) });
     if (this.current === meta.id) items.push({ id: 'quote', label: 'Quote', icon: 'quote', onSelect: () => this.insert(quoteText(line.nick, text), true) });
+    if (this.status.profile_id) {
+      const saved = !!this.savedLine(meta, line);
+      items.push({ id: saved ? 'unsave' : 'save', label: saved ? 'Unsave' : 'Save', icon: 'bookmark', onSelect: () => this.toggleSaved(meta, line).catch(() => {}) });
+    }
     return items;
   }
 

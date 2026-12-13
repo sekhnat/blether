@@ -8,8 +8,11 @@
   import { formatTime, mentionGroups, type MentionItem } from '../lib/format';
   import Icon from './Icon.svelte';
 
-  const groups = $derived(mentionGroups(app.mentions));
-  const count = $derived(app.mentions.length);
+  // The Mentions list, or the Saved one (lines saved from a message's menu).
+  const saved = $derived(app.mentionsTab === 'saved');
+  const items = $derived(saved ? app.savedItems : app.mentions);
+  const groups = $derived(mentionGroups(items));
+  const count = $derived(items.length);
   const h24 = $derived(app.prefs.time_format_24h);
   let list: HTMLDivElement;
 
@@ -40,15 +43,20 @@
 
 <section class="mentions-view" data-mentions-view>
   <header>
-    <Icon name="at" size={18} />
-    <h1>Mentions</h1>
+    <Icon name={saved ? 'bookmark' : 'at'} size={18} />
+    <div class="tabs" role="tablist" aria-label="Lists">
+      <button role="tab" aria-selected={!saved} class:on={!saved} data-mentions-tab="mentions" onclick={() => app.openMentions('mentions')}><h1>Mentions</h1></button>
+      <button role="tab" aria-selected={saved} class:on={saved} data-mentions-tab="saved" onclick={() => app.openMentions('saved')}><h1>Saved</h1></button>
+    </div>
     <span class="sub">
-      {count} · {app.prefs.mentions_history
-        ? platformText(`kept on this computer for ${app.prefs.mentions_history_days ? `${app.prefs.mentions_history_days} days` : 'ever'}`)
-        : 'this session only'}
+      {count} · {saved
+        ? platformText('kept on this computer until unsaved')
+        : app.prefs.mentions_history
+          ? platformText(`kept on this computer for ${app.prefs.mentions_history_days ? `${app.prefs.mentions_history_days} days` : 'ever'}`)
+          : 'this session only'}
     </span>
     <span class="fill"></span>
-    {#if app.prefs.mentions_history}
+    {#if app.prefs.mentions_history && !saved}
       <button class="btn" onclick={clear} data-mentions-clear disabled={!app.mentionHistory.length}>Clear history</button>
     {/if}
   </header>
@@ -67,8 +75,12 @@
       </section>
     {:else}
       <p class="empty">
-        No mentions {app.prefs.mentions_history ? 'kept yet' : 'in this session'}. Lines that mention your nick, and private messages of
-        the last day, are listed here.
+        {#if saved}
+          {platformText('Nothing saved yet. Right-click a message and choose Save to keep it here.')}
+        {:else}
+          No mentions {app.prefs.mentions_history ? 'kept yet' : 'in this session'}. Lines that mention your nick, and private messages of
+          the last day, are listed here.
+        {/if}
       </p>
     {/each}
   </div>
@@ -92,7 +104,23 @@
   h1 {
     margin: 0;
     font-size: 1.15em;
+    color: inherit;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+  }
+  .tabs button {
+    padding: 2px 8px;
+    border-radius: 7px;
+    color: var(--fg-faint);
+  }
+  .tabs button:hover {
+    color: var(--fg-muted);
+  }
+  .tabs button.on {
     color: var(--fg);
+    background: var(--bg-elev-2);
   }
   .sub {
     color: var(--fg-faint);

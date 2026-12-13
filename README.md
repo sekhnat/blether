@@ -170,6 +170,9 @@ preferences are replaced only when asked.
   listing every line that mentioned you, and the private messages of the last day, grouped by
   buffer; a click opens the buffer at that line, loading older lines if needed. Mentions are
   kept on this computer for 30 days (can be turned off or deleted in Settings → Notifications).
+- **Saved messages:** "Save" in a message's menu keeps it, on this computer, until unsaved; the
+  Mentions view's **Saved** tab (or Ctrl+K → "Saved messages") lists them, and a click opens the
+  buffer at the message.
 - **Message search** (the magnifier in a buffer's header, or Ctrl+K → "Search messages") in the
   buffer shown or in every buffer, by words, nick, date or only mentions of you. It covers every
   line WeeChat still holds (by default 4096 per buffer), not only those loaded, and, with the
@@ -202,7 +205,7 @@ preferences are replaced only when asked.
   - **nicks** (in the member list, or a nick or avatar in a message): mention, message, whois,
     op/deop, voice/devoice, kick or kick and ban with a reason, ignore, and show WeeChat's
     ignore list;
-  - **messages:** copy the message, the selection or its link, and quote it in the input.
+  - **messages:** copy the message, the selection or its link, quote it in the input, and save it.
 
   Leaving, clearing, kicking and ignoring ask first.
 - Buffers hidden in WeeChat (`/buffer hide`) can be hidden and unhidden from the buffer menu,

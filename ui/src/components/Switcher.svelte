@@ -37,6 +37,7 @@
   /** Blether's own views, found by name. */
   const ACTIONS = [
     { key: 'mentions', label: 'Mentions' },
+    { key: 'saved', label: 'Saved messages' },
     { key: 'search', label: 'Search messages' },
     { key: 'filters', label: 'Reapply WeeChat filters' },
     app.away.length ? { key: 'back', label: "I'm back (no longer away)" } : { key: 'away', label: 'Set away' },
@@ -44,6 +45,7 @@
   ];
   const runAction = (key: string) => {
     if (key === 'mentions') app.openMentions();
+    else if (key === 'saved') app.openMentions('saved');
     else if (key === 'search') app.openSearch();
     else if (key === 'filters') app.refreshFilters();
     else if (key === 'away') app.setAway();

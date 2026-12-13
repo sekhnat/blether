@@ -14,6 +14,7 @@ pub mod irc_link;
 pub mod irc_setup;
 pub mod media;
 pub mod mentions;
+pub mod saved;
 #[cfg(any(mobile, test))]
 mod read_notices;
 pub mod upload;
@@ -211,6 +212,8 @@ struct App {
     pending_link: Mutex<Option<irc_link::IrcLink>>,
     /// The local history file (G19).
     history: Arc<history::History>,
+    /// Saved messages (`saved.jsonl`).
+    saved: saved::Saved,
 }
 
 /// The core and what it reports to, before the window exists.
@@ -362,6 +365,9 @@ macro_rules! commands {
             set_notify_override,
             mentions,
             clear_mentions,
+            saved_lines,
+            save_line,
+            unsave_line,
             search,
             set_watch,
             irc_setup_info,
@@ -492,6 +498,7 @@ pub fn run() {
                 drafts: Arc::new(drafts::Drafts::load(drafts::path())),
                 pending_link: Mutex::new(irc_link::link_in_args(std::env::args().skip(1))),
                 history,
+                saved: saved::Saved::new(saved::path()),
             });
             // Old lines leave the history once a day too, for sessions that last.
             let daily = handle.clone();

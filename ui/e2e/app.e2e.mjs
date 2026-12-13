@@ -635,6 +635,42 @@ try {
     await openBuffer('irc.ergo.#blether', 'blether');
   });
 
+  await step('a message saved from its menu is listed under Saved, opens there, and can be unsaved (B4)', async () => {
+    await openBuffer('irc.ergo.#blether', 'blether');
+    const keep = `keep this one ${Date.now()}`;
+    dev('say', 'alice', '#blether', keep);
+    await until('the line', () => js(`return [...document.querySelectorAll('.timeline [data-line-id]')].some(r => r.textContent.includes(arguments[0]))`, keep));
+    const mark = () =>
+      js(`document.querySelectorAll('[data-e2e-row]').forEach(r => r.removeAttribute('data-e2e-row'));
+        [...document.querySelectorAll('.timeline [data-line-id]')].reverse().find(r => r.textContent.includes(arguments[0])).setAttribute('data-e2e-row', '')`, keep);
+    await mark();
+    await rightClick('[data-e2e-row] .message');
+    await until('Save in the menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=save]')`));
+    await click('[role=menu] [data-menu-item=save]');
+    const savedFile = `${config}-data/blether/saved.jsonl`;
+    await until('saved on disk', () => existsSync(savedFile) && readFileSync(savedFile, 'utf8').includes(keep));
+    // Listed under Saved (Ctrl+K), and a click opens the buffer at it.
+    await openBuffer('irc.ergo.#weechat', 'weechat');
+    await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
+    await until('switcher', () => js(`return !!document.querySelector('.switcher input')`));
+    await type('.switcher input', 'saved');
+    await until('Saved messages offered', () => js(`return document.querySelector('.switcher [data-palette]')?.dataset.palette === 'action'`));
+    await type('.switcher input', KEY.enter);
+    await until('the Saved list', () => js(`return document.querySelector('[data-mentions-tab=saved]')?.getAttribute('aria-selected') === 'true'`));
+    const item = `[...document.querySelectorAll('[data-mentions-view] [data-mention]')].find(b => b.textContent.includes(${JSON.stringify(keep)}))`;
+    await until('listed', () => js(`return !!(${item})`));
+    await shot('06-saved');
+    await js(`${item}.click()`);
+    await until('#blether opened at it', async () => (await bufferTitle())?.includes('blether'));
+    // Unsave from the same menu.
+    await until('the line shown', () => js(`return [...document.querySelectorAll('.timeline [data-line-id]')].some(r => r.textContent.includes(arguments[0]))`, keep));
+    await mark();
+    await rightClick('[data-e2e-row] .message');
+    await until('Unsave in the menu', () => js(`return !!document.querySelector('[role=menu] [data-menu-item=unsave]')`));
+    await click('[role=menu] [data-menu-item=unsave]');
+    await until('unsaved on disk', () => !readFileSync(savedFile, 'utf8').includes(keep));
+  });
+
   await step('search: this buffer, all buffers and from a nick; a result opens its line; Older and Newer walk them (G15)', async () => {
     await openBuffer('irc.ergo.#blether', 'blether');
     const id = Date.now();

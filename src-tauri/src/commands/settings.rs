@@ -381,3 +381,20 @@ pub(crate) fn set_pins(app: State<'_, App>, profile_id: String, names: Vec<Strin
     }
     settings.save().map_err(|e| e.to_string())
 }
+
+/// The saved messages of a connection, oldest first.
+#[tauri::command]
+pub(crate) async fn saved_lines(app: State<'_, App>, profile_id: String) -> Result<Vec<core::Mention>, String> {
+    app.saved.load(&profile_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn save_line(app: State<'_, App>, line: core::Mention) -> Result<(), String> {
+    app.saved.save(&line).map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn unsave_line(app: State<'_, App>, line: core::Mention) -> Result<(), String> {
+    app.saved.unsave(&line).map(|_| ()).map_err(|e| e.to_string())
+}
+
