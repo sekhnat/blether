@@ -276,6 +276,31 @@ try {
     await until('alice received it', () => ircLog('alice', '#blether').includes(msg));
   });
 
+  await step('formats a message: Ctrl+B on a selection, a colour from the panel, a preview', async () => {
+    const id = Date.now();
+    await clearComposer();
+    await type('.composer textarea', `bold red ${id}`);
+    await js(`const t = document.querySelector('.composer textarea'); t.focus(); t.setSelectionRange(0, 4);`);
+    await type('.composer textarea', KEY.ctrl + 'b' + KEY.none);
+    await until('bold codes', async () => (await composerValue()) === `\x02bold\x02 red ${id}`);
+    await until('preview', () => js(`return !!document.querySelector('[data-format-preview] .b')`));
+    await js(`document.querySelector('.composer textarea').setSelectionRange(7, 10);`);
+    await click('[data-format]');
+    await until('format panel', () => js(`return !!document.querySelector('[data-format-panel]')`));
+    await click('[data-format-colour="4"]');
+    await until('colour codes', async () => (await composerValue()) === `\x02bold\x02 \x0304red\x03 ${id}`);
+    if (!(await js(`return document.activeElement === document.querySelector('.composer textarea')`))) throw new Error('the panel took the focus');
+    await shot('03-format');
+    await type('.composer textarea', KEY.escape);
+    await until('panel closed', () => js(`return !document.querySelector('[data-format-panel]')`));
+    await type('.composer textarea', KEY.enter);
+    // WeeChat shows the own line formatted; the other client gets the text.
+    await until('own line formatted', () =>
+      js(`const r = ${lastRowWith(String(id))}; return !!r?.querySelector('.message .b') && [...r.querySelectorAll('.message span')].some(s => s.textContent === 'red' && s.style.color)`),
+    );
+    await until('alice received it', () => ircLog('alice', '#blether').includes(`bold red ${id}`));
+  });
+
   await step('Tab-completes nicks and commands through WeeChat', async () => {
     await clearComposer();
     await type('.composer textarea', 'ali' + KEY.tab);

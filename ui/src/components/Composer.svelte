@@ -8,6 +8,9 @@
   import type { BufferMeta, Completion } from '../lib/types';
   import Icon from './Icon.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
+  import FormatPanel from './FormatPanel.svelte';
+  import Spans from './Spans.svelte';
+  import { applyFormat, formatSpans, hasFormatting, type FormatAction, type Toggle } from '../lib/ircformat';
   import { acceptEmoji, emojiQuery, loadEmoji, matchEmoji, useEmoji, type Emoji } from '../lib/emoji';
 
   let { meta }: { meta: BufferMeta } = $props();
@@ -99,6 +102,27 @@
       autosize();
     });
   }
+  /** Formatting (IRC buffers: the IRC plugin sends the codes, other buffers would show them). */
+  const formats = $derived(meta.plugin === 'irc');
+  let formatOpen = $state(false);
+  /** A format on the selection, or at the caret; the selection is kept. */
+  function format(a: FormatAction) {
+    const r = applyFormat(text, ta.selectionStart ?? text.length, ta.selectionEnd ?? text.length, a);
+    text = r.value;
+    historyIndex = -1;
+    keepDraft();
+    tick().then(() => {
+      ta.focus();
+      ta.setSelectionRange(r.start, r.end);
+      caret = r.end;
+      autosize();
+    });
+  }
+  /** Ctrl (Cmd) + B, I or U. */
+  const SHORTCUTS: Record<string, Toggle> = { b: 'bold', i: 'italic', u: 'underline' };
+  /** What the text looks like sent, while it has formatting codes (the box shows none). */
+  const preview = $derived(formats && hasFormatting(text) ? formatSpans(text) : null);
+
   // WeeChat's help: for the suggestion selected, or for the command whose arguments are being
   // typed (Escape hides it, as the list, until the next edit).
   const help = $derived(shown.length ? commandHelp(shown[suggestSel] ?? null) : suggestHidden ? null : commandHelp(typedCommand(text, caret)));
@@ -399,6 +423,19 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey ? SHORTCUTS[e.key.toLowerCase()] : undefined;
+    if (shortcut && formats) {
+      e.preventDefault();
+      format({ kind: 'toggle', what: shortcut });
+      return;
+    }
+    if (e.key === 'Escape' && formatOpen) {
+      // The panel takes no focus: its Escape (and Android's Back) comes here.
+      e.preventDefault();
+      e.stopPropagation();
+      formatOpen = false;
+      return;
+    }
     if (suggestCount && !e.ctrlKey && !e.altKey && !e.metaKey) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -465,6 +502,20 @@
 </script>
 
 {#snippet extras()}
+  {#if formats}
+    <button
+      class="attach"
+      class:on={formatOpen}
+      onpointerdown={(e) => e.preventDefault()}
+      onclick={() => (formatOpen = !formatOpen)}
+      title="Formatting and colours"
+      aria-label="Formatting and colours"
+      aria-expanded={formatOpen}
+      data-format
+    >
+      <Icon name="format" size={17} />
+    </button>
+  {/if}
   {#if ANDROID}
     <!-- No Tab key on a touch keyboard: complete the nick or command here (the keyboard stays). -->
     <button
@@ -548,6 +599,7 @@
       {/each}
     </div>
   {/if}
+  {#if formatOpen && formats}<FormatPanel onformat={format} onclose={() => (formatOpen = false)} />{/if}
   {#if pickerOpen}<EmojiPicker onpick={pickEmoji} onclose={() => (pickerOpen = false)} />{/if}
   {#if help && !cycle}
     <div class="command-help" data-command-help={help.name}>
@@ -562,6 +614,9 @@
     <button class="weechat-input" data-weechat-input title="Copy into the message box" onclick={takeWeechatInput}>
       <span>WeeChat input:</span> {weechatInput}
     </button>
+  {/if}
+  {#if preview}
+    <div class="format-preview" data-format-preview title="As it will be sent"><Spans spans={preview} /></div>
   {/if}
   <div class="frame">
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -684,6 +739,8 @@
   .composer-wrap .composer.android .send {
     grid-area: send;
     align-self: end;
+    /* Under the last tool, however many tools there are. */
+    justify-self: end;
   }
   .attach {
     display: grid;
@@ -694,9 +751,22 @@
     color: var(--fg-faint);
     flex: none;
   }
-  .attach:hover {
+  .attach:hover,
+  .attach.on {
     background: var(--bg-hover);
     color: var(--fg);
+  }
+  /* The message as it will look, while it has formatting codes (the box shows none). */
+  .format-preview {
+    margin: 0 0 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 6.5em;
+    overflow: auto;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
   }
   .composer:focus-within {
     border-color: color-mix(in oklab, var(--accent) 60%, var(--border));

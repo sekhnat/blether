@@ -241,6 +241,13 @@ preferences are replaced only when asked.
 - **Emoji:** typing `:` and a few letters (`:thumbsu`) suggests emoji in the same list as
   commands; on the desktop, the smiley button opens a picker with search, groups and the ones
   used last.
+- **Formatting and colours** (IRC buffers): Ctrl+B, Ctrl+I and Ctrl+U make the selection
+  bold, italic or underlined (or, with nothing selected, what is typed next); the formatting
+  button next to the message box adds strikethrough, reverse, the 16 IRC colours for the text or
+  its background, and plain text again. These are WeeChat's own input codes (Ctrl+C then b, i,
+  _… in WeeChat); the message box shows them as small marks at most, and a preview above it
+  shows the message as it will be sent. WeeChat sends them only while
+  `irc.network.colors_send` is on (the default).
 - Pasting or sending text that IRC would get as more than 5 separate messages (one per line)
   asks first: send them all, or keep the text in the message box. The number of lines is set in
   Settings → Messages; 0 never asks.
@@ -292,6 +299,7 @@ Both features are optional and can be turned off in Settings.
 | `Ctrl+F` | Find in the buffer shown |
 | `Ctrl+K` | Quick switcher: buffers, people (to their query or a channel they are in, with a mention ready), and `/commands` completed by WeeChat, put in the message box without running |
 | `Tab` | Complete a nick or command, as WeeChat does (or take the highlighted command suggestion) |
+| `Ctrl+B` / `Ctrl+I` / `Ctrl+U` | Bold, italic, underline in the message box (IRC buffers) |
 | `Alt+1` … `Alt+9` | Go to buffer 1 to 9 |
 | `Alt+↑` / `Alt+↓` | Previous or next buffer |
 | `Alt+A` | Next buffer with activity |

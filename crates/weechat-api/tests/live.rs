@@ -305,6 +305,19 @@ async fn scrollback_paging_by_growing_window() {
     assert_eq!(all.len(), 1500);
 }
 
+/// The composer's formatting codes (mIRC bold, colour…) reach WeeChat as typed.
+#[tokio::test(flavor = "multi_thread")]
+async fn input_keeps_formatting_codes() {
+    let Some(wc) = tk::Builder::default().command("/buffer add tkf").start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, _rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    let id = conn.buffers(0, false, Colors::Strip).await.unwrap().into_iter().find(|b| b.name == "core.tkf").unwrap().id;
+    let text = "\u{2}bold\u{2} \u{3}04,01red\u{3} \u{1d}i\u{1d}\u{1f}u\u{1f}\u{1e}s\u{1e}\u{16}r\u{16}\u{f}";
+    conn.input(id, &format!("/print -buffer core.tkf {text}")).await.unwrap();
+    let line = eventually(|| async { conn.lines(id, -1, Colors::Weechat).await.unwrap().pop() }).await;
+    assert_eq!(line.message, text);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn batch_executes_in_order_with_mixed_results() {
     let Some(wc) = tk::start() else { return };

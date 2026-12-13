@@ -240,15 +240,17 @@ try {
     const layout = await p.js(`(() => {
       const t = document.querySelector('.composer textarea');
       const r = (s) => document.querySelector('.composer ' + s).getBoundingClientRect();
-      const [at, send, ta, me] = [r('[data-complete]'), r('button.send'), r('textarea'), r('.me')];
+      const [at, fmt, send, ta, me] = [r('[data-complete]'), r('[data-format]'), r('button.send'), r('textarea'), r('.me')];
       return {
         above: at.bottom <= send.top + 1 && Math.abs(at.right - send.right) < 2,
+        // Formatting (IRC buffers) beside @, on its left.
+        format: Math.abs(fmt.top - at.top) < 2 && fmt.right <= at.left,
         beside: ta.right <= send.left && Math.abs(ta.bottom - send.bottom) < 6,
-        nick: me.bottom <= ta.top + 2 && me.right < at.left,
+        nick: me.bottom <= ta.top + 2 && me.right < fmt.left,
         scrollbar: t.scrollHeight > t.clientHeight + 1 || getComputedStyle(t).overflowY !== 'hidden',
       };
     })()`);
-    check(layout.above && layout.beside && layout.nick && !layout.scrollbar, `composer layout: ${JSON.stringify(layout)}`);
+    check(layout.above && layout.format && layout.beside && layout.nick && !layout.scrollbar, `composer layout: ${JSON.stringify(layout)}`);
     await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.focus(); t.value = 'ali';
       t.dispatchEvent(new Event('input', { bubbles: true })); t.setSelectionRange(3, 3); })()`);
     await click('[data-complete]');
@@ -279,6 +281,34 @@ try {
     a.shot('command-help');
     await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = '';
       t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  });
+
+  await step('the formatting panel fits the screen, keeps the keyboard and formats the selection', async () => {
+    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.focus(); t.value = 'red from android';
+      t.dispatchEvent(new Event('input', { bubbles: true })); t.setSelectionRange(0, 3); })()`);
+    await p.measure();
+    await p.tap('.composer [data-format]');
+    await p.until(`document.querySelector('[data-format-panel]')`, { what: 'the formatting panel' });
+    const fits = await p.js(`(() => { const r = document.querySelector('[data-format-panel]').getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0; })()`);
+    check(fits, 'the panel is outside the screen');
+    a.shot('format-panel');
+    await p.tap('[data-format-colour="4"]');
+    await p.until(`document.querySelector('.composer textarea').value === '\x0304red\x03 from android'`, { what: 'the colour codes' });
+    check(await p.js(`document.activeElement === document.querySelector('.composer textarea')`), 'the panel took the focus');
+    await p.until(`document.querySelector('[data-format-preview] span[style*="color"]')`, { what: 'the preview' });
+    // Back closes the panel and keeps the text (after hiding the keyboard, if it is up).
+    const closed = `!document.querySelector('[data-format-panel]')`;
+    a.key(4);
+    if (!(await p.until(closed, { timeout: 2000 }).catch(() => false))) {
+      check(a.adb('shell', 'dumpsys', 'input_method').includes('mInputShown=false'), 'Back neither hid the keyboard nor closed the panel');
+      a.key(4);
+    }
+    await p.until(closed, { what: 'the panel closed' });
+    await click('.composer button.send');
+    await p.until(`[...document.querySelectorAll('.timeline .row.c .message')].some(e => e.innerText.includes('red from android') && e.querySelector('span[style*="color"]'))`, {
+      what: 'the coloured line',
+    });
   });
 
   await step('tapping a member opens a private chat; a long press opens its menu, and selects no text', async () => {
@@ -483,8 +513,10 @@ try {
       const layout = await p.js(`(() => {
         const r = (s) => document.querySelector('.composer ' + s).getBoundingClientRect();
         const [at, send, ta, me] = [r('[data-complete]'), r('button.send'), r('textarea'), r('.me')];
+        const fmt = document.querySelector('.composer [data-format]')?.getBoundingClientRect();
         return {
           above: at.bottom <= send.top + 1 && Math.abs(at.right - send.right) < 2,
+          format: !fmt || (Math.abs(fmt.top - at.top) < 2 && fmt.right <= at.left && me.right < fmt.left),
           beside: ta.right <= send.left && Math.abs(ta.bottom - send.bottom) < 6,
           nick: me.bottom <= ta.top + 2 && me.right < at.left,
           inside: send.right <= innerWidth && send.bottom <= innerHeight,

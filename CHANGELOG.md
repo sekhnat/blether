@@ -6,6 +6,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Formatting and colours in the message box, on the desktop and Android (IRC buffers): bold,
+  italic and underline with Ctrl+B, Ctrl+I and Ctrl+U on a selection, and a formatting button
+  for strikethrough, reverse, the 16 IRC colours for the text or its background, and plain text
+  again. They are WeeChat's own input codes, sent as WeeChat sends them; a preview above the box
+  shows the message as it will look.
+
 ## [0.18.0] - 2026-12-13
 
 ### Added

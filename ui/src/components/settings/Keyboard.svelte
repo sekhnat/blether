@@ -14,5 +14,6 @@
   <dt><kbd>Alt</kbd> <kbd>1</kbd>…<kbd>9</kbd></dt><dd>Buffer by position</dd>
   <dt><kbd>Tab</kbd></dt><dd>Complete nick or command (WeeChat completion)</dd>
   <dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>New line</dd>
+  <dt><kbd>Ctrl</kbd> <kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd></dt><dd>Bold, italic, underline (IRC buffers; colours from the message box's formatting button)</dd>
   <dt><kbd>Ctrl</kbd> <kbd>,</kbd></dt><dd>Settings</dd>
 </dl>
