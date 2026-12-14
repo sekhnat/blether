@@ -1,0 +1,1 @@
+Manage WeeChat from Blether: networks, joining channels from the network's list, every WeeChat option, scripts, and the built-in WeeChat's service; several connections at once.

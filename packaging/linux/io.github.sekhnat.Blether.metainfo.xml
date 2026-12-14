@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.21.0" date="2026-12-14">
+      <description>
+        <p>Manage WeeChat from Blether: networks, joining channels from the network's list, every WeeChat option, scripts, and the built-in WeeChat's service; several connections at once.</p>
+      </description>
+    </release>
     <release version="0.19.2" date="2026-12-13">
       <description>
         <p>Android: the Layout settings (space after the time, nicks beside the time) work in every theme with the IRC grid, not only Cyber; Riso's and Ember's headers and Constellation's pulse bar fit a phone.</p>
