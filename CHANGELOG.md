@@ -8,6 +8,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Several connections at once: connect to more WeeChats (relays, SSH, a local socket and the
+  built-in WeeChat) and the ones open stay connected. The buffer list has a section per connection,
+  with its state, a menu to disconnect it, and **Sign in** when it needs a password or a
+  certificate confirmed, while the others stay usable. The switcher, Mentions and search name
+  each buffer's connection; search covers the current connection, or every one with **All
+  connections**. Pins, overrides, watched nicks, drafts, mentions and the history stay per
+  connection. The connections open on quitting come back on launch.
+- Android: with several connections, the background notification counts them, a push wakes
+  them all, and a connection that fails is named in the **Disconnected** notification.
 - Settings → **Networks**: the IRC networks of a connected WeeChat, connected or not, with
   Connect, Disconnect, Join, Edit (the network's form filled in, its sign-in kept unless
   changed; channels added are joined once it reconnects), Remove (with the passwords Blether
@@ -26,23 +35,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - "This computer" is now called **Built-in WeeChat**. Its IRC setup moved from Settings →
   Connection to Settings → Networks.
-
-## [0.20.0] - 2026-12-14
-
-### Added
-
-- Several connections at once: connect to more WeeChats (relays, SSH, a local socket and "This
-  computer") and the ones open stay connected. The buffer list has a section per connection,
-  with its state, a menu to disconnect it, and **Sign in** when it needs a password or a
-  certificate confirmed, while the others stay usable. The switcher, Mentions and search name
-  each buffer's connection; search covers the current connection, or every one with **All
-  connections**. Pins, overrides, watched nicks, drafts, mentions and the history stay per
-  connection. The connections open on quitting come back on launch.
-- Android: with several connections, the background notification counts them, a push wakes
-  them all, and a connection that fails is named in the **Disconnected** notification.
-
-### Changed
-
 - Connecting to another profile no longer closes the connection open: disconnect it from its
   section of the buffer list, or from the connection screen.
 
@@ -231,8 +223,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.20.0...HEAD
-[0.20.0]: https://github.com/sekhnat/blether/compare/v0.19.2...v0.20.0
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.19.2...HEAD
 [0.19.2]: https://github.com/sekhnat/blether/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/sekhnat/blether/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/sekhnat/blether/compare/v0.18.0...v0.19.0

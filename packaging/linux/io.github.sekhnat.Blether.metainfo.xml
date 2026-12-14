@@ -67,11 +67,6 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
-    <release version="0.20.0" date="2026-12-14">
-      <description>
-        <p>Several connections at once: relays, SSH and this computer stay connected together, each in its own section of the buffer list.</p>
-      </description>
-    </release>
     <release version="0.19.2" date="2026-12-13">
       <description>
         <p>Android: the Layout settings (space after the time, nicks beside the time) work in every theme with the IRC grid, not only Cyber; Riso's and Ember's headers and Constellation's pulse bar fit a phone.</p>

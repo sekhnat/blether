@@ -1,1 +1,0 @@
-Several connections at once: relays, SSH and this computer stay connected together, each in its own section of the buffer list.
