@@ -101,6 +101,10 @@ export type MediaMode = 'off' | 'click' | 'auto';
  */
 export type NotifyOverride = 'mute' | 'always';
 /**
+ * The kind of an option, told from the values `/set <option> ` completes.
+ */
+export type OptionKind = ('boolean' | 'integer' | 'color' | 'string') | 'enum';
+/**
  * What the page receives: an event, and the connection (profile id) it is about; none for the app's own events.
  */
 export type PageEvent = {
@@ -438,6 +442,32 @@ export interface NickView {
   prefix_color: string | null;
   visible: boolean;
 }
+export interface Channel {
+  name: string;
+  topic: string;
+  users: number;
+}
+/**
+ * The channels of a network, from its `/list` buffer.
+ */
+export interface ChannelList {
+  /**
+   * The first of them, by users (at most [`CHANNELS_SHOWN`]).
+   */
+  channels: Channel[];
+  /**
+   * The server has not answered yet.
+   */
+  loading: boolean;
+  /**
+   * The channels the filter keeps (WeeChat's count).
+   */
+  shown: number;
+  /**
+   * Every channel the server listed.
+   */
+  total: number;
+}
 export interface Completion {
   add_space: boolean;
   base_word: string;
@@ -515,6 +545,67 @@ export interface Mention {
   nick: string | null;
   profile: string;
   text: string;
+}
+/**
+ * An IRC network of WeeChat (`irc.server.<name>`), as its options have it.
+ */
+export interface Network {
+  /**
+   * `host/port` entries, the first one tried first.
+   */
+  addresses: string[];
+  autoconnect: boolean;
+  channels: string[];
+  /**
+   * Channel logs kept by WeeChat (`logger.level.irc.<name>` not 0).
+   */
+  logs: boolean;
+  name: string;
+  nicks: string[];
+  sasl_username: string;
+  /**
+   * How it signs in: `none`, `nick_serv` (a server password) or `sasl`.
+   */
+  sign_in: string;
+  tls: boolean;
+}
+/**
+ * What `/help <option>` says of an option.
+ */
+export interface OptionHelp {
+  /**
+   * `None`: undefined by default (follows another option).
+   */
+  default: string | null;
+  description: string;
+  /**
+   * WeeChat's name of the type (`boolean`, `integer`, `string`, `color`, `enum`).
+   */
+  kind: string;
+  /**
+   * The values it takes, in WeeChat's words ("on, off", "0 .. 100", "any string").
+   */
+  values: string;
+}
+/**
+ * An option as WeeChat has it now.
+ */
+export interface OptionValue {
+  /**
+   * The words an enum can be (empty for other kinds).
+   */
+  choices: string[];
+  kind: OptionKind;
+  name: string;
+  /**
+   * Can be undefined (null): reset makes it follow its default option again.
+   */
+  nullable: boolean;
+  /**
+   * `None`: undefined (null), the option follows another one (a server's options follow
+   * `irc.server_default`).
+   */
+  value: string | null;
 }
 export interface Status {
   /**
@@ -610,7 +701,7 @@ export interface Profile {
   id: string;
   name: string;
   /**
-   * "This computer": an IRC network was set up from Blether, or the offer was skipped (G18).
+   * The built-in WeeChat: an IRC network was set up from Blether, or the offer was skipped (G18).
    */
   onboarded: boolean;
   /**
@@ -943,6 +1034,43 @@ export interface Tuning {
    * Space in px between the time and the nick (IRC grid; `None` = the theme's).
    */
   time_gap?: number | null;
+}
+/**
+ * A script of the repository WeeChat installs from (`script.scripts.url`).
+ */
+export interface RepoScript {
+  author: string;
+  description: string;
+  language: string;
+  /**
+   * With its extension, as WeeChat's `/script` names it (`go.py`).
+   */
+  name: string;
+  popularity: number;
+  tags: string[];
+  /**
+   * Last update, `YYYY-MM-DD`.
+   */
+  updated: string;
+  version: string;
+}
+/**
+ * The scripts of a WeeChat.
+ */
+export interface Scripts {
+  /**
+   * WeeChat may download scripts (`script.scripts.download_enabled`, off until `/script
+   * enable`).
+   */
+  downloads: boolean;
+  /**
+   * Installed by `/script` (`name.ext`), loaded or not.
+   */
+  installed: string[];
+  /**
+   * Running now.
+   */
+  loaded: Script[];
 }
 /**
  * Hits, newest first; `truncated` when there were more than the limit.

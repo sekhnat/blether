@@ -53,9 +53,10 @@ impl Managed {
         Self { dir: dir.into(), unit: unit.into() }
     }
 
-    /// `$XDG_DATA_HOME/blether/weechat` with unit `blether-weechat`.
+    /// `$XDG_DATA_HOME/blether/weechat` with unit `blether-weechat` (or the unit named by
+    /// `BLETHER_MANAGED_UNIT`, for tests run beside a real one).
     pub fn default_location() -> Self {
-        Self::new(crate::data_home().join("blether").join("weechat"), DEFAULT_UNIT)
+        Self::new(crate::data_home().join("blether").join("weechat"), unit_name())
     }
 
     pub fn socket_path(&self) -> PathBuf {
@@ -167,8 +168,14 @@ impl Managed {
         )
     }
 
+    /// `~/.config/systemd/user/<unit>.service`, or in `BLETHER_SYSTEMD_UNIT_DIR` (tests: a
+    /// directory systemd reads, such as `$XDG_RUNTIME_DIR/systemd/user`).
     pub fn unit_path(&self) -> PathBuf {
-        crate::config_home().join("systemd/user").join(format!("{}.service", self.unit))
+        let dir = std::env::var_os("BLETHER_SYSTEMD_UNIT_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| crate::config_home().join("systemd/user"));
+        dir.join(format!("{}.service", self.unit))
     }
 
     /// Write the unit file (sandboxed as far as this system lets a user service be) and
@@ -193,6 +200,51 @@ impl Managed {
 
     pub async fn stop(&self) -> Result<()> {
         run(Command::new("systemctl").args(["--user", "stop", &self.service()])).await.map(drop)
+    }
+
+    /// `systemctl --user enable` or `disable`: start at login or not.
+    pub async fn set_enabled(&self, enabled: bool) -> Result<()> {
+        let verb = if enabled { "enable" } else { "disable" };
+        run(Command::new("systemctl").args(["--user", verb, &self.service()])).await.map(drop)
+    }
+
+    /// Started at login.
+    pub async fn is_enabled(&self) -> bool {
+        Command::new("systemctl")
+            .args(["--user", "is-enabled", "--quiet", &self.service()])
+            .status()
+            .await
+            .is_ok_and(|s| s.success())
+    }
+
+    pub async fn restart(&self) -> Result<()> {
+        run(Command::new("systemctl").args(["--user", "restart", &self.service()])).await.map(drop)
+    }
+
+    /// When the service last started (seconds since the epoch), while it runs.
+    pub async fn active_since(&self) -> Option<i64> {
+        let out = run(Command::new("systemctl").args(["--user", "show", "-p", "ActiveEnterTimestampMonotonic,ActiveState", &self.service()]))
+            .await
+            .ok()?;
+        let field = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).map(str::to_owned);
+        if field("ActiveState").as_deref() != Some("active") {
+            return None;
+        }
+        let since_boot_us: i64 = field("ActiveEnterTimestampMonotonic")?.parse().ok().filter(|v| *v > 0)?;
+        // Monotonic (since boot) is unaffected by the clock's format; the boot time comes from
+        // /proc/uptime.
+        let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
+        Some((now - uptime + since_boot_us as f64 / 1e6) as i64)
+    }
+
+    /// The service's last `lines` lines of the journal (what systemd and WeeChat printed).
+    pub async fn journal(&self, lines: u32) -> Result<String> {
+        run(Command::new("journalctl")
+            .args(["--user", "--no-pager", "--output", "short-iso", "-n"])
+            .arg(lines.to_string())
+            .args(["-u", &self.service()]))
+        .await
     }
 
     pub async fn is_active(&self) -> bool {
@@ -233,6 +285,14 @@ impl Managed {
     fn service(&self) -> String {
         format!("{}.service", self.unit)
     }
+}
+
+/// The unit's name: `blether-weechat`, or `BLETHER_MANAGED_UNIT` (letters, digits, `-`).
+pub fn unit_name() -> String {
+    std::env::var("BLETHER_MANAGED_UNIT")
+        .ok()
+        .filter(|u| !u.is_empty() && u.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .unwrap_or_else(|| DEFAULT_UNIT.to_owned())
 }
 
 /// The sandbox directives that need a mount namespace (besides `ReadWritePaths=`).

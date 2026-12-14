@@ -37,7 +37,7 @@ The files F-Droid needs are ready ([fdroid.md](fdroid.md)); Blether is not on F-
 ## Connections and SSH
 
 **Connections:** remote relays (with a proxy if needed, such as Orbot's
-`socks5h://127.0.0.1:9050`) and relays reached over SSH. "This computer" and local socket
+`socks5h://127.0.0.1:9050`) and relays reached over SSH. The built-in WeeChat and local socket
 connections are not offered.
 
 **SSH** is built in (no `ssh` program): Blether can make a key on the phone and show its public

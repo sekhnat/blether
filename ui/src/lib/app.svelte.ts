@@ -11,7 +11,7 @@ import { closePane, focusPane, openBeside, type Panes } from './split';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { ANDROID } from './platform';
 import { applyDeltas, emptyStore, mergeStores, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, PageEvent, Prefs, SearchResults, Prepared, Profile, SecurePrompt, Settings, SshPrompt, Status, Target } from './types';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, Network, NotifyOverride, PageEvent, Prefs, SearchResults, Prepared, Profile, SecurePrompt, Settings, SshPrompt, Status, Target } from './types';
 
 export const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null, offline_history: false };
 
@@ -530,6 +530,7 @@ class AppState {
     } else if (d.type === 'line_added' && this.ircSetup?.waiting && d.line.tags.includes('irc_001')) {
       const meta = this.store.buffers[d.buffer_id]?.meta;
       if (meta?.name === this.ircSetup.waiting && this.ircSetup.profileId === profileId) {
+        // From Settings → Networks, Settings stays open: the buffer is shown behind it.
         this.ircSetup = null;
         this.select(d.buffer_id);
         this.markOnboarded(profileId);
@@ -625,11 +626,11 @@ class AppState {
     this.notifyView();
   }
 
-  // ---- "Set up your IRC" for This computer (G18) ----
+  // ---- Adding and editing IRC networks; "Set up your IRC" for the built-in WeeChat (G18) ----
 
   /** The setup dialog: open, sending, or waiting for the server's welcome (its buffer name),
    *  for a connection's WeeChat. */
-  ircSetup = $state<{ profileId: string; waiting: string | null; error: string | null; slow: boolean } | null>(null);
+  ircSetup = $state<{ profileId: string; waiting: string | null; error: string | null; slow: boolean; edit?: Network | null } | null>(null);
   private ircSetupTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** After syncing a managed profile not set up yet: offer the setup, unless WeeChat already
@@ -647,12 +648,23 @@ class AppState {
     this.sharesOpen = true;
   }
 
-  /** Set up IRC in the WeeChat of the connection shown (Settings). */
-  openIrcSetup() {
-    const profileId = this.profileId;
+  /** Add an IRC network to a connection's WeeChat (by default the one shown), or change one
+   *  (`edit`), above Settings. */
+  openIrcSetup(profileId: string | null = this.profileId, edit: Network | null = null) {
     if (!profileId) return;
-    this.settingsOpen = false;
-    this.ircSetup = { profileId, waiting: null, error: null, slow: false };
+    this.ircSetup = { profileId, waiting: null, error: null, slow: false, edit };
+  }
+
+  /** The Join dialog: a channel of a network, typed or picked from its list (JoinDialog). */
+  joinOpen = $state<{ profileId: string; server: string } | null>(null);
+
+  /** Join a channel of a network and show it when it opens (shown at once if already open). */
+  async joinChannel(profileId: string, server: string, channel: string, key: string | null = null) {
+    const name = `irc.${server}.${channel.startsWith('#') || channel.startsWith('&') ? channel : `#${channel}`}`.toLowerCase();
+    const open = this.metas.find((m) => m.name.toLowerCase() === name && this.owner[m.id] === profileId);
+    if (open) return this.select(open.id);
+    this.pendingJoin = { name, until: Date.now() + 15_000 };
+    await invoke('join_channel', { profileId, server, channel, key });
   }
 
   /** Close (and with `skip`, don't offer again). */
@@ -665,19 +677,19 @@ class AppState {
 
   async runIrcSetup(form: IrcSetupForm) {
     if (!this.ircSetup) return;
-    const profileId = this.ircSetup.profileId;
-    this.ircSetup = { profileId, waiting: null, error: null, slow: false };
+    const { profileId, edit } = this.ircSetup;
+    this.ircSetup = { profileId, waiting: null, error: null, slow: false, edit };
     try {
       const server = await invoke<string>('setup_irc', { profileId, form });
       if (!this.ircSetup) return;
-      this.ircSetup = { profileId, waiting: server, error: null, slow: false };
+      this.ircSetup = { profileId, waiting: server, error: null, slow: false, edit };
       clearTimeout(this.ircSetupTimer);
       // WeeChat's own errors (nick in use, sign-in refused) are printed in the server buffer.
       this.ircSetupTimer = setTimeout(() => {
         if (this.ircSetup?.waiting) this.ircSetup = { ...this.ircSetup, slow: true };
       }, 20_000);
     } catch (e) {
-      if (this.ircSetup) this.ircSetup = { profileId, waiting: null, error: String(e), slow: false };
+      if (this.ircSetup) this.ircSetup = { profileId, waiting: null, error: String(e), slow: false, edit };
     }
   }
 
@@ -1568,6 +1580,21 @@ class AppState {
 
   managedStatus(): Promise<ManagedStatus> {
     return invoke<ManagedStatus>('managed_status');
+  }
+
+  /** Start, stop or restart the built-in WeeChat, or (`enable`, `disable`) have it start at
+   *  login. Its connection is closed before a stop (else Blether would start it again to
+   *  reconnect) and opened again after a start. */
+  async managedService(action: 'start' | 'stop' | 'restart' | 'enable' | 'disable', profileId: string | null = null): Promise<ManagedStatus> {
+    if (action === 'stop' && profileId && this.conns.some((c) => c.profileId === profileId)) await this.disconnect(profileId);
+    const status = await invoke<ManagedStatus>('managed_service', { action });
+    if (action === 'start' && profileId && !this.conns.some((c) => c.profileId === profileId)) await this.connect(profileId);
+    return status;
+  }
+
+  /** The last lines of the built-in WeeChat's journal. */
+  managedLog(): Promise<string> {
+    return invoke<string>('managed_log');
   }
 
   async managedSetup(autostart: boolean): Promise<Profile> {

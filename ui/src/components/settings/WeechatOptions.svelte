@@ -1,0 +1,148 @@
+<script lang="ts">
+  // Settings → WeeChat options: every option of a connected WeeChat (what /set and /fset
+  // change), searched by words in its name; each with a control for its kind, Reset, and
+  // WeeChat's own help for it. Changes are saved in WeeChat's configuration at once.
+  import { invoke } from '@tauri-apps/api/core';
+  import type { OptionHelp, OptionValue } from '../../lib/types';
+  import WeechatPicker from './WeechatPicker.svelte';
+
+  const PAGE = 50;
+  let profileId = $state<string | null>(null);
+  let names = $state<string[] | null>(null);
+  let filter = $state('');
+  let limit = $state(PAGE);
+  let values = $state<Record<string, OptionValue>>({});
+  let help = $state<Record<string, OptionHelp | string>>({});
+  let open = $state<Record<string, boolean>>({});
+  let errors = $state<Record<string, string>>({});
+  let loadError = $state<string | null>(null);
+
+  $effect(() => {
+    const id = profileId;
+    names = null;
+    values = {};
+    help = {};
+    loadError = null;
+    if (!id) return;
+    invoke<string[]>('option_names', { profileId: id, prefix: '' })
+      .then((n) => profileId === id && (names = n))
+      .catch((e) => (loadError = String(e)));
+  });
+
+  const words = $derived(filter.toLowerCase().split(/\s+/).filter(Boolean));
+  const matches = $derived(names ? names.filter((n) => words.every((w) => n.toLowerCase().includes(w))) : []);
+  const shown = $derived(matches.slice(0, limit));
+  $effect(() => {
+    void filter;
+    limit = PAGE;
+  });
+
+  // The values of the options shown, asked for once each.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const id = profileId;
+    const missing = shown.filter((n) => !(n in values));
+    clearTimeout(timer);
+    if (!id || !missing.length) return;
+    timer = setTimeout(() => {
+      invoke<OptionValue[]>('option_values', { profileId: id, names: missing })
+        .then((vs) => {
+          if (profileId !== id) return;
+          values = { ...values, ...Object.fromEntries(vs.map((v) => [v.name, v])) };
+        })
+        .catch((e) => (loadError = String(e)));
+    }, 150);
+  });
+
+  async function set(name: string, value: string | null) {
+    errors = { ...errors, [name]: '' };
+    try {
+      const v = await invoke<OptionValue>('set_option', { profileId, name, value });
+      values = { ...values, [name]: v };
+    } catch (e) {
+      errors = { ...errors, [name]: String(e) };
+      // Back to what WeeChat has.
+      const prev = values[name];
+      values = { ...values, [name]: { ...prev } };
+    }
+  }
+
+  async function toggleHelp(name: string) {
+    open = { ...open, [name]: !open[name] };
+    if (!open[name] || help[name]) return;
+    try {
+      help = { ...help, [name]: await invoke<OptionHelp>('option_help', { profileId, name }) };
+    } catch (e) {
+      help = { ...help, [name]: String(e) };
+    }
+  }
+</script>
+
+<WeechatPicker bind:profileId />
+{#if profileId}
+  <p class="hint">
+    WeeChat's own settings, as <code>/set</code> and <code>/fset</code> change them. A change is saved in WeeChat at once; Reset sets an option
+    back to its default (a network's options follow <code>irc.server_default</code> again).
+  </p>
+  <div class="row">
+    <span>Search<small>{names ? `${matches.length} of ${names.length} options` : 'Asking WeeChat…'}</small></span>
+    <input class="text" type="search" placeholder="irc.look nick colour" bind:value={filter} aria-label="Search options" data-options-filter />
+  </div>
+  {#if loadError}<p class="note error">{loadError}</p>{/if}
+  {#each shown as name (name)}
+    {@const v = values[name]}
+    <div class="option" data-option={name}>
+      <div class="row">
+        <span class="opt-name"
+          ><code>{name}</code>{#if v && v.value === null}<small class="inherit" data-option-default>Default (follows its default option)</small>{/if}</span
+        >
+        {#if !v}
+          <span class="val">…</span>
+        {:else if v.kind === 'boolean'}
+          <input type="checkbox" checked={v.value === 'on'} onchange={(e) => set(name, e.currentTarget.checked ? 'on' : 'off')} aria-label={name} data-option-input />
+        {:else if v.kind === 'enum'}
+          <select class="text" value={v.value ?? ''} onchange={(e) => set(name, e.currentTarget.value)} aria-label={name} data-option-input>
+            {#if v.value === null}<option value="">Default</option>{/if}
+            {#each v.choices as c (c)}<option value={c}>{c}</option>{/each}
+          </select>
+        {:else}
+          <input
+            class="text"
+            class:num={v.kind === 'integer'}
+            type={v.kind === 'integer' ? 'number' : 'text'}
+            value={v.value ?? ''}
+            placeholder={v.value === null ? 'Default' : ''}
+            onchange={(e) => set(name, e.currentTarget.value)}
+            onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            aria-label={name}
+            data-option-input
+          />
+        {/if}
+        <span class="buttons">
+          <button class="btn" onclick={() => toggleHelp(name)} aria-expanded={!!open[name]} title="WeeChat's help for this option" data-option-help>?</button>
+          <button class="btn" disabled={!v || (v.nullable && v.value === null)} onclick={() => set(name, null)} data-option-reset>Reset</button>
+        </span>
+      </div>
+      {#if errors[name]}<p class="note error" data-option-error>{errors[name]}</p>{/if}
+      {#if open[name]}
+        {@const h = help[name]}
+        <div class="opt-help" data-option-helptext>
+          {#if !h}
+            …
+          {:else if typeof h === 'string'}
+            <span class="error">{h}</span>
+          {:else}
+            <p>{h.description}</p>
+            <small>{h.kind}{h.values ? ` · ${h.values}` : ''} · default {h.default ?? 'undefined (follows its default option)'}</small>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/each}
+  {#if matches.length > shown.length}
+    <div class="row">
+      <span><small>{matches.length - shown.length} more</small></span>
+      <button class="btn" onclick={() => (limit += PAGE)} data-options-more>Show more</button>
+    </div>
+  {/if}
+{/if}

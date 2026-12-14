@@ -70,7 +70,7 @@ pub struct Profile {
     /// WeeChat started without it.
     #[serde(default)]
     pub has_secure_passphrase: bool,
-    /// "This computer": an IRC network was set up from Blether, or the offer was skipped (G18).
+    /// The built-in WeeChat: an IRC network was set up from Blether, or the offer was skipped (G18).
     #[serde(default)]
     pub onboarded: bool,
     /// Keep every line seen in `history.db` (data directory) for offline reading, older

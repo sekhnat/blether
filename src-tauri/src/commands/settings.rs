@@ -91,7 +91,7 @@ pub(crate) async fn import_settings(handle: AppHandle, app: State<'_, App>, path
     Ok(app.settings.lock().unwrap().clone())
 }
 
-/// "This computer" was set up from Blether, or the offer skipped: don't offer it again.
+/// The built-in WeeChat was set up from Blether, or the offer skipped: don't offer it again.
 #[tauri::command]
 pub(crate) fn set_onboarded(app: State<'_, App>, profile_id: String) -> Result<Profile, String> {
     let mut settings = app.settings.lock().unwrap();

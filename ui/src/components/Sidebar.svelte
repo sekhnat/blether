@@ -393,6 +393,16 @@
               </button>
               {@const b = badge(h)}
               {#if b}<span class="badge {b.cls}">{b.n}</span>{/if}
+              {#if h.plugin === 'irc' && h.kind === 'server' && h.server && h.local_variables.nick}
+                {@const profileId = app.owner[h.id]}
+                <button
+                  class="join-btn"
+                  title="Join a channel on {h.server}"
+                  aria-label="Join a channel on {h.server}"
+                  onclick={() => profileId && (app.joinOpen = { profileId, server: h.server! })}
+                  data-join-open={h.server}><Icon name="plus" size={13} stroke={2.2} /></button
+                >
+              {/if}
             {:else}
               <span class="group-title static">{g.title}</span>
             {/if}
@@ -629,6 +639,30 @@
     color: var(--fg-faint);
     padding: calc(3px * var(--k-sidebar-labels, 1)) calc(6px * var(--k-sidebar-labels, 1));
     border-radius: calc(6px * var(--k-sidebar-labels, 1));
+  }
+  .join-btn {
+    display: grid;
+    place-items: center;
+    width: calc(20px * var(--k-sidebar-labels, 1));
+    height: calc(20px * var(--k-sidebar-labels, 1));
+    color: var(--fg-faint);
+    border-radius: calc(5px * var(--k-sidebar-labels, 1));
+    opacity: 0;
+    transition: opacity 120ms var(--ease);
+  }
+  .group-head:hover .join-btn,
+  .join-btn:focus-visible {
+    opacity: 1;
+  }
+  /* No hover on a touch screen: always shown. */
+  @media (hover: none) {
+    .join-btn {
+      opacity: 1;
+    }
+  }
+  .join-btn:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
   }
   button.group-title:hover {
     color: var(--fg-muted);

@@ -1,7 +1,8 @@
 <script lang="ts">
-  // "Set up your IRC" for the WeeChat Blether runs on this computer (spec
-  // ergonomics-and-history G18): a network, a nick, how to sign in and the channels to join.
-  // Blether turns them into WeeChat commands; passwords go to WeeChat's secure data only.
+  // "Set up your IRC" (spec ergonomics-and-history G18), offered by the built-in WeeChat with no
+  // network yet; also "Add an IRC network" and "Edit <network>" from Settings → Networks, for
+  // any connection: a network, a nick, how to sign in and the channels to join. Blether turns
+  // them into WeeChat commands; passwords go to WeeChat's secure data only.
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
@@ -25,14 +26,30 @@
   let keepHistory = $state(!!app.profile?.history);
   let first = $state<HTMLInputElement>();
 
+  const s = $derived(app.ircSetup!);
+  /** The network edited, if editing one. */
+  const edit = app.ircSetup?.edit ?? null;
+  /** Offered by a built-in WeeChat without networks (else from Settings → Networks). */
+  const onboarding = !edit && app.profileById(app.ircSetup?.profileId ?? null)?.target.type === 'managed' && !app.profileById(app.ircSetup?.profileId ?? null)?.onboarded;
+  if (edit) {
+    const [h, p] = (edit.addresses[0] ?? '').split('/');
+    network = 'other';
+    host = h ?? '';
+    port = Number(p) || 6667;
+    tls = edit.tls;
+    signIn = 'keep';
+    username = edit.sasl_username;
+    channels = edit.channels.join(', ');
+    autoconnect = edit.autoconnect;
+    logs = edit.logs;
+  }
+
   onMount(async () => {
     info = await invoke<IrcSetupInfo>('irc_setup_info').catch(() => ({ presets: [], nick: '' }));
-    nick = info.nick;
+    nick = edit ? (edit.nicks[0] ?? info.nick) : info.nick;
     if (!info.presets.length) network = 'other';
     first?.focus();
   });
-
-  const s = $derived(app.ircSetup!);
   const busy = $derived(!!s.waiting);
   const preset = $derived(info?.presets.find((p) => p.key === network));
 
@@ -42,9 +59,11 @@
         ? { kind: 'nick_serv', password }
         : signIn === 'sasl'
           ? { kind: 'sasl', username: username.trim() || nick.trim(), password }
-          : { kind: 'none' };
+          : signIn === 'keep'
+            ? { kind: 'keep' }
+            : { kind: 'none' };
     return {
-      name: preset ? preset.key : networkName(host),
+      name: edit ? edit.name : preset ? preset.key : networkName(host),
       host: preset ? preset.host : host.trim(),
       port: preset ? preset.port : Number(port),
       tls: preset ? true : tls,
@@ -56,13 +75,20 @@
     };
   }
 
-  const ready = $derived(!!nick.trim() && (!!preset || !!host.trim()) && (signIn === 'none' || !!password));
+  const ready = $derived(!!nick.trim() && (!!preset || !!host.trim()) && (signIn === 'none' || signIn === 'keep' || !!password));
+  const title = edit ? `Edit ${edit.name}` : onboarding ? 'Set up your IRC' : 'Add an IRC network';
+  const signIns = $derived<[IrcSignIn['kind'], string][]>([
+    ...(edit ? ([['keep', 'As it is']] as [IrcSignIn['kind'], string][]) : []),
+    ['none', 'No account'],
+    ['nick_serv', 'NickServ password'],
+    ['sasl', 'SASL account'],
+  ]);
 
   function submit(e: Event) {
     e.preventDefault();
     if (!ready || busy) return;
-    const p = app.profile;
-    if (p && keepHistory !== !!p.history) app.setHistory(p.id, keepHistory).catch(() => {});
+    const p = app.profileById(s.profileId);
+    if (onboarding && p && keepHistory !== !!p.history) app.setHistory(p.id, keepHistory).catch(() => {});
     app.runIrcSetup(form());
   }
 </script>
@@ -77,13 +103,19 @@
     }
   }}
 >
-  <div class="dialog setup" role="dialog" aria-label="Set up your IRC" data-irc-setup>
+  <div class="dialog setup" role="dialog" aria-label={title} data-irc-setup data-irc-edit={edit?.name}>
   <form onsubmit={submit}>
-    <h2><Icon name="globe" size={18} /> Set up your IRC</h2>
-    <p class="explain">WeeChat on this computer has no IRC network yet. Choose one and Blether sets it up in WeeChat.</p>
+    <h2><Icon name="globe" size={18} /> {title}</h2>
+    <p class="explain">
+      {edit
+        ? 'Blether changes the network in WeeChat and connects to it again. Channels added are joined then.'
+        : onboarding
+          ? 'The built-in WeeChat has no IRC network yet. Choose one and Blether sets it up in WeeChat.'
+          : 'Choose a network and Blether sets it up in WeeChat, then connects to it.'}
+    </p>
 
     <fieldset disabled={busy}>
-      <div class="field">
+      {#if !edit}<div class="field">
         <span>Network</span>
         <div class="tiles" role="radiogroup" aria-label="Network">
           {#each info?.presets ?? [] as p (p.key)}
@@ -95,7 +127,7 @@
             >Other…</button
           >
         </div>
-      </div>
+      </div>{/if}
       {#if network === 'other'}
         <div class="row">
           <label class="field grow"><span>Server</span><input class="input" bind:value={host} placeholder="irc.example.org" data-irc-host /></label>
@@ -107,8 +139,8 @@
       <div class="field">
         <span>Sign in</span>
         <div class="tiles" role="radiogroup" aria-label="Sign in">
-          {#each [['none', 'No account'], ['nick_serv', 'NickServ password'], ['sasl', 'SASL account']] as [v, label] (v)}
-            <button type="button" class:on={signIn === v} role="radio" aria-checked={signIn === v} onclick={() => (signIn = v as IrcSignIn['kind'])} data-sign-in={v}
+          {#each signIns as [v, label] (v)}
+            <button type="button" class:on={signIn === v} role="radio" aria-checked={signIn === v} onclick={() => (signIn = v)} data-sign-in={v}
               >{label}</button
             >
           {/each}
@@ -117,7 +149,7 @@
       {#if signIn === 'sasl'}
         <label class="field"><span>Account</span><input class="input" bind:value={username} placeholder={nick} autocomplete="off" /></label>
       {/if}
-      {#if signIn !== 'none'}
+      {#if signIn !== 'none' && signIn !== 'keep'}
         <label class="field"
           ><span>Password</span><input class="input" type="password" bind:value={password} autocomplete="off" data-irc-password />
           <small>Kept in WeeChat's secure data, not by Blether.</small></label
@@ -126,10 +158,12 @@
       <label class="field"><span>Channels to join</span><input class="input" bind:value={channels} placeholder="#weechat, #linux" data-irc-channels /></label>
       <label class="check"><input type="checkbox" bind:checked={autoconnect} /> Connect when WeeChat starts</label>
       <label class="check"><input type="checkbox" bind:checked={logs} /> Keep channel logs in WeeChat</label>
-      <label class="check"
-        ><input type="checkbox" bind:checked={keepHistory} data-irc-history /> Keep a history of messages on this computer too (for reading
-        offline)</label
-      >
+      {#if onboarding}
+        <label class="check"
+          ><input type="checkbox" bind:checked={keepHistory} data-irc-history /> Keep a history of messages on this computer too (for reading
+          offline)</label
+        >
+      {/if}
     </fieldset>
 
     {#if s.error}<p class="error" data-irc-setup-error>{s.error}</p>{/if}
@@ -142,10 +176,14 @@
       {#if s.waiting}
         <button type="button" class="btn" onclick={() => app.showIrcSetupServer()} data-irc-setup-show>See the server buffer</button>
       {:else}
-        <button type="button" class="btn" onclick={() => app.closeIrcSetup(true)} data-irc-setup-skip title="Don't offer this again (it stays in Settings → Connection)"
-          >Skip</button
-        >
-        <button type="submit" class="btn primary" disabled={!ready} data-irc-setup-connect>Connect</button>
+        {#if onboarding}
+          <button type="button" class="btn" onclick={() => app.closeIrcSetup(true)} data-irc-setup-skip title="Don't offer this again (it stays in Settings → Networks)"
+            >Skip</button
+          >
+        {:else}
+          <button type="button" class="btn" onclick={() => app.closeIrcSetup(false)} data-irc-setup-skip>Cancel</button>
+        {/if}
+        <button type="submit" class="btn primary" disabled={!ready} data-irc-setup-connect>{edit ? 'Save and reconnect' : 'Connect'}</button>
       {/if}
     </footer>
   </form>

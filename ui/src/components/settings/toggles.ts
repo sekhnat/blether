@@ -6,7 +6,21 @@ type BoolKey = { [K in keyof Prefs]-?: Prefs[K] extends boolean ? K : never }[ke
 /** `needs`: a switch that does nothing unless another one is on (shown off and disabled). */
 export type Toggle = { key: BoolKey; label: string; help?: string; needs?: BoolKey };
 
-export const SECTIONS = ['Appearance', 'Theme', 'Sidebar', 'Messages', 'Media', 'Notifications', 'Uploads', 'Connection', 'Keyboard', 'About'] as const;
+export const SECTIONS = [
+  'Appearance',
+  'Theme',
+  'Sidebar',
+  'Messages',
+  'Media',
+  'Notifications',
+  'Uploads',
+  'Connection',
+  'Networks',
+  'WeeChat',
+  'Scripts',
+  'Keyboard',
+  'About',
+] as const;
 export type Section = (typeof SECTIONS)[number];
 
 const ALL_TOGGLES: Partial<Record<Section, Toggle[]>> = {

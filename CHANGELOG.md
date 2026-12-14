@@ -6,6 +6,27 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings → **Networks**: the IRC networks of a connected WeeChat, connected or not, with
+  Connect, Disconnect, Join, Edit (the network's form filled in, its sign-in kept unless
+  changed; channels added are joined once it reconnects), Remove (with the passwords Blether
+  kept for it) and Add a network. For every kind of connection.
+- Joining channels: the **+** beside a network in the buffer list joins a channel by name (with
+  its key), or picks one from the network's channel list (`/list`), searched by name or topic.
+- Settings → **WeeChat options**: every WeeChat option, searched by name, with a control for its
+  kind, Reset, and WeeChat's help for it; saved in WeeChat at once.
+- Settings → **Scripts**: the scripts loaded or installed (Reload, Unload, Load, Remove), and
+  WeeChat's repository to install from, once WeeChat may download scripts.
+- The built-in WeeChat's service in Settings → Connection: running since when, the version
+  installed and the one running, Start, Stop, Restart (`/upgrade`, keeping IRC connected;
+  offered after WeeChat is updated), start at login, and its log.
+
+### Changed
+
+- "This computer" is now called **Built-in WeeChat**. Its IRC setup moved from Settings →
+  Connection to Settings → Networks.
+
 ## [0.20.0] - 2026-12-14
 
 ### Added

@@ -11,7 +11,7 @@
     ['remote', 'globe', 'Remote relay', 'WeeChat on a server, over HTTPS'],
     ['ssh', 'terminal', 'Over SSH', 'Tunnel to a relay through ssh'],
     ['unix', 'socket', 'Local socket', 'An existing unix.api relay'],
-    ['managed', 'laptop', 'This computer', 'Blether runs WeeChat for you'],
+    ['managed', 'laptop', 'Built-in WeeChat', 'Blether runs WeeChat for you, even while it is closed'],
   ];
   /** What this platform can connect to: Android has no local WeeChat or relay socket (its SSH
    *  tunnel is Blether's own, blether-ssh), nor has a Flatpak's sandbox. */
@@ -159,7 +159,7 @@
       case 'unix':
         return 'Local socket';
       case 'managed':
-        return 'Local WeeChat';
+        return 'Built-in WeeChat';
     }
   }
 
@@ -266,7 +266,7 @@
       case 'ssh':
         return `ssh ${t.destination} → ${t.remote_socket ?? `localhost:${t.remote_port ?? 9000}`}`;
       case 'managed':
-        return 'Managed weechat-headless on this computer';
+        return 'Built-in WeeChat (weechat-headless run by Blether)';
     }
   }
 
@@ -437,8 +437,9 @@
           <p class="explain">
             Blether sets up its own <code>weechat-headless</code> in
             <code>{managed?.dir ?? '~/.local/share/blether/weechat'}</code>, running as the systemd user service
-            <code>blether-weechat</code>. It listens only on a private UNIX socket, with a random password kept in your keyring.
-            WeeChat keeps you connected to IRC while this window is closed.
+            <code>{managed?.unit ?? 'blether-weechat'}</code>. It listens only on a private UNIX socket, with a random password kept in your keyring.
+            WeeChat keeps you connected to IRC while this window is closed. Its networks, options, scripts and the service itself are in
+            Settings.
           </p>
           {#if managed}
             <ul class="facts">

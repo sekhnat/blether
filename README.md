@@ -135,8 +135,8 @@ TLS requires `relay.network.tls_cert_key`; see the
 [WeeChat relay documentation](https://weechat.org/doc/weechat/user/#relay). To require two-factor
 authentication, set `relay.network.totp_secret` to a base32 secret.
 
-"This computer" connections need no manual setup: Blether runs WeeChat itself, and offers to
-set up an IRC network on the first connection.
+The built-in WeeChat needs no manual setup: Blether runs WeeChat itself, and offers to set up
+an IRC network on the first connection.
 
 ## Features
 
@@ -146,10 +146,14 @@ The full list is in [docs/features.md](docs/features.md).
 - Remote relays over HTTP(S), behind a reverse proxy, through SOCKS5/HTTP proxies or Tor, with
   self-signed certificates pinned.
 - SSH through the system `ssh` (agent, `~/.ssh/config`, `ProxyJump`), or a local `unix.api` socket.
-- **This computer:** a sandboxed `weechat-headless` user service that Blether sets up, with an
-  IRC network offered on the first connection.
-- Several connections at once (relays, SSH and this computer), each in its own section of the
-  buffer list.
+- **Built-in WeeChat:** a sandboxed `weechat-headless` user service that Blether sets up and
+  runs (start, stop, restart into a new version, start at login, its log), with an IRC network
+  offered on the first connection.
+- Several connections at once (relays, SSH and the built-in WeeChat), each in its own section of
+  the buffer list.
+- Manage any connected WeeChat without commands: its IRC networks (add, edit, connect, remove),
+  joining channels from the network's list, every WeeChat option with its help, and scripts
+  from WeeChat's repository.
 - Passwords in the keyring, TOTP codes, and WeeChat's `/secure` data unlocked from a pop-up.
 - An optional history on this computer: offline reading, older scrollback and "While you were away".
 
@@ -215,7 +219,7 @@ Optional:
 
 | Package | Needed for |
 |---|---|
-| `weechat` (headless) | "This computer" connections |
+| `weechat` (headless) | The built-in WeeChat |
 | `openssh` | SSH connections |
 | A Secret Service provider | Storing passwords in the keyring. Without one, passwords are stored in a file readable only by the user. |
 | `libcanberra` or PipeWire tools | Notification sounds played by Blether itself |

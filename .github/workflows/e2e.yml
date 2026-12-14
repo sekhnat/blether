@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [app, managed]
+        suite: [app, managed, weechat]
     steps:
       - uses: actions/checkout@v7
 

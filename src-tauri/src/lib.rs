@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod alerted;
 mod alerts;
 mod commands;
@@ -49,7 +50,7 @@ use crate::connections::{Connections, Hub};
 use crate::core::{Alert, ConnectionInfo, Core, PageEvent, Problem, Status, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{NotifyOverride, Prefs, Profile, Settings, Target};
-use crate::commands::{connection::*, media::*, settings::*, uploads::*};
+use crate::commands::{admin::*, connection::*, media::*, settings::*, uploads::*};
 
 /// The window layer, which every connection reports to ([`Hub`]).
 struct TauriShell {
@@ -449,6 +450,20 @@ macro_rules! commands {
             load_more,
             set_view,
             mark_all_read,
+            option_names,
+            option_values,
+            set_option,
+            option_help,
+            networks,
+            connect_network,
+            remove_network,
+            join_channel,
+            channel_list,
+            close_channel_list,
+            scripts,
+            script_action,
+            enable_script_downloads,
+            script_repository,
             $($extra,)*
         ]
     };
@@ -478,6 +493,8 @@ pub fn run() {
             desktop::set_autostart,
             desktop::managed_status,
             desktop::managed_setup,
+            desktop::managed_service,
+            desktop::managed_log,
         ]);
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_fs::init()).plugin(mobile::plugin()).invoke_handler(commands![

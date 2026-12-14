@@ -30,6 +30,8 @@ pub enum SignIn {
     /// The server password, which IRC networks pass to NickServ.
     NickServ { password: String },
     Sasl { username: String, password: String },
+    /// Editing a network: leave its sign-in as it is.
+    Keep,
 }
 
 /// The form, as the UI sends it.
@@ -103,6 +105,7 @@ pub fn setup_commands(f: &IrcSetup, existing: bool) -> Result<Vec<String>, Strin
     let pass_key = format!("blether_{n}_pass");
     let sasl_key = format!("blether_{n}_sasl");
     match &f.sign_in {
+        SignIn::Keep => {}
         SignIn::NickServ { password } => {
             secret("The password", password)?;
             cmds.push(format!("/secure set {pass_key} {password}"));
@@ -119,6 +122,7 @@ pub fn setup_commands(f: &IrcSetup, existing: bool) -> Result<Vec<String>, Strin
             cmds.push(format!("/set {} \"{username}\"", opt("sasl_username")));
             cmds.push(format!("/set {} \"${{sec.data.{sasl_key}}}\"", opt("sasl_password")));
         }
+        SignIn::Keep => {}
         _ => {
             cmds.push(format!("/unset {}", opt("sasl_username")));
             cmds.push(format!("/unset {}", opt("sasl_password")));
@@ -193,6 +197,13 @@ mod tests {
             assert_eq!(with_pw.len(), 1, "{with_pw:?}");
             assert!(with_pw[0].starts_with("/secure set "));
         }
+    }
+
+    #[test]
+    fn editing_can_keep_the_sign_in() {
+        let cmds = setup_commands(&form(SignIn::Keep), true).unwrap();
+        assert!(!cmds.iter().any(|c| c.contains("password") || c.contains("sasl")), "{cmds:?}");
+        assert!(cmds.contains(&"/set irc.server.libera.nicks \"ada\"".to_owned()));
     }
 
     #[test]

@@ -62,7 +62,7 @@ a key kept in the Android Keystore.
 ## Privacy and network access
 
 Blether contacts only the WeeChat relays that you configure, unless media previews or uploads
-are used, or it looks for updates (below).
+are used, WeeChat's list of scripts is shown, or it looks for updates (below).
 
 - A remote connection with a proxy reaches its relay through it, and while it is used, link
   previews and uploads go through the same proxy (never directly, even if the proxy cannot be
@@ -75,6 +75,10 @@ are used, or it looks for updates (below).
   automatically" is turned on. By default, previews in messages that mention NSFW are never
   expanded automatically.
 - A user style sheet cannot load remote images or fonts.
+- Settings → Scripts → **Show scripts** downloads WeeChat's list of scripts from the address
+  WeeChat installs scripts from (`script.scripts.url`, weechat.org by default), through the
+  connection's proxy if it has one. Nothing is downloaded before that click; installing a script
+  is WeeChat's own download, which it makes only once `/script enable` was given.
 - Unsent text and sent lines are stored on this computer only (`drafts.json`, above). Turning
   the setting off stops writing it; deleting it is a separate button.
 - Lines that mention you are kept on this computer only (`mentions.jsonl`, above), for 30 days

@@ -237,11 +237,17 @@ pub(crate) fn test_sound(mode: crate::settings::SoundMode, file: Option<String>)
 
 #[derive(Serialize)]
 pub(crate) struct ManagedStatus {
+    /// `weechat-headless --version`: the version installed, which a restart runs.
     weechat_version: Option<String>,
     provisioned: bool,
     active: bool,
+    /// Started at login (`systemctl --user is-enabled`).
+    enabled: bool,
+    /// When it last started (seconds since the epoch), while it runs.
+    since: Option<i64>,
     dir: String,
     socket: String,
+    unit: String,
     unit_installed: bool,
 }
 
@@ -252,10 +258,55 @@ pub(crate) async fn managed_status() -> ManagedStatus {
         weechat_version: headless::installed_version().await,
         provisioned: m.is_provisioned(),
         active: m.is_active().await,
+        enabled: m.is_enabled().await,
+        since: m.active_since().await,
         dir: m.dir.display().to_string(),
         socket: m.socket_path().display().to_string(),
+        unit: m.unit.clone(),
         unit_installed: m.unit_path().is_file(),
     }
+}
+
+/// Start, stop or restart the built-in WeeChat, or have it start at login or not. A restart
+/// is WeeChat's `/upgrade` while Blether is connected to it (WeeChat runs the version installed
+/// now and keeps its IRC connections), else systemd's. Blether disconnects before a stop (or
+/// it would start WeeChat again to reconnect) and connects again after a start (the page).
+#[tauri::command]
+pub(crate) async fn managed_service(app: State<'_, App>, action: String) -> Result<ManagedStatus, String> {
+    let m = Managed::default_location();
+    match action.as_str() {
+        "start" => m.start().await.map_err(|e| e.to_string())?,
+        "stop" => m.stop().await.map_err(|e| e.to_string())?,
+        "enable" => m.set_enabled(true).await.map_err(|e| e.to_string())?,
+        "disable" => m.set_enabled(false).await.map_err(|e| e.to_string())?,
+        "restart" => {
+            let managed: Vec<String> = app
+                .settings
+                .lock()
+                .unwrap()
+                .profiles
+                .iter()
+                .filter(|p| matches!(p.target, Target::Managed { .. }))
+                .map(|p| p.id.clone())
+                .collect();
+            let connected = managed
+                .iter()
+                .filter_map(|id| app.conns.get(id))
+                .find(|c| c.status().state == crate::core::ConnState::Connected);
+            match connected {
+                Some(core) => core.run_commands("core.weechat", &["/upgrade".into()]).await?,
+                None => m.restart().await.map_err(|e| e.to_string())?,
+            }
+        }
+        other => return Err(format!("unknown action {other}")),
+    }
+    Ok(managed_status().await)
+}
+
+/// The last lines of the built-in WeeChat's journal.
+#[tauri::command]
+pub(crate) async fn managed_log() -> Result<String, String> {
+    Managed::default_location().journal(200).await.map_err(|e| e.to_string())
 }
 
 /// Create (or reuse) the managed local WeeChat and a profile for it.
@@ -284,7 +335,7 @@ pub(crate) async fn managed_setup(app: State<'_, App>, autostart: bool) -> Resul
         onboarded: existing.as_ref().is_some_and(|p| p.onboarded),
         history: existing.as_ref().is_some_and(|p| p.history),
         has_secure_passphrase: existing.as_ref().is_some_and(|p| p.has_secure_passphrase),
-        name: existing.map_or_else(|| "Local WeeChat".to_owned(), |p| p.name),
+        name: existing.map_or_else(|| "Built-in WeeChat".to_owned(), |p| p.name),
         target: Target::Managed { dir: None },
         has_totp_secret: false,
         remember_password: true,

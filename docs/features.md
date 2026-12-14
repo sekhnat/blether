@@ -5,6 +5,7 @@ the [README](../README.md). Android's differences are in [android.md](android.md
 updates and network access in [configuration.md](configuration.md).
 
 - [Connections](#connections)
+- [Managing WeeChat](#managing-weechat)
 - [Chat](#chat)
 - [Media and uploads](#media-and-uploads)
 - [Desktop integration](#desktop-integration)
@@ -17,11 +18,11 @@ updates and network access in [configuration.md](configuration.md).
 | Remote relay | HTTP or HTTPS, optionally under a URL path behind a reverse proxy (for example `https://example.org/weechat`). A self-signed certificate is pinned once its fingerprint is confirmed. Optionally through a SOCKS5 or HTTP proxy (`socks5h://127.0.0.1:9050` for Tor), which link previews and uploads then use too. |
 | SSH | Tunnels through the system `ssh`, so the SSH agent, `~/.ssh/config` and `ProxyJump` apply. The tunnel is re-established if it drops. |
 | Local socket | Connects to an existing `unix.api` relay. |
-| This computer | Blether sets up `weechat-headless` as a systemd user service on a private UNIX socket. WeeChat keeps running when Blether is closed. The service is sandboxed: WeeChat can write in its own directory (`~/.local/share/blether/weechat`) and nowhere else, so a WeeChat script that writes elsewhere does not work under it. (Where user services cannot use mount namespaces, as on Ubuntu 24.04, which restricts unprivileged user namespaces, the sandbox keeps its other limits and the file system stays writable.) On the first connection Blether offers to set up an IRC network (Libera Chat, OFTC, hackint, Snoonet, Rizon or any other, with a NickServ or SASL password kept in WeeChat's secure data), also later from Settings → Connection. |
+| Built-in WeeChat | Blether sets up `weechat-headless` as a systemd user service on a private UNIX socket. WeeChat keeps running when Blether is closed. The service is sandboxed: WeeChat can write in its own directory (`~/.local/share/blether/weechat`) and nowhere else, so a WeeChat script that writes elsewhere does not work under it. (Where user services cannot use mount namespaces, as on Ubuntu 24.04, which restricts unprivileged user namespaces, the sandbox keeps its other limits and the file system stays writable.) On the first connection Blether offers to set up an IRC network (Libera Chat, OFTC, hackint, Snoonet, Rizon or any other, with a NickServ or SASL password kept in WeeChat's secure data), also later from Settings → Networks. Settings → Connection runs the service (see [the built-in WeeChat](#the-built-in-weechat)). |
 
 ### Several at once
 
-Any number of connections can be open together, for example two relays and "This computer".
+Any number of connections can be open together, for example two relays and the built-in WeeChat.
 Connect from the connection screen (the profile at the top of the buffer list); the ones
 already open stay connected.
 
@@ -61,22 +62,23 @@ It then asks for the passphrase and decrypts.
 - With **Remember it**, the passphrase is kept in the keyring (on Android, encrypted with a key
   in the Keystore) and used without asking; the connection's settings can forget it.
 - IRC servers that connected before the data was decrypted need `/reconnect`.
-- If the relay's own password is kept in the secured data (`${sec.data.…}`, as "This computer"
-  sets it up), WeeChat refuses every client while the data is encrypted, and Blether cannot
+- If the relay's own password is kept in the secured data (`${sec.data.…}`, as the built-in
+  WeeChat sets it up), WeeChat refuses every client while the data is encrypted, and Blether cannot
   connect to decrypt it: give WeeChat its passphrase another way, or keep the relay password
   outside `/secure`.
 
 ### Connection status
 
 Settings → Connection shows the connected WeeChat's version, the relay API version, the round
-trip of the last keepalive ping and the scripts loaded in WeeChat. While Blether waits to
+trip of the last keepalive ping and the scripts loaded in WeeChat (managed in Settings →
+Scripts). While Blether waits to
 reconnect, **Reconnect now** tries at once. When WeeChat restarts (`/upgrade`) or is stopped
 (`/quit`), the status says so instead of showing only a countdown.
 
 ### History on this computer
 
-Per connection, off by default (Settings → Connection, or offered when setting up IRC on "This
-computer"): every message Blether sees is also kept in `history.db`, for 90 days by default.
+Per connection, off by default (Settings → Connection, or offered when setting up IRC on the
+built-in WeeChat): every message Blether sees is also kept in `history.db`, for 90 days by default.
 With it:
 
 - while WeeChat cannot be reached, the buffers and their last messages are shown under an
@@ -92,6 +94,68 @@ watched nicks and preferences to a file, to keep or to move to another computer;
 TOTP secrets, SSH passphrases, WeeChat's `/secure` passphrase and the Up1 API key are never in
 it. **Import…** adds the connections that are not here and asks, for each one that is, whether
 to replace it; the preferences are replaced only when asked.
+
+## Managing WeeChat
+
+Settings has a section for each part of a connected WeeChat, for every kind of connection (a
+remote relay, SSH, a local socket or the built-in WeeChat). With several connected, each section
+first asks which WeeChat it changes. Everything goes through WeeChat's own commands, as if typed.
+
+### Networks
+
+Settings → **Networks** lists WeeChat's IRC networks (`irc.server.*`): their addresses, nick,
+sign-in, channels and whether they are connected (live).
+
+- **Connect** and **Disconnect**.
+- **Edit…** opens the network's form filled in (server, port, TLS, nick, channels, connecting
+  when WeeChat starts, channel logs). Its sign-in stays as it is unless another is chosen (a
+  NickServ or SASL password goes to WeeChat's secure data). Saving reconnects the network, and
+  the channels added are joined once it is back (WeeChat itself would join them only on its next
+  start).
+- **Remove** (asks first) disconnects and deletes the network, with the passwords Blether kept
+  for it in WeeChat's secure data; its buffers close.
+- **Add a network…**: Libera Chat, OFTC, hackint, Snoonet, Rizon or any server.
+
+### Joining channels
+
+The **+** beside a connected network in the buffer list (or **Join…** in Settings → Networks)
+joins a channel by name, with its key if it has one; the channel opens when joined. **Show the
+channels of …** asks the server for its channel list (WeeChat's `/list`, which takes a few
+seconds on big networks) and lists the 300 biggest, with their users and topic, searched by
+words in the name or topic; a click joins. WeeChat's list buffer is closed with the dialog.
+
+### WeeChat options
+
+Settings → **WeeChat options** searches every option of WeeChat (those of `/set` and `/fset`) by
+words in its name. Each has a control for its kind: a switch, a list of its values, a number or
+a text field; options that follow another (a network's, which follow `irc.server_default`) say
+so. A change is saved in WeeChat at once (`/save`). **Reset** sets an option back to its default,
+and **?** shows WeeChat's help for it (its description, values and default; WeeChat prints it in
+its core buffer, as `/help` does).
+
+### Scripts
+
+Settings → **Scripts** lists the scripts loaded (Reload, Unload, Remove) and those installed but
+not loaded (Load, Remove). Until WeeChat may download scripts (`/script enable`, off by default),
+**Allow downloads** turns it on. Then **Show scripts** lists WeeChat's repository (downloaded by
+Blether from the address WeeChat installs from, weechat.org by default, through the connection's
+proxy if it has one), searched by name, description or tag, popular ones first; **Install**
+has WeeChat install and load one. Scripts run inside WeeChat with its rights: install only those
+you trust.
+
+### The built-in WeeChat
+
+Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,
+the version installed and the one running, and its folder.
+
+- **Restart** is WeeChat's `/upgrade` while Blether is connected (WeeChat runs the version
+  installed now and keeps its IRC connections), else systemd's restart. After the system's
+  WeeChat package is updated, **Restart into …** offers it.
+- **Stop** disconnects Blether from it first (else Blether would start it again to reconnect);
+  **Start** runs it and connects again.
+- **Start it when I log in** turns the systemd user service's start at login on or off.
+- **Show log**: the service's last 200 lines of the journal (`journalctl --user -u
+  blether-weechat`).
 
 ## Chat
 

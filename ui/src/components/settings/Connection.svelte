@@ -5,6 +5,7 @@
   import type { Autostart, ConnectionInfo, ImportProfile, Prefs } from '../../lib/types';
   import { statusText } from '../../lib/status';
   import { ANDROID, platformText } from '../../lib/platform';
+  import Service from './Service.svelte';
   import Toggles from './Toggles.svelte';
   import { TOGGLES } from './toggles';
 
@@ -154,12 +155,7 @@
           </ul>
         </details>
       {/if}
-      {#if app.profile?.target.type === 'managed'}
-        <div class="row" data-irc-setup-open>
-          <span>IRC networks<small>Add a network to this computer's WeeChat, or change one, without typing /server commands.</small></span>
-          <button class="btn" onclick={() => app.openIrcSetup()}>Set up an IRC network…</button>
-        </div>
-      {/if}
+
     {/if}
     {#if app.profile}
       {@const p = app.profile}
@@ -194,6 +190,10 @@
       </div>
     {/if}
   </section>
+{/if}
+{#if !ANDROID && !app.sandboxed}
+  {@const managed = app.settings.profiles.find((p) => p.target.type === 'managed')}
+  {#if managed}<Service profileId={managed.id} />{/if}
 {/if}
 {#if autostart}
   {@const a = autostart}

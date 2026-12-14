@@ -25,6 +25,7 @@ use crate::watch::{Step as WatchStep, WatchPrefs, WatchState, watch_kind};
 use crate::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 
+mod admin;
 mod alerts;
 mod connect;
 mod history;

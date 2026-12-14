@@ -7,6 +7,14 @@ import type { ThemeId } from './looks';
 export type {
   Away,
   Backend,
+  Channel,
+  ChannelList,
+  Network,
+  OptionHelp,
+  OptionKind,
+  OptionValue,
+  RepoScript,
+  Scripts,
   BufferHit,
   BufferKey,
   BufferMeta,
@@ -80,7 +88,8 @@ export interface IrcSetupInfo {
   nick: string;
 }
 
-export type IrcSignIn = { kind: 'none' } | { kind: 'nick_serv'; password: string } | { kind: 'sasl'; username: string; password: string };
+/** How a network signs in; `keep`: as it does now (editing a network). */
+export type IrcSignIn = { kind: 'none' } | { kind: 'nick_serv'; password: string } | { kind: 'sasl'; username: string; password: string } | { kind: 'keep' };
 
 /** The form sent to `setup_irc` (src-tauri/src/irc_setup.rs). */
 export interface IrcSetupForm {
@@ -95,12 +104,19 @@ export interface IrcSetupForm {
   logs: boolean;
 }
 
+/** The built-in WeeChat's service (desktop.rs `ManagedStatus`). */
 export interface ManagedStatus {
+  /** The version installed (`weechat-headless --version`), which a restart runs. */
   weechat_version: string | null;
   provisioned: boolean;
   active: boolean;
+  /** Started at login. */
+  enabled: boolean;
+  /** When it last started (seconds since the epoch), while it runs. */
+  since: number | null;
   dir: string;
   socket: string;
+  unit: string;
   unit_installed: boolean;
 }
 

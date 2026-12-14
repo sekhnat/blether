@@ -34,7 +34,7 @@ nginx and Up1 servers. It is used by the tests only.
 |---|---|
 | `crates/weechat-api` | The relay client. `Connection` handles the HTTP handshake and the WebSocket, and `Session` reconnects and pings. Also the types of what the relay sends, and `Event`. |
 | `crates/weechat-model` | The client-side state of one WeeChat: buffers, lines, nicklists and hotlist. `Model::apply` turns relay events into `Delta`s for the page. Also colour parsing (`color.rs`) and message search (`search.rs`). |
-| `crates/weechat-local` | "This computer": `weechat-headless` as a systemd user service, and SSH tunnels through the system `ssh`. |
+| `crates/weechat-local` | The built-in WeeChat: `weechat-headless` as a systemd user service, and SSH tunnels through the system `ssh`. |
 | `crates/blether-ssh` | SSH tunnels in Rust (russh), for Android, which has no `ssh` program. |
 | `crates/blether-store` | The history kept on this computer (SQLite). |
 | `crates/blether-net` | HTTP to third-party servers (previews, uploads), without cookies or Referer, and refusing private addresses. |

@@ -41,6 +41,8 @@ schemars.workspace = true
 base64.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# WeeChat's list of scripts (plugins.xml.gz); the self-updater's archives.
+flate2 = "1"
 
 # Desktop only: notifications and do-not-disturb over D-Bus, the keyring (Secret Service),
 # one instance per session, and the self-updater. (Cargo cannot use Tauri's `desktop` cfg.)
@@ -50,7 +52,6 @@ zbus = "6"
 tauri-plugin-single-instance = "2"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 tauri-plugin-updater = "2"
-flate2 = "1"
 tar = "0.4"
 
 [target.'cfg(target_os = "android")'.dependencies]

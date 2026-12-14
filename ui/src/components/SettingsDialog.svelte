@@ -10,6 +10,9 @@
   import Keyboard from './settings/Keyboard.svelte';
   import Media from './settings/Media.svelte';
   import Messages from './settings/Messages.svelte';
+  import Networks from './settings/Networks.svelte';
+  import Scripts from './settings/Scripts.svelte';
+  import WeechatOptions from './settings/WeechatOptions.svelte';
   import Notifications from './settings/Notifications.svelte';
   import Theme from './settings/Theme.svelte';
   import Toggles from './settings/Toggles.svelte';
@@ -21,7 +24,7 @@
   const sections = SECTIONS.filter((s) => !ANDROID || !DESKTOP_ONLY_SECTIONS.has(s));
   // The Theme section is named after the current theme ("River settings" in Appearance opens it).
   const current = $derived(look(prefs.theme));
-  const sectionName = (s: Section) => (s === 'Theme' ? current.name : s);
+  const sectionName = (s: Section) => (s === 'Theme' ? current.name : s === 'WeeChat' ? 'WeeChat options' : s);
 
   let section = $state<Section>((SECTIONS as readonly string[]).includes(app.settingsSection ?? '') ? (app.settingsSection as Section) : 'Appearance');
   app.settingsSection = null;
@@ -66,6 +69,12 @@
           <Uploads bind:prefs />
         {:else if section === 'Connection'}
           <Connection bind:prefs />
+        {:else if section === 'Networks'}
+          <Networks />
+        {:else if section === 'WeeChat'}
+          <WeechatOptions />
+        {:else if section === 'Scripts'}
+          <Scripts />
         {:else if section === 'Keyboard'}
           <Keyboard bind:prefs />
         {:else if section === 'About'}

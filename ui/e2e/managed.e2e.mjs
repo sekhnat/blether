@@ -1,16 +1,15 @@
-// "This computer": the app provisions its own weechat-headless as a systemd user service,
-// connects over its private UNIX socket, and WeeChat keeps running while the app is closed.
-// Uses the real systemd user session and default XDG paths, so it refuses to run if any of
-// them already exist, and removes everything it created afterwards. With
-// BLETHER_E2E_MOVE_CONFIG=1, an existing ~/.config/blether is moved aside for the run (to
-// blether.e2e-backup) and put back afterwards, also when a step fails; Blether must not be
-// running then.
+// The built-in WeeChat: the app provisions its own weechat-headless as a systemd user service,
+// connects over its private UNIX socket, and WeeChat keeps running while the app is closed;
+// Settings → Connection runs the service (restart, stop, start, start at login, its log).
+// Uses the real systemd user session, beside a Blether already running: the app gets its own
+// config and data directories (the WeeChat directory under $XDG_RUNTIME_DIR, which the
+// service's sandbox can write to), its own unit name (blether-weechat-e2e) and its unit file in
+// $XDG_RUNTIME_DIR/systemd/user, all removed afterwards.
 //
 //   cargo build -p weechat-testkit --example ergo
 //   cargo tauri build --no-bundle && node ui/e2e/managed.e2e.mjs [screenshot-dir]
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtempSync, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   bufferTitle,
@@ -36,10 +35,25 @@ import {
 
 const SHOTS = resolve(process.argv[2] ?? join(tmpdir(), 'blether-e2e'));
 setShotsDir(SHOTS);
-const UNIT = 'blether-weechat';
-const CONFIG = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'blether');
-const DATA = join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local/share'), 'blether');
-const UNIT_FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'systemd/user', `${UNIT}.service`);
+const UNIT = 'blether-weechat-e2e';
+const RUNTIME = process.env.XDG_RUNTIME_DIR;
+if (!RUNTIME) {
+  console.log('refusing to run: no XDG_RUNTIME_DIR (a systemd user session is needed)');
+  process.exit(2);
+}
+const CONFIG_HOME = mkdtempSync(join(tmpdir(), 'blether-e2e-managed-config-'));
+const DATA_HOME = mkdtempSync(join(RUNTIME, 'blether-e2e-managed-data-'));
+const CONFIG = join(CONFIG_HOME, 'blether');
+const DATA = join(DATA_HOME, 'blether');
+const UNIT_DIR = join(RUNTIME, 'systemd/user');
+const UNIT_FILE = join(UNIT_DIR, `${UNIT}.service`);
+const ENV = {
+  XDG_CONFIG_HOME: CONFIG_HOME,
+  XDG_DATA_HOME: DATA_HOME,
+  BLETHER_SECRETS: 'file',
+  BLETHER_MANAGED_UNIT: UNIT,
+  BLETHER_SYSTEMD_UNIT_DIR: UNIT_DIR,
+};
 const systemctl = (...a) => {
   try {
     return sh('systemctl', ['--user', ...a]).trim();
@@ -47,65 +61,36 @@ const systemctl = (...a) => {
     return (e.stdout?.toString() ?? '').trim() || 'error';
   }
 };
-
-// The user's own settings, moved aside for the run when asked to (and put back on exit).
-const BACKUP = `${CONFIG}.e2e-backup`;
-let moved = false;
-function restoreConfig() {
-  if (!moved) return;
-  rmSync(CONFIG, { recursive: true, force: true });
-  renameSync(BACKUP, CONFIG);
-  moved = false;
-  console.log(`restored ${CONFIG}`);
-}
-if (existsSync(CONFIG) && process.env.BLETHER_E2E_MOVE_CONFIG === '1') {
-  let running = false;
-  try {
-    running = !!execFileSync('pgrep', ['-x', 'blether']).toString().trim();
-  } catch {
-    // pgrep exits 1 when nothing matches.
-  }
-  if (running) {
-    console.log('refusing to run: Blether is running (quit it first: its settings are moved aside for the test)');
-    process.exit(2);
-  }
-  if (existsSync(BACKUP)) {
-    console.log(`refusing to run: ${BACKUP} exists (left by an earlier run? put it back as ${CONFIG} first)`);
-    process.exit(2);
-  }
-  renameSync(CONFIG, BACKUP);
-  moved = true;
-  process.on('exit', restoreConfig);
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
-  console.log(`moved ${CONFIG} aside to ${BACKUP} for the run`);
-}
-for (const p of [CONFIG, DATA, UNIT_FILE]) {
-  if (existsSync(p)) {
-    restoreConfig();
-    console.log(`refusing to run: ${p} exists (this test would modify a real Blether setup)`);
-    process.exit(2);
-  }
-}
 if (systemctl('cat', `${UNIT}.service`) !== 'error') {
-  restoreConfig();
-  console.log(`refusing to run: a ${UNIT} unit is already known to systemd`);
+  console.log(`refusing to run: a ${UNIT} unit is already known to systemd (left by an earlier run? systemctl --user disable --now ${UNIT}; rm ${UNIT_FILE}; systemctl --user daemon-reload)`);
   process.exit(2);
 }
 
 async function connectedLocal() {
-  await until('connected to Local WeeChat', async () =>
-    (await statusText()).startsWith('Connected') && (await text('.sidebar .meta strong'))[0] === 'Local WeeChat', 30000);
+  await until('connected to Built-in WeeChat', async () =>
+    (await statusText()).startsWith('Connected') && (await text('.sidebar .meta strong'))[0] === 'Built-in WeeChat', 30000);
 }
+const openSettingsAt = async (name) => {
+  if (!(await js(`return !!document.querySelector('.dialog.settings')`))) await click('.sidebar header [title^="Settings"]');
+  await until('settings', () => js(`return !!document.querySelector('.dialog.settings')`));
+  await click(`.dialog.settings nav [data-section-link="${name}"]`);
+  await until(name, () => js(`return document.querySelector('.dialog.settings .body')?.dataset.section === arguments[0]`, name));
+};
+const closeSettings = async () => {
+  await js(`document.querySelector('.dialog.settings header .icon-btn')?.click()`);
+  await until('settings closed', () => js(`return !document.querySelector('.dialog.settings')`));
+};
+const serviceState = () => js(`return document.querySelector('[data-service-state]')?.textContent.trim() ?? ''`);
 
 let ERGO = null;
 try {
   console.log(`Blether managed e2e — screenshots in ${SHOTS}`);
   ERGO = await serveErgo();
-  await startApp({ BLETHER_SECRETS: 'file' });
+  await startApp(ENV);
 
-  await step('"This computer" shows the installed WeeChat and sets it up', async () => {
+  await step('"Built-in WeeChat" shows the installed WeeChat and sets it up', async () => {
     await until('connect form', () => js(`return !!document.querySelector('.kinds')`));
-    await clickText('.kinds .kind strong', 'This computer');
+    await clickText('.kinds .kind strong', 'Built-in WeeChat');
     await until('facts', async () => (await text('.facts li')).some((t) => t.includes('WeeChat: 4.')));
     const facts = await text('.facts li');
     if (!facts.some((t) => t.includes('will be created'))) throw new Error(`facts: ${facts}`);
@@ -131,19 +116,20 @@ try {
     if (await js(`return !!document.querySelector('[data-irc-setup]')`)) throw new Error('dialog still open');
     await until('channels joined', () => js(`return !!${sidebarItem('irc.net127.#setup')} && !!${sidebarItem('irc.net127.#second')}`), 20000);
     const profile = JSON.parse(readFileSync(join(CONFIG, 'settings.json'), 'utf8')).profiles[0];
+    if (profile.name !== 'Built-in WeeChat') throw new Error(`profile named ${profile.name}`);
     if (!profile.onboarded) throw new Error('profile not marked as set up');
     const irc = readFileSync(join(DATA, 'weechat/irc.conf'), 'utf8');
     if (!irc.includes('net127.nicks = "managede2e"') || !irc.includes('net127.autojoin = "#setup,#second"')) throw new Error('irc.conf not saved as set up');
   });
 
-  await step('the setup is in Settings → Connection too; Skip closes it', async () => {
-    await click('.sidebar header [title^="Settings"]');
-    await clickText('.dialog.settings nav button', 'Connection');
-    await until('setup button', () => js(`return !!document.querySelector('[data-irc-setup-open] button')`));
-    await click('[data-irc-setup-open] button');
+  await step('the network is in Settings → Networks, where Add a network opens the form; Cancel closes it', async () => {
+    await openSettingsAt('Networks');
+    await until('the network', () => js(`return !!document.querySelector('[data-network-row="net127"]')`));
+    await click('[data-network-add]');
     await until('dialog', () => js(`return !!document.querySelector('[data-irc-setup]')`));
     await click('[data-irc-setup] [data-irc-setup-skip]');
     await until('closed', () => js(`return !document.querySelector('[data-irc-setup]')`));
+    await closeSettings();
   });
 
   await step('runs as an enabled systemd user service; socket, secrets and profile are private to the user', async () => {
@@ -206,7 +192,7 @@ try {
     const pid = systemctl('show', '-p', 'MainPID', '--value', `${UNIT}.service`);
     await stopApp();
     if (systemctl('is-active', `${UNIT}.service`) !== 'active') throw new Error('WeeChat stopped with the app');
-    await startApp({ BLETHER_SECRETS: 'file' });
+    await startApp(ENV);
     await connectedLocal();
     await until('buffer survived', () => js(`return !!${sidebarItem('core.managed_e2e')}`));
     // Set up already: not offered again.
@@ -214,6 +200,69 @@ try {
     if (await js(`return !!document.querySelector('[data-irc-setup]')`)) throw new Error('setup offered again');
     if (systemctl('show', '-p', 'MainPID', '--value', `${UNIT}.service`) !== pid) throw new Error('WeeChat was restarted');
     await shot('21-managed-connected');
+  });
+
+  await step('Settings → Connection shows the service: running since, the version installed, start at login, its log', async () => {
+    await openSettingsAt('Connection');
+    await until('service', async () => (await serviceState()).startsWith('Running since'), 10000);
+    const version = await js(`return document.querySelector('[data-service-version]').textContent.trim()`);
+    if (!/^4\./.test(version)) throw new Error(`version ${version}`);
+    if (!(await js(`return document.querySelector('[data-service-enabled] input').checked`))) throw new Error('not shown as started at login');
+    await click('[data-service-log-toggle]');
+    await until('log', async () => ((await js(`return document.querySelector('[data-service-log]')?.textContent ?? ''`)) || '').length > 0, 10000);
+    await shot('22-managed-service');
+    // Hidden again: refreshed after each action, it would move the buttons under the next clicks.
+    await click('[data-service-log-toggle]');
+    await until('log hidden', () => js(`return !document.querySelector('[data-service-log]')`));
+  });
+
+  await step('start at login can be turned off and on', async () => {
+    await click('[data-service-enabled] input');
+    await until('disabled', () => systemctl('is-enabled', `${UNIT}.service`) !== 'enabled', 10000);
+    const ready = (on) => js(`const i = document.querySelector('[data-service-enabled] input'); return !i.disabled && i.checked === arguments[0]`, on);
+    await until('shown off', () => ready(false));
+    await click('[data-service-enabled] input');
+    await until('enabled', () => systemctl('is-enabled', `${UNIT}.service`) === 'enabled', 10000);
+    await until('shown on', () => ready(true));
+  });
+
+  await step('Restart is WeeChat\'s /upgrade: the same process, buffers and IRC connection kept, Blether connected again', async () => {
+    const pid = systemctl('show', '-p', 'MainPID', '--value', `${UNIT}.service`);
+    await js(`document.querySelector('[data-service-restart]').scrollIntoView({ block: 'center' })`);
+    await click('[data-service-restart]');
+    await until('reconnected', async () => (await statusText()).startsWith('Connected'), 30000);
+    await new Promise((r) => setTimeout(r, 1500));
+    await until('connected after the upgrade', async () => (await statusText()).startsWith('Connected'), 30000);
+    if (systemctl('show', '-p', 'MainPID', '--value', `${UNIT}.service`) !== pid) throw new Error('a new process: not /upgrade');
+    await until('buffers kept', () => js(`return !!${sidebarItem('core.managed_e2e')} && !!${sidebarItem('irc.net127.#setup')}`), 15000);
+    // WeeChat says so in its core buffer.
+    await until('upgrade done', () => js(`return [...document.querySelectorAll('.timeline .message')].some((m) => /Upgrade done/.test(m.textContent))`), 15000);
+  });
+
+  await step('Stop disconnects and stops it; Start runs it and connects again', async () => {
+    await until('stop button', () => js(`const b = document.querySelector('[data-service-stop]'); return !!b && !b.disabled`), 10000);
+    // Near the bottom of the scrolled Settings body a WebDriver click can miss it: centred first.
+    await js(`document.querySelector('[data-service-stop]').scrollIntoView({ block: 'center' })`);
+    await click('[data-service-stop]');
+    await until('stopped', () => systemctl('is-active', `${UNIT}.service`) !== 'active', 15000).catch(async (e) => {
+      throw new Error(`${e.message}; stop disabled: ${await js(`return document.querySelector('[data-service-stop]')?.disabled`)}; state: ${await js(`return document.querySelector('[data-service-state]')?.textContent`)}; status: ${await statusText()}; open: ${JSON.stringify(JSON.parse(readFileSync(join(CONFIG, 'settings.json'), 'utf8')).open_profiles)}`);
+    });
+    await until('shown stopped', async () => (await serviceState()) === 'Stopped', 10000);
+    // Not started again by a reconnection.
+    await new Promise((r) => setTimeout(r, 3000));
+    if (systemctl('is-active', `${UNIT}.service`) === 'active') throw new Error('started again');
+    await closeSettings();
+    await until('connection screen', () => js(`return !!document.querySelector('[data-connect]')`), 10000);
+    // Settings with nothing connected: Ctrl+, (the service's Start is there).
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))`);
+    await until('settings', () => js(`return !!document.querySelector('.dialog.settings')`));
+    await click('.dialog.settings nav [data-section-link="Connection"]');
+    await until('start button', () => js(`return !!document.querySelector('[data-service-start]')`), 10000);
+    await click('[data-service-start]');
+    await until('active', () => systemctl('is-active', `${UNIT}.service`) === 'active', 15000);
+    await closeSettings();
+    await connectedLocal();
+    await until('IRC back', () => js(`return !!${sidebarItem('irc.net127.#setup')}`), 30000);
   });
 
   console.log(`\n${passedCount()} passed`);
@@ -226,10 +275,9 @@ try {
   systemctl('disable', '--now', `${UNIT}.service`);
   rmSync(UNIT_FILE, { force: true });
   systemctl('daemon-reload');
-  rmSync(DATA, { recursive: true, force: true });
-  rmSync(CONFIG, { recursive: true, force: true });
-  const left = [CONFIG, DATA, UNIT_FILE].filter(existsSync);
+  rmSync(DATA_HOME, { recursive: true, force: true });
+  rmSync(CONFIG_HOME, { recursive: true, force: true });
+  const left = [CONFIG_HOME, DATA_HOME, UNIT_FILE].filter(existsSync);
   console.log(left.length ? `cleanup incomplete: ${left}` : 'cleaned up (unit disabled and removed, data and config deleted)');
-  restoreConfig();
   await ERGO?.stop();
 }

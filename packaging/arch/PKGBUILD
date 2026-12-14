@@ -8,7 +8,7 @@ url='https://github.com/sekhnat/blether'
 license=('GPL-3.0-or-later')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'libsecret' 'dbus' 'hicolor-icon-theme')
 makedepends=('cargo' 'nodejs' 'pnpm')
-optdepends=('weechat: run WeeChat on this computer ("This computer" connections)'
+optdepends=('weechat: run WeeChat on this computer (the built-in WeeChat)'
             'openssh: connect to WeeChat over SSH'
             'org.freedesktop.secrets: keep passwords in the desktop keyring (otherwise a private 0600 file)'
             'libcanberra: notification sound (canberra-gtk-play)'

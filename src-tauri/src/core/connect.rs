@@ -107,7 +107,7 @@ impl Core {
         if let Some(what) = match &profile.target {
             Target::Remote { .. } | Target::Ssh { .. } => None,
             Target::Unix { .. } => Some("Local socket connections"),
-            Target::Managed { .. } => Some("\u{201c}This computer\u{201d} connections"),
+            Target::Managed { .. } => Some("Built-in WeeChat connections"),
         } {
             return Err(format!("{what} are not available on Android."));
         }
@@ -123,7 +123,7 @@ impl Core {
             Target::Unix { path } => Resolved { endpoint: Endpoint::Unix { path: path.into() }, tunnel: None },
             Target::Managed { dir } => {
                 let m = match dir {
-                    Some(d) => Managed::new(d, weechat_local::headless::DEFAULT_UNIT),
+                    Some(d) => Managed::new(d, weechat_local::headless::unit_name()),
                     None => Managed::default_location(),
                 };
                 if !m.is_active().await {

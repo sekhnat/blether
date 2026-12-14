@@ -423,3 +423,71 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+/* Networks, WeeChat options and Scripts (a connected WeeChat's own settings). */
+.settings-scope .network .state {
+  font-size: 0.8em;
+  color: var(--fg-faint);
+  margin-left: 6px;
+}
+.settings-scope .network .state.on {
+  color: var(--ok, var(--accent));
+}
+.settings-scope .btn.danger {
+  color: var(--danger);
+}
+.settings-scope h4.sub {
+  margin: 16px 0 2px;
+  font-size: 0.85em;
+  color: var(--fg-muted);
+}
+.settings-scope .option .opt-name code {
+  font-size: 0.88em;
+}
+.settings-scope .option .inherit {
+  font-style: italic;
+}
+.settings-scope .opt-help {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-elev-2);
+  font-size: 0.9em;
+}
+.settings-scope .opt-help p {
+  margin: 0 0 4px;
+}
+.settings-scope .opt-help small {
+  color: var(--fg-faint);
+}
+.settings-scope select.text {
+  min-width: 0;
+  max-width: 16em;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--fg);
+  font: inherit;
+}
+.settings-scope .service-log {
+  max-height: 260px;
+  overflow: auto;
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-elev-2);
+  font-size: 0.8em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.settings-scope .hint {
+  margin: 8px 0;
+  color: var(--fg-muted);
+  font-size: 0.9em;
+}
+.settings-scope .installed {
+  color: var(--fg-muted);
+  font-size: 0.9em;
+  padding-inline: 8px;
+}
