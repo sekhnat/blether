@@ -127,7 +127,7 @@ mod tests {
 
     fn here() -> Settings {
         let mut s = Settings { version: crate::settings::VERSION, profiles: vec![profile("a", "A"), profile("b", "B")], ..Settings::default() };
-        s.last_profile = Some("a".into());
+        s.open_profiles = vec!["a".into()];
         s.last_buffer.insert("a".into(), "irc.libera.#a".into());
         s.mentions_seen.insert("a".into(), 5);
         s.pins.insert("a".into(), vec!["irc.libera.#a".into()]);
@@ -149,7 +149,7 @@ mod tests {
         let back = read(&path).unwrap();
         assert_eq!(back.profiles.len(), 2);
         assert!(back.profiles.iter().all(|p| !p.has_totp_secret && !p.has_ssh_secret && !p.has_secure_passphrase && p.history));
-        assert_eq!((back.last_profile, back.last_buffer.len(), back.mentions_seen.len()), (None, 0, 0));
+        assert_eq!((back.open_profiles.len(), back.last_buffer.len(), back.mentions_seen.len()), (0, 0, 0));
         assert_eq!(back.pins, s.pins);
         assert_eq!(back.watch, s.watch);
         assert_eq!(back.notify_overrides, s.notify_overrides);
@@ -200,6 +200,6 @@ mod tests {
         assert!(!s.notify_overrides.contains_key("b"), "B's overrides are the file's: none");
         assert_eq!(s.prefs.history_days, 30);
         assert_eq!(s.prefs.upload_up1_api_key, "my own key");
-        assert_eq!(s.last_profile.as_deref(), Some("a"));
+        assert_eq!(s.open_profiles, ["a"]);
     }
 }

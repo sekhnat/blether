@@ -283,6 +283,39 @@ pub enum Delta {
     Hotlist { buffer_id: BufferId, hotlist: Hotlist },
 }
 
+impl Delta {
+    /// Replace every buffer id the delta carries by `f`'s (an app showing several WeeChats
+    /// gives their buffers ids of its own).
+    pub fn map_buffer_ids(&mut self, mut f: impl FnMut(BufferId) -> BufferId) {
+        match self {
+            Delta::Reset { buffers, .. } => {
+                for b in buffers {
+                    b.meta.id = f(b.meta.id);
+                }
+            }
+            Delta::BufferOpened { buffer } | Delta::BufferLoaded { buffer } => buffer.meta.id = f(buffer.meta.id),
+            Delta::BufferUpdated { meta } => meta.id = f(meta.id),
+            Delta::BufferOrder { ids } => {
+                for id in ids {
+                    *id = f(*id);
+                }
+            }
+            Delta::BufferClosed { buffer_id }
+            | Delta::LineAdded { buffer_id, .. }
+            | Delta::LineUpdated { buffer_id, .. }
+            | Delta::LinesPrepended { buffer_id, .. }
+            | Delta::BufferAway { buffer_id, .. }
+            | Delta::LinesTrimmed { buffer_id, .. }
+            | Delta::LinesCleared { buffer_id }
+            | Delta::NickGroupUpsert { buffer_id, .. }
+            | Delta::NickGroupRemoved { buffer_id, .. }
+            | Delta::NickUpsert { buffer_id, .. }
+            | Delta::NickRemoved { buffer_id, .. }
+            | Delta::Hotlist { buffer_id, .. } => *buffer_id = f(*buffer_id),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct BufferState {
     meta: BufferMeta,

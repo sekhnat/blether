@@ -8,7 +8,7 @@
 
   let { line, meta }: { line: LineView; meta: BufferMeta } = $props();
 
-  const mode = $derived(app.previewMode(meta.name));
+  const mode = $derived(app.previewMode(meta));
   const embeds = $derived.by(() => {
     if (mode === 'off') return [];
     const urls = line.message.filter((s) => s.href).map((s) => s.href!);

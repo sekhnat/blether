@@ -35,7 +35,11 @@
     const time = formatTime(ms, h24);
     return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${time}`;
   }
-  const label = (id: number) => app.store.buffers[id]?.meta.label ?? '?';
+  /** A hit's buffer; its connection too when the search went through several. */
+  const label = (id: number) => {
+    const l = app.store.buffers[id]?.meta.label ?? '?';
+    return app.several && f.allConnections ? `${l} · ${app.profileById(app.profileOf(id))?.name ?? ''}` : l;
+  };
 
   function open(h: SearchHit) {
     at = here.indexOf(h);
@@ -87,6 +91,12 @@
     </div>
     <label class="check"><input type="checkbox" bind:checked={app.searchForm.matchCase} /> Match case</label>
     <label class="check"><input type="checkbox" bind:checked={app.searchForm.mentionsOnly} data-search-mentions /> Only mentions of me</label>
+    {#if app.several && f.all}
+      <label class="check"
+        ><input type="checkbox" bind:checked={app.searchForm.allConnections} data-search-connections /> All connections, not only {app.profile?.name ??
+          'this one'}</label
+      >
+    {/if}
   </div>
   <div class="status" role="status" data-search-status>
     {#if app.searchError}

@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { formatFingerprint } from '../lib/format';
   import { ANDROID, platformText } from '../lib/platform';
-  import type { ManagedStatus, Profile, Target } from '../lib/types';
+  import type { ManagedStatus, Problem, Profile, Target } from '../lib/types';
   import Icon from './Icon.svelte';
 
   type Kind = 'remote' | 'ssh' | 'unix' | 'managed';
@@ -50,8 +50,17 @@
   let managed = $state<ManagedStatus | null>(null);
   let autostart = $state(true);
 
-  const problem = $derived(app.status.problem);
-  const failedProfile = $derived(app.settings.profiles.find((p) => p.id === app.status.profile_id) ?? null);
+  /** The connections with a problem to show (a password to type, a certificate to trust…). */
+  const problems = $derived(
+    app.conns.flatMap((c) => {
+      const p = app.profileById(c.profileId);
+      return p && c.status.problem ? [{ profile: p, problem: c.status.problem }] : [];
+    }),
+  );
+  /** The connections on their way, with nothing to show yet. */
+  const pending = $derived(app.conns.filter((c) => (c.status.state === 'connecting' || c.status.state === 'reconnecting') && !c.store.order.length));
+  /** A profile's open connection. */
+  const connOf = (id: string) => app.conns.find((c) => c.profileId === id) ?? null;
 
   $effect(() => {
     if (kind === 'managed' && !managed) app.managedStatus().then((s) => (managed = s));
@@ -219,28 +228,30 @@
     setTimeout(() => (copied = false), 2000);
   }
 
-  async function trustHostKey() {
-    if (problem?.type !== 'unknown_host_key' || !failedProfile) return;
+  async function trustHostKey(failedProfile: Profile, problem: Problem) {
+    if (problem.type !== 'unknown_host_key') return;
+    // Connects again, as Connect does: back to the buffers.
+    app.connectOpen = false;
     await invoke('trust_host_key', { profileId: failedProfile.id, fingerprint: problem.fingerprint }).catch(() => {});
   }
 
-  async function trust() {
-    if (problem?.type !== 'untrusted_certificate' || !failedProfile) return;
+  async function trust(failedProfile: Profile, problem: Problem) {
+    if (problem.type !== 'untrusted_certificate') return;
     await app.trustCertificate(failedProfile.id, problem.fingerprint);
     await app.connect(failedProfile.id);
   }
 
-  async function submitPassword(e: Event) {
+  async function submitPassword(e: Event, failedProfile: Profile) {
     e.preventDefault();
-    if (!failedProfile || !askedPassword) return;
+    if (!askedPassword) return;
     const pw = askedPassword;
     askedPassword = '';
     await app.connect(failedProfile.id, { password: pw });
   }
 
-  async function submitTotp(e: Event) {
+  async function submitTotp(e: Event, failedProfile: Profile) {
     e.preventDefault();
-    if (!failedProfile || !/^\d{6}$/.test(totpCode)) return;
+    if (!/^\d{6}$/.test(totpCode)) return;
     const code = totpCode;
     totpCode = '';
     await app.connect(failedProfile.id, { totpCode: code });
@@ -260,24 +271,10 @@
   }
 
   const icon = (t: Target) => ({ remote: 'globe', unix: 'socket', ssh: 'terminal', managed: 'laptop' })[t.type];
-  const connecting = $derived(app.status.state === 'connecting' || app.status.state === 'reconnecting');
 </script>
 
-<div class="screen">
-  <div class="card">
-    <div class="brand">
-      <div class="logo"><span>#</span></div>
-      <div>
-        <h1>Blether</h1>
-        <p>{ANDROID ? 'A modern client for WeeChat' : 'A modern desktop for WeeChat'}</p>
-      </div>
-      {#if app.connected}
-        <button class="icon-btn close" onclick={() => (app.connectOpen = false)} aria-label="Close"><Icon name="x" /></button>
-      {/if}
-    </div>
-
-    {#if problem && failedProfile && !creating}
-      <div class="problem">
+{#snippet problemPanel(failedProfile: Profile, problem: Problem)}
+      <div class="problem" data-problem-for={failedProfile.name}>
         {#if problem.type === 'untrusted_certificate'}
           <div class="ptitle"><Icon name="shield" /> Unverified certificate</div>
           <p>
@@ -287,8 +284,8 @@
           <code class="fp">{formatFingerprint(problem.fingerprint)}</code>
           <p class="hint">On the server: <code>openssl x509 -in relay.pem -noout -fingerprint -sha256</code></p>
           <div class="actions">
-            <button class="btn" onclick={() => app.disconnect()}>Cancel</button>
-            <button class="btn primary" onclick={trust}>Trust and connect</button>
+            <button class="btn" onclick={() => app.disconnect(failedProfile.id)}>Cancel</button>
+            <button class="btn primary" onclick={() => trust(failedProfile, problem)}>Trust and connect</button>
           </div>
         {:else if problem.type === 'unknown_host_key'}
           <div class="ptitle"><Icon name="shield" /> Confirm the SSH server</div>
@@ -300,8 +297,8 @@
           <code class="fp" data-host-key>{problem.fingerprint}</code>
           <p class="hint">Blether remembers it and refuses the connection if the server's key ever changes.</p>
           <div class="actions">
-            <button class="btn" onclick={() => app.disconnect()}>Cancel</button>
-            <button class="btn primary" onclick={trustHostKey} data-trust-host-key>It matches: connect</button>
+            <button class="btn" onclick={() => app.disconnect(failedProfile.id)}>Cancel</button>
+            <button class="btn primary" onclick={() => trustHostKey(failedProfile, problem)} data-trust-host-key>It matches: connect</button>
           </div>
         {:else if problem.type === 'password_required'}
           <div class="ptitle"><Icon name="key" /> Relay password</div>
@@ -309,7 +306,7 @@
             <strong>{failedProfile.name}</strong> does not remember its password. It is kept in memory until you disconnect or
             quit Blether.
           </p>
-          <form onsubmit={submitPassword} class="totp password-ask">
+          <form onsubmit={(e) => submitPassword(e, failedProfile)} class="totp password-ask">
             <!-- svelte-ignore a11y_autofocus -->
             <input class="input" type="password" autocomplete="off" bind:value={askedPassword} autofocus />
             <button class="btn primary" disabled={!askedPassword}>Connect</button>
@@ -328,7 +325,7 @@
           {:else}
             <p>This relay requires a one-time code from your authenticator app.</p>
           {/if}
-          <form onsubmit={submitTotp} class="totp">
+          <form onsubmit={(e) => submitTotp(e, failedProfile)} class="totp">
             <!-- svelte-ignore a11y_autofocus -->
             <input class="input" inputmode="numeric" maxlength="6" placeholder="123456" bind:value={totpCode} autofocus />
             <button class="btn primary" disabled={!/^\d{6}$/.test(totpCode)}>Connect</button>
@@ -353,15 +350,35 @@
           <div class="actions"><button class="btn" onclick={() => app.connect(failedProfile.id)}>Retry</button></div>
         {/if}
       </div>
-    {:else if connecting && !creating}
-      <div class="progress">
-        <span class="spinner"></span>
-        <div>
-          <strong>{app.status.state === 'reconnecting' ? 'Reconnecting' : 'Connecting'} to {failedProfile?.name ?? 'WeeChat'}…</strong>
-          {#if app.status.message}<small>{app.status.message}</small>{/if}
-        </div>
-        <button class="btn" onclick={() => app.disconnect()}>Cancel</button>
+{/snippet}
+
+<div class="screen">
+  <div class="card">
+    <div class="brand">
+      <div class="logo"><span>#</span></div>
+      <div>
+        <h1>Blether</h1>
+        <p>{ANDROID ? 'A modern client for WeeChat' : 'A modern desktop for WeeChat'}</p>
       </div>
+      {#if app.connected}
+        <button class="icon-btn close" onclick={() => (app.connectOpen = false)} aria-label="Close"><Icon name="x" /></button>
+      {/if}
+    </div>
+
+    {#if !creating}
+      {#each problems as { profile, problem } (profile.id)}
+        {@render problemPanel(profile, problem)}
+      {/each}
+      {#each pending as c (c.profileId)}
+        <div class="progress" data-connecting={app.profileById(c.profileId)?.name}>
+          <span class="spinner"></span>
+          <div>
+            <strong>{c.status.state === 'reconnecting' ? 'Reconnecting' : 'Connecting'} to {app.profileById(c.profileId)?.name ?? 'WeeChat'}…</strong>
+            {#if c.status.message}<small>{c.status.message}</small>{/if}
+          </div>
+          <button class="btn" onclick={() => app.disconnect(c.profileId)}>Cancel</button>
+        </div>
+      {/each}
     {/if}
 
     {#if !creating}
@@ -371,7 +388,7 @@
       </div>
       <ul class="profiles">
         {#each app.settings.profiles as p (p.id)}
-          {@const active = app.status.profile_id === p.id && app.status.state === 'connected'}
+          {@const conn = connOf(p.id)}
           <li>
             <span class="picon"><Icon name={icon(p.target)} /></span>
             <span class="pmeta">
@@ -380,12 +397,12 @@
             </span>
             <button class="icon-btn" onclick={() => edit(p)} title="Edit"><Icon name="settings" size={16} /></button>
             <button class="icon-btn" onclick={() => remove(p)} title="Remove"><Icon name="trash" size={16} /></button>
-            {#if active}
-              <button class="btn" onclick={() => app.disconnect()}><Icon name="power" size={15} /> Disconnect</button>
+            {#if conn?.status.state === 'connected'}
+              <button class="btn" onclick={() => app.disconnect(p.id)} data-disconnect><Icon name="power" size={15} /> Disconnect</button>
+            {:else if conn && conn.status.state !== 'failed'}
+              <button class="btn" onclick={() => app.disconnect(p.id)} data-disconnect>Cancel</button>
             {:else}
-              <button class="btn primary" onclick={() => app.connect(p.id)} disabled={connecting && app.status.profile_id === p.id}
-                >Connect</button
-              >
+              <button class="btn primary" onclick={() => app.connect(p.id)} data-connect>{conn ? 'Retry' : 'Connect'}</button>
             {/if}
           </li>
         {/each}

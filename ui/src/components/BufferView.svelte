@@ -48,12 +48,12 @@
   // Previews here: as in settings, on, or off.
   let previewMenu = $state<{ x: number; y: number } | null>(null);
   const previewItems = $derived.by((): MenuItem[] => {
-    const over = app.mediaOverride(m.name);
+    const over = app.mediaOverride(m);
     const item = (id: string, label: string, value: boolean | null): MenuItem => ({
       id,
       label,
       icon: over === value ? 'check' : undefined,
-      onSelect: () => app.setMediaOverride(m.name, value),
+      onSelect: () => app.setMediaOverride(m, value),
     });
     return [
       item('previews-default', `Previews here: as in settings (${app.prefs.media_previews === 'off' ? 'off' : 'on'})`, null),

@@ -137,7 +137,9 @@
             {#if r.kind === 'buffer'}
               <span class="glyph">{app.cyber ? kindGlyph(r.meta.kind) : r.meta.kind === 'channel' ? '#' : r.meta.kind === 'private' ? '@' : '•'}</span>
               <span class="label">{shortLabel(r.meta)}</span>
-              <span class="where">{r.meta.server ?? r.meta.plugin}</span>
+              <span class="where"
+                >{r.meta.server ?? r.meta.plugin}{#if app.several}&nbsp;· {app.profileById(app.profileOf(r.meta.id))?.name ?? ''}{/if}</span
+              >
               {#if r.counts[3]}<span class="badge hl">{r.counts[3]}</span>{:else if r.counts[2]}<span class="badge priv">{r.counts[2]}</span
                 >{:else if r.counts[1]}<span class="badge">{r.counts[1]}</span>{/if}
             {:else if r.kind === 'action'}

@@ -5,7 +5,7 @@
 //!
 //! CI runs both and fails when the file checked in differs.
 
-use blether_lib::core::{ConnectionInfo, Mention, SearchResults, UiEvent};
+use blether_lib::core::{ConnectionInfo, Mention, PageEvent, SearchResults, UiEvent};
 use blether_lib::settings::Settings;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
@@ -16,6 +16,7 @@ fn main() {
     // The roots: each named type they reach becomes a definition of its own.
     let roots = [
         ("UiEvent", generator.subschema_for::<UiEvent>()),
+        ("PageEvent", generator.subschema_for::<PageEvent>()),
         ("Settings", generator.subschema_for::<Settings>()),
         ("SearchResults", generator.subschema_for::<SearchResults>()),
         ("ConnectionInfo", generator.subschema_for::<ConnectionInfo>()),

@@ -201,13 +201,6 @@ impl Core {
         });
         self.show_history().await;
 
-        // Previews and uploads go the way the relay does (G23).
-        let proxy = match &profile.target {
-            // One that cannot be read blocks them rather than letting them go direct.
-            Target::Remote { proxy, .. } => proxy.as_deref().map(|p| Proxy::parse(p).map_or_else(|_| "socks5h://0.0.0.0:9".into(), |p| p.url())),
-            _ => None,
-        };
-        blether_net::set_proxy(proxy);
         let resolved = match Self::resolve(profile).await {
             Ok(r) => r,
             Err(message) => {
@@ -483,6 +476,18 @@ pub(super) async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, mut tunne
                 }
             }
         };
+    }
+}
+
+/// The proxy previews and uploads go through while `profile` is open: its relay's (G23). One
+/// that cannot be read blocks them rather than letting them go direct.
+pub fn media_proxy(profile: &Profile) -> Option<String> {
+    match &profile.target {
+        Target::Remote { proxy, .. } => proxy
+            .as_deref()
+            .filter(|p| !p.trim().is_empty())
+            .map(|p| Proxy::parse(p).map_or_else(|_| "socks5h://0.0.0.0:9".into(), |p| p.url())),
+        _ => None,
     }
 }
 

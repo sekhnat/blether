@@ -19,6 +19,29 @@ updates and network access in [configuration.md](configuration.md).
 | Local socket | Connects to an existing `unix.api` relay. |
 | This computer | Blether sets up `weechat-headless` as a systemd user service on a private UNIX socket. WeeChat keeps running when Blether is closed. The service is sandboxed: WeeChat can write in its own directory (`~/.local/share/blether/weechat`) and nowhere else, so a WeeChat script that writes elsewhere does not work under it. (Where user services cannot use mount namespaces, as on Ubuntu 24.04, which restricts unprivileged user namespaces, the sandbox keeps its other limits and the file system stays writable.) On the first connection Blether offers to set up an IRC network (Libera Chat, OFTC, hackint, Snoonet, Rizon or any other, with a NickServ or SASL password kept in WeeChat's secure data), also later from Settings → Connection. |
 
+### Several at once
+
+Any number of connections can be open together, for example two relays and "This computer".
+Connect from the connection screen (the profile at the top of the buffer list); the ones
+already open stay connected.
+
+- The buffer list has a section per connection, with its name and its state, which folds
+  away. Its menu (click the name) has **Disconnect** and, while waiting to reconnect,
+  **Reconnect now**. A connection that needs something (a password, a certificate to trust)
+  shows **Sign in** there, and the other connections stay usable meanwhile. One just started
+  from the connection screen shows its question there at once.
+- The top of the buffer list counts the connections ("2 connections · 2 connected"). The top
+  bar, the status line and Settings → Connection show the connection of the buffer being read.
+- The Ctrl+K switcher, the Mentions view and search results name the connection of each buffer.
+  Search in "All buffers" covers the current buffer's connection; **All connections** covers every
+  one.
+- Pinned buffers, notification and preview overrides, watched nicks, drafts, mentions and the
+  history stay per connection, even for buffers of the same name in two WeeChats.
+- The connections open when Blether quits are connected again on launch. **Disconnect** closes one
+  for good: it is not connected on the next launch.
+- With proxies, link previews and uploads go through the proxy of an open connection that has
+  one.
+
 ### Signing in
 
 Authentication supports PBKDF2, SHA-512/256 and plain passwords, and TOTP two-factor codes,

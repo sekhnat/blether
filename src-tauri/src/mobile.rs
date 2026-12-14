@@ -11,7 +11,8 @@
 //!   it comes back (the local history and WeeChat's lines fill the gap, G19).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
@@ -19,7 +20,8 @@ use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Manager, State, Wry};
 use tokio::sync::watch;
 
-use crate::core::{Alert, AlertKind, ConnState, Problem, Shell, Status, UiEvent};
+use crate::connections::Connections;
+use crate::core::{Alert, AlertKind, ConnState, Problem, Status, UiEvent};
 use crate::read_notices::ReadNotices;
 use crate::settings::Prefs;
 use crate::App;
@@ -154,10 +156,12 @@ mod bridge {
     /// `Native.networkChanged()`: the default network changed (Native.watchNetwork), so
     /// reconnect now.
     extern "system" fn network_changed(_env: JNIEnv, _class: JClass) {
-        let Some(core) = super::current_core() else { return };
+        let Some(conns) = super::connections() else { return };
         tauri::async_runtime::spawn(async move {
             tracing::info!("network changed: reconnecting");
-            core.network_changed().await;
+            for core in conns.cores() {
+                core.network_changed().await;
+            }
         });
     }
 
@@ -238,7 +242,6 @@ mod bridge {
 
     /// `Native.fontScaleChanged(scale)`: Android's font size changed.
     extern "system" fn font_scale_changed(_env: JNIEnv, _class: JClass, scale: jfloat) {
-        use crate::core::Shell;
         use tauri::Manager;
         if let Some(app) = APP.get().and_then(|a| a.try_state::<crate::App>()) {
             app.shell.emit(crate::core::UiEvent::SystemFontScale { scale });
@@ -449,8 +452,8 @@ fn problem(title: &'static str, text: String) {
 pub(crate) struct Mobile {
     /// The preference `background_connection`.
     background: AtomicBool,
-    /// The connection state last seen.
-    state: Mutex<ConnState>,
+    /// The state of each open connection, as last seen (by profile id).
+    states: Mutex<BTreeMap<String, ConnState>>,
     /// What the background service should show, and its status light (`None`: not running);
     /// its worker applies the latest value, in order.
     service: watch::Sender<Option<(String, i32)>>,
@@ -460,8 +463,8 @@ pub(crate) struct Mobile {
     /// is checked when Blether comes back), and which time that was.
     hidden: Mutex<Option<SystemTime>>,
     hidden_generation: AtomicU64,
-    /// The profile disconnected because Blether was off screen, to reconnect on return.
-    parked: Mutex<Option<String>>,
+    /// The profiles disconnected because Blether was off screen, to reconnect on return.
+    parked: Mutex<Vec<String>>,
     /// Notifications were asked for in this run.
     asked_notifications: AtomicBool,
     /// SSH keys generated or imported in the connection form, by public line, until the
@@ -503,33 +506,28 @@ impl Mobile {
         });
         Mobile {
             background: AtomicBool::new(background),
-            state: Mutex::new(ConnState::Idle),
+            states: Mutex::new(BTreeMap::new()),
             service,
             visible: AtomicBool::new(false),
             hidden: Mutex::new(None),
             hidden_generation: AtomicU64::new(0),
-            parked: Mutex::new(None),
+            parked: Mutex::new(Vec::new()),
             asked_notifications: AtomicBool::new(false),
             pending_keys: Mutex::default(),
         }
     }
 
-    /// The service's notification for a connection state, while it should run.
-    fn service_text(&self, state: ConnState) -> Option<(String, i32)> {
+    /// The service's notification for the connections' states, while it should run.
+    fn service_text(&self, states: &[ConnState]) -> Option<(String, i32)> {
         if !self.background.load(Ordering::Relaxed) {
             return None;
         }
-        match state {
-            ConnState::Connecting => Some(("Connecting to WeeChat…".into(), LEVEL_ON_THE_WAY)),
-            ConnState::Connected => Some(("Connected to WeeChat".into(), LEVEL_CONNECTED)),
-            ConnState::Reconnecting => Some(("Reconnecting to WeeChat…".into(), LEVEL_ON_THE_WAY)),
-            ConnState::Idle | ConnState::Failed => None,
-        }
+        service_text(states)
     }
 
     fn update_service(&self) {
-        let state = *self.state.lock().unwrap();
-        let text = self.service_text(state);
+        let states: Vec<ConnState> = self.states.lock().unwrap().values().copied().collect();
+        let text = self.service_text(&states);
         self.service.send_if_modified(|current| {
             let changed = *current != text;
             *current = text;
@@ -540,8 +538,17 @@ impl Mobile {
     /// A status the core sent to the UI. With "Stay connected in the background" on and
     /// Blether off screen, a connection that fails is told in a notification (the service's
     /// own one goes with the service), gone again once Blether connects.
-    pub(crate) fn status_changed(&self, status: &Status) {
-        let previous = std::mem::replace(&mut *self.state.lock().unwrap(), status.state);
+    pub(crate) fn status_changed(&self, profile_id: &str, status: &Status) {
+        let (previous, others_failed, several) = {
+            let mut states = self.states.lock().unwrap();
+            let previous = match status.state {
+                // Closed (or never opened): no longer one of the connections.
+                ConnState::Idle if status.profile_id.is_none() => states.remove(profile_id),
+                state => states.insert(profile_id.to_owned(), state),
+            };
+            let others_failed = states.iter().any(|(p, s)| p != profile_id && *s == ConnState::Failed);
+            (previous.unwrap_or(ConnState::Idle), others_failed, states.len() > 1)
+        };
         self.update_service();
         if previous == status.state {
             return;
@@ -552,9 +559,14 @@ impl Mobile {
                     Some(Problem::PasswordRequired | Problem::TotpRequired) => "open Blether to sign in".to_owned(),
                     _ => status.message.clone().unwrap_or_else(|| "the connection failed".into()),
                 };
+                // With several connections, which one.
+                let why = match profile_name(profile_id).filter(|_| several) {
+                    Some(name) => format!("{name}: {why}"),
+                    None => why,
+                };
                 problem("Disconnected", why);
             }
-            ConnState::Connecting | ConnState::Connected => in_background("problem notification", bridge::clear_problem),
+            ConnState::Connecting | ConnState::Connected if !others_failed => in_background("problem notification", bridge::clear_problem),
             _ => {}
         }
     }
@@ -570,6 +582,27 @@ impl Mobile {
         self.background.store(background, Ordering::Relaxed);
         self.update_service();
     }
+}
+
+/// The background service's notification for the open connections' states: none when none
+/// is connected or on its way.
+fn service_text(states: &[ConnState]) -> Option<(String, i32)> {
+    let connected = states.iter().filter(|s| **s == ConnState::Connected).count();
+    let on_the_way = states.iter().filter(|s| matches!(s, ConnState::Connecting | ConnState::Reconnecting)).count();
+    let live = connected + on_the_way;
+    match (live, connected, on_the_way) {
+        (0, _, _) => None,
+        (1, 1, _) => Some(("Connected to WeeChat".into(), LEVEL_CONNECTED)),
+        (1, _, _) if states.contains(&ConnState::Connecting) => Some(("Connecting to WeeChat…".into(), LEVEL_ON_THE_WAY)),
+        (1, _, _) => Some(("Reconnecting to WeeChat…".into(), LEVEL_ON_THE_WAY)),
+        (n, c, 0) if c == n => Some((format!("Connected to {n} WeeChats"), LEVEL_CONNECTED)),
+        (n, c, _) => Some((format!("Connected to {c} of {n} WeeChats…"), LEVEL_ON_THE_WAY)),
+    }
+}
+
+/// A profile's name, for notifications (once Tauri runs).
+fn profile_name(profile_id: &str) -> Option<String> {
+    app_state().and_then(|app| app.settings.lock().unwrap().profile(profile_id).map(|p| p.name.clone()))
 }
 
 /// The process's one [`Mobile`]: the core reports to it from its first start, which may be
@@ -624,17 +657,17 @@ pub(crate) fn android_config(prefs: &Prefs) {
     });
 }
 
-/// The core started when the phone started, until Tauri's setup takes it.
+/// The connections started when the phone started, until Tauri's setup takes them.
 static BOOTED: Mutex<Option<crate::Started>> = Mutex::new(None);
-/// The core started when the phone started, also after Tauri took it (for the network
-/// watcher, which runs either way).
-static BOOT_CORE: OnceLock<std::sync::Arc<crate::core::Core>> = OnceLock::new();
+/// The connections started when the phone started, also after Tauri took them (for the
+/// network watcher, which runs either way).
+static BOOT_CONNS: OnceLock<Arc<Connections>> = OnceLock::new();
 
 pub(crate) fn take_booted() -> Option<crate::Started> {
     BOOTED.lock().unwrap().take()
 }
 
-/// Start the core with no window and connect to the last used profile, as on launch: when
+/// Start with no window and connect to the profiles open when Blether last ran, as on launch: when
 /// the phone started (Kotlin `BootReceiver` → `ConnectionService` → `Native.bootConnect`,
 /// with connect on boot on), or for Reconnect in a process that has no core (`force`, which
 /// skips that setting). The activity attaches to it when opened. False if nothing connects
@@ -642,52 +675,82 @@ pub(crate) fn take_booted() -> Option<crate::Started> {
 pub(crate) fn boot_connect(dirs: weechat_local::Dirs, force: bool) -> bool {
     remember_dirs(&dirs);
     weechat_local::set_dirs(dirs);
-    if BOOT_CORE.get().is_some() {
+    if BOOT_CONNS.get().is_some() {
         return true;
     }
-    let settings = crate::Settings::load();
-    let profile = settings.last_profile.as_ref().and_then(|id| settings.profile(id));
+    let mut settings = crate::Settings::load();
     if !force && !settings.prefs.boots() {
         tracing::info!("phone started: connect on boot is off");
         return false;
     }
-    let Some(profile) = profile.filter(|p| crate::remembers_password(p)) else {
+    // Only those that connect without a password prompt.
+    let profiles = settings.profiles.clone();
+    settings.open_profiles.retain(|id| profiles.iter().any(|p| &p.id == id && crate::remembers_password(p)));
+    if settings.open_profiles.is_empty() {
         tracing::info!("no connection to make without a password prompt");
         return false;
-    };
-    tracing::info!("connecting to {} with no window", profile.name);
+    }
+    tracing::info!("connecting to {} profile(s) with no window", settings.open_profiles.len());
     init(&settings.prefs);
-    let started = crate::start_core(std::sync::Arc::new(crate::TauriShell::new(&settings)), &settings, false);
+    let started = crate::start_core(Arc::new(crate::TauriShell::new(&settings)), &settings, false);
     // No page shows what arrives: what was missed is notified (A1).
-    started.core.mark_off_screen(true);
-    crate::connect_last(&started.core, &settings, &started.history);
-    let _ = BOOT_CORE.set(started.core.clone());
+    started.conns.mark_off_screen(true);
+    crate::connect_open(&started.conns, &settings, &started.history);
+    let _ = BOOT_CONNS.set(started.conns.clone());
     *BOOTED.lock().unwrap() = Some(started);
     true
 }
 
+/// The profiles to connect without a password prompt: `ids` that remember theirs (or have one
+/// typed in this run).
+fn connectable(settings: &crate::Settings, session: &std::collections::HashMap<String, String>, ids: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in ids {
+        let ok = settings.profile(id).is_some_and(crate::remembers_password) || session.contains_key(id);
+        if ok && !out.contains(id) {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
 /// The "Disconnected" notification's Reconnect (`ConnectionService`, which runs again):
-/// connect to the profile last used, with the app's core, the one started with no window, or
-/// a new one if the process has none. False if nothing connects.
+/// connect the profiles open (those that failed, and the others), with the app's
+/// connections, those started with no window, or new ones if the process has none. False if
+/// nothing connects.
 fn reconnect(dirs: weechat_local::Dirs) -> bool {
-    use crate::core::ConnState::Failed;
     #[cfg(target_os = "android")]
     if let Some(app) = bridge::APP.get().and_then(|a| a.try_state::<App>()) {
-        let last = app.settings.lock().unwrap().last_profile.clone();
-        let Some(profile) = app.core.status().profile_id.or(last) else { return false };
+        let profiles = {
+            let settings = app.settings.lock().unwrap();
+            let mut ids = app.conns.ids();
+            ids.extend(settings.open_profiles.iter().cloned());
+            ids.dedup();
+            ids
+        };
         tracing::info!("reconnecting from the notification");
-        let connected = tauri::async_runtime::block_on(crate::connect_saved(&app, &profile, None, None));
-        return connected.is_ok() && app.core.status().state != Failed;
+        let mut any = false;
+        for profile in profiles {
+            let wanted = app.conns.get(&profile).is_none_or(|c| matches!(c.status().state, ConnState::Failed | ConnState::Idle));
+            if !wanted {
+                any = true;
+                continue;
+            }
+            let connected = tauri::async_runtime::block_on(crate::connect_saved(&app, &profile, None, None));
+            any |= connected.is_ok() && app.conns.get(&profile).is_some_and(|c| c.status().state != ConnState::Failed);
+        }
+        return any;
     }
-    if let Some(core) = BOOT_CORE.get() {
+    if let Some(conns) = BOOT_CONNS.get() {
         let history = BOOTED.lock().unwrap().as_ref().map(|s| s.history.clone());
         let Some(history) = history else { return false };
-        let settings = crate::Settings::load();
-        if !settings.last_profile.as_ref().and_then(|id| settings.profile(id)).is_some_and(crate::remembers_password) {
+        let mut settings = crate::Settings::load();
+        settings.open_profiles = connectable(&settings, &Default::default(), &settings.open_profiles);
+        if settings.open_profiles.is_empty() {
             return false;
         }
         tracing::info!("reconnecting from the notification, with no window");
-        tauri::async_runtime::block_on(async { crate::connect_last(core, &settings, &history) });
+        tauri::async_runtime::block_on(async { crate::connect_open(conns, &settings, &history) });
         return true;
     }
     tauri::async_runtime::block_on(async move { boot_connect(dirs, true) })
@@ -702,75 +765,99 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
     let visible = || get().is_some_and(|m| m.visible.load(Ordering::Relaxed));
     let staying = || get().is_some_and(|m| m.background.load(Ordering::Relaxed));
     tauri::async_runtime::block_on(async move {
-        if let Some(core) = current_core().filter(|c| c.status().state != ConnState::Idle) {
-            if !visible() {
-                tracing::info!("wake: already connected: checking the connection");
+        // Connections there already are only checked.
+        let live: Vec<_> = connections().map(|c| c.cores()).unwrap_or_default().into_iter().filter(|c| c.status().state != ConnState::Idle).collect();
+        if !live.is_empty() && !visible() {
+            tracing::info!("wake: already connected: checking the connections");
+            for core in &live {
                 core.check_now().await;
-                tokio::time::sleep(WAKE_LINGER).await;
             }
-            return WAKE_DONE;
         }
-        // The app's core (parked off screen), the one started with no window, or a new one.
-        let mut parked = None;
-        let core = if let Some(app) = app_state() {
-            let profile = {
+
+        // The profiles open (parked off screen, or open when Blether last ran) but not
+        // connected: with the app's connections, those started with no window, or new ones.
+        let mut woken: Vec<String> = Vec::new();
+        let conns = if let Some(app) = app_state() {
+            let profiles = {
                 let settings = app.settings.lock().unwrap();
-                let id = get().and_then(|m| m.parked.lock().unwrap().clone()).or_else(|| settings.last_profile.clone());
-                let session = app.session_password.lock().unwrap().clone();
-                id.filter(|id| {
-                    settings.profile(id).is_some_and(crate::remembers_password) || session.as_ref().is_some_and(|(p, _)| p == id)
-                })
+                let mut ids = get().map(|m| m.parked.lock().unwrap().clone()).unwrap_or_default();
+                ids.extend(settings.open_profiles.iter().cloned());
+                ids.retain(|id| app.conns.get(id).is_none_or(|c| c.status().state == ConnState::Idle));
+                connectable(&settings, &app.session_password.lock().unwrap(), &ids)
             };
-            let Some(profile) = profile else {
+            if profiles.is_empty() && live.is_empty() {
                 tracing::info!("wake: no connection to make without a password prompt");
                 return WAKE_NEEDS_PASSWORD;
-            };
-            tracing::info!("wake: connecting");
-            app.core.set_off_screen(true).await;
-            if let Err(e) = crate::connect_saved(&app, &profile, None, None).await {
-                tracing::warn!("wake: {e}");
             }
-            parked = Some(profile);
-            app.core.clone()
-        } else if let Some(core) = BOOT_CORE.get() {
+            if !visible() {
+                app.conns.set_off_screen(true).await;
+            }
+            for profile in &profiles {
+                tracing::info!("wake: connecting");
+                if let Err(e) = crate::connect_saved(&app, profile, None, None).await {
+                    tracing::warn!("wake: {e}");
+                }
+            }
+            woken = profiles;
+            app.conns.clone()
+        } else if let Some(conns) = BOOT_CONNS.get() {
             let history = BOOTED.lock().unwrap().as_ref().map(|s| s.history.clone());
-            let settings = crate::Settings::load();
-            let remembered = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).is_some_and(crate::remembers_password);
-            let Some(history) = history.filter(|_| remembered) else {
-                tracing::info!("wake: no connection to make without a password prompt");
-                return WAKE_NEEDS_PASSWORD;
-            };
-            tracing::info!("wake: connecting, with no window");
-            core.mark_off_screen(true);
-            crate::connect_last(core, &settings, &history);
-            core.clone()
+            let mut settings = crate::Settings::load();
+            let mut ids = settings.open_profiles.clone();
+            ids.retain(|id| conns.get(id).is_none_or(|c| c.status().state == ConnState::Idle));
+            settings.open_profiles = connectable(&settings, &Default::default(), &ids);
+            match history {
+                Some(history) if !settings.open_profiles.is_empty() => {
+                    tracing::info!("wake: connecting, with no window");
+                    conns.mark_off_screen(true);
+                    crate::connect_open(conns, &settings, &history);
+                    woken = settings.open_profiles.clone();
+                }
+                _ if live.is_empty() => {
+                    tracing::info!("wake: no connection to make without a password prompt");
+                    return WAKE_NEEDS_PASSWORD;
+                }
+                _ => {}
+            }
+            conns.clone()
         } else {
             tracing::info!("wake: starting with no window");
             if !boot_connect(dirs, true) {
                 return WAKE_NEEDS_PASSWORD;
             }
-            let Some(core) = BOOT_CORE.get() else { return WAKE_DONE };
-            core.clone()
+            let Some(conns) = BOOT_CONNS.get() else { return WAKE_DONE };
+            woken = conns.ids();
+            conns.clone()
         };
+        if visible() && woken.is_empty() {
+            return WAKE_DONE;
+        }
 
+        let all_connected = || conns.cores().iter().all(|c| c.status().state == ConnState::Connected);
         let start = tokio::time::Instant::now();
-        while core.status().state != ConnState::Connected && start.elapsed() < WAKE_CONNECT {
+        while !all_connected() && start.elapsed() < WAKE_CONNECT {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        if core.status().state == ConnState::Connected {
-            tokio::time::sleep(WAKE_LINGER).await;
-        } else {
-            tracing::warn!("wake: not connected after {} s", WAKE_CONNECT.as_secs());
+        if !all_connected() {
+            tracing::warn!("wake: not every connection is up after {} s", WAKE_CONNECT.as_secs());
         }
+        tokio::time::sleep(WAKE_LINGER).await;
         if visible() || staying() {
             tracing::info!("wake: staying connected");
             return WAKE_DONE;
         }
         tracing::info!("wake: disconnecting");
-        core.disconnect().await;
+        for profile in &woken {
+            conns.close(profile).await;
+        }
         // Reconnected when Blether comes back on screen, as after five minutes off it.
-        if let (Some(profile), Some(m)) = (parked, get()) {
-            *m.parked.lock().unwrap() = Some(profile);
+        if let Some(m) = get().filter(|_| app_state().is_some()) {
+            let mut parked = m.parked.lock().unwrap();
+            for p in woken {
+                if !parked.contains(&p) {
+                    parked.push(p);
+                }
+            }
         }
         WAKE_DONE
     })
@@ -787,12 +874,14 @@ fn app_state() -> Option<tauri::State<'static, App>> {
 /// Quit from the connection notification: close the connection and write what is queued for
 /// the local history, before Kotlin ends the process.
 fn quit() {
-    let Some(core) = current_core() else { return };
+    let Some(conns) = connections() else { return };
     tracing::info!("quitting");
     tauri::async_runtime::block_on(async move {
         let _ = tokio::time::timeout(QUIT_TIMEOUT, async {
-            core.disconnect().await;
-            let _ = tauri::async_runtime::spawn_blocking(move || core.flush_history()).await;
+            for core in conns.cores() {
+                core.disconnect().await;
+                let _ = tauri::async_runtime::spawn_blocking(move || core.flush_history()).await;
+            }
         })
         .await;
     });
@@ -801,33 +890,43 @@ fn quit() {
 /// A reply typed into a notification: sent to its buffer, which is then read (its
 /// notification goes with that).
 fn reply(buffer_id: i64, text: String) -> Result<(), String> {
-    let core = current_core().ok_or(NOT_CONNECTED)?;
+    let conns = connections().ok_or(NOT_CONNECTED)?;
     tauri::async_runtime::block_on(async move {
-        match tokio::time::timeout(REPLY_TIMEOUT, core.send_input(buffer_id, &text)).await {
+        match tokio::time::timeout(REPLY_TIMEOUT, conns.send_input(buffer_id, &text)).await {
             Err(_) => return Err("it took too long".to_owned()),
-            Ok(Err(e)) if e == "not connected" => return Err(NOT_CONNECTED.to_owned()),
+            Ok(Err(e)) if e == "not connected" || e == "unknown buffer" => return Err(NOT_CONNECTED.to_owned()),
             Ok(Err(e)) => return Err(e),
             Ok(Ok(())) => {}
         }
         tracing::info!("replied from a notification");
-        core.mark_read_from_notification(buffer_id).await;
+        conns.mark_read_from_notification(buffer_id).await;
         Ok(())
     })
 }
 
 /// A notification's Mark read.
 fn mark_read(buffer_id: i64) {
-    let Some(core) = current_core() else { return };
-    tauri::async_runtime::block_on(async move { core.mark_read_from_notification(buffer_id).await });
+    let Some(conns) = connections() else { return };
+    tauri::async_runtime::block_on(async move { conns.mark_read_from_notification(buffer_id).await });
 }
 
-/// The running core: the app's, or the one started with no window.
-pub(crate) fn current_core() -> Option<std::sync::Arc<crate::core::Core>> {
+/// A profile closed while off screen (or as if it were): connected again on return.
+pub(crate) fn park(profile_id: &str) {
+    if let Some(m) = get() {
+        let mut parked = m.parked.lock().unwrap();
+        if !parked.iter().any(|p| p == profile_id) {
+            parked.push(profile_id.to_owned());
+        }
+    }
+}
+
+/// The running connections: the app's, or those started with no window.
+pub(crate) fn connections() -> Option<Arc<Connections>> {
     #[cfg(target_os = "android")]
     if let Some(app) = bridge::APP.get().and_then(|a| a.try_state::<App>()) {
-        return Some(app.core.clone());
+        return Some(app.conns.clone());
     }
-    BOOT_CORE.get().cloned()
+    BOOT_CONNS.get().cloned()
 }
 
 /// The app's events: Blether outlives its activity while it stays connected in the background
@@ -872,12 +971,36 @@ pub(crate) fn alert(alert: Alert) {
     if !alert.notify {
         return;
     }
+    if let Some(profile) = connections().and_then(|c| c.profile_of(alert.buffer_id)) {
+        NOTIFIED.lock().unwrap().insert(alert.buffer_id, profile);
+    }
     let reply = alert.kind == AlertKind::Line;
     in_background("notification", move || bridge::notify_message(alert.buffer_id, &alert.title, &alert.body, alert.nick.as_deref(), reply));
 }
 
-/// Buffers were read (or WeeChat synced): their notifications go.
-pub(crate) fn read_notices(read: ReadNotices) {
+/// The buffers (app-wide ids) notified in this run, and their connection: with several
+/// connections open, one's sync clears its own notifications only ([`read_notices`]).
+static NOTIFIED: Mutex<BTreeMap<i64, String>> = Mutex::new(BTreeMap::new());
+
+/// Buffers of a connection (`profile_id`) were read, or it synced: their notifications go.
+/// With one connection open, a sync clears every notification of a buffer with nothing
+/// unread, those of an earlier run too; with several, only those of its own buffers.
+pub(crate) fn read_notices(profile_id: Option<&str>, read: ReadNotices) {
+    let several = connections().is_some_and(|c| c.ids().len() > 1);
+    let read = match read {
+        ReadNotices::KeepOnly(keep) if several => {
+            let notified = NOTIFIED.lock().unwrap();
+            ReadNotices::Cancel(notified.iter().filter(|(b, p)| Some(p.as_str()) == profile_id && !keep.contains(b)).map(|(b, _)| *b).collect())
+        }
+        read => read,
+    };
+    {
+        let mut notified = NOTIFIED.lock().unwrap();
+        match &read {
+            ReadNotices::Cancel(ids) => ids.iter().for_each(|b| drop(notified.remove(b))),
+            ReadNotices::KeepOnly(keep) => notified.retain(|b, _| keep.contains(b)),
+        }
+    }
     in_background("clearing notifications", move || match read {
         ReadNotices::Cancel(ids) => bridge::cancel_messages(&ids),
         ReadNotices::KeepOnly(ids) => bridge::keep_messages(&ids),
@@ -898,7 +1021,7 @@ pub(crate) async fn app_visible(
     let generation = mobile.hidden_generation.fetch_add(1, Ordering::SeqCst) + 1;
     if !visible {
         *mobile.hidden.lock().unwrap() = Some(SystemTime::now());
-        app.core.set_off_screen(true).await;
+        app.conns.set_off_screen(true).await;
         if mobile.background.load(Ordering::Relaxed) {
             return Ok(());
         }
@@ -910,38 +1033,44 @@ pub(crate) async fn app_visible(
                 return;
             }
             let app = h.state::<App>();
-            if let Some(profile) = app.core.status().profile_id.filter(|_| app.core.status().state != ConnState::Idle) {
+            let open = app.conns.ids();
+            if !open.is_empty() {
                 tracing::info!("off screen for {} minutes: disconnecting until Blether is back", BACKGROUND_GRACE.as_secs() / 60);
-                *mobile.parked.lock().unwrap() = Some(profile);
-                app.core.disconnect().await;
+                *mobile.parked.lock().unwrap() = open.clone();
+                for profile in open {
+                    app.conns.close(&profile).await;
+                }
             }
         });
         return Ok(());
     }
 
     // Back on screen.
-    app.core.set_off_screen(false).await;
+    app.conns.set_off_screen(false).await;
     let away = mobile.hidden.lock().unwrap().take().and_then(|t| t.elapsed().ok());
-    let parked = mobile.parked.lock().unwrap().take();
+    let mut reconnect = std::mem::take(&mut *mobile.parked.lock().unwrap());
     let stale = !mobile.background.load(Ordering::Relaxed) && away.is_some_and(|a| a >= BACKGROUND_GRACE);
-    let reconnect = match parked {
-        Some(profile) => Some(profile),
-        // Frozen before the timer ran: the connection is likely dead without knowing it yet.
-        None if stale && app.core.status().state != ConnState::Idle => {
-            let profile = app.core.status().profile_id;
-            app.core.disconnect().await;
-            profile
+    if stale {
+        // Frozen before the timer ran: the connections are likely dead without knowing it yet.
+        for (profile, core) in app.conns.all() {
+            if core.status().state != ConnState::Idle {
+                app.conns.close(&profile).await;
+                reconnect.push(profile);
+            }
         }
-        None => None,
-    };
-    if let Some(profile) = reconnect {
+    }
+    reconnect.dedup();
+    for profile in &reconnect {
         tracing::info!("back on screen: reconnecting");
-        if let Err(e) = crate::connect_saved(&app, &profile, None, None).await {
+        if let Err(e) = crate::connect_saved(&app, profile, None, None).await {
             tracing::warn!("reconnecting: {e}");
         }
-    } else if away.is_some_and(|a| a >= CHECK_AFTER) && app.core.status().state == ConnState::Connected {
-        tracing::info!("back on screen: checking the connection");
-        app.core.check_now().await;
+    }
+    if away.is_some_and(|a| a >= CHECK_AFTER) {
+        for core in app.conns.cores().into_iter().filter(|c| c.status().state == ConnState::Connected) {
+            tracing::info!("back on screen: checking the connection");
+            core.check_now().await;
+        }
     }
 
     if !mobile.asked_notifications.swap(true, Ordering::SeqCst) && app.settings.lock().unwrap().prefs.notifications {
@@ -1047,7 +1176,7 @@ pub(crate) async fn push_setup(webview: tauri::Webview, app: State<'_, App>, nat
     let state = native.call(&webview, "pushState", serde_json::Value::Null).await?;
     let endpoint = state.get("endpoint").and_then(|v| v.as_str()).ok_or("no push address yet")?;
     let id = state.get("id").and_then(|v| v.as_str()).map(str::to_owned).unwrap_or_else(crate::push::new_id);
-    app.core.run_commands(crate::push::CORE_BUFFER, &crate::push::setup_commands(&id, endpoint)?).await?;
+    in_every_weechat(&app.conns, &crate::push::setup_commands(&id, endpoint)?).await?;
     tracing::info!("push: trigger set up in WeeChat");
     native.call(&webview, "pushConfigured", serde_json::json!({ "id": id, "endpoint": endpoint })).await.map(drop)
 }
@@ -1057,7 +1186,20 @@ pub(crate) async fn push_setup(webview: tauri::Webview, app: State<'_, App>, nat
 pub(crate) async fn push_test(webview: tauri::Webview, app: State<'_, App>, native: State<'_, Native>) -> Result<(), String> {
     let state = native.call(&webview, "pushState", serde_json::Value::Null).await?;
     let endpoint = state.get("endpoint").and_then(|v| v.as_str()).ok_or("no push address yet")?;
-    app.core.run_commands(crate::push::CORE_BUFFER, &[crate::push::ping_command(endpoint)?]).await
+    in_every_weechat(&app.conns, &[crate::push::ping_command(endpoint)?]).await
+}
+
+/// Run commands in every connected WeeChat's core buffer (each has this device's trigger). An
+/// error if none is connected, or one failed.
+async fn in_every_weechat(conns: &Connections, commands: &[String]) -> Result<(), String> {
+    let connected: Vec<_> = conns.cores().into_iter().filter(|c| c.status().state == ConnState::Connected).collect();
+    if connected.is_empty() {
+        return Err("not connected".into());
+    }
+    for core in connected {
+        core.run_commands(crate::push::CORE_BUFFER, commands).await?;
+    }
+    Ok(())
 }
 
 /// Stop: the trigger leaves WeeChat (if connected) and the distributor forgets Blether.
@@ -1065,7 +1207,7 @@ pub(crate) async fn push_test(webview: tauri::Webview, app: State<'_, App>, nati
 pub(crate) async fn push_remove(webview: tauri::Webview, app: State<'_, App>, native: State<'_, Native>) -> Result<(), String> {
     let state = native.call(&webview, "pushState", serde_json::Value::Null).await?;
     let weechat = match state.get("id").and_then(|v| v.as_str()) {
-        Some(id) => app.core.run_commands(crate::push::CORE_BUFFER, &crate::push::remove_commands(id)?).await,
+        Some(id) => in_every_weechat(&app.conns, &crate::push::remove_commands(id)?).await,
         None => Ok(()),
     };
     native.call(&webview, "pushUnregister", serde_json::Value::Null).await?;
@@ -1075,9 +1217,9 @@ pub(crate) async fn push_remove(webview: tauri::Webview, app: State<'_, App>, na
 /// The distributor gave a new endpoint (`PushService`): WeeChat's trigger is set up with it
 /// now if Blether is connected. False if not (the page offers to set it up again).
 fn push_endpoint_changed(id: String, endpoint: String) -> bool {
-    let Some(core) = current_core() else { return false };
+    let Some(conns) = connections() else { return false };
     let Ok(commands) = crate::push::setup_commands(&id, &endpoint) else { return false };
-    let done = tauri::async_runtime::block_on(async move { core.run_commands(crate::push::CORE_BUFFER, &commands).await });
+    let done = tauri::async_runtime::block_on(async move { in_every_weechat(&conns, &commands).await });
     tracing::info!("push: new address: {}", if done.is_ok() { "WeeChat's trigger updated" } else { "not connected" });
     done.is_ok()
 }

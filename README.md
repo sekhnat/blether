@@ -148,6 +148,8 @@ The full list is in [docs/features.md](docs/features.md).
 - SSH through the system `ssh` (agent, `~/.ssh/config`, `ProxyJump`), or a local `unix.api` socket.
 - **This computer:** a sandboxed `weechat-headless` user service that Blether sets up, with an
   IRC network offered on the first connection.
+- Several connections at once (relays, SSH and this computer), each in its own section of the
+  buffer list.
 - Passwords in the keyring, TOTP codes, and WeeChat's `/secure` data unlocked from a pop-up.
 - An optional history on this computer: offline reading, older scrollback and "While you were away".
 

@@ -471,6 +471,12 @@ pub struct Settings {
     /// Format version, for one-time migrations ([`Settings::migrate`]).
     pub version: u32,
     pub profiles: Vec<Profile>,
+    /// The profiles connected (or connecting) when Blether last ran, in the order they were
+    /// opened: connected again on launch.
+    pub open_profiles: Vec<String>,
+    /// Before several connections (version 2): the one profile connected on launch.
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
     pub last_profile: Option<String>,
     pub prefs: Prefs,
     /// Full name of the buffer last viewed, per profile id.
@@ -497,7 +503,7 @@ pub enum NotifyOverride {
 }
 
 /// Current [`Settings::version`].
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 pub fn dir() -> PathBuf {
     weechat_local::config_home().join("blether")
@@ -536,11 +542,18 @@ impl Settings {
         }
         // v1: a URL without a port used to mean port 9000; it now means the scheme's
         // standard port (443/80), so reverse proxies work. Keep saved profiles as they were.
-        for p in &mut self.profiles {
-            if let Target::Remote { url, .. } = &mut p.target {
-                *url = with_explicit_port(url, 9000);
+        if self.version < 1 {
+            for p in &mut self.profiles {
+                if let Target::Remote { url, .. } = &mut p.target {
+                    *url = with_explicit_port(url, 9000);
+                }
             }
         }
+        // v2: several connections at once; the last profile is the one open.
+        if self.version < 2 && self.open_profiles.is_empty() {
+            self.open_profiles = self.last_profile.take().filter(|id| self.profiles.iter().any(|p| &p.id == id)).into_iter().collect();
+        }
+        self.last_profile = None;
         self.version = VERSION;
         true
     }
@@ -554,6 +567,14 @@ impl Settings {
 
     pub fn profile(&self, id: &str) -> Option<&Profile> {
         self.profiles.iter().find(|p| p.id == id)
+    }
+
+    /// A profile is open now (connected on launch), after those opened before it.
+    pub fn set_open(&mut self, profile_id: &str, open: bool) {
+        self.open_profiles.retain(|p| p != profile_id);
+        if open {
+            self.open_profiles.push(profile_id.to_owned());
+        }
     }
 
     pub fn upsert(&mut self, profile: Profile) {
@@ -603,6 +624,23 @@ mod tests {
         assert!(!Prefs::default().service_highlights(), "off by default");
         assert!(h(true, true).service_highlights());
         assert!(!h(true, false).service_highlights() && !h(false, true).service_highlights());
+    }
+
+    #[test]
+    fn a_version_1_file_keeps_its_last_profile_open() {
+        let mut s: Settings = serde_json::from_str(r#"{"version":1,"profiles":[{"id":"a","name":"A","target":{"type":"unix","path":"/x"}}],"last_profile":"a"}"#).unwrap();
+        assert!(s.migrate());
+        assert_eq!(s.open_profiles, ["a"]);
+        let mut gone: Settings = serde_json::from_str(r#"{"version":1,"profiles":[],"last_profile":"a"}"#).unwrap();
+        assert!(gone.migrate());
+        assert!(gone.open_profiles.is_empty(), "a profile deleted since is not opened");
+        let mut s = Settings::default();
+        s.set_open("a", true);
+        s.set_open("b", true);
+        s.set_open("a", true);
+        assert_eq!(s.open_profiles, ["b", "a"]);
+        s.set_open("b", false);
+        assert_eq!(s.open_profiles, ["a"]);
     }
 
     #[test]
@@ -684,6 +722,9 @@ mod tests {
         assert_eq!(url(&s, "p"), "http://[::1]:9000/irc");
         assert_eq!(url(&s, "k"), "https://k.example.org:9001");
         assert_eq!(s.version, VERSION);
+        // v2: the last profile is the one open, and the old key is not written again.
+        assert_eq!((s.open_profiles.as_slice(), s.last_profile.as_deref()), (["r".to_owned()].as_slice(), None));
+        assert!(!serde_json::to_string(&s).unwrap().contains("last_profile"));
         // Only once: a port-less URL saved after migrating keeps its standard-port meaning.
         s.upsert(Profile {
             id: "n".into(),

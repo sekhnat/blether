@@ -24,29 +24,28 @@ pub(crate) fn irc_setup_info() -> IrcSetupInfo {
 /// Add or update an IRC network in the connected WeeChat and connect to it (G18). Returns the
 /// server buffer's full name, whose welcome line (`irc_001`) the UI waits for.
 #[tauri::command]
-pub(crate) async fn setup_irc(app: State<'_, App>, form: irc_setup::IrcSetup) -> Result<String, String> {
+pub(crate) async fn setup_irc(app: State<'_, App>, profile_id: String, form: irc_setup::IrcSetup) -> Result<String, String> {
+    let core = app.core(&profile_id)?;
     let server = format!("irc.server.{}", form.name);
-    let commands = irc_setup::setup_commands(&form, app.core.has_buffer(&server))?;
-    app.core.run_commands("core.weechat", &commands).await?;
+    let commands = irc_setup::setup_commands(&form, core.has_buffer(&server))?;
+    core.run_commands("core.weechat", &commands).await?;
     Ok(server)
 }
 
 /// The password to connect a profile with: typed now, typed earlier this session, or
 /// remembered in the keyring. `None` means it must be asked for.
-pub(crate) fn resolve_password(profile: &Profile, typed: Option<String>, session: &Mutex<Option<(String, String)>>) -> Option<String> {
+pub(crate) fn resolve_password(profile: &Profile, typed: Option<String>, session: &Mutex<HashMap<String, String>>) -> Option<String> {
     if let Some(pw) = typed.filter(|p| !p.is_empty()) {
         if remembers_password(profile) {
             if let Err(e) = secrets::set(&profile.id, Kind::Password, &pw) {
                 tracing::warn!("cannot store password: {e}");
             }
         } else {
-            *session.lock().unwrap() = Some((profile.id.clone(), pw.clone()));
+            session.lock().unwrap().insert(profile.id.clone(), pw.clone());
         }
         return Some(pw);
     }
-    if let Some((id, pw)) = session.lock().unwrap().as_ref()
-        && *id == profile.id
-    {
+    if let Some(pw) = session.lock().unwrap().get(&profile.id) {
         return Some(pw.clone());
     }
     if remembers_password(profile) { secrets::get(&profile.id, Kind::Password) } else { None }
@@ -82,7 +81,8 @@ pub(crate) async fn connect_profile(core: &Arc<Core>, profile: &Profile, passwor
 
 #[derive(Serialize)]
 pub(crate) struct AttachInfo {
-    status: Status,
+    /// The status of each open connection, in the order they were opened.
+    statuses: Vec<Status>,
     settings: Settings,
     /// An `irc://` link Blether was started with (given once).
     irc_link: Option<irc_link::IrcLink>,
@@ -92,20 +92,25 @@ pub(crate) struct AttachInfo {
 }
 
 #[tauri::command]
-pub(crate) fn attach(app: State<'_, App>, channel: Channel<UiEvent>) -> AttachInfo {
-    let status = app.core.status();
-    let _ = channel.send(UiEvent::Status { status: status.clone() });
-    let _ = channel.send(UiEvent::Deltas { deltas: vec![app.core.snapshot()] });
-    for prompt in app.core.ssh_prompts() {
-        let _ = channel.send(UiEvent::SshPrompt { prompt });
-    }
-    if let Some(prompt) = app.core.secure_prompt() {
-        let _ = channel.send(UiEvent::SecurePrompt { prompt });
+pub(crate) fn attach(app: State<'_, App>, channel: Channel<PageEvent>) -> AttachInfo {
+    let mut statuses = Vec::new();
+    for (profile, core) in app.conns.all() {
+        let send = |event| channel.send(PageEvent { profile_id: Some(profile.clone()), event });
+        let status = core.status();
+        let _ = send(UiEvent::Status { status: status.clone() });
+        let _ = send(UiEvent::Deltas { deltas: vec![app.conns.snapshot(&profile, &core)] });
+        for prompt in core.ssh_prompts() {
+            let _ = send(UiEvent::SshPrompt { prompt });
+        }
+        if let Some(prompt) = core.secure_prompt() {
+            let _ = send(UiEvent::SecurePrompt { prompt });
+        }
+        statuses.push(status);
     }
     *app.shell.channel.lock().unwrap() = Some(channel);
     let irc_link = app.pending_link.lock().unwrap().take();
     let sandboxed = std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists();
-    AttachInfo { status, settings: app.settings.lock().unwrap().clone(), irc_link, sandboxed }
+    AttachInfo { statuses, settings: app.settings.lock().unwrap().clone(), irc_link, sandboxed }
 }
 
 #[tauri::command]
@@ -118,58 +123,94 @@ pub(crate) async fn connect(
     connect_saved(&app, &profile_id, totp_code, password).await
 }
 
-/// Connect to a saved profile (a password typed now, or the one kept for it).
+/// Connect to a saved profile (a password typed now, or the one kept for it), beside the
+/// connections open already; one open to it already connects again.
 pub(crate) async fn connect_saved(app: &App, profile_id: &str, totp_code: Option<String>, password: Option<String>) -> Result<(), String> {
     let profile_id = profile_id.to_owned();
+    if app.settings.lock().unwrap().profile(&profile_id).is_none() {
+        return Err("unknown profile".into());
+    }
+    let core = app.conns.open(&profile_id);
     let profile = {
         let mut settings = app.settings.lock().unwrap();
         let p = settings.profile(&profile_id).cloned().ok_or("unknown profile")?;
-        settings.last_profile = Some(profile_id.clone());
-        let _ = settings.save();
-        app.core.set_eager_names(eager_names(&settings, &profile_id));
-        app.core.set_history(history_for(&app.history, &p, settings.prefs.history_days));
+        if !settings.open_profiles.contains(&profile_id) {
+            settings.set_open(&profile_id, true);
+            let _ = settings.save();
+        }
+        set_media_proxy(&settings, &app.conns.ids());
+        core.set_eager_names(eager_names(&settings, &profile_id));
+        core.set_history(history_for(&app.history, &p, settings.prefs.history_days));
         p
     };
     let password = resolve_password(&profile, password, &app.session_password);
-    connect_profile(&app.core, &profile, password, totp_code).await
+    connect_profile(&core, &profile, password, totp_code).await
 }
 
 /// The user's answer to an SSH password or passphrase pop-up; no `secret` cancels it.
 /// The user's answer to the pop-up asking for WeeChat's `/secure` passphrase; no
 /// `passphrase` is "Not now". An error (the passphrase refused) leaves the pop-up open.
 #[tauri::command]
-pub(crate) async fn answer_secure_prompt(app: State<'_, App>, id: u64, passphrase: Option<String>, save: bool) -> Result<(), String> {
-    app.core.answer_secure_prompt(id, passphrase, save).await
+pub(crate) async fn answer_secure_prompt(app: State<'_, App>, profile_id: String, id: u64, passphrase: Option<String>, save: bool) -> Result<(), String> {
+    app.core(&profile_id)?.answer_secure_prompt(id, passphrase, save).await
 }
 
 #[tauri::command]
-pub(crate) fn answer_ssh_prompt(app: State<'_, App>, id: u64, secret: Option<String>, save: bool) {
-    app.core.answer_ssh_prompt(id, secret.map(|secret| ssh_login::SshAnswer { secret, save }));
+pub(crate) fn answer_ssh_prompt(app: State<'_, App>, profile_id: String, id: u64, secret: Option<String>, save: bool) {
+    if let Some(core) = app.conns.get(&profile_id) {
+        core.answer_ssh_prompt(id, secret.map(|secret| ssh_login::SshAnswer { secret, save }));
+    }
 }
 
+/// Disconnect a profile: its connection closes, the others stay. It is no longer connected
+/// on launch, unless `keep_open`: then it is closed as when Blether is off screen for a while,
+/// to connect again on launch, with a push (Android), or on return to the screen.
 #[tauri::command]
-pub(crate) async fn disconnect(app: State<'_, App>) -> Result<(), String> {
-    *app.session_password.lock().unwrap() = None;
-    app.core.disconnect().await;
+pub(crate) async fn disconnect(app: State<'_, App>, profile_id: String, keep_open: Option<bool>) -> Result<(), String> {
+    if keep_open == Some(true) {
+        app.conns.close(&profile_id).await;
+        #[cfg(mobile)]
+        mobile::park(&profile_id);
+    } else {
+        disconnect_profile(&app, &profile_id).await;
+    }
     Ok(())
 }
 
-/// Versions and scripts of the connected WeeChat (Settings → Connection).
-#[tauri::command]
-pub(crate) async fn connection_info(app: State<'_, App>) -> Result<ConnectionInfo, String> {
-    app.core.connection_info().await
+pub(crate) async fn disconnect_profile(app: &App, profile_id: &str) {
+    app.session_password.lock().unwrap().remove(profile_id);
+    app.conns.close(profile_id).await;
+    let mut settings = app.settings.lock().unwrap();
+    settings.set_open(profile_id, false);
+    let _ = settings.save();
+    set_media_proxy(&settings, &app.conns.ids());
 }
 
-/// Reconnecting: try again now ("Reconnect now").
+/// Versions and scripts of a connected WeeChat (Settings → Connection).
 #[tauri::command]
-pub(crate) async fn retry_now(app: State<'_, App>) -> Result<(), String> {
-    app.core.retry_now().await;
+pub(crate) async fn connection_info(app: State<'_, App>, profile_id: String) -> Result<ConnectionInfo, String> {
+    app.core(&profile_id)?.connection_info().await
+}
+
+/// Reconnecting: try again now ("Reconnect now"); without a profile, every connection that
+/// waits.
+#[tauri::command]
+pub(crate) async fn retry_now(app: State<'_, App>, profile_id: Option<String>) -> Result<(), String> {
+    match profile_id {
+        Some(p) => app.core(&p)?.retry_now().await,
+        None => {
+            for core in app.conns.cores() {
+                core.retry_now().await;
+            }
+        }
+    }
     Ok(())
 }
 
+/// Mark every buffer of every connection read.
 #[tauri::command]
 pub(crate) async fn mark_all_read(app: State<'_, App>) -> Result<(), String> {
-    app.core.mark_all_read().await
+    app.conns.mark_all_read().await
 }
 
 #[tauri::command]
@@ -188,40 +229,42 @@ pub(crate) async fn trust_certificate(app: State<'_, App>, profile_id: String, f
 
 #[tauri::command]
 pub(crate) async fn send_input(app: State<'_, App>, buffer_id: BufferId, text: String) -> Result<(), String> {
-    app.core.send_input(buffer_id, &text).await
+    app.conns.send_input(buffer_id, &text).await
 }
 
 /// Fetch the lines shown again for what WeeChat's filters hide now (filters changed elsewhere).
 #[tauri::command]
-pub(crate) async fn refresh_filters(app: State<'_, App>) -> Result<(), String> {
-    app.core.refresh_filters().await
+pub(crate) async fn refresh_filters(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    app.core(&profile_id)?.refresh_filters().await
 }
 
 /// The words that mention the user besides the nick (WeeChat's `weechat.look.highlight`).
 #[tauri::command]
-pub(crate) async fn highlight_words(app: State<'_, App>) -> Result<Vec<String>, String> {
-    app.core.highlight_words().await
+pub(crate) async fn highlight_words(app: State<'_, App>, profile_id: String) -> Result<Vec<String>, String> {
+    app.core(&profile_id)?.highlight_words().await
 }
 
 #[tauri::command]
-pub(crate) async fn set_highlight_words(app: State<'_, App>, words: Vec<String>) -> Result<(), String> {
-    app.core.set_highlight_words(&words).await
+pub(crate) async fn set_highlight_words(app: State<'_, App>, profile_id: String, words: Vec<String>) -> Result<(), String> {
+    app.core(&profile_id)?.set_highlight_words(&words).await
 }
 
 #[tauri::command]
 pub(crate) async fn complete(app: State<'_, App>, buffer_id: BufferId, text: String, position: usize) -> Result<Completion, String> {
-    app.core.complete(buffer_id, &text, position).await
+    let (core, local) = app.conns.resolve(buffer_id)?;
+    core.complete(local, &text, position).await
 }
 
 #[tauri::command]
 pub(crate) async fn load_more(app: State<'_, App>, buffer_id: BufferId) -> Result<bool, String> {
-    app.core.load_more(buffer_id).await
+    let (core, local) = app.conns.resolve(buffer_id)?;
+    core.load_more(local).await
 }
 
-/// Message search (G15) in one buffer or several.
+/// Message search (G15) in one buffer or several, of any connections.
 #[tauri::command]
 pub(crate) async fn search(app: State<'_, App>, buffer_ids: Vec<BufferId>, query: core::SearchQuery) -> Result<core::SearchResults, String> {
-    app.core.search(buffer_ids, query).await
+    app.conns.search(buffer_ids, query).await
 }
 
 #[tauri::command]
@@ -232,10 +275,11 @@ pub(crate) async fn set_view(
     beside: Option<BufferId>,
     focused: bool,
 ) -> Result<(), String> {
-    app.core.set_view(buffer_id, beside, focused).await;
+    app.conns.set_view(buffer_id, beside, focused).await;
     // Remember the buffer for "Reopen last buffer", by full name (ids change on restart).
-    let name = buffer_id.and_then(|id| app.core.buffer_name(id));
-    if let (Some(name), Some(profile)) = (name, app.core.status().profile_id) {
+    let shown = buffer_id.and_then(|id| app.conns.resolve(id).ok());
+    let name_and_profile = shown.and_then(|(core, local)| Some((core.buffer_name(local)?, core.status().profile_id?)));
+    if let Some((name, profile)) = name_and_profile {
         let changed = {
             let mut settings = app.settings.lock().unwrap();
             if settings.prefs.restore_last_buffer && settings.last_buffer.get(&profile) != Some(&name) {

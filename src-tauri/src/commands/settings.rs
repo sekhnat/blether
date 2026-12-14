@@ -38,8 +38,8 @@ pub(crate) fn set_history(app: State<'_, App>, profile_id: String, on: bool) -> 
         settings.save().map_err(|e| e.to_string())?;
         (profile, settings.prefs.history_days)
     };
-    if app.core.status().profile_id.as_deref() == Some(&profile_id) {
-        app.core.set_history(history_for(&app.history, &profile, days));
+    if let Some(core) = app.conns.get(&profile_id) {
+        core.set_history(history_for(&app.history, &profile, days));
     }
     Ok(profile)
 }
@@ -80,8 +80,8 @@ pub(crate) async fn import_settings(handle: AppHandle, app: State<'_, App>, path
         let mut settings = app.settings.lock().unwrap();
         settings_io::merge(&mut settings, file, &replace, prefs);
         settings.save().map_err(|e| e.to_string())?;
-        app.core.set_watch(settings.watch.clone());
-        app.core.set_notify_overrides(settings.notify_overrides.clone());
+        app.conns.set_watch(settings.watch.clone());
+        app.conns.set_notify_overrides(settings.notify_overrides.clone());
         settings.prefs.clone()
     };
     if prefs {
@@ -117,7 +117,7 @@ pub(crate) fn set_watch(app: State<'_, App>, profile_id: String, nicks: Vec<Stri
         settings.save().map_err(|e| e.to_string())?;
         settings.watch.clone()
     };
-    app.core.set_watch(all);
+    app.conns.set_watch(all);
     Ok(())
 }
 
@@ -149,7 +149,7 @@ pub(crate) fn set_notify_override(app: State<'_, App>, profile_id: String, buffe
         settings.save().map_err(|e| e.to_string())?;
         settings.notify_overrides.clone()
     };
-    app.core.set_notify_overrides(all);
+    app.conns.set_notify_overrides(all);
     Ok(())
 }
 
@@ -284,12 +284,11 @@ pub(crate) async fn forget_secure_passphrase(app: State<'_, App>, id: String) ->
 
 #[tauri::command]
 pub(crate) async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
+    // Its connection closes first, if open.
+    disconnect_profile(&app, &id).await;
     {
         let mut settings = app.settings.lock().unwrap();
         settings.profiles.retain(|p| p.id != id);
-        if settings.last_profile.as_deref() == Some(&id) {
-            settings.last_profile = None;
-        }
         settings.save().map_err(|e| e.to_string())?;
     }
     secrets::delete(&id);
@@ -325,9 +324,9 @@ pub(crate) fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Pref
     }
     #[cfg(mobile)]
     mobile::prefs_changed(&prefs);
-    app.core.set_prefs(prefs.clone());
+    app.conns.set_prefs(prefs.clone());
     if indicators_changed {
-        app.core.refresh_unread();
+        app.conns.refresh_unread();
     }
     let saved = {
         let mut settings = app.settings.lock().unwrap();

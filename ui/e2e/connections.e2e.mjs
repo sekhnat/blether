@@ -56,6 +56,7 @@ const DRAFTS = join(`${config}-data`, 'blether/drafts.json');
 const drafts = () => (existsSync(DRAFTS) ? JSON.parse(readFileSync(DRAFTS, 'utf8')) : {});
 const settings = () => JSON.parse(readFileSync(SETTINGS, 'utf8'));
 const secrets = () => (existsSync(join(config, 'blether/secrets.json')) ? JSON.parse(readFileSync(join(config, 'blether/secrets.json'), 'utf8')) : {});
+const isListed = (name) => js(`return !!(${sidebarItem(name)})`);
 const badgeOf = (name) => js(`return ${sidebarItem(name)}?.querySelector('.badge')?.textContent.trim() ?? null`);
 
 const servers = [];
@@ -72,10 +73,22 @@ const problemTitle = async () => (await text('.problem .ptitle'))[0] ?? '';
 const chooseKind = (label) => clickText('.kinds .kind strong', label);
 const passwordInput = '.form input[type="password"]';
 
-async function openNewConnection() {
+/** Close every open connection: the next one is the only one (each scenario has its relay). */
+async function closeConnections() {
+  for (const profileId of settings().open_profiles ?? []) {
+    await js(`return window.__TAURI_INTERNALS__.invoke('disconnect', { profileId: arguments[0] })`, profileId);
+  }
+  await until('no connection left', () => js(`return !document.querySelector('.sidebar')`));
+}
+
+/** The form for a new connection; with `keep`, beside the connections open (else they close). */
+async function openNewConnection({ keep = false } = {}) {
+  if (!keep) await closeConnections();
   if (await js(`return !!document.querySelector('.sidebar .profile')`)) await click('.sidebar .profile');
   await until('connection manager', () => js(`return !!document.querySelector('.card')`));
   if (await js(`return !document.querySelector('.kinds')`)) {
+    // A connection's form left open (editing one): back to the list first.
+    await js(`[...document.querySelectorAll('.section-head .btn')].find((b) => b.textContent.trim() === 'Back')?.click()`);
     await until('New button', () => clickText('.section-head .btn', 'New'));
   }
   await until('connection form', () => js(`return !!document.querySelector('.kinds')`));
@@ -953,6 +966,7 @@ try {
 
     // Left on the connection screen (SSH login cancelled): connect to a profile that keeps its
     // password, so the sidebar (and Settings) is there and a start with --tray connects.
+    await closeConnections();
     await until('Local socket: Connect', () =>
       js(
         `const li = [...document.querySelectorAll('.profiles li')].find(l => l.querySelector('strong').textContent === 'Local socket');
@@ -1053,6 +1067,92 @@ try {
     await click('[data-secure-forget]');
     await until('forgotten', () => !lockedProfile().has_secure_passphrase && !secrets()[`${lockedProfile().id}:weechat-passphrase`]);
     if (await js(`return !!document.querySelector('[data-secure-saved]')`)) throw new Error('still shown as saved');
+  });
+
+
+  const Q1 = await serveWeechat(['--script', 'lines.py']);
+  const Q2 = await serveWeechat();
+  servers.push(Q1, Q2);
+  await Q1.ctl('command /buffer add one');
+  await Q2.ctl('command /buffer add two');
+  const host1 = new URL(Q1.url).host;
+  const host2 = new URL(Q2.url).host;
+  const idOf = (name) => settings().profiles.find((p) => p.name === name)?.id;
+  const connHead = (name) => `.sidebar .conn-head[data-connection=${JSON.stringify(name)}]`;
+  /** Whether a buffer is listed in a connection's section of the sidebar. */
+  const listedIn = (name, buffer) =>
+    js(`return !!document.querySelector(arguments[0])`, `.sidebar section[data-group^=${JSON.stringify(`${idOf(name)}:`)}] .item[title=${JSON.stringify(buffer)}]`);
+  const bothConnected = () => js(`return document.querySelectorAll('.sidebar .conn-head .dot.connected').length === 2`);
+
+  await step('two WeeChats at once: each in its own section, by name; the header counts them', async () => {
+    await openNewConnection();
+    await type('input[placeholder="https://chat.example.org:9001"]', Q1.url);
+    await type(passwordInput, Q1.password);
+    await click('.form button.primary');
+    await connectedTo(host1);
+    await openNewConnection({ keep: true });
+    await type('input[placeholder="https://chat.example.org:9001"]', Q2.url);
+    await type(passwordInput, Q2.password);
+    await click('.form button.primary');
+    await until('both connected', bothConnected, 20000);
+    const header = (await text('.sidebar .meta strong'))[0];
+    if (header !== '2 connections') throw new Error(`header: ${header}`);
+    await until('core.one under the first', () => listedIn(host1, 'core.one'));
+    await until('core.two under the second', () => listedIn(host2, 'core.two'));
+    if (await listedIn(host1, 'core.two')) throw new Error("the second WeeChat's buffer is listed under the first");
+    // Each WeeChat has a core buffer: both are listed, one per section.
+    const cores = await js(`return document.querySelectorAll('.sidebar .item[title="core.weechat"]').length`);
+    if (cores !== 2) throw new Error(`core.weechat listed ${cores} times`);
+    if (JSON.stringify(settings().open_profiles) !== JSON.stringify([idOf(host1), idOf(host2)])) throw new Error(`open: ${settings().open_profiles}`);
+    await shot('40-two-connections');
+  });
+
+  await step('a message goes to the WeeChat of its buffer; unread lines count in their own section', async () => {
+    await selectBuffer('core.two');
+    await until('two selected', async () => (await bufferTitle()) === 'two');
+    // /print runs in the buffer it is typed in: the line shows which WeeChat got it.
+    await send('/print hello from the second');
+    await until('in the second WeeChat', async () => (await Q2.get('/api/buffers/core.two/lines?lines=-5')).some((l) => l.message?.includes('hello from the second')));
+    if ((await Q1.get('/api/buffers/core.weechat/lines?lines=-20')).some((l) => l.message?.includes('hello from the second'))) throw new Error('sent to the first');
+    await Q1.ctl('command /tk_print core.one notify_highlight,nick_carol carol blether: news from the first');
+    await until('unread badge on core.one', async () => (await badgeOf('core.one')) === '1');
+    // The bars show the connection of the buffer shown.
+    await selectBuffer('core.one');
+    await until('one selected', async () => (await bufferTitle()) === 'one');
+    await until('read', async () => (await badgeOf('core.one')) === null);
+  });
+
+  await step('disconnecting one keeps the other; launch connects again the ones left open', async () => {
+    await click(`${connHead(host1)} .conn-name`);
+    await click('[data-menu-item="disconnect"]');
+    await until('one connection left', async () => (await text('.sidebar .meta strong'))[0] === host2);
+    if (await js(`return !!document.querySelector('.sidebar .conn-head')`)) throw new Error('sections shown for one connection');
+    if (await isListed('core.one')) throw new Error("the closed connection's buffers are still listed");
+    if (!(await isListed('core.two'))) throw new Error("the other connection's buffers went");
+    if (JSON.stringify(settings().open_profiles) !== JSON.stringify([idOf(host2)])) throw new Error(`open: ${settings().open_profiles}`);
+    await restartApp();
+    await connectedTo(host2);
+    if (await isListed('core.one')) throw new Error('connected again to the one closed');
+    // Connected again beside it from the connection screen; both come back on launch.
+    await click('.sidebar .profile');
+    await until('row Connect', () =>
+      js(
+        `const li = [...document.querySelectorAll('.profiles li')].find(l => l.querySelector('strong').textContent === arguments[0]);
+         const b = li?.querySelector('[data-connect]'); if (!b) return false; b.click(); return true;`,
+        host1,
+      ),
+    );
+    await until('both connected', bothConnected, 20000);
+    await restartApp();
+    await until('both connected on launch', bothConnected, 20000);
+    await until('both sections listed', async () => (await listedIn(host1, 'core.one')) && (await listedIn(host2, 'core.two')));
+  });
+
+  await step('a connection that fails is shown in its section without hiding the other', async () => {
+    await Q1.ctl('restart');
+    await until('the first reconnecting', () => js(`return !!document.querySelector(arguments[0])`, `${connHead(host1)} .dot.reconnecting, ${connHead(host1)} .dot.connecting`), 20000);
+    if (!(await isListed('core.two'))) throw new Error("the other connection's buffers went");
+    await until('the first back', bothConnected, 30000);
   });
 
   console.log(`\n${passedCount()} passed`);

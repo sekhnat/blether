@@ -5,9 +5,10 @@
   import Icon from './Icon.svelte';
   import { app } from '../lib/app.svelte';
   import type { SshPrompt } from '../lib/types';
+  import type { ForConn } from '../lib/app.svelte';
   import { ANDROID } from '../lib/platform';
 
-  let { prompt }: { prompt: SshPrompt } = $props();
+  let { prompt }: { prompt: ForConn<SshPrompt> } = $props();
 
   let secret = $state('');
   let save = $state(false);
@@ -21,9 +22,9 @@
 
   function submit(e: Event) {
     e.preventDefault();
-    app.answerSshPrompt(prompt.id, secret, prompt.can_save && save);
+    app.answerSshPrompt(prompt, secret, prompt.can_save && save);
   }
-  const cancel = () => app.answerSshPrompt(prompt.id, null, false);
+  const cancel = () => app.answerSshPrompt(prompt, null, false);
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

@@ -213,6 +213,35 @@ pub enum UiEvent {
     SystemFontScale { scale: f32 },
 }
 
+/// What the page receives: an event, and the connection (profile id) it is about; none for
+/// the app's own events. Buffer ids in it are the app's ([`crate::connections::Ids`]).
+#[derive(Debug, Clone, Serialize)]
+pub struct PageEvent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
+    #[serde(flatten)]
+    pub event: UiEvent,
+}
+
+/// `UiEvent & { profile_id?: string }` for the page's types (a derived schema would repeat
+/// every event).
+impl schemars::JsonSchema for PageEvent {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "PageEvent".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let event = generator.subschema_for::<UiEvent>();
+        schemars::json_schema!({
+            "description": "What the page receives: an event, and the connection (profile id) it is about; none for the app's own events.",
+            "allOf": [
+                { "type": "object", "properties": { "profile_id": { "type": "string" } } },
+                event,
+            ],
+        })
+    }
+}
+
 /// How long after a `/filter` command its lines are fetched again.
 const FILTER_SETTLE: Duration = Duration::from_millis(300);
 

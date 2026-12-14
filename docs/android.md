@@ -62,7 +62,7 @@ only in that moment, unless [push notifications](#push-notifications) are set up
 
 - After five minutes off screen Blether disconnects, and reconnects when it is opened again,
   catching up on what was missed; back sooner, it checks the connection at once and replaces it
-  if it died meanwhile.
+  if it died meanwhile. With several connections open, all of them.
 - Off screen it checks on the relay every two minutes instead of every 30 seconds, to wake the
   phone's radio less; over SSH that check is the only one (it goes through the tunnel, which is
   reopened when it goes unanswered).
@@ -70,13 +70,14 @@ only in that moment, unless [push notifications](#push-notifications) are set up
 Settings → Connection → **Stay connected in the background** (off by default) keeps the
 connection instead, with a persistent notification that has a Quit button (which closes the
 connection and writes the local history first); highlights and private messages then notify
-while Blether is closed. If that connection fails (a changed password, the relay gone) or
-Android will not keep it, a **Disconnected** notification says why, with **Reconnect**. With it
-on:
+while Blether is closed. With several connections open, the notification counts them
+("Connected to 2 WeeChats"). If a connection fails (a changed password, the relay gone) or
+Android will not keep it, a **Disconnected** notification says why (and which, with several),
+with **Reconnect**. With it on:
 
-- **Connect when the phone starts** (off by default) connects to the last connection when the
-  phone starts, in the background, without opening Blether; opening it later shows that
-  connection. A connection that does not remember its password is not connected that way.
+- **Connect when the phone starts** (off by default) connects to the connections open when
+  Blether last ran, in the background, without opening Blether; opening it later shows them.
+  A connection that does not remember its password is not connected that way.
 - **Show highlights in the connection notification** (off by default) lists the latest
   highlights and private messages in that notification too, until Blether is opened; tapping
   one opens its buffer. Its card is dark whatever the system theme, which Android allows only
@@ -91,7 +92,8 @@ needed.
 
 1. Turn them on, and install a distributor such as [ntfy](https://ntfy.sh/docs/subscribe/phone/).
 2. Choose it in Blether.
-3. **Set up in WeeChat**, while connected.
+3. **Set up in WeeChat**, while connected. With several connections, the trigger is set up in
+   each WeeChat connected, and a push wakes them all.
 
 Off, Blether ignores pushes. Setting up adds a trigger (`blether_push_<id>`, one per phone) that
 posts a fixed "wake" to the address the distributor gave, on each displayed highlight or private

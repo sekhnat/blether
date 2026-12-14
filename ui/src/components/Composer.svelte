@@ -151,9 +151,9 @@
   // (the composer is recreated per buffer, or reused: both go through this effect's cleanup).
   // Drafts are kept by buffer full name, which survives WeeChat restarts.
   $effect(() => {
-    const name = meta.name;
+    const m = meta;
     untrack(() => {
-      text = app.drafts.get(name) ?? '';
+      text = app.draft(m) ?? '';
       cycle = null;
       historyIndex = -1;
       error = null;
@@ -166,7 +166,7 @@
     });
     return () => {
       clearTimeout(draftTimer);
-      app.setDraft(name, untrack(() => text));
+      app.setDraft(m, untrack(() => text));
     };
   });
 
@@ -174,7 +174,7 @@
   $effect(() => {
     if (!app.draftsLoaded) return;
     untrack(() => {
-      const saved = app.drafts.get(meta.name);
+      const saved = app.draft(meta);
       if (saved && !text) {
         text = saved;
         tick().then(autosize);
@@ -187,10 +187,10 @@
   let pendingDraft: (() => void) | null = null;
   function keepDraft() {
     clearTimeout(draftTimer);
-    const [name, value] = [meta.name, text];
+    const [m, value] = [meta, text];
     pendingDraft = () => {
       pendingDraft = null;
-      app.setDraft(name, value);
+      app.setDraft(m, value);
     };
     draftTimer = setTimeout(pendingDraft, 500);
   }
@@ -408,7 +408,7 @@
   }
 
   function browseHistory(dir: -1 | 1): boolean {
-    const h = app.history.get(meta.name) ?? [];
+    const h = app.sentLines(meta);
     if (!h.length) return false;
     if (historyIndex === -1 && dir === 1) return false;
     if (historyIndex === -1) historyIndex = h.length;

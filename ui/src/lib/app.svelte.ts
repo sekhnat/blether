@@ -10,10 +10,10 @@ import { layout } from './layout.svelte';
 import { closePane, focusPane, openBeside, type Panes } from './split';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { ANDROID } from './platform';
-import { applyDeltas, emptyStore, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, Prefs, SearchResults, Prepared, Profile, SecurePrompt, Settings, SshPrompt, Status, Target, UiEvent } from './types';
+import { applyDeltas, emptyStore, mergeStores, type BufferState, type Store } from './store';
+import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, NotifyOverride, PageEvent, Prefs, SearchResults, Prepared, Profile, SecurePrompt, Settings, SshPrompt, Status, Target } from './types';
 
-const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null, offline_history: false };
+export const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null, offline_history: false };
 
 /** When the automatic update check last ran, and the version whose offer was dismissed. */
 const UPDATE_CHECKED = 'blether.update-checked';
@@ -94,32 +94,49 @@ export const DEFAULT_PREFS: Prefs = {
   media_max_mb: 10,
 };
 
+/** One open connection: its profile, its status and its buffers. */
+export interface Conn {
+  profileId: string;
+  status: Status;
+  store: Store;
+}
+
+/** An SSH or `/secure` question, and the connection asking. */
+export type ForConn<T> = T & { profileId: string };
+
 class AppState {
+  /** The open connections (connected, on their way, or failed), in the profiles' order. */
+  conns = $state.raw<Conn[]>([]);
+  /** Every connection's buffers as one store (ids are unique across connections). */
   store = $state.raw<Store>(emptyStore());
-  status = $state<Status>(IDLE);
-  settings = $state<Settings>({ version: 0, profiles: [], last_profile: null, prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {}, notify_overrides: {}, mentions_seen: {}, watch: {} });
+  /** Buffer id → the profile id of its connection. */
+  owner = $state.raw<Record<number, string>>({});
+  settings = $state<Settings>({ version: 0, profiles: [], open_profiles: [], prefs: DEFAULT_PREFS, last_buffer: {}, pins: {}, media_overrides: {}, notify_overrides: {}, mentions_seen: {}, watch: {} });
   current = $state<number | null>(null);
   /** What the main area shows: the selected buffer, or the Mentions view (G16). */
   view = $state<'buffer' | 'mentions'>('buffer');
   /** A line to bring into view and flash in its buffer (consumed by its Timeline). */
   reveal = $state<Reveal | null>(null);
-  /** The mention history of the connected profile (mentions.jsonl), oldest first. */
+  /** The mention history of the open profiles (mentions.jsonl), oldest first. */
   mentionHistory = $state<Mention[]>([]);
-  private mentionsProfile: string | null = null;
+  /** The profiles whose mentions and saved messages are loaded. */
+  private mentionsProfiles = new Set<string>();
   /** Rows of the Mentions view: the history and what the loaded buffers hold. */
-  mentions = $derived(mentionItems(this.mentionHistory, Object.values(this.store.mentions).flat(), Object.values(this.store.buffers).map((b) => b.meta), Date.now()));
+  mentions = $derived(
+    mentionItems(this.mentionHistory, Object.values(this.store.mentions).flat(), Object.values(this.store.buffers).map((b) => b.meta), Date.now(), this.owner),
+  );
   /** The Mentions view's list: mentions, or the saved messages. */
   mentionsTab = $state<'mentions' | 'saved'>('mentions');
-  /** The saved messages of the connected profile (saved.jsonl), oldest first. */
+  /** The saved messages of the open profiles (saved.jsonl), oldest first. */
   saved = $state<Mention[]>([]);
   /** Rows of the Saved list: the saved lines, with their buffers in this session. */
-  savedItems = $derived(mentionItems(this.saved, [], Object.values(this.store.buffers).map((b) => b.meta), Date.now()));
+  savedItems = $derived(mentionItems(this.saved, [], Object.values(this.store.buffers).map((b) => b.meta), Date.now(), this.owner));
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
   /** SSH password/passphrase questions waiting for the user, oldest first. */
-  sshPrompts = $state<SshPrompt[]>([]);
+  sshPrompts = $state<ForConn<SshPrompt>[]>([]);
   /** WeeChat's secured data is still encrypted: its passphrase is asked for. */
-  securePrompt = $state<SecurePrompt | null>(null);
+  securePrompt = $state<ForConn<SecurePrompt> | null>(null);
   /** The window is being closed for the first time: ask about keeping it in the tray. */
   closeAsk = $state(false);
   focused = $state(true);
@@ -153,18 +170,50 @@ class AppState {
   pasteAsk = $state<PasteAsk | null>(null);
 
   private readMarkers = new Map<number, number>();
-  /** Unsent text and sent lines of the current profile, by buffer full name (names survive
+  /** Unsent text and sent lines, by profile and buffer full name ([`draftKey`]; names survive
    *  WeeChat restarts). Kept in drafts.json when `keep_drafts` is on. */
-  drafts = new Map<string, string>();
-  history = new Map<string, string[]>();
+  private drafts = new Map<string, string>();
+  private sent = new Map<string, string[]>();
   /** Bumped when saved drafts arrive, so an empty composer picks its draft up. */
   draftsLoaded = $state(0);
-  private draftsProfile: string | null = null;
-  private draftsTimer: ReturnType<typeof setTimeout> | undefined;
+  private draftsProfiles = new Set<string>();
+  private draftsTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   /** Round trip of the last keepalive ping (ms), while connected. */
   get latency(): number | null {
     return this.status.state === 'connected' ? (this.status.latency_ms ?? null) : null;
+  }
+
+  /** The connection of a buffer (its profile id). */
+  profileOf(id: number | null): string | null {
+    return id === null ? null : (this.owner[id] ?? null);
+  }
+
+  /** The connection the bars and Settings → Connection show: the current buffer's, else the
+   *  first with a problem, else the first open. */
+  get conn(): Conn | null {
+    const mine = this.profileOf(this.current);
+    return this.conns.find((c) => c.profileId === mine) ?? this.conns.find((c) => c.status.problem) ?? this.conns[0] ?? null;
+  }
+
+  /** The status of [`conn`]: idle when none is open. */
+  get status(): Status {
+    return this.conn?.status ?? IDLE;
+  }
+
+  /** The profile id of [`conn`]. */
+  get profileId(): string | null {
+    return this.conn?.profileId ?? null;
+  }
+
+  /** More than one connection is open: their buffers are grouped, their names shown. */
+  get several(): boolean {
+    return this.conns.length > 1;
+  }
+
+  /** A connection's profile. */
+  profileById(id: string | null): Profile | null {
+    return this.settings.profiles.find((p) => p.id === id) ?? null;
   }
 
   get prefs(): Prefs {
@@ -185,21 +234,21 @@ class AppState {
     return this.current !== null ? (this.store.buffers[this.current] ?? null) : null;
   }
 
+  /** Some connection has buffers to show (connected, or reconnecting or offline with them). */
   get connected(): boolean {
-    return (
-      this.status.state === 'connected' ||
-      ((this.status.state === 'reconnecting' || !!this.status.offline_history) && this.store.order.length > 0)
+    return this.conns.some(
+      (c) => c.status.state === 'connected' || ((c.status.state === 'reconnecting' || !!c.status.offline_history) && c.store.order.length > 0),
     );
   }
 
   get profile(): Profile | null {
-    return this.settings.profiles.find((p) => p.id === this.status.profile_id) ?? null;
+    return this.profileById(this.profileId);
   }
 
   async init() {
-    const channel = new Channel<UiEvent>();
+    const channel = new Channel<PageEvent>();
     channel.onmessage = (e) => this.onEvent(e);
-    const info = await invoke<{ status: Status; settings: Settings; irc_link: IrcLink | null; sandboxed: boolean }>('attach', { channel });
+    const info = await invoke<{ statuses: Status[]; settings: Settings; irc_link: IrcLink | null; sandboxed: boolean }>('attach', { channel });
     this.settings = withDefaults(info.settings);
     this.sandboxed = info.sandboxed;
     this.attached = true;
@@ -257,34 +306,103 @@ class AppState {
 
   /** Back on screen while waiting to reconnect: try now. */
   private retryIfWaiting() {
-    if (this.status.state === 'reconnecting') this.retryNow().catch(() => {});
+    if (this.conns.some((c) => c.status.state === 'reconnecting')) this.retryNow().catch(() => {});
   }
 
-  private onEvent(e: UiEvent) {
+  /** A connection's status: it opens, changes, or (idle with no profile) closes. */
+  private onStatus(profileId: string, status: Status) {
+    const closed = status.state === 'idle' && !status.profile_id;
+    const known = this.conns.find((c) => c.profileId === profileId);
+    if (closed) {
+      if (!known) return;
+      // Shown when it went (reconnecting closes it first): shown again once it is back.
+      const shown = this.current !== null && this.owner[this.current] === profileId ? this.store.buffers[this.current]?.meta.name : undefined;
+      if (shown) this.lostView = { profileId, name: shown };
+      this.conns = this.conns.filter((c) => c.profileId !== profileId);
+      this.sshPrompts = this.sshPrompts.filter((p) => p.profileId !== profileId);
+      if (this.securePrompt?.profileId === profileId) this.securePrompt = null;
+      this.mergeConns();
+      this.mentionHistory = this.mentionHistory.filter((m) => m.profile !== profileId);
+      this.saved = this.saved.filter((m) => m.profile !== profileId);
+      this.mentionsProfiles.delete(profileId);
+      this.afterBuffersGone();
+      return;
+    }
+    // A connection just asked for: if it needs something (a password, a host key or a
+    // certificate to confirm), the connection screen shows the question.
+    if (this.connecting.has(profileId) && (status.problem || status.state === 'connected')) {
+      this.connecting.delete(profileId);
+      if (status.problem) this.connectOpen = true;
+    }
+    if (known) {
+      this.conns = this.conns.map((c) => (c.profileId === profileId ? { ...c, status } : c));
+      return;
+    }
+    this.conns = this.ordered([...this.conns, { profileId, status, store: emptyStore() }]);
+    this.mergeConns();
+    if (!this.draftsProfiles.has(profileId)) this.loadDrafts(profileId);
+    if (!this.mentionsProfiles.has(profileId)) {
+      this.mentionsProfiles.add(profileId);
+      this.loadMentions(profileId);
+      this.loadSaved(profileId);
+    }
+  }
+
+  /** Connections asked for from the connection screen, until they connect or need something. */
+  private connecting = new Set<string>();
+
+  /** The buffer shown when its connection closed, to show again when it is back. */
+  private lostView: { profileId: string; name: string } | null = null;
+
+  /** Connections in the order of their profiles (as Settings lists them). */
+  private ordered(conns: Conn[]): Conn[] {
+    const pos = (c: Conn) => {
+      const i = this.settings.profiles.findIndex((p) => p.id === c.profileId);
+      return i < 0 ? Infinity : i;
+    };
+    return [...conns].sort((a, b) => pos(a) - pos(b));
+  }
+
+  /** The connections' stores as one ([`store`], [`owner`]). */
+  private mergeConns() {
+    const merged = mergeStores(this.conns.map((c) => ({ profile: c.profileId, store: c.store })));
+    this.store = merged.store;
+    this.owner = merged.owner;
+  }
+
+  /** A connection closed: the panes that showed its buffers move on. */
+  private afterBuffersGone() {
+    if (this.split !== null && !this.store.buffers[this.split]) this.split = null;
+    if (this.current !== null && !this.store.buffers[this.current]) {
+      const next = this.metas.find((m) => m.kind === 'channel') ?? this.metas[0];
+      this.current = null;
+      if (next) this.select(next.id);
+      else this.notifyView();
+    }
+  }
+
+  private onEvent(e: PageEvent) {
+    const profileId = e.profile_id ?? null;
     switch (e.kind) {
       case 'status':
-        this.status = e.status;
-        if (e.status.profile_id && e.status.profile_id !== this.draftsProfile) this.loadDrafts(e.status.profile_id);
-        if (e.status.profile_id && e.status.profile_id !== this.mentionsProfile) {
-          this.loadMentions();
-          this.loadSaved();
-        }
+        if (profileId) this.onStatus(profileId, e.status);
         break;
       case 'deltas':
-        this.onDeltas(e.deltas);
+        if (profileId) this.onDeltas(profileId, e.deltas);
         if (this.pendingOpen && this.store.buffers[this.pendingOpen.buffer_id]) this.openFromNotification(this.pendingOpen);
         break;
       case 'ssh_prompt':
-        if (!this.sshPrompts.some((p) => p.id === e.prompt.id)) this.sshPrompts = [...this.sshPrompts, e.prompt];
+        if (profileId && !this.sshPrompts.some((p) => p.profileId === profileId && p.id === e.prompt.id))
+          this.sshPrompts = [...this.sshPrompts, { ...e.prompt, profileId }];
         break;
       case 'ssh_prompt_done':
-        this.sshPrompts = this.sshPrompts.filter((p) => p.id !== e.id);
+        this.sshPrompts = this.sshPrompts.filter((p) => !(p.profileId === profileId && p.id === e.id));
         break;
       case 'secure_prompt':
-        this.securePrompt = e.prompt;
+        if (profileId) this.securePrompt = { ...e.prompt, profileId };
         break;
       case 'secure_prompt_done':
-        if (this.securePrompt?.id === e.id) this.securePrompt = null;
+        if (this.securePrompt?.profileId === profileId && this.securePrompt?.id === e.id) this.securePrompt = null;
         break;
       case 'close_ask':
         this.closeAsk = true;
@@ -331,16 +449,16 @@ class AppState {
   }
 
   /** Answer an SSH prompt; `null` cancels it (and the connection attempt). */
-  async answerSshPrompt(id: number, secret: string | null, save: boolean) {
-    this.sshPrompts = this.sshPrompts.filter((p) => p.id !== id);
-    await invoke('answer_ssh_prompt', { id, secret, save });
+  async answerSshPrompt(prompt: ForConn<SshPrompt>, secret: string | null, save: boolean) {
+    this.sshPrompts = this.sshPrompts.filter((p) => !(p.profileId === prompt.profileId && p.id === prompt.id));
+    await invoke('answer_ssh_prompt', { profileId: prompt.profileId, id: prompt.id, secret, save });
   }
 
   /** Answer the pop-up for WeeChat's `/secure` passphrase; `null` is "Not now". Throws when
    *  WeeChat does not take it (the pop-up stays). */
-  async answerSecurePrompt(id: number, passphrase: string | null, save: boolean) {
-    await invoke('answer_secure_prompt', { id, passphrase, save });
-    if (this.securePrompt?.id === id) this.securePrompt = null;
+  async answerSecurePrompt(prompt: ForConn<SecurePrompt>, passphrase: string | null, save: boolean) {
+    await invoke('answer_secure_prompt', { profileId: prompt.profileId, id: prompt.id, passphrase, save });
+    if (this.securePrompt?.profileId === prompt.profileId && this.securePrompt?.id === prompt.id) this.securePrompt = null;
   }
 
   /** Forget the `/secure` passphrase saved for a profile. */
@@ -350,12 +468,17 @@ class AppState {
     return saved;
   }
 
-  /** Apply a batch of deltas and publish the store once; then react to each, in order. */
-  private onDeltas(deltas: Delta[]) {
+  /** Apply a connection's batch of deltas and publish the store once; then react to each, in
+   *  order. */
+  private onDeltas(profileId: string, deltas: Delta[]) {
+    const conn = this.conns.find((c) => c.profileId === profileId);
+    if (!conn) return;
     // Buffer ids change when WeeChat restarts: remember the shown buffer by name.
-    const shownName = this.current !== null ? this.store.buffers[this.current]?.meta.name : undefined;
-    this.store = applyDeltas(this.store, deltas);
-    for (const d of deltas) this.afterDelta(d, shownName);
+    const shown = this.current !== null && this.owner[this.current] === profileId ? this.store.buffers[this.current]?.meta.name : undefined;
+    const store = applyDeltas(conn.store, deltas);
+    this.conns = this.conns.map((c) => (c === conn ? { ...c, store } : c));
+    this.mergeConns();
+    for (const d of deltas) this.afterDelta(profileId, d, shown);
     this.announce(deltas);
   }
 
@@ -376,19 +499,26 @@ class AppState {
     if (said) this.announcement = said + (++this.announced % 2 ? '' : '\u200b');
   }
 
-  private afterDelta(d: Delta, shownName: string | undefined) {
+  private afterDelta(profileId: string, d: Delta, shownName: string | undefined) {
     if (d.type === 'reset' && this.pendingLink && d.buffers.length) {
       const link = this.pendingLink;
       this.pendingLink = null;
       queueMicrotask(() => this.openIrcLink(link));
     }
     if (d.type === 'reset') {
-      this.offerIrcSetup();
-      if (this.current === null || !this.store.buffers[this.current]) {
-        const byName = (name: string | undefined) => (name ? this.metas.find((m) => m.name === name) : undefined);
-        const profile = this.status.profile_id;
-        const last = this.prefs.restore_last_buffer && profile ? byName(this.settings.last_buffer[profile]) : undefined;
-        const first = byName(shownName) ?? last ?? this.metas.find((m) => m.kind === 'channel') ?? this.metas[0];
+      this.offerIrcSetup(profileId);
+      if (this.split !== null && !this.store.buffers[this.split]) this.split = null;
+      const lost = this.lostView?.profileId === profileId && d.buffers.length ? this.lostView : null;
+      const back = lost && this.metas.find((m) => this.owner[m.id] === profileId && m.name === lost.name);
+      if (lost) this.lostView = null;
+      if (back) {
+        this.select(back.id);
+      } else if (this.current === null || !this.store.buffers[this.current]) {
+        // The connection's own buffers first: the one shown before, the last one viewed.
+        const mine = this.metas.filter((m) => this.owner[m.id] === profileId);
+        const byName = (name: string | undefined) => (name ? mine.find((m) => m.name === name) : undefined);
+        const last = this.prefs.restore_last_buffer ? byName(this.settings.last_buffer[profileId]) : undefined;
+        const first = byName(shownName) ?? last ?? mine.find((m) => m.kind === 'channel') ?? this.metas.find((m) => m.kind === 'channel') ?? this.metas[0];
         if (first) this.select(first.id);
         else this.current = null;
       } else {
@@ -399,10 +529,10 @@ class AppState {
       this.pendingJoin = null;
     } else if (d.type === 'line_added' && this.ircSetup?.waiting && d.line.tags.includes('irc_001')) {
       const meta = this.store.buffers[d.buffer_id]?.meta;
-      if (meta?.name === this.ircSetup.waiting) {
+      if (meta?.name === this.ircSetup.waiting && this.ircSetup.profileId === profileId) {
         this.ircSetup = null;
         this.select(d.buffer_id);
-        this.markOnboarded();
+        this.markOnboarded(profileId);
       }
     } else if (d.type === 'buffer_closed' && d.buffer_id === this.current) {
       const next = this.metas[0];
@@ -497,17 +627,18 @@ class AppState {
 
   // ---- "Set up your IRC" for This computer (G18) ----
 
-  /** The setup dialog: open, sending, or waiting for the server's welcome (its buffer name). */
-  ircSetup = $state<{ waiting: string | null; error: string | null; slow: boolean } | null>(null);
+  /** The setup dialog: open, sending, or waiting for the server's welcome (its buffer name),
+   *  for a connection's WeeChat. */
+  ircSetup = $state<{ profileId: string; waiting: string | null; error: string | null; slow: boolean } | null>(null);
   private ircSetupTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** After syncing a managed profile not set up yet: offer the setup, unless WeeChat already
    *  has an IRC network (set up before this existed, or by hand). */
-  private offerIrcSetup() {
-    const p = this.profile;
+  private offerIrcSetup(profileId: string) {
+    const p = this.profileById(profileId);
     if (!p || p.target.type !== 'managed' || p.onboarded || this.ircSetup) return;
-    if (this.allMetas.some((m) => m.plugin === 'irc' && m.kind === 'server')) this.markOnboarded();
-    else this.ircSetup = { waiting: null, error: null, slow: false };
+    if (this.allMetas.some((m) => this.owner[m.id] === profileId && m.plugin === 'irc' && m.kind === 'server')) this.markOnboarded(profileId);
+    else this.ircSetup = { profileId, waiting: null, error: null, slow: false };
   }
 
   /** The shares list (closing Settings, from where it can be opened). */
@@ -516,45 +647,50 @@ class AppState {
     this.sharesOpen = true;
   }
 
+  /** Set up IRC in the WeeChat of the connection shown (Settings). */
   openIrcSetup() {
+    const profileId = this.profileId;
+    if (!profileId) return;
     this.settingsOpen = false;
-    this.ircSetup = { waiting: null, error: null, slow: false };
+    this.ircSetup = { profileId, waiting: null, error: null, slow: false };
   }
 
   /** Close (and with `skip`, don't offer again). */
   closeIrcSetup(skip: boolean) {
     clearTimeout(this.ircSetupTimer);
+    const profileId = this.ircSetup?.profileId;
     this.ircSetup = null;
-    if (skip) this.markOnboarded();
+    if (skip && profileId) this.markOnboarded(profileId);
   }
 
   async runIrcSetup(form: IrcSetupForm) {
     if (!this.ircSetup) return;
-    this.ircSetup = { waiting: null, error: null, slow: false };
+    const profileId = this.ircSetup.profileId;
+    this.ircSetup = { profileId, waiting: null, error: null, slow: false };
     try {
-      const server = await invoke<string>('setup_irc', { form });
+      const server = await invoke<string>('setup_irc', { profileId, form });
       if (!this.ircSetup) return;
-      this.ircSetup = { waiting: server, error: null, slow: false };
+      this.ircSetup = { profileId, waiting: server, error: null, slow: false };
       clearTimeout(this.ircSetupTimer);
       // WeeChat's own errors (nick in use, sign-in refused) are printed in the server buffer.
       this.ircSetupTimer = setTimeout(() => {
         if (this.ircSetup?.waiting) this.ircSetup = { ...this.ircSetup, slow: true };
       }, 20_000);
     } catch (e) {
-      if (this.ircSetup) this.ircSetup = { waiting: null, error: String(e), slow: false };
+      if (this.ircSetup) this.ircSetup = { profileId, waiting: null, error: String(e), slow: false };
     }
   }
 
   /** Show the server buffer the setup is waiting for (and leave the dialog). */
   showIrcSetupServer() {
-    const name = this.ircSetup?.waiting;
-    const m = name ? this.allMetas.find((b) => b.name === name) : undefined;
+    const s = this.ircSetup;
+    const m = s?.waiting ? this.allMetas.find((b) => b.name === s.waiting && this.owner[b.id] === s.profileId) : undefined;
     this.closeIrcSetup(true);
     if (m) this.select(m.id);
   }
 
-  async markOnboarded() {
-    const p = this.profile;
+  async markOnboarded(profileId: string) {
+    const p = this.profileById(profileId);
     if (!p || p.onboarded) return;
     try {
       const updated = await invoke<Profile>('set_onboarded', { profileId: p.id });
@@ -579,35 +715,46 @@ class AppState {
     this.insert('/away -all', 'command');
   }
 
-  /** Back on every server. */
+  /** Back on every server, in every WeeChat that has one away. */
   async back() {
-    const server = this.away[0];
-    if (server) await this.command(server.bufferId, '/away -all');
+    const done = new Set<string>();
+    for (const server of this.away) {
+      const p = this.owner[server.bufferId];
+      if (done.has(p)) continue;
+      done.add(p);
+      await this.command(server.bufferId, '/away -all');
+    }
   }
 
-  /** The words that mention the user besides the nick (WeeChat's `weechat.look.highlight`). */
+  /** The words that mention the user besides the nick (WeeChat's `weechat.look.highlight`),
+   *  in the WeeChat shown. */
   highlightWords(): Promise<string[]> {
-    return invoke<string[]>('highlight_words');
+    return invoke<string[]>('highlight_words', { profileId: this.profileId });
   }
 
   setHighlightWords(words: string[]): Promise<void> {
-    return invoke('set_highlight_words', { words });
+    return invoke('set_highlight_words', { profileId: this.profileId, words });
+  }
+
+  /** Watched nicks of the connection shown, or of `profileId`. */
+  watchListOf(profileId: string | null = this.profileId): string[] {
+    return (profileId ? this.settings.watch[profileId] : undefined) ?? [];
   }
 
   get watchList(): string[] {
-    const p = this.status.profile_id;
-    return (p ? this.settings.watch[p] : undefined) ?? [];
+    return this.watchListOf();
   }
 
-  isWatched(nick: string): boolean {
+  /** Whether `nick` is watched in the connection of `meta` (else the one shown). */
+  isWatched(nick: string, meta?: BufferMeta): boolean {
     const n = nick.toLowerCase();
-    return this.watchList.some((w) => w.toLowerCase() === n);
+    return this.watchListOf(meta ? this.profileOf(meta.id) : this.profileId).some((w) => w.toLowerCase() === n);
   }
 
-  async setWatched(nick: string, on: boolean) {
-    const profileId = this.status.profile_id;
+  async setWatched(nick: string, on: boolean, meta?: BufferMeta) {
+    const profileId = meta ? this.profileOf(meta.id) : this.profileId;
     if (!profileId) return;
-    const others = this.watchList.filter((w) => w.toLowerCase() !== nick.toLowerCase());
+    const others = this.watchListOf(profileId).filter((w) => w.toLowerCase() !== nick.toLowerCase());
     const nicks = on ? [...others, nick] : others;
     this.settings = { ...this.settings, watch: { ...this.settings.watch, [profileId]: nicks } };
     await invoke('set_watch', { profileId, nicks });
@@ -668,7 +815,7 @@ class AppState {
 
   /** The search panel beside the timeline, its form and its last results (kept across buffers). */
   searchOpen = $state(false);
-  searchForm = $state<SearchForm>({ text: '', all: false, matchCase: false, nick: '', mentionsOnly: false, since: '' });
+  searchForm = $state<SearchForm>({ text: '', all: false, allConnections: false, matchCase: false, nick: '', mentionsOnly: false, since: '' });
   searchResults = $state<SearchResults | null>(null);
   searchBusy = $state(false);
   searchError = $state<string | null>(null);
@@ -693,7 +840,9 @@ class AppState {
       this.searchError = null;
       return;
     }
-    const bufferIds = f.all ? this.allMetas.map((m) => m.id) : [this.current];
+    // "Every buffer": of the current buffer's connection, or of all with `allConnections`.
+    const mine = this.profileOf(this.current);
+    const bufferIds = f.all ? this.allMetas.filter((m) => f.allConnections || this.owner[m.id] === mine).map((m) => m.id) : [this.current];
     const query = {
       text: f.text,
       match_case: f.matchCase,
@@ -718,52 +867,65 @@ class AppState {
 
   // ---- mentions (G16) ----
 
-  /** When the Mentions view was last opened (ms), for the connected profile. */
+  /** When the Mentions view was last opened (ms): the earliest of the open profiles'. */
   get mentionsSeen(): number {
-    const p = this.status.profile_id;
-    return (p ? this.settings.mentions_seen[p] : 0) ?? 0;
+    const seen = this.conns.map((c) => this.settings.mentions_seen[c.profileId] ?? 0);
+    return seen.length ? Math.min(...seen) : 0;
   }
 
-  /** Mentions since the view was last opened. */
+  /** Mentions since the view was last opened (each against its own profile's date). */
   get newMentions(): number {
-    return mentionsSince(this.mentions, this.mentionsSeen);
+    let n = 0;
+    for (const c of this.conns) {
+      const mine = this.mentions.filter((m) => m.profile === c.profileId);
+      n += mentionsSince(mine, this.settings.mentions_seen[c.profileId] ?? 0);
+    }
+    return n;
   }
 
-  async loadMentions() {
-    const profileId = this.status.profile_id;
-    if (!profileId) return;
-    this.mentionsProfile = profileId;
-    try {
-      this.mentionHistory = await invoke<Mention[]>('mentions', { profileId });
-    } catch {
-      this.mentionHistory = [];
+  /** Load the mention history of a profile, or (none given) of every open one. */
+  async loadMentions(profileId?: string) {
+    const ids = profileId ? [profileId] : this.conns.map((c) => c.profileId);
+    for (const id of ids) {
+      let list: Mention[] = [];
+      try {
+        list = await invoke<Mention[]>('mentions', { profileId: id });
+      } catch {
+        // None shown for it.
+      }
+      this.mentionHistory = byDate([...this.mentionHistory.filter((m) => m.profile !== id), ...list]);
     }
   }
 
-  async loadSaved() {
-    const profileId = this.status.profile_id;
-    if (!profileId) return;
-    try {
-      this.saved = await invoke<Mention[]>('saved_lines', { profileId });
-    } catch {
-      this.saved = [];
+  /** Load the saved messages of a profile, or (none given) of every open one. */
+  async loadSaved(profileId?: string) {
+    const ids = profileId ? [profileId] : this.conns.map((c) => c.profileId);
+    for (const id of ids) {
+      let list: Mention[] = [];
+      try {
+        list = await invoke<Mention[]>('saved_lines', { profileId: id });
+      } catch {
+        // None shown for it.
+      }
+      this.saved = byDate([...this.saved.filter((m) => m.profile !== id), ...list]);
     }
   }
 
-  /** The saved message that is this line, if it is saved (by buffer, date and text). */
+  /** The saved message that is this line, if it is saved (by profile, buffer, date and text). */
   savedLine(meta: BufferMeta, line: LineView): Mention | undefined {
     const text = plain(line.message);
-    return this.saved.find((s) => s.buffer === meta.name && Math.abs(s.date - line.date) < 1000 && s.text === text);
+    const profile = this.profileOf(meta.id);
+    return this.saved.find((s) => s.profile === profile && s.buffer === meta.name && Math.abs(s.date - line.date) < 1000 && s.text === text);
   }
 
   /** Save a line to come back to, or unsave it. */
   async toggleSaved(meta: BufferMeta, line: LineView) {
-    const profile = this.status.profile_id;
+    const profile = this.profileOf(meta.id);
     if (!profile) return;
     const saved = this.savedLine(meta, line);
     const entry: Mention = saved ?? { profile, date: line.date, buffer: meta.name, label: meta.label, line_id: line.id, nick: line.nick, text: plain(line.message) };
     await invoke(saved ? 'unsave_line' : 'save_line', { line: entry });
-    await this.loadSaved();
+    await this.loadSaved(profile);
   }
 
   /** Show the Mentions view (its Mentions or Saved list); what it lists counts as seen. */
@@ -777,13 +939,15 @@ class AppState {
     this.notifyView();
   }
 
-  /** What the Mentions view lists now counts as seen. */
+  /** What the Mentions view lists now counts as seen, in every open profile. */
   markMentionsSeen() {
-    const profileId = this.status.profile_id;
-    if (!profileId) return;
     const date = Date.now();
-    this.settings = { ...this.settings, mentions_seen: { ...this.settings.mentions_seen, [profileId]: date } };
-    invoke('set_mentions_seen', { profileId, date }).catch(() => {});
+    const seen = { ...this.settings.mentions_seen };
+    for (const c of this.conns) {
+      seen[c.profileId] = date;
+      invoke('set_mentions_seen', { profileId: c.profileId, date }).catch(() => {});
+    }
+    this.settings = { ...this.settings, mentions_seen: seen };
   }
 
   /** Keep, or stop keeping, the history of a profile on this computer (G19). */
@@ -797,11 +961,12 @@ class AppState {
     await invoke('delete_history', { profileId });
   }
 
+  /** Delete the mention history of the connection shown. */
   async clearMentionHistory() {
-    const profileId = this.status.profile_id;
+    const profileId = this.profileId;
     if (!profileId) return;
     await invoke('clear_mentions', { profileId });
-    this.mentionHistory = [];
+    this.mentionHistory = this.mentionHistory.filter((m) => m.profile !== profileId);
   }
 
   /** Open a buffer at a line (from the Mentions view or a search result). */
@@ -854,13 +1019,14 @@ class AppState {
 
   async send(text: string) {
     if (this.current === null) return;
-    const name = this.store.buffers[this.current]?.meta.name;
-    if (name) {
-      const h = this.history.get(name) ?? [];
+    const meta = this.store.buffers[this.current]?.meta;
+    const key = meta && this.draftKey(meta);
+    if (meta && key) {
+      const h = this.sent.get(key) ?? [];
       if (h[h.length - 1] !== text) h.push(text);
-      this.history.set(name, h.slice(-200));
-      this.drafts.delete(name);
-      this.persistDrafts();
+      this.sent.set(key, h.slice(-200));
+      this.drafts.delete(key);
+      this.persistDrafts(this.owner[meta.id]);
     }
     await invoke('send_input', { bufferId: this.current, text });
   }
@@ -936,7 +1102,7 @@ class AppState {
   /** The nick menu (nicklist row, nick or avatar in a message). `tags`: of a line by the nick,
    *  for its host (ignore mask). */
   nickMenuItems(meta: BufferMeta, nick: string, tags: readonly string[] = []): MenuEntry[] {
-    return nickMenu(meta, this.isWatched(nick)).map((a): MenuEntry => (a === '|' ? { separator: true } : this.nickItem(meta, nick, a, tags)));
+    return nickMenu(meta, this.isWatched(nick, meta)).map((a): MenuEntry => (a === '|' ? { separator: true } : this.nickItem(meta, nick, a, tags)));
   }
 
   private nickItem(meta: BufferMeta, nick: string, action: NickAction, tags: readonly string[]): MenuEntry {
@@ -947,14 +1113,14 @@ class AppState {
     const item = { id: `nick-${action}`, label: NICK_LABELS[action], danger: ASKS.has(action) };
     if (action === 'mention') return { ...item, onSelect: () => (this.current === meta.id ? this.insert(nick) : undefined) };
     if (action === 'query') return { ...item, onSelect: () => this.openQuery(meta, nick).catch(() => {}) };
-    if (action === 'watch' || action === 'unwatch') return { ...item, icon: 'eye', onSelect: () => this.setWatched(nick, action === 'watch').catch(() => {}) };
+    if (action === 'watch' || action === 'unwatch') return { ...item, icon: 'eye', onSelect: () => this.setWatched(nick, action === 'watch', meta).catch(() => {}) };
     if (action === 'whois') {
       // WeeChat prints the answer in the server buffer: show it there.
       return {
         ...item,
         onSelect: () => {
           run();
-          const srv = this.metas.find((m) => m.plugin === 'irc' && m.kind === 'server' && m.server === meta.server);
+          const srv = this.metas.find((m) => m.plugin === 'irc' && m.kind === 'server' && m.server === meta.server && this.owner[m.id] === this.owner[meta.id]);
           if (srv) this.select(srv.id);
         },
       };
@@ -999,7 +1165,7 @@ class AppState {
     items.push({ id: 'copy-message', label: 'Copy message', icon: 'copy', onSelect: () => copy(text) });
     if (link) items.push({ id: 'copy-link', label: 'Copy link', icon: 'link', onSelect: () => copy(link) });
     if (this.current === meta.id) items.push({ id: 'quote', label: 'Quote', icon: 'quote', onSelect: () => this.insert(quoteText(line.nick, text), true) });
-    if (this.status.profile_id) {
+    if (this.profileOf(meta.id)) {
       const saved = !!this.savedLine(meta, line);
       items.push({ id: saved ? 'unsave' : 'save', label: saved ? 'Unsave' : 'Save', icon: 'bookmark', onSelect: () => this.toggleSaved(meta, line).catch(() => {}) });
     }
@@ -1012,50 +1178,75 @@ class AppState {
     this.insertRequest = mode === 'command' ? { bufferId: this.current, text, command: true } : { bufferId: this.current, text, raw: mode };
   }
 
-  /** Keep a buffer's unsent input (none when empty), by its full name. */
-  setDraft(name: string, text: string) {
-    if ((this.drafts.get(name) ?? '') === (text.trim() ? text : '')) return;
-    if (text.trim()) this.drafts.set(name, text);
-    else this.drafts.delete(name);
-    this.persistDrafts();
+  /** Where a buffer's draft and sent lines are kept: its profile and full name. */
+  private draftKey(meta: BufferMeta): string | null {
+    const p = this.owner[meta.id];
+    return p ? `${p}\n${meta.name}` : null;
   }
 
-  /** Saved drafts and sent lines of a profile (after a restart, or switching profiles). */
+  /** A buffer's unsent input. */
+  draft(meta: BufferMeta): string | undefined {
+    const key = this.draftKey(meta);
+    return key ? this.drafts.get(key) : undefined;
+  }
+
+  /** The lines sent in a buffer (in this and earlier sessions), oldest first. */
+  sentLines(meta: BufferMeta): string[] {
+    const key = this.draftKey(meta);
+    return (key && this.sent.get(key)) || [];
+  }
+
+  /** Keep a buffer's unsent input (none when empty), by its profile and full name. */
+  setDraft(meta: BufferMeta, text: string) {
+    const key = this.draftKey(meta);
+    if (!key || (this.drafts.get(key) ?? '') === (text.trim() ? text : '')) return;
+    if (text.trim()) this.drafts.set(key, text);
+    else this.drafts.delete(key);
+    this.persistDrafts(this.owner[meta.id]);
+  }
+
+  /** Saved drafts and sent lines of a profile (after a restart, or when it opens). */
   private async loadDrafts(profileId: string) {
-    this.draftsProfile = profileId;
-    this.drafts.clear();
-    this.history.clear();
+    this.draftsProfiles.add(profileId);
     let stored: Record<string, { draft?: string; history?: string[] }> = {};
     try {
       stored = await invoke('drafts', { profileId });
     } catch {
       return;
     }
-    if (this.draftsProfile !== profileId) return;
     for (const [name, e] of Object.entries(stored)) {
-      if (e.draft && !this.drafts.has(name)) this.drafts.set(name, e.draft);
-      if (e.history?.length && !this.history.has(name)) this.history.set(name, e.history);
+      const key = `${profileId}\n${name}`;
+      if (e.draft && !this.drafts.has(key)) this.drafts.set(key, e.draft);
+      if (e.history?.length && !this.sent.has(key)) this.sent.set(key, e.history);
     }
     this.draftsLoaded++;
   }
 
-  /** Write drafts and sent lines a second after the last change (drafts.json). */
-  private persistDrafts() {
-    const profileId = this.draftsProfile;
+  /** Write a profile's drafts and sent lines a second after the last change (drafts.json). */
+  private persistDrafts(profileId: string | undefined) {
     if (!profileId || !this.prefs.keep_drafts) return;
-    clearTimeout(this.draftsTimer);
-    this.draftsTimer = setTimeout(() => {
-      if (this.draftsProfile !== profileId) return;
-      const entries: Record<string, { draft?: string; history?: string[] }> = {};
-      for (const [name, draft] of this.drafts) entries[name] = { draft };
-      for (const [name, history] of this.history) entries[name] = { ...entries[name], history };
-      invoke('save_drafts', { profileId, entries }).catch(() => {});
-    }, 1000);
+    clearTimeout(this.draftsTimers.get(profileId));
+    this.draftsTimers.set(
+      profileId,
+      setTimeout(() => {
+        this.draftsTimers.delete(profileId);
+        const prefix = `${profileId}\n`;
+        const entries: Record<string, { draft?: string; history?: string[] }> = {};
+        for (const [key, draft] of this.drafts) if (key.startsWith(prefix)) entries[key.slice(prefix.length)] = { draft };
+        for (const [key, history] of this.sent) {
+          if (!key.startsWith(prefix)) continue;
+          const name = key.slice(prefix.length);
+          entries[name] = { ...entries[name], history };
+        }
+        invoke('save_drafts', { profileId, entries }).catch(() => {});
+      }, 1000),
+    );
   }
 
   /** Remove drafts.json (what is typed in this session stays). */
   async deleteSavedDrafts() {
-    clearTimeout(this.draftsTimer);
+    for (const t of this.draftsTimers.values()) clearTimeout(t);
+    this.draftsTimers.clear();
     await invoke('delete_drafts');
   }
 
@@ -1143,27 +1334,30 @@ class AppState {
   /** A channel joined from a link: selected when its buffer opens (within 15 s). */
   private pendingJoin: { name: string; until: number } | null = null;
 
-  /** Open an IRC channel from a link: select its buffer, or join it on that server. */
-  async openChannel(server: string, channel: string) {
+  /** Open an IRC channel from a link: select its buffer, or join it on that server; in the
+   *  connection `profileId` (else the current buffer's, else any). */
+  async openChannel(server: string, channel: string, profileId: string | null = this.profileOf(this.current)) {
     const name = `irc.${server}.${channel}`.toLowerCase();
-    const open = this.metas.find((m) => m.name.toLowerCase() === name);
+    const metas = profileId ? this.metas.filter((m) => this.owner[m.id] === profileId) : this.metas;
+    const open = metas.find((m) => m.name.toLowerCase() === name);
     if (open) return this.select(open.id);
-    const srv = this.metas.find((m) => m.plugin === 'irc' && m.kind === 'server' && m.server === server);
+    const srv = metas.find((m) => m.plugin === 'irc' && m.kind === 'server' && m.server === server);
     if (!srv) return;
     this.pendingJoin = { name, until: Date.now() + 15_000 };
     await invoke('send_input', { bufferId: srv.id, text: `/join ${channel}` });
   }
 
-  /** Fetch the lines shown again for what WeeChat's filters hide now (changed elsewhere). */
+  /** Fetch the lines shown again for what WeeChat's filters hide now (changed elsewhere), in
+   *  the WeeChat shown. */
   refreshFilters() {
-    invoke('refresh_filters').catch(() => {});
+    if (this.profileId) invoke('refresh_filters', { profileId: this.profileId }).catch(() => {});
   }
 
   /** A private chat with `nick` on `meta`'s server: selected if open, else opened with
    *  `/query` (on `meta`) and selected when its buffer opens. */
   async openQuery(meta: BufferMeta, nick: string) {
     const name = `irc.${meta.server}.${nick}`.toLowerCase();
-    const open = this.metas.find((m) => m.name.toLowerCase() === name);
+    const open = this.metas.find((m) => m.name.toLowerCase() === name && this.owner[m.id] === this.owner[meta.id]);
     if (open) return this.select(open.id);
     this.pendingJoin = { name, until: Date.now() + 15_000 };
     await this.command(meta.id, `/query ${nick}`);
@@ -1193,8 +1387,8 @@ class AppState {
     }
     // None (or several) with that host: let the user choose.
     const items: MenuEntry[] = (match.length ? match : servers).map((m) => ({
-      id: `link-server-${m.server}`,
-      label: `${link.channels.length ? `Join ${link.channels.join(', ')}` : 'Open'} on ${m.server}`,
+      id: `link-server-${m.server}-${m.id}`,
+      label: `${link.channels.length ? `Join ${link.channels.join(', ')}` : 'Open'} on ${m.server}${this.several ? ` (${this.profileById(this.owner[m.id])?.name ?? ''})` : ''}`,
       icon: 'server',
       onSelect: () => this.joinLink(m, link),
     }));
@@ -1204,8 +1398,9 @@ class AppState {
   private async joinLink(server: BufferMeta, link: IrcLink) {
     const [first, ...rest] = link.channels;
     if (!first) return this.select(server.id);
-    for (const c of rest) await this.openChannel(server.server!, c);
-    await this.openChannel(server.server!, first);
+    const profileId = this.owner[server.id] ?? null;
+    for (const c of rest) await this.openChannel(server.server!, c, profileId);
+    await this.openChannel(server.server!, first, profileId);
   }
 
   // ---- media previews ----
@@ -1214,36 +1409,38 @@ class AppState {
   embedShown = new Map<string, boolean>();
 
   /** The buffer's override: previews on/off there, or `null` for the global setting. */
-  mediaOverride(name: string): boolean | null {
-    const p = this.status.profile_id;
-    return (p ? this.settings.media_overrides[p]?.[name] : undefined) ?? null;
+  mediaOverride(meta: BufferMeta): boolean | null {
+    const p = this.profileOf(meta.id);
+    return (p ? this.settings.media_overrides[p]?.[meta.name] : undefined) ?? null;
   }
 
   /** Preview mode in a buffer, with its override applied. */
-  previewMode(name: string): Prefs['media_previews'] {
-    const over = this.mediaOverride(name);
+  previewMode(meta: BufferMeta): Prefs['media_previews'] {
+    const over = this.mediaOverride(meta);
     if (over === false) return 'off';
     if (over === true && this.prefs.media_previews === 'off') return 'click';
     return this.prefs.media_previews;
   }
 
-  /** Notifications in a buffer (by full name) of the connected profile: muted, always, or as in settings (null). */
-  notifyOverride(name: string): NotifyOverride | null {
-    const p = this.status.profile_id;
-    return (p ? this.settings.notify_overrides[p]?.[name] : undefined) ?? null;
+  /** Notifications in a buffer: muted, always, or as in settings (null). */
+  notifyOverride(meta: BufferMeta): NotifyOverride | null {
+    const p = this.profileOf(meta.id);
+    return (p ? this.settings.notify_overrides[p]?.[meta.name] : undefined) ?? null;
   }
-  async setNotifyOverride(name: string, value: NotifyOverride | null) {
-    const profileId = this.status.profile_id;
+  async setNotifyOverride(meta: BufferMeta, value: NotifyOverride | null) {
+    const profileId = this.profileOf(meta.id);
     if (!profileId) return;
+    const name = meta.name;
     const mine = { ...(this.settings.notify_overrides[profileId] ?? {}) };
     if (value === null) delete mine[name];
     else mine[name] = value;
     this.settings = { ...this.settings, notify_overrides: { ...this.settings.notify_overrides, [profileId]: mine } };
     await invoke('set_notify_override', { profileId, buffer: name, value });
   }
-  async setMediaOverride(name: string, on: boolean | null) {
-    const profileId = this.status.profile_id;
+  async setMediaOverride(meta: BufferMeta, on: boolean | null) {
+    const profileId = this.profileOf(meta.id);
     if (!profileId) return;
+    const name = meta.name;
     const mine = { ...(this.settings.media_overrides[profileId] ?? {}) };
     if (on === null) delete mine[name];
     else mine[name] = on;
@@ -1258,19 +1455,19 @@ class AppState {
 
   // ---- pinned buffers ----
 
-  /** Full names of the buffers pinned in Blether for the current profile. */
-  get pins(): Set<string> {
-    const p = this.status.profile_id;
-    return new Set(p ? (this.settings.pins[p] ?? []) : []);
+  /** Full names of the buffers pinned in Blether for a profile. */
+  pinsOf(profileId: string | null): Set<string> {
+    return new Set(profileId ? (this.settings.pins[profileId] ?? []) : []);
   }
 
   isPinned(m: BufferMeta): boolean {
-    return isPinned(m, { pins: this.pins, respectWeechatPinned: this.prefs.respect_weechat_pinned });
+    return isPinned(m, { pins: this.pinsOf(this.profileOf(m.id)), respectWeechatPinned: this.prefs.respect_weechat_pinned });
   }
 
-  async setPinned(name: string, on: boolean) {
-    const profileId = this.status.profile_id;
+  async setPinned(m: BufferMeta, on: boolean) {
+    const profileId = this.profileOf(m.id);
     if (!profileId) return;
+    const name = m.name;
     const current = this.settings.pins[profileId] ?? [];
     const names = on ? [...current.filter((n) => n !== name), name] : current.filter((n) => n !== name);
     this.settings = { ...this.settings, pins: { ...this.settings.pins, [profileId]: names } };
@@ -1281,8 +1478,8 @@ class AppState {
   unpinAsk = $state<BufferMeta | null>(null);
 
   async togglePin(m: BufferMeta) {
-    if (!this.isPinned(m)) return this.setPinned(m.name, true);
-    if (this.pins.has(m.name)) await this.setPinned(m.name, false);
+    if (!this.isPinned(m)) return this.setPinned(m, true);
+    if (this.pinsOf(this.profileOf(m.id)).has(m.name)) await this.setPinned(m, false);
     if (this.prefs.respect_weechat_pinned && isWeechatPinned(m)) this.unpinAsk = m;
   }
 
@@ -1293,19 +1490,22 @@ class AppState {
 
   // ---- connection management ----
 
+  /** Connect to a profile, beside the connections open. */
   async connect(profileId: string, opts: { totpCode?: string; password?: string } = {}) {
     this.connectOpen = false;
+    this.connecting.add(profileId);
+    if (!this.settings.open_profiles.includes(profileId)) this.settings = { ...this.settings, open_profiles: [...this.settings.open_profiles, profileId] };
     await invoke('connect', { profileId, totpCode: opts.totpCode ?? null, password: opts.password ?? null });
   }
 
-  /** Versions and scripts of the connected WeeChat. */
-  connectionInfo(): Promise<ConnectionInfo> {
-    return invoke<ConnectionInfo>('connection_info');
+  /** Versions and scripts of a connected WeeChat (by default the one shown). */
+  connectionInfo(profileId: string | null = this.profileId): Promise<ConnectionInfo> {
+    return invoke<ConnectionInfo>('connection_info', { profileId });
   }
 
-  /** Reconnecting: try again now instead of waiting. */
-  async retryNow() {
-    await invoke('retry_now');
+  /** Reconnecting: try again now instead of waiting (one connection, or every one). */
+  async retryNow(profileId: string | null = null) {
+    await invoke('retry_now', { profileId });
   }
 
   /** Mark every buffer read (and WeeChat's too, when read state is synced). */
@@ -1313,9 +1513,11 @@ class AppState {
     await invoke('mark_all_read');
   }
 
-  async disconnect() {
-    await invoke('disconnect');
-    this.current = null;
+  /** Disconnect a profile (by default the one shown); the others stay. */
+  async disconnect(profileId: string | null = this.profileId) {
+    if (!profileId) return;
+    this.settings = { ...this.settings, open_profiles: this.settings.open_profiles.filter((p) => p !== profileId) };
+    await invoke('disconnect', { profileId });
   }
 
   async saveProfile(
@@ -1381,6 +1583,8 @@ export interface SearchForm {
   text: string;
   /** Every buffer, or only the current one. */
   all: boolean;
+  /** With `all`, the buffers of every connection, not only the current buffer's. */
+  allConnections: boolean;
   matchCase: boolean;
   nick: string;
   mentionsOnly: boolean;
@@ -1417,6 +1621,7 @@ export interface Ask {
 function withDefaults(s: Settings): Settings {
   return {
     ...s,
+    open_profiles: s.open_profiles ?? [],
     prefs: { ...DEFAULT_PREFS, ...s.prefs },
     last_buffer: s.last_buffer ?? {},
     pins: s.pins ?? {},
@@ -1425,6 +1630,11 @@ function withDefaults(s: Settings): Settings {
     mentions_seen: s.mentions_seen ?? {},
     watch: s.watch ?? {},
   };
+}
+
+/** Mentions or saved lines, oldest first. */
+function byDate(list: Mention[]): Mention[] {
+  return [...list].sort((a, b) => a.date - b.date);
 }
 
 export const app = new AppState();

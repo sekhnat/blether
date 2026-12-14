@@ -48,3 +48,15 @@ export function statusText(s: Status, opts: { short?: boolean; connected?: strin
       return short ? 'failed' : 'Connection failed';
   }
 }
+
+/** Several connections at a glance: the state their dot shows (the worst one's), and a line
+ *  such as "2 connected · 1 failed". */
+export function connectionsSummary(statuses: Status[]): { state: Status['state']; text: string } {
+  const count = (st: Status['state'][]) => statuses.filter((s) => st.includes(s.state)).length;
+  const connected = count(['connected']);
+  const onTheWay = count(['connecting', 'reconnecting']);
+  const failed = count(['failed']);
+  const parts = [connected && `${connected} connected`, onTheWay && `${onTheWay} connecting`, failed && `${failed} failed`].filter(Boolean);
+  const state: Status['state'] = failed ? 'failed' : onTheWay ? 'reconnecting' : connected ? 'connected' : 'idle';
+  return { state, text: parts.join(' · ') || 'Offline' };
+}

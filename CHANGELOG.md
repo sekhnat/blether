@@ -6,6 +6,23 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Several connections at once: connect to more WeeChats (relays, SSH, a local socket and "This
+  computer") and the ones open stay connected. The buffer list has a section per connection,
+  with its state, a menu to disconnect it, and **Sign in** when it needs a password or a
+  certificate confirmed, while the others stay usable. The switcher, Mentions and search name
+  each buffer's connection; search covers the current connection, or every one with **All
+  connections**. Pins, overrides, watched nicks, drafts, mentions and the history stay per
+  connection. The connections open on quitting come back on launch.
+- Android: with several connections, the background notification counts them, a push wakes
+  them all, and a connection that fails is named in the **Disconnected** notification.
+
+### Changed
+
+- Connecting to another profile no longer closes the connection open: disconnect it from its
+  section of the buffer list, or from the connection screen.
+
 ## [0.19.2] - 2026-12-13
 
 ### Fixed

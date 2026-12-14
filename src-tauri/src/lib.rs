@@ -1,6 +1,7 @@
 pub mod alerted;
 mod alerts;
 mod commands;
+pub mod connections;
 #[cfg(desktop)]
 mod autostart;
 pub mod core;
@@ -31,6 +32,7 @@ mod tray_badge;
 mod updates;
 mod update_channel;
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -43,12 +45,13 @@ use weechat_model::Hotlist;
 
 #[cfg(desktop)]
 use crate::alerts::Alerter;
-use crate::core::{Alert, ConnectionInfo, Core, Problem, Shell, Status, UiEvent};
+use crate::connections::{Connections, Hub};
+use crate::core::{Alert, ConnectionInfo, Core, PageEvent, Problem, Status, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{NotifyOverride, Prefs, Profile, Settings, Target};
 use crate::commands::{connection::*, media::*, settings::*, uploads::*};
 
-/// Window-layer implementation of [`Shell`].
+/// The window layer, which every connection reports to ([`Hub`]).
 struct TauriShell {
     #[cfg(desktop)]
     app: AppHandle,
@@ -56,7 +59,7 @@ struct TauriShell {
     /// (connect on boot, [`mobile::boot_connect`]).
     #[cfg(mobile)]
     app: std::sync::OnceLock<AppHandle>,
-    channel: Mutex<Option<Channel<UiEvent>>>,
+    channel: Mutex<Option<Channel<PageEvent>>>,
     #[cfg(desktop)]
     tray: desktop::Tray,
     #[cfg_attr(mobile, allow(dead_code))]
@@ -108,24 +111,31 @@ impl TauriShell {
     }
 }
 
-impl Shell for TauriShell {
+impl TauriShell {
+    /// An event about the app, not one connection.
     fn emit(&self, event: UiEvent) {
+        self.send(None, event);
+    }
+}
+
+impl Hub for TauriShell {
+    fn send(&self, profile_id: Option<&str>, event: UiEvent) {
         #[cfg(mobile)]
         match &event {
             UiEvent::Status { status } => {
-                if let Some(m) = mobile::get() {
-                    m.status_changed(status);
+                if let (Some(m), Some(profile_id)) = (mobile::get(), profile_id) {
+                    m.status_changed(profile_id, status);
                 }
             }
             UiEvent::Deltas { deltas } => {
                 for read in deltas.iter().filter_map(read_notices::read_notices) {
-                    mobile::read_notices(read);
+                    mobile::read_notices(profile_id, read);
                 }
             }
             _ => {}
         }
         if let Some(ch) = self.channel.lock().unwrap().as_ref() {
-            let _ = ch.send(event);
+            let _ = ch.send(PageEvent { profile_id: profile_id.map(str::to_owned), event });
         }
     }
 
@@ -214,19 +224,20 @@ fn notification_action(app: &AppHandle, buffer_id: BufferId, action: alerts::Act
         }
         alerts::Action::MarkRead => {
             // Done here, so it works with the window hidden in the tray.
-            let core = state.core.clone();
-            tauri::async_runtime::spawn(async move { core.mark_read_from_notification(buffer_id).await });
+            let conns = state.conns.clone();
+            tauri::async_runtime::spawn(async move { conns.mark_read_from_notification(buffer_id).await });
         }
     }
 }
 
 struct App {
-    core: Arc<Core>,
+    /// The open connections.
+    conns: Arc<Connections>,
     shell: Arc<TauriShell>,
     settings: Mutex<Settings>,
-    /// Password typed for a profile that does not remember it: (profile id, password).
-    /// Kept in memory for automatic reconnects; cleared on disconnect and gone on quit.
-    session_password: Mutex<Option<(String, String)>>,
+    /// Passwords typed for profiles that do not remember them, by profile id. Kept in memory
+    /// for automatic reconnects; cleared on disconnect and gone on quit.
+    session_password: Mutex<HashMap<String, String>>,
     /// Generation of the pending debounced settings save (see [`App::save_soon`]).
     save_generation: Arc<AtomicU64>,
     /// Watches `custom.css` while custom CSS is on.
@@ -245,39 +256,48 @@ struct App {
     saved: saved::Saved,
 }
 
-/// The core and what it reports to, before the window exists.
+/// The connections and what they report to, before the window exists.
 struct Started {
-    core: Arc<Core>,
+    conns: Arc<Connections>,
     shell: Arc<TauriShell>,
     history: Arc<history::History>,
 }
 
-/// Start the core with the saved settings and, with `connect`, connect to the last used
-/// profile. A profile that does not remember its password is never connected automatically:
-/// its password prompt is shown instead. Must run in the async runtime's context.
+/// Start with the saved settings and, with `connect`, connect to the profiles open when
+/// Blether last ran. A profile that does not remember its password is never connected
+/// automatically: its password prompt is shown instead. Must run in the async runtime's
+/// context.
 fn start_core(shell: Arc<TauriShell>, settings: &Settings, connect: bool) -> Started {
-    let core = Core::new(shell.clone(), settings.prefs.clone());
-    core.set_notify_overrides(settings.notify_overrides.clone());
-    core.set_watch(settings.watch.clone());
+    let conns = Connections::new(shell.clone(), settings.prefs.clone());
+    conns.set_notify_overrides(settings.notify_overrides.clone());
+    conns.set_watch(settings.watch.clone());
     let history = Arc::new(history::History::new(history::path()));
     if connect {
-        connect_last(&core, settings, &history);
+        connect_open(&conns, settings, &history);
     }
-    Started { core, shell, history }
+    Started { conns, shell, history }
 }
 
-/// Connect to the last used profile (in the background), as on launch: a profile that does
-/// not remember its password gets its password prompt instead. Must run in the async
-/// runtime's context.
-fn connect_last(core: &Arc<Core>, settings: &Settings, history: &history::History) {
-    let Some(profile) = settings.last_profile.as_ref().and_then(|id| settings.profile(id)).cloned() else { return };
-    core.set_eager_names(eager_names(settings, &profile.id));
-    core.set_history(history_for(history, &profile, settings.prefs.history_days));
-    let core = core.clone();
-    tauri::async_runtime::spawn(async move {
-        let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
-        let _ = connect_profile(&core, &profile, password, None).await;
-    });
+/// Connect to the profiles open when Blether last ran (in the background), as on launch: a
+/// profile that does not remember its password gets its password prompt instead. Must run in
+/// the async runtime's context.
+fn connect_open(conns: &Arc<Connections>, settings: &Settings, history: &history::History) {
+    for profile in settings.open_profiles.iter().filter_map(|id| settings.profile(id)).cloned() {
+        let core = conns.open(&profile.id);
+        core.set_eager_names(eager_names(settings, &profile.id));
+        core.set_history(history_for(history, &profile, settings.prefs.history_days));
+        tauri::async_runtime::spawn(async move {
+            let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
+            let _ = connect_profile(&core, &profile, password, None).await;
+        });
+    }
+    set_media_proxy(settings, &conns.ids());
+}
+
+/// Previews and uploads go through the proxy of an open profile that has one (G23).
+fn set_media_proxy(settings: &Settings, open: &[String]) {
+    let proxy = open.iter().filter_map(|id| settings.profile(id)).find_map(core::media_proxy);
+    blether_net::set_proxy(proxy);
 }
 
 /// The history store a profile writes to when it connects: open if it keeps its history.
@@ -291,6 +311,11 @@ fn now_ms() -> i64 {
 }
 
 impl App {
+    /// The core of an open profile.
+    fn core(&self, profile_id: &str) -> Result<Arc<core::Core>, String> {
+        self.conns.get(profile_id).ok_or_else(|| "not connected".to_owned())
+    }
+
     /// Save settings after 2 s without further changes (for frequent updates like the
     /// last viewed buffer).
     fn save_soon(&self, handle: AppHandle) {
@@ -497,7 +522,7 @@ pub fn run() {
             #[cfg(desktop)]
             let to_tray = desktop::create_window(&handle, &settings)?;
             #[cfg(mobile)]
-            let Started { core, shell, history } = {
+            let Started { conns, shell, history } = {
                 create_mobile_window(&handle, None)?;
                 mobile::init(&settings.prefs);
                 mobile::android_config(&settings.prefs);
@@ -506,8 +531,8 @@ pub fn run() {
                     Some(started) => {
                         let _ = started.shell.app.set(handle.clone());
                         // Disconnected again after a push woke it (A1): connect as on launch.
-                        if started.core.status().state == core::ConnState::Idle && settings.prefs.connect_on_launch {
-                            connect_last(&started.core, &settings, &started.history);
+                        if started.conns.ids().is_empty() && settings.prefs.connect_on_launch {
+                            connect_open(&started.conns, &settings, &started.history);
                         }
                         started
                     }
@@ -515,7 +540,7 @@ pub fn run() {
                 }
             };
             #[cfg(desktop)]
-            let Started { core, shell, history } = {
+            let Started { conns, shell, history } = {
                 let shell = Arc::new(TauriShell {
                     app: handle.clone(),
                     channel: Mutex::new(None),
@@ -528,10 +553,10 @@ pub fn run() {
                 start_core(shell, &settings, settings.prefs.connect_on_launch)
             };
             app.manage(App {
-                core,
+                conns,
                 shell,
                 settings: Mutex::new(settings),
-                session_password: Mutex::new(None),
+                session_password: Mutex::new(HashMap::new()),
                 save_generation: Arc::new(AtomicU64::new(0)),
                 css_watcher: Mutex::new(None),
                 uploads: upload::Uploads::new(settings::dir().join("uploads.json")),

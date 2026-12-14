@@ -40,6 +40,7 @@ export type {
   Target,
   Tuning,
   UiEvent,
+  PageEvent,
   UploadTarget,
   Version,
 } from './generated';

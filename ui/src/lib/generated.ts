@@ -100,88 +100,12 @@ export type MediaMode = 'off' | 'click' | 'auto';
  * (not only highlights and private messages).
  */
 export type NotifyOverride = 'mute' | 'always';
-export type SoundMode = 'off' | 'theme' | 'file';
-export type UploadTarget = 'off' | 'up1';
-export type Problem =
-  | {
-      message: string;
-      type: 'auth';
-    }
-  | {
-      type: 'password_required';
-    }
-  | {
-      type: 'totp_required';
-    }
-  | {
-      type: 'totp_invalid';
-    }
-  | {
-      fingerprint: string;
-      type: 'untrusted_certificate';
-    }
-  | {
-      fingerprint: string;
-      type: 'unknown_host_key';
-    }
-  | {
-      type: 'unsupported_version';
-      version: string;
-    }
-  | {
-      type: 'no_common_hash_algo';
-    }
-  | {
-      message: string;
-      type: 'setup';
-    };
-export type Target =
-  | {
-      /**
-       * Pinned certificate fingerprint (hex SHA-256) for self-signed relays.
-       */
-      pinned_cert: string | null;
-      /**
-       * Reach the relay (and fetch previews, upload) through this proxy: `socks5://`,
-       * `socks5h://` or `http://` with host and port (G23).
-       */
-      proxy?: string | null;
-      type: 'remote';
-      url: string;
-    }
-  | {
-      path: string;
-      type: 'unix';
-    }
-  | {
-      destination: string;
-      /**
-       * Android, whose tunnel is Blether's own (blether-ssh): the server's host key
-       * (`SHA256:…`) as the user confirmed it. On the desktop ssh's known_hosts decides.
-       */
-      host_key?: string | null;
-      /**
-       * Extra `ssh -o` options, e.g. `IdentityFile=~/.ssh/irc` or `ProxyJump=bastion`.
-       */
-      options?: string[];
-      port: number | null;
-      /**
-       * Android: the public line of the key Blether keeps for this connection, to copy into
-       * the server's authorized_keys; its private half is in the secret store.
-       */
-      public_key?: string | null;
-      remote_port: number | null;
-      /**
-       * Remote socket path; if empty, `remote_port` on the SSH host's localhost is used.
-       */
-      remote_socket: string | null;
-      type: 'ssh';
-    }
-  | {
-      dir: string | null;
-      type: 'managed';
-    };
-export type SshPromptKind = ('password' | 'passphrase') | 'other';
+/**
+ * What the page receives: an event, and the connection (profile id) it is about; none for the app's own events.
+ */
+export type PageEvent = {
+  profile_id?: string;
+} & UiEvent;
 /**
  * Events pushed to the UI.
  */
@@ -246,6 +170,88 @@ export type UiEvent =
       kind: 'system_font_scale';
       scale: number;
     };
+export type Problem =
+  | {
+      message: string;
+      type: 'auth';
+    }
+  | {
+      type: 'password_required';
+    }
+  | {
+      type: 'totp_required';
+    }
+  | {
+      type: 'totp_invalid';
+    }
+  | {
+      fingerprint: string;
+      type: 'untrusted_certificate';
+    }
+  | {
+      fingerprint: string;
+      type: 'unknown_host_key';
+    }
+  | {
+      type: 'unsupported_version';
+      version: string;
+    }
+  | {
+      type: 'no_common_hash_algo';
+    }
+  | {
+      message: string;
+      type: 'setup';
+    };
+export type SshPromptKind = ('password' | 'passphrase') | 'other';
+export type Target =
+  | {
+      /**
+       * Pinned certificate fingerprint (hex SHA-256) for self-signed relays.
+       */
+      pinned_cert: string | null;
+      /**
+       * Reach the relay (and fetch previews, upload) through this proxy: `socks5://`,
+       * `socks5h://` or `http://` with host and port (G23).
+       */
+      proxy?: string | null;
+      type: 'remote';
+      url: string;
+    }
+  | {
+      path: string;
+      type: 'unix';
+    }
+  | {
+      destination: string;
+      /**
+       * Android, whose tunnel is Blether's own (blether-ssh): the server's host key
+       * (`SHA256:…`) as the user confirmed it. On the desktop ssh's known_hosts decides.
+       */
+      host_key?: string | null;
+      /**
+       * Extra `ssh -o` options, e.g. `IdentityFile=~/.ssh/irc` or `ProxyJump=bastion`.
+       */
+      options?: string[];
+      port: number | null;
+      /**
+       * Android: the public line of the key Blether keeps for this connection, to copy into
+       * the server's authorized_keys; its private half is in the secret store.
+       */
+      public_key?: string | null;
+      remote_port: number | null;
+      /**
+       * Remote socket path; if empty, `remote_port` on the SSH host's localhost is used.
+       */
+      remote_socket: string | null;
+      type: 'ssh';
+    }
+  | {
+      dir: string | null;
+      type: 'managed';
+    };
+export type SoundMode = 'off' | 'theme' | 'file';
+export type UploadTarget = 'off' | 'up1';
 
 /**
  * The gap left while Blether was not connected, filled from WeeChat on reconnect (G19).
@@ -509,6 +515,110 @@ export interface Mention {
   nick: string | null;
   profile: string;
   text: string;
+}
+export interface Status {
+  /**
+   * Round trip of the last keepalive ping; `None` until the first answer and whenever
+   * the state is not `connected`.
+   */
+  latency_ms: number | null;
+  message: string | null;
+  /**
+   * The buffers shown come from the local history (G19), until WeeChat is synced.
+   */
+  offline_history: boolean;
+  problem: Problem | null;
+  profile_id: string | null;
+  /**
+   * Why the connection dropped, when WeeChat said so (`upgrade` / `quit` events).
+   */
+  reason: DropReason | null;
+  retry_in_ms: number | null;
+  state: ConnState;
+  weechat_version: string | null;
+}
+/**
+ * A question for the user, shown as a pop-up.
+ */
+export interface SshPrompt {
+  /**
+   * Whether "save" is offered (passwords and passphrases).
+   */
+  can_save: boolean;
+  /**
+   * The SSH destination (`me@server` or a `Host` alias).
+   */
+  destination: string;
+  id: number;
+  /**
+   * The key file, for passphrases.
+   */
+  key: string | null;
+  kind: SshPromptKind;
+  profile_id: string;
+  profile_name: string;
+  /**
+   * The previous answer (typed or saved) was not accepted.
+   */
+  retry: boolean;
+  /**
+   * Where a saved answer would go.
+   */
+  storage: Backend;
+  /**
+   * The prompt as ssh wrote it.
+   */
+  text: string;
+}
+/**
+ * Asks for WeeChat's `/secure` passphrase: shown as a pop-up, answered with
+ * [`Core::answer_secure_prompt`].
+ */
+export interface SecurePrompt {
+  id: number;
+  profile_id: string;
+  profile_name: string;
+  /**
+   * The passphrase saved for the profile was tried, and WeeChat did not take it (it was
+   * removed).
+   */
+  retry: boolean;
+  /**
+   * Where a passphrase to remember would be kept.
+   */
+  storage: Backend;
+}
+export interface Profile {
+  /**
+   * Whether WeeChat's `/secure` passphrase is saved, to decrypt its secured data when
+   * WeeChat started without it.
+   */
+  has_secure_passphrase: boolean;
+  /**
+   * Whether an SSH password or key passphrase is saved in the keyring (SSH profiles).
+   */
+  has_ssh_secret: boolean;
+  /**
+   * Whether a TOTP secret is stored (codes are generated automatically).
+   */
+  has_totp_secret: boolean;
+  /**
+   * Keep every line seen in `history.db` (data directory) for offline reading, older
+   * lines and search beyond WeeChat (G19).
+   */
+  history: boolean;
+  id: string;
+  name: string;
+  /**
+   * "This computer": an IRC network was set up from Blether, or the offer was skipped (G18).
+   */
+  onboarded: boolean;
+  /**
+   * Keep the relay password in the keyring. When off it is asked for on connect and held
+   * in memory only until disconnect or quit.
+   */
+  remember_password: boolean;
+  target: Target;
 }
 export interface Prefs {
   /**
@@ -834,62 +944,12 @@ export interface Tuning {
    */
   time_gap?: number | null;
 }
-export interface Profile {
-  /**
-   * Whether WeeChat's `/secure` passphrase is saved, to decrypt its secured data when
-   * WeeChat started without it.
-   */
-  has_secure_passphrase: boolean;
-  /**
-   * Whether an SSH password or key passphrase is saved in the keyring (SSH profiles).
-   */
-  has_ssh_secret: boolean;
-  /**
-   * Whether a TOTP secret is stored (codes are generated automatically).
-   */
-  has_totp_secret: boolean;
-  /**
-   * Keep every line seen in `history.db` (data directory) for offline reading, older
-   * lines and search beyond WeeChat (G19).
-   */
-  history: boolean;
-  id: string;
-  name: string;
-  /**
-   * "This computer": an IRC network was set up from Blether, or the offer was skipped (G18).
-   */
-  onboarded: boolean;
-  /**
-   * Keep the relay password in the keyring. When off it is asked for on connect and held
-   * in memory only until disconnect or quit.
-   */
-  remember_password: boolean;
-  target: Target;
-}
 /**
  * Hits, newest first; `truncated` when there were more than the limit.
  */
 export interface SearchResults {
   hits: BufferHit[];
   truncated: boolean;
-}
-/**
- * Asks for WeeChat's `/secure` passphrase: shown as a pop-up, answered with
- * [`Core::answer_secure_prompt`].
- */
-export interface SecurePrompt {
-  id: number;
-  profile_id: string;
-  profile_name: string;
-  /**
-   * The passphrase saved for the profile was tried, and WeeChat did not take it (it was
-   * removed).
-   */
-  retry: boolean;
-  /**
-   * Where a passphrase to remember would be kept.
-   */
-  storage: Backend;
 }
 export interface Settings {
   /**
@@ -898,7 +958,6 @@ export interface Settings {
   last_buffer: {
     [k: string]: string;
   };
-  last_profile: string | null;
   /**
    * Media previews on (`true`) or off in particular buffers (full names), per profile id.
    */
@@ -922,6 +981,11 @@ export interface Settings {
     };
   };
   /**
+   * The profiles connected (or connecting) when Blether last ran, in the order they were
+   * opened: connected again on launch.
+   */
+  open_profiles: string[];
+  /**
    * Pinned buffers (full names), per profile id.
    */
   pins: {
@@ -939,58 +1003,4 @@ export interface Settings {
   watch: {
     [k: string]: string[];
   };
-}
-/**
- * A question for the user, shown as a pop-up.
- */
-export interface SshPrompt {
-  /**
-   * Whether "save" is offered (passwords and passphrases).
-   */
-  can_save: boolean;
-  /**
-   * The SSH destination (`me@server` or a `Host` alias).
-   */
-  destination: string;
-  id: number;
-  /**
-   * The key file, for passphrases.
-   */
-  key: string | null;
-  kind: SshPromptKind;
-  profile_id: string;
-  profile_name: string;
-  /**
-   * The previous answer (typed or saved) was not accepted.
-   */
-  retry: boolean;
-  /**
-   * Where a saved answer would go.
-   */
-  storage: Backend;
-  /**
-   * The prompt as ssh wrote it.
-   */
-  text: string;
-}
-export interface Status {
-  /**
-   * Round trip of the last keepalive ping; `None` until the first answer and whenever
-   * the state is not `connected`.
-   */
-  latency_ms: number | null;
-  message: string | null;
-  /**
-   * The buffers shown come from the local history (G19), until WeeChat is synced.
-   */
-  offline_history: boolean;
-  problem: Problem | null;
-  profile_id: string | null;
-  /**
-   * Why the connection dropped, when WeeChat said so (`upgrade` / `quit` events).
-   */
-  reason: DropReason | null;
-  retry_in_ms: number | null;
-  state: ConnState;
-  weechat_version: string | null;
 }

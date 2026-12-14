@@ -696,7 +696,8 @@ try {
     say('bob', 'blether', 'answer me later');
     await notified('answer me later');
     // Disconnected (as after five minutes off screen): the notification stays.
-    await command('disconnect');
+    const profileId = settingsFile().open_profiles[0];
+    await command('disconnect', { profileId, keepOpen: true });
     await a.sleep(1000);
     check(notifications().some((n) => n.text === 'answer me later'), 'the notification went with the connection');
     tapNode(await inShade(button('Reply')));
@@ -708,7 +709,7 @@ try {
     await a.sleep(1500);
     p?.close();
     p = await a.Page.connect();
-    await command('connect', { profileId: settingsFile().last_profile });
+    await command('connect', { profileId });
     await attach();
     await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.bob' && document.querySelector('.composer textarea')?.value.trim() === 'too late'`, {
       what: "bob's query with the unsent reply in the message box",
@@ -744,7 +745,7 @@ try {
     a.key(3);
     await a.sleep(1000);
     // As after five minutes off screen.
-    await command('disconnect');
+    await command('disconnect', { profileId: settingsFile().open_profiles[0], keepOpen: true });
     await a.sleep(500);
     say('bob', 'blether', 'a push wakes me');
     say('alice', '#weechat', 'blether: missed while away');
@@ -1081,7 +1082,7 @@ try {
   });
 
   await step('Quit from the connection notification writes the local history first', async () => {
-    const profileId = settingsFile().last_profile;
+    const profileId = settingsFile().open_profiles[0];
     await command('set_history', { profileId, on: true });
     await setBackground(true);
     a.key(3);
@@ -1185,10 +1186,12 @@ try {
       const fp = await p.until(`document.querySelector('[data-host-key]')?.innerText`, { timeout: 30000, what: 'the host key question' });
       check(fp.replace(/=+$/, '') === info.sshd.host_key.replace(/=+$/, ''), `host key ${fp}, sshd has ${info.sshd.host_key}`);
       await click('[data-trust-host-key]');
-      await p.until(`[...document.querySelectorAll('.sidebar .item')].some(e => e.dataset.buffer === 'core.weechat')`, {
+      // Beside the relay's connection: both in the buffer list, both connected.
+      await p.until(`document.querySelectorAll('.sidebar .conn-head .dot.connected').length === 2`, {
         timeout: 30000,
-        what: 'buffers through the tunnel',
+        what: 'the SSH connection beside the relay',
       });
+      await p.until(`document.querySelectorAll('.sidebar .item[data-buffer="core.weechat"]').length === 2`, { what: 'buffers through the tunnel' });
       a.shot('ssh');
     } finally {
       serve.stdin.end();

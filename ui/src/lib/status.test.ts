@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusText } from './status';
+import { connectionsSummary, statusText } from './status';
 import type { Status } from './types';
 
 const st = (s: Partial<Status>): Status => ({
@@ -37,5 +37,17 @@ describe('statusText', () => {
     expect(statusText(st({ state: 'connecting', reason: 'stopped' }), { short: true })).toBe('weechat stopped · retrying…');
     // Gone with the connection.
     expect(statusText(st({ state: 'idle', reason: 'stopped' }))).toBe('Offline');
+  });
+});
+
+describe('connectionsSummary', () => {
+  it('counts each state, and shows the worst', () => {
+    expect(connectionsSummary([st({ state: 'connected' }), st({ state: 'connected' })])).toEqual({ state: 'connected', text: '2 connected' });
+    expect(connectionsSummary([st({ state: 'connected' }), st({ state: 'reconnecting' })])).toEqual({ state: 'reconnecting', text: '1 connected · 1 connecting' });
+    expect(connectionsSummary([st({ state: 'connected' }), st({ state: 'failed' }), st({ state: 'connecting' })])).toEqual({
+      state: 'failed',
+      text: '1 connected · 1 connecting · 1 failed',
+    });
+    expect(connectionsSummary([])).toEqual({ state: 'idle', text: 'Offline' });
   });
 });

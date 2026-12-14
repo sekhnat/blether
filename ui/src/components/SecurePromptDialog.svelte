@@ -6,9 +6,10 @@
   import Icon from './Icon.svelte';
   import { app } from '../lib/app.svelte';
   import type { SecurePrompt } from '../lib/types';
+  import type { ForConn } from '../lib/app.svelte';
   import { ANDROID } from '../lib/platform';
 
-  let { prompt }: { prompt: SecurePrompt } = $props();
+  let { prompt }: { prompt: ForConn<SecurePrompt> } = $props();
 
   let passphrase = $state('');
   let save = $state(false);
@@ -23,7 +24,7 @@
     busy = true;
     error = null;
     try {
-      await app.answerSecurePrompt(prompt.id, passphrase, save);
+      await app.answerSecurePrompt(prompt, passphrase, save);
     } catch (err) {
       error = String(err);
       busy = false;
@@ -31,7 +32,7 @@
     }
   }
   const later = () => {
-    if (!busy) app.answerSecurePrompt(prompt.id, null, false).catch(() => (app.securePrompt = null));
+    if (!busy) app.answerSecurePrompt(prompt, null, false).catch(() => (app.securePrompt = null));
   };
 </script>
 

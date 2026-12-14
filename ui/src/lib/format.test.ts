@@ -678,3 +678,27 @@ describe('announcement', () => {
   });
 });
 
+
+describe('mentions of several connections', () => {
+  const meta = (id: number, name: string): BufferMeta => ({ ...({} as BufferMeta), id, name, label: name.split('.').pop()!, server: 'libera', kind: 'channel' });
+  it('keeps buffers of the same name apart, by connection', () => {
+    const a = meta(1, 'irc.libera.#rust');
+    const b = meta(2, 'irc.libera.#rust');
+    const owner = { 1: 'one', 2: 'two' };
+    const history: Mention[] = [
+      { profile: 'one', date: 1000, buffer: 'irc.libera.#rust', label: '#rust', line_id: 1, nick: 'x', text: 'hi' },
+      { profile: 'two', date: 1000, buffer: 'irc.libera.#rust', label: '#rust', line_id: 1, nick: 'x', text: 'hi' },
+    ];
+    // The first connection's line is loaded too: once, in its own buffer.
+    const live = [{ buffer: 'irc.libera.#rust', label: '#rust', server: 'libera', bufferId: 1, date: 1000, lineId: 1, nick: 'x', text: 'hi', private: false }];
+    const items = mentionItems(history, live, [a, b], 2000, owner);
+    expect(items.map((it) => [it.profile, it.bufferId])).toEqual([
+      ['one', 1],
+      ['two', 2],
+    ]);
+    expect(mentionGroups(items).map((g) => [g.profile, g.items.length])).toEqual([
+      ['one', 1],
+      ['two', 1],
+    ]);
+  });
+});

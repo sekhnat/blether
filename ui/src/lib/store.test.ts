@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import session from './fixtures/session.json';
 import randomSessions from './fixtures/random-sessions.json';
 import { bufferMentions, mentionItems } from './format';
-import { applyDelta, applyDeltas, emptyStore } from './store';
+import { applyDelta, applyDeltas, emptyStore, mergeStores, type Store } from './store';
 import type { BufferMeta, BufferSnapshot, Delta, LineView } from './types';
 
 const deltas = session.deltas as unknown as Delta[];
@@ -123,5 +123,31 @@ describe('mentions kept by the reducer', () => {
     expect(texts(store)).toEqual(['me: in b']);
     store = applyDelta(store, { type: 'buffer_closed', buffer_id: b.id });
     expect(texts(store)).toEqual([]);
+  });
+});
+
+describe('mergeStores', () => {
+  it('lists each connection after the one before, and knows whose each buffer is', () => {
+    const a = deltas.reduce(applyDelta, emptyStore());
+    // The same WeeChat's buffers under other ids, as a second connection would have them.
+    const shift = (id: number) => -id;
+    const b: Store = {
+      ...a,
+      buffers: Object.fromEntries(Object.values(a.buffers).map((s) => [shift(s.meta.id), { ...s, meta: { ...s.meta, id: shift(s.meta.id) } }])),
+      order: a.order.map(shift),
+      mentions: Object.fromEntries(Object.entries(a.mentions).map(([id, m]) => [shift(Number(id)), m])),
+    };
+    const { store, owner } = mergeStores([
+      { profile: 'one', store: a },
+      { profile: 'two', store: b },
+    ]);
+    expect(store.order).toEqual([...a.order, ...b.order]);
+    expect(Object.keys(store.buffers).length).toBe(a.order.length * 2);
+    expect(owner[a.order[0]]).toBe('one');
+    expect(owner[shift(a.order[0])]).toBe('two');
+    expect(Object.keys(store.mentions).length).toBe(Object.keys(a.mentions).length * 2);
+    // One connection: its store as it is.
+    expect(mergeStores([{ profile: 'one', store: a }]).store).toBe(a);
+    expect(mergeStores([]).store.order).toEqual([]);
   });
 });

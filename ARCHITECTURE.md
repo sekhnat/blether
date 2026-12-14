@@ -39,7 +39,7 @@ nginx and Up1 servers. It is used by the tests only.
 | `crates/blether-store` | The history kept on this computer (SQLite). |
 | `crates/blether-net` | HTTP to third-party servers (previews, uploads), without cookies or Referer, and refusing private addresses. |
 | `crates/up1` | Up1 encrypted uploads (share.riseup.net). |
-| `src-tauri` | The app. `core/` owns the connection, the model and read state, independent of Tauri behind the `Shell` trait. `commands/` holds what the page calls. `lib.rs` wires them together, and `desktop.rs` and `mobile.rs` hold what is platform-specific. |
+| `src-tauri` | The app. `core/` owns one connection, its model and read state, independent of Tauri behind the `Shell` trait. `connections.rs` keeps a core per open profile. `commands/` holds what the page calls. `lib.rs` wires them together, and `desktop.rs` and `mobile.rs` hold what is platform-specific. |
 | `ui` | The page: `lib/app.svelte.ts` (state and actions), `lib/store.ts` (the reducer of deltas), `components/`. |
 
 ## A relay event, from the socket to the screen
@@ -71,6 +71,27 @@ CI fails when they differ.
 replays generated sequences (`fixtures/random-sessions.json`, from
 `crates/weechat-model/tests/apply_props.rs`). In both, the page must end where the Rust model
 does.
+
+## Several connections
+
+A `Core` is one connection. `Connections` (`src-tauri/src/connections.rs`) keeps one per open
+profile, in the order they were opened, and `settings.json`'s `open_profiles` lists them for the
+next launch.
+
+- **Each core reports through a `ConnShell`**, which forwards to the window layer (the `Hub`,
+  `TauriShell`) with the profile id: the page receives a `PageEvent`, a `UiEvent` and the
+  connection it is about. The unread totals of the connections are added up for the tray.
+- **Buffer ids are the app's** (`Ids`). Two WeeChats can give a buffer the same id, so a
+  buffer keeps WeeChat's id unless another connection's buffer has it, and gets one of
+  Blether's own then. `ConnShell` maps the ids of what a core sends (`Delta::map_buffer_ids`),
+  and the commands map a page id back to its core and WeeChat's id (`Connections::resolve`).
+  With one connection the page sees WeeChat's ids, as Android's notifications expect across
+  restarts of the process.
+- **The page** keeps a `Store` per connection (`app.svelte.ts`, `conns`), so a connection's
+  reset replaces its own buffers only, and shows them merged (`mergeStores`), with the profile of
+  each buffer (`owner`) for the settings kept per profile (pins, overrides, drafts).
+- **Closing** a connection (`Connections::close`) disconnects it and sends an idle status with
+  no profile, after which the page drops its store.
 
 ## Read state: three places that agree
 
@@ -112,6 +133,9 @@ page does not know which mode is on.
 
 `Core` (`src-tauri/src/core/mod.rs`) has few locks, and the rules below keep them free of
 deadlocks:
+
+Each connection's core has its own locks; `Connections` takes its own (the cores, the ids, the
+totals) briefly and alone, never while calling into a core that could lock it again.
 
 - **`state: Mutex<State>`** holds what belongs to the connection: the model, the status, the
   buffer shown, the search cache, the history's bookkeeping and the pending read. It is taken

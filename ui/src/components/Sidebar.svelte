@@ -4,27 +4,38 @@
   import { badge as badgeOf, heat } from '../lib/activity';
   import { app } from '../lib/app.svelte';
   import { kindGlyph, shortLabel, sidebarGroups, topMatch } from '../lib/format';
-  import { statusText } from '../lib/status';
+  import { connectionsSummary, statusText } from '../lib/status';
+  import type { Conn } from '../lib/app.svelte';
   import type { BufferMeta, NotifyOverride } from '../lib/types';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import ContextMenu, { SEPARATOR, type MenuEntry, type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
 
   let filter = $state('');
-  const groups = $derived(
-    sidebarGroups(app.allMetas, {
-      unreadOnly: app.prefs.sidebar_unread_only,
-      includeLow: app.prefs.sidebar_unread_includes_low,
-      pins: app.pins,
-      respectWeechatPinned: app.prefs.respect_weechat_pinned,
-      pinnedSection: app.prefs.pinned_section,
-      groupByServer: app.prefs.sidebar_group_by_server,
-      filter: app.prefs.sidebar_filter_field ? filter : '',
-      includeHidden: app.prefs.show_hidden_buffers,
-      current: app.current,
-      counts: (id) => app.store.buffers[id]?.hotlist.counts,
+  /** Each connection's groups (one section per connection when several are open; their keys
+   *  then start with the profile id). */
+  const sections = $derived(
+    app.conns.map((conn) => {
+      const metas = app.allMetas.filter((m) => app.owner[m.id] === conn.profileId);
+      const groups = sidebarGroups(metas, {
+        unreadOnly: app.prefs.sidebar_unread_only,
+        includeLow: app.prefs.sidebar_unread_includes_low,
+        pins: app.pinsOf(conn.profileId),
+        respectWeechatPinned: app.prefs.respect_weechat_pinned,
+        pinnedSection: app.prefs.pinned_section,
+        groupByServer: app.prefs.sidebar_group_by_server,
+        filter: app.prefs.sidebar_filter_field ? filter : '',
+        includeHidden: app.prefs.show_hidden_buffers,
+        current: app.current,
+        counts: (id) => app.store.buffers[id]?.hotlist.counts,
+      });
+      const prefix = app.several ? `${conn.profileId}:` : '';
+      return { conn, name: app.profileById(conn.profileId)?.name ?? 'WeeChat', groups: groups.map((g) => ({ ...g, key: prefix + g.key })) };
     }),
   );
+  const groups = $derived(sections.flatMap((s) => s.groups));
+  /** Several connections: the header sums them up. */
+  const summary = $derived(app.several ? connectionsSummary(app.conns.map((c) => c.status)) : null);
   let collapsed = $state<Record<string, boolean>>({});
   /** Buffer numbers (themes with lib/looks.ts `bufferNumbers`): Alt+1–9, or every buffer's. */
   const numbers = $derived(app.look.bufferNumbers);
@@ -51,12 +62,12 @@
 
   /** Notifications here: as in settings, always (every message) or never (G12). */
   function notifyItems(m: BufferMeta): MenuItem[] {
-    const over = app.notifyOverride(m.name);
+    const over = app.notifyOverride(m);
     const item = (id: string, label: string, value: NotifyOverride | null): MenuItem => ({
       id,
       label,
       icon: over === value ? 'check' : undefined,
-      onSelect: () => app.setNotifyOverride(m.name, value).catch(() => {}),
+      onSelect: () => app.setNotifyOverride(m, value).catch(() => {}),
     });
     return [
       item('notify-default', 'Notifications here: as in settings', null),
@@ -194,6 +205,32 @@
     return items;
   });
 
+  /** A connection's menu (its section header, when several are open). */
+  let connMenu = $state<{ x: number; y: number; conn: Conn } | null>(null);
+  const connMenuItems = $derived.by((): MenuItem[] => {
+    if (!connMenu) return [];
+    const c = connMenu.conn;
+    const items: MenuItem[] = [{ id: 'connections', label: 'Connections…', icon: 'server', onSelect: () => (app.connectOpen = true) }];
+    if (c.status.state === 'reconnecting') items.push({ id: 'reconnect-now', label: 'Reconnect now', icon: 'plug', onSelect: () => app.retryNow(c.profileId).catch(() => {}) });
+    items.push({ id: 'disconnect', label: 'Disconnect', icon: 'power', danger: true, onSelect: () => app.disconnect(c.profileId).catch(() => {}) });
+    return items;
+  });
+  function onConnMenu(e: MouseEvent, conn: Conn) {
+    e.preventDefault();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    connMenu = e.type === 'contextmenu' ? { x: e.clientX, y: e.clientY, conn } : { x: r.left, y: r.bottom + 4, conn };
+  }
+
+  /** A connection's unread messages (its buffers' badges added up, for a collapsed section). */
+  function connUnread(conn: Conn): number {
+    let n = 0;
+    for (const id of conn.store.order) {
+      const c = app.store.buffers[id]?.hotlist.counts;
+      if (c) n += c[1] + c[2] + c[3];
+    }
+    return n;
+  }
+
   function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     menu = { x: r.left, y: r.bottom + 4 };
@@ -226,13 +263,23 @@
       <span class="rule"></span>
     {:else}
       <button class="profile" onclick={() => (app.connectOpen = true)} title="Connections">
-        <span class="dot {app.status.state}"></span>
-        <span class="meta">
-          <strong>{app.profile?.name ?? 'WeeChat'}</strong>
-          <small title={app.status.message ?? undefined} data-status-text
-            >{statusLabel}{#if app.away.length}<span class="away-note" data-away-note title="Away: {app.away[0].message}"> · away</span>{/if}</small
-          >
-        </span>
+        {#if summary}
+          <span class="dot {summary.state}"></span>
+          <span class="meta">
+            <strong data-connections-count>{app.conns.length} connections</strong>
+            <small data-status-text
+              >{summary.text}{#if app.away.length}<span class="away-note" data-away-note title="Away: {app.away[0].message}"> · away</span>{/if}</small
+            >
+          </span>
+        {:else}
+          <span class="dot {app.status.state}"></span>
+          <span class="meta">
+            <strong>{app.profile?.name ?? 'WeeChat'}</strong>
+            <small title={app.status.message ?? undefined} data-status-text
+              >{statusLabel}{#if app.away.length}<span class="away-note" data-away-note title="Away: {app.away[0].message}"> · away</span>{/if}</small
+            >
+          </span>
+        {/if}
       </button>
     {/if}
     {#if app.prefs.sidebar_unread_button}
@@ -277,6 +324,9 @@
   {#if itemMenu}
     <ContextMenu items={itemMenuItems} x={itemMenu.x} y={itemMenu.y} label="Buffer" onClose={() => (itemMenu = null)} />
   {/if}
+  {#if connMenu}
+    <ContextMenu items={connMenuItems} x={connMenu.x} y={connMenu.y} label="Connection" onClose={() => (connMenu = null)} />
+  {/if}
 
   {#if !app.cyber}{@render jump()}{/if}
 
@@ -300,7 +350,30 @@
         </button>
       </li>
     </ul>
-    {#each groups as g (g.key)}
+    {#each sections as sec (sec.conn.profileId)}
+      {@const conn = sec.conn}
+      {@const connKey = `conn:${conn.profileId}`}
+      {#if app.several}
+        {@const n = connUnread(conn)}
+        <div class="conn-head" data-connection={sec.name}>
+          <button class="chev" class:closed={collapsed[connKey]} onclick={() => (collapsed[connKey] = !collapsed[connKey])} aria-label="Toggle {sec.name}">
+            <Icon name="chevron" size={13} stroke={2.2} />
+          </button>
+          <span class="dot {conn.status.state}"></span>
+          <button class="conn-name" onclick={(e) => onConnMenu(e, conn)} oncontextmenu={(e) => onConnMenu(e, conn)} title={conn.status.message ?? sec.name}
+            >{sec.name}</button
+          >
+          {#if conn.status.problem}
+            <button class="conn-fix" onclick={() => (app.connectOpen = true)} data-connection-problem>Sign in</button>
+          {:else if conn.status.state !== 'connected'}
+            <small class="conn-state" data-connection-state>{statusText(conn.status, { short: true })}</small>
+          {:else if collapsed[connKey] && n}
+            <span class="badge">{n > 999 ? '999+' : n}</span>
+          {/if}
+        </div>
+      {/if}
+      {#if !(app.several && collapsed[connKey])}
+    {#each sec.groups as g (g.key)}
       <section data-group={g.key}>
         {#if g.title}
           <div class="group-head">
@@ -373,11 +446,14 @@
           </ul>
         {/if}
       </section>
-    {:else}
+    {/each}
+      {/if}
+    {/each}
+    {#if !groups.length && !app.several}
       <p class="empty" data-sidebar-empty>
         {app.prefs.sidebar_filter_field && filter.trim() ? 'No matches' : app.prefs.sidebar_unread_only ? 'All caught up' : 'No buffers'}
       </p>
-    {/each}
+    {/if}
   </nav>
 </aside>
 
@@ -481,6 +557,49 @@
   }
   section + section {
     margin-top: calc(10px * var(--k-sidebar, 1));
+  }
+  /* Several connections: a header per connection, above its groups. */
+  .conn-head {
+    display: flex;
+    align-items: center;
+    gap: calc(6px * var(--k-sidebar-labels, 1));
+    padding: calc(6px * var(--k-sidebar-labels, 1)) calc(4px * var(--k-sidebar-labels, 1)) calc(2px * var(--k-sidebar-labels, 1)) 0;
+    border-top: 1px solid var(--border);
+    margin-top: calc(6px * var(--k-sidebar-labels, 1));
+  }
+  .conn-head:first-of-type {
+    border-top: none;
+    margin-top: 0;
+  }
+  .conn-head .dot {
+    width: calc(7px * var(--k-sidebar, 1));
+    height: calc(7px * var(--k-sidebar, 1));
+  }
+  .conn-name {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    font-weight: 650;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: calc(2px * var(--k-sidebar-labels, 1)) calc(4px * var(--k-sidebar-labels, 1));
+    border-radius: calc(6px * var(--k-sidebar-labels, 1));
+  }
+  .conn-name:hover {
+    background: var(--bg-hover);
+  }
+  .conn-state {
+    color: var(--fg-faint);
+    white-space: nowrap;
+  }
+  .conn-fix {
+    font-size: 0.85em;
+    color: var(--danger);
+    border: 1px solid currentColor;
+    border-radius: calc(6px * var(--k-sidebar-labels, 1));
+    padding: 0 calc(6px * var(--k-sidebar-labels, 1));
   }
   .group-head {
     display: flex;

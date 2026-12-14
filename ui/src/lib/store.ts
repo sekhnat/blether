@@ -208,3 +208,30 @@ function upsert<T extends { id: number }>(items: T[], item: T): T[] {
   copy[i] = item;
   return copy;
 }
+
+/** The buffers of several connections as one store, and which connection each buffer is of. */
+export interface Merged {
+  store: Store;
+  /** Buffer id → the profile id of its connection. */
+  owner: Record<number, string>;
+}
+
+/** Several connections' stores as one, in the order given (each one's buffers in its order).
+ *  Buffer ids are the app's, unique across connections. `version` is the first's. */
+export function mergeStores(stores: { profile: string; store: Store }[]): Merged {
+  if (stores.length === 1) {
+    const [{ profile, store }] = stores;
+    const owner: Record<number, string> = {};
+    for (const id of store.order) owner[id] = profile;
+    return { store, owner };
+  }
+  const merged: Store = { buffers: {}, order: [], version: stores[0]?.store.version ?? null, mentions: {} };
+  const owner: Record<number, string> = {};
+  for (const { profile, store } of stores) {
+    Object.assign(merged.buffers, store.buffers);
+    Object.assign(merged.mentions, store.mentions);
+    merged.order.push(...store.order);
+    for (const id of store.order) owner[id] = profile;
+  }
+  return { store: merged, owner };
+}

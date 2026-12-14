@@ -13,11 +13,12 @@ pub(crate) fn previews_on(settings: &Settings, profile: Option<&str>, buffer: &s
 pub(crate) async fn media_preview(
     app: State<'_, App>,
     media: State<'_, Arc<media::Media>>,
+    profile_id: Option<String>,
     buffer: String,
     kind: String,
     src: String,
 ) -> Result<media::Preview, String> {
-    let profile = app.core.status().profile_id;
+    let profile = profile_id;
     let (max, own) = {
         let s = app.settings.lock().unwrap();
         if !previews_on(&s, profile.as_deref(), &buffer) {

@@ -743,6 +743,8 @@ export function paletteEntries(
 
 /** One row of the Mentions view: a line that mentioned the user, or a private message. */
 export interface MentionItem {
+  /** The connection (profile id), when known (see [`mentionItems`]). */
+  profile?: string | null;
   buffer: string;
   label: string;
   server: string | null;
@@ -798,19 +800,24 @@ export function bufferMentions(m: BufferMeta, lines: LineView[]): MentionItem[] 
  * each line once (by buffer, text and a date within a second: WeeChat's backlog keeps seconds
  * only). `metas`: the open buffers, for the history's labels.
  */
-export function mentionItems(history: Mention[], live: MentionItem[], metas: BufferMeta[], now: number): MentionItem[] {
-  const byName = new Map(metas.map((m) => [m.name, m]));
-  const items = live.filter((it) => !it.private || it.date >= now - PRIVATE_WINDOW_MS);
+export function mentionItems(history: Mention[], live: MentionItem[], metas: BufferMeta[], now: number, owner?: Record<number, string>): MentionItem[] {
+  // With `owner` (several connections), a buffer is known by its connection and name: two
+  // WeeChats can have buffers of the same name.
+  const conn = (p: string | null | undefined) => (owner ? (p ?? '') : '');
+  const byName = new Map(metas.map((m) => [`${conn(owner?.[m.id])}\u0000${m.name}`, m]));
+  const items = live
+    .filter((it) => !it.private || it.date >= now - PRIVATE_WINDOW_MS)
+    .map((it) => (owner && it.bufferId !== null ? { ...it, profile: owner[it.bufferId] ?? null } : it));
   const seen = new Map<string, number[]>();
   for (const it of items) {
-    const k = `${it.buffer}\u0000${it.text}`;
+    const k = `${conn(it.profile)}\u0000${it.buffer}\u0000${it.text}`;
     seen.set(k, [...(seen.get(k) ?? []), it.date]);
   }
   for (const h of history) {
-    const dates = seen.get(`${h.buffer}\u0000${h.text}`);
+    const dates = seen.get(`${conn(h.profile)}\u0000${h.buffer}\u0000${h.text}`);
     if (dates?.some((d) => Math.abs(d - h.date) < 1000)) continue;
-    const m = byName.get(h.buffer);
-    items.push({ buffer: h.buffer, label: m?.label ?? h.label, server: m?.server ?? null, bufferId: m?.id ?? null, date: h.date, lineId: null, nick: h.nick, text: h.text, private: false });
+    const m = byName.get(`${conn(h.profile)}\u0000${h.buffer}`);
+    items.push({ ...(owner ? { profile: h.profile } : {}), buffer: h.buffer, label: m?.label ?? h.label, server: m?.server ?? null, bufferId: m?.id ?? null, date: h.date, lineId: null, nick: h.nick, text: h.text, private: false });
   }
   return items.sort((a, b) => a.date - b.date);
 }
@@ -819,11 +826,15 @@ export function mentionItems(history: Mention[], live: MentionItem[], metas: Buf
 export const mentionsSince = (items: MentionItem[], seen: number): number => items.filter((i) => !i.private && i.date > seen).length;
 
 /** Rows grouped by buffer; the group with the newest row last. */
-export function mentionGroups(items: MentionItem[]): { buffer: string; label: string; server: string | null; bufferId: number | null; items: MentionItem[] }[] {
-  const groups = new Map<string, { buffer: string; label: string; server: string | null; bufferId: number | null; items: MentionItem[] }>();
+export function mentionGroups(
+  items: MentionItem[],
+): { profile: string | null; buffer: string; label: string; server: string | null; bufferId: number | null; items: MentionItem[] }[] {
+  const groups = new Map<string, { profile: string | null; buffer: string; label: string; server: string | null; bufferId: number | null; items: MentionItem[] }>();
   for (const it of items) {
-    let g = groups.get(it.buffer);
-    if (!g) groups.set(it.buffer, (g = { buffer: it.buffer, label: it.label, server: it.server, bufferId: it.bufferId, items: [] }));
+    // By connection too: two WeeChats can have a buffer of the same name.
+    const key = `${it.profile ?? ''}\u0000${it.buffer}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { profile: it.profile ?? null, buffer: it.buffer, label: it.label, server: it.server, bufferId: it.bufferId, items: [] }));
     g.items.push(it);
   }
   return [...groups.values()].sort((a, b) => a.items[a.items.length - 1].date - b.items[b.items.length - 1].date);

@@ -61,9 +61,13 @@
     {/if}
   </header>
   <div class="list" bind:this={list}>
-    {#each groups as g (g.buffer)}
+    {#each groups as g (`${g.profile ?? ''}\u0000${g.buffer}`)}
       <section class="group" data-mention-group={g.buffer}>
-        <h2>{g.label}{#if g.server}<span>&nbsp;· {g.server}</span>{/if}<span>&nbsp;· {g.items.length}</span></h2>
+        <h2>
+          {g.label}{#if g.server}<span>&nbsp;· {g.server}</span>{/if}{#if app.several && g.profile}<span data-mention-connection
+              >&nbsp;· {app.profileById(g.profile)?.name ?? ''}</span
+            >{/if}<span>&nbsp;· {g.items.length}</span>
+        </h2>
         {#each g.items as it (`${it.date}:${it.lineId}:${it.text}`)}
           <button class="item" class:private={it.private} disabled={it.bufferId === null} onclick={() => open(it)} data-mention
             title={it.bufferId === null ? 'This buffer is not open in WeeChat' : `Open ${g.label} at this message`}>

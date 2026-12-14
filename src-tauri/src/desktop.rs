@@ -14,7 +14,7 @@ use tauri_plugin_opener::OpenerExt;
 use weechat_local::headless::{self, Managed};
 use weechat_model::Hotlist;
 
-use crate::core::{Shell, Sound, UiEvent};
+use crate::core::{Sound, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{self, Prefs, Profile, Settings, Target};
 use crate::tray_badge::{self, TrayState};
@@ -333,9 +333,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
             // On the main thread here: the work goes to the async runtime.
             "mark-all-read" => {
                 if let Some(state) = app.try_state::<App>() {
-                    let core = state.core.clone();
+                    let conns = state.conns.clone();
                     tauri::async_runtime::spawn(async move {
-                        if let Err(e) = core.mark_all_read().await {
+                        if let Err(e) = conns.mark_all_read().await {
                             tracing::warn!("mark all as read: {e}");
                         }
                     });
