@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.24.1" date="2026-12-15">
+      <description>
+        <p>Security hardening: no password downgrade over ws://, a changed relay certificate warned about, images that would keep their location refused, files read or written only when chosen.</p>
+      </description>
+    </release>
     <release version="0.24.0" date="2026-12-15">
       <description>
         <p>Manage WeeChat from Blether: filters, ignores, channel settings, NickServ accounts, aliases, triggers, plugins, secured data, the relay, proxies, its files and logs.</p>
