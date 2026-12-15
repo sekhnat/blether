@@ -314,17 +314,29 @@ impl Core {
         let mut passphrase = None;
         for _ in 0..40 {
             let found = self.state().model.find_by_name(BUFFER);
-            if let Some(id) = found {
-                let lines = conn.lines(id, -20, Colors::Strip).await.map_err(|e| e.to_string())?;
+            // A buffer closed a moment ago (by the last call) may still be known: its lines are
+            // then refused, and it is asked for again below.
+            if let Some(id) = found
+                && let Ok(lines) = conn.lines(id, -20, Colors::Strip).await
+            {
                 passphrase = admin::parse_passphrase_state(&messages(&lines));
                 if passphrase.is_some() || !lines.is_empty() {
                     break;
                 }
+            } else if found.is_some() {
+                self.run_commands(CORE, &["/secure".into()]).await?;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         if !was_open && self.has_buffer(BUFFER) {
             self.run_commands(CORE, &[format!("/buffer close {BUFFER}")]).await?;
+            // Gone before the next call looks for it.
+            for _ in 0..40 {
+                if !self.has_buffer(BUFFER) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
         }
         let passphrase_command = self.options(&["sec.crypt.passphrase_command".into()]).await?.pop().and_then(|o| o.value).unwrap_or_default();
         Ok(SecuredData { names: names.into_iter().filter(|n| admin::check_secured_name(n).is_ok()).collect(), passphrase, passphrase_command })
