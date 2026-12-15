@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use blether_lib::admin::{AccountAction, ChannelChange, Filter, FilterAction, ListMode};
+use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode};
 use blether_lib::core::{ConnState, Core, Shell, UiEvent};
 use blether_lib::settings::{Prefs, Profile, Target};
 use weechat_api::Credentials;
@@ -210,4 +210,30 @@ async fn an_account_is_registered_identified_and_used_for_sasl() {
     assert_eq!(r.ok, Some(false), "{r:?}");
     assert!(!r.messages.is_empty());
     core.reconnect_all().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn aliases_are_listed_added_edited_and_deleted() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    let defaults = core.aliases().await.unwrap();
+    assert!(defaults.iter().any(|a| a.name == "j" && a.command == "join"), "{defaults:?}");
+
+    let hi = Alias { name: "hi".into(), command: "/say hello $1;/say \"bye\"".into(), completion: Some("%(nicks)".into()) };
+    core.save_alias(&hi, None).await.unwrap();
+    until("added", || async { core.aliases().await.unwrap().contains(&hi) }).await;
+    let hey = Alias { name: "hey".into(), command: "/say hey".into(), completion: None };
+    core.save_alias(&hey, Some("hi")).await.unwrap();
+    until("renamed, completion dropped", || async {
+        let a = core.aliases().await.unwrap();
+        a.contains(&hey) && !a.iter().any(|a| a.name == "hi")
+    })
+    .await;
+    core.delete_alias("j").await.unwrap();
+    core.delete_alias("hey").await.unwrap();
+    until("deleted", || async { !core.aliases().await.unwrap().iter().any(|a| a.name == "j" || a.name == "hey") }).await;
+    core.restore_aliases().await.unwrap();
+    until("restored", || async { core.aliases().await.unwrap().iter().any(|a| a.name == "j") }).await;
+    until("saved", || async { std::fs::read_to_string(wc.dir().join("alias.conf")).unwrap_or_default().contains("j = \"join\"") }).await;
+    assert!(core.save_alias(&Alias { name: "a b".into(), ..hey.clone() }, None).await.is_err());
 }

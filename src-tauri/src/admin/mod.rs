@@ -9,10 +9,12 @@
 use serde::{Deserialize, Serialize};
 
 mod account;
+mod aliases;
 mod channel;
 mod filters;
 mod ignores;
 pub use account::*;
+pub use aliases::*;
 pub use channel::*;
 pub use filters::*;
 pub use ignores::*;

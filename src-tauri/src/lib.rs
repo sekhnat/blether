@@ -477,6 +477,10 @@ macro_rules! commands {
             account_action,
             test_sign_in,
             reconnect_all,
+            aliases,
+            save_alias,
+            delete_alias,
+            restore_aliases,
             $($extra,)*
         ]
     };

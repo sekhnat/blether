@@ -14,6 +14,7 @@
   import Scripts from './settings/Scripts.svelte';
   import Filters from './settings/Filters.svelte';
   import Ignores from './settings/Ignores.svelte';
+  import Aliases from './settings/Aliases.svelte';
   import WeechatOptions from './settings/WeechatOptions.svelte';
   import Notifications from './settings/Notifications.svelte';
   import Theme from './settings/Theme.svelte';
@@ -50,7 +51,7 @@
     <div class="columns">
       <nav aria-label="Settings sections">
         {#each sections as s (s)}
-          {#if s === FIRST_WEECHAT_SECTION}<div class="nav-group" aria-hidden="true">Managing WeeChat</div>{/if}
+          {#if s === FIRST_WEECHAT_SECTION}<div class="nav-group" aria-hidden="true">WeeChat</div>{/if}
           <button class:on={section === s} aria-current={section === s ? 'page' : undefined} data-section-link={s} onclick={() => (section = s)}>{sectionName(s)}</button>
         {/each}
       </nav>
@@ -82,6 +83,8 @@
           <Filters />
         {:else if section === 'Ignores'}
           <Ignores />
+        {:else if section === 'Aliases'}
+          <Aliases />
         {:else if section === 'Keyboard'}
           <Keyboard bind:prefs />
         {:else if section === 'About'}

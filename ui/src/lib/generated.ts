@@ -257,6 +257,20 @@ export type Target =
 export type SoundMode = 'off' | 'theme' | 'file';
 export type UploadTarget = 'off' | 'up1';
 
+export interface Alias {
+  /**
+   * What it runs (`/join`, or several separated by `;`; `$1`, `$*`… are its arguments).
+   */
+  command: string;
+  /**
+   * How its arguments are completed (`%(nicks)`), when not as the command's.
+   */
+  completion: string | null;
+  /**
+   * Without `/` (`j` runs as `/j`).
+   */
+  name: string;
+}
 /**
  * The gap left while Blether was not connected, filled from WeeChat on reconnect (G19).
  */

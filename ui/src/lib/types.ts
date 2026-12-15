@@ -5,6 +5,7 @@ import type { ThemeId } from './looks';
 
 // The types Rust sends are generated from its own (generated.ts); these are the page's.
 export type {
+  Alias,
   Away,
   Backend,
   Channel,

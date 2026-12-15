@@ -4,7 +4,7 @@
 use tauri::State;
 
 use crate::App;
-use crate::admin::{AccountAction, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult};
+use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -76,4 +76,25 @@ pub(crate) async fn test_sign_in(app: State<'_, App>, profile_id: String, server
 #[tauri::command]
 pub(crate) async fn reconnect_all(app: State<'_, App>, profile_id: String) -> Result<(), String> {
     app.core(&profile_id)?.reconnect_all().await
+}
+
+#[tauri::command]
+pub(crate) async fn aliases(app: State<'_, App>, profile_id: String) -> Result<Vec<Alias>, String> {
+    app.core(&profile_id)?.aliases().await
+}
+
+/// Add an alias, or save one edited (`old`: its name before).
+#[tauri::command]
+pub(crate) async fn save_alias(app: State<'_, App>, profile_id: String, alias: Alias, old: Option<String>) -> Result<(), String> {
+    app.core(&profile_id)?.save_alias(&alias, old.as_deref()).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_alias(app: State<'_, App>, profile_id: String, name: String) -> Result<(), String> {
+    app.core(&profile_id)?.delete_alias(&name).await
+}
+
+#[tauri::command]
+pub(crate) async fn restore_aliases(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    app.core(&profile_id)?.restore_aliases().await
 }

@@ -5,7 +5,7 @@
 use weechat_api::Line;
 
 use super::*;
-use crate::admin::{self, AccountAction, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult};
+use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult};
 
 /// Where most commands are run and print.
 const CORE: &str = "core.weechat";
@@ -227,6 +227,34 @@ impl Core {
     /// Reconnect every network.
     pub async fn reconnect_all(&self) -> Result<(), String> {
         self.run_commands(CORE, &["/reconnect -all".into()]).await
+    }
+
+    // ---- aliases ----
+
+    /// The values of the options that start with `prefix`.
+    async fn options_under(&self, prefix: &str) -> Result<Vec<(String, Option<String>)>, String> {
+        let names = self.option_names(prefix).await?;
+        Ok(self.options(&names).await?.into_iter().map(|o| (o.name, o.value)).collect())
+    }
+
+    pub async fn aliases(&self) -> Result<Vec<Alias>, String> {
+        let commands = self.options_under("alias.cmd.").await?;
+        let completions = self.options_under("alias.completion.").await?;
+        Ok(admin::aliases(&commands, &completions))
+    }
+
+    /// Add an alias, or save one edited (`old`: its name before).
+    pub async fn save_alias(&self, alias: &Alias, old: Option<&str>) -> Result<(), String> {
+        self.run_commands(CORE, &admin::alias_save_commands(alias, old)?).await
+    }
+
+    pub async fn delete_alias(&self, name: &str) -> Result<(), String> {
+        self.run_commands(CORE, &admin::alias_delete_commands(name)?).await
+    }
+
+    /// Add WeeChat's default aliases that are missing (`/alias missing`).
+    pub async fn restore_aliases(&self) -> Result<(), String> {
+        self.run_commands(CORE, &["/alias missing".into(), "/save alias".into()]).await
     }
 
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.

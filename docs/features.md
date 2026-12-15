@@ -189,6 +189,14 @@ in a channel of it. **Stop ignoring** deletes one; the form ignores a nick, a ma
 wildcards or a regular expression, everywhere or on one network and channel. **Ignore…** in a
 nick's menu adds one too, and **Ignored people…** opens this list.
 
+### Aliases
+
+Settings → **Aliases** lists WeeChat's aliases (`/alias`), commands of one's own such as `/j`
+for `/join`, searched by name or command. **Add an alias…** and **Edit…** take its name, what it
+runs (`$1`, `$*` for its arguments, `;` between several commands), with WeeChat's help for that
+command, and how Tab completes its arguments; **Delete** asks first; **Restore** adds back
+WeeChat's default aliases that were deleted (`/alias missing`).
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,

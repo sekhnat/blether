@@ -54,6 +54,8 @@ async function press(css) {
 
 async function section(name) {
   await openSettings();
+  // The list of sections scrolls on its own: the link may be below its fold.
+  await js(`document.querySelector(arguments[0]).scrollIntoView({ block: 'nearest' })`, `.dialog.settings nav [data-section-link="${name}"]`);
   await click(`.dialog.settings nav [data-section-link="${name}"]`);
   await until(`section ${name}`, () => js(`return document.querySelector('.dialog.settings .body')?.dataset.section === arguments[0]`, name));
 }
@@ -213,6 +215,35 @@ try {
     await until('connected again', async () => (await textOf('[data-network-row="ergo"] [data-network-state]')) === 'Connected', 20000);
     await press('[data-networks-reconnect-all]');
     await until('connected after all', async () => (await textOf('[data-network-row="ergo"] [data-network-state]')) === 'Connected', 30000);
+    await closeSettings();
+  });
+
+  await step('Aliases: searched, one added with its command\'s help, renamed, deleted; the defaults restored', async () => {
+    await section('Aliases');
+    await until('defaults', () => exists('[data-alias="j"]'), 10000);
+    await setValue('[data-aliases-search]', 'join');
+    await until('searched', async () => (await count('[data-alias]')) >= 1 && !(await exists('[data-alias="q"]')));
+    await press('[data-alias-add]');
+    await setValue('[data-alias-name]', 'hi');
+    await setValue('[data-alias-command]', '/msg * hello $1');
+    await until("the command's help", async () => (await textOf('[data-alias-help]'))?.includes('/msg'));
+    await press('[data-alias-save]');
+    await setValue('[data-aliases-search]', '');
+    await until('added', () => exists('[data-alias="hi"]'), 10000);
+    await until('saved', () => conf('alias.conf').includes('hi = "/msg * hello $1"'), 10000);
+    await shot('64-aliases');
+    await press('[data-alias="hi"] [data-alias-edit]');
+    await setValue('[data-alias-name]', 'hey');
+    await press('[data-alias-save]');
+    await until('renamed', async () => (await exists('[data-alias="hey"]')) && !(await exists('[data-alias="hi"]')), 10000);
+    await press('[data-alias="hey"] [data-alias-delete]');
+    await confirm();
+    await until('deleted', async () => !(await exists('[data-alias="hey"]')), 10000);
+    await press('[data-alias="j"] [data-alias-delete]');
+    await confirm();
+    await until('j deleted', async () => !(await exists('[data-alias="j"]')), 10000);
+    await press('[data-aliases-restore]');
+    await until('j restored', () => exists('[data-alias="j"]'), 10000);
     await closeSettings();
   });
 

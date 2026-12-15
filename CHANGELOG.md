@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings → **Aliases**: WeeChat's aliases, searched; add or edit one (its name, what it runs,
+  with the command's help, its completion), delete one, restore WeeChat's defaults.
+
 ## [0.22.0] - 2026-12-15
 
 ### Added
