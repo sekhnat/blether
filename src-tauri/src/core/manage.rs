@@ -467,6 +467,14 @@ impl Core {
         self.run_commands(CORE, &["/reload".into()]).await
     }
 
+    // ---- logs ----
+
+    /// Set how much of a buffer WeeChat logs (0 nothing … 9 everything; `None`: as the buffers
+    /// around it).
+    pub async fn set_log_level(&self, buffer: &str, level: Option<u8>) -> Result<(), String> {
+        self.run_commands(CORE, &[admin::log_level_command(buffer, level)?, "/save logger".into()]).await
+    }
+
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.
     async fn refilter(&self) -> Result<(), String> {
         tokio::time::sleep(Duration::from_millis(150)).await;

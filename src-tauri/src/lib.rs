@@ -504,6 +504,7 @@ macro_rules! commands {
             set_network_proxy,
             save_config,
             reload_config,
+            set_log_level,
             $($extra,)*
         ]
     };
@@ -528,6 +529,7 @@ pub fn run() {
             desktop::close_choice,
             desktop::test_sound,
             desktop::list_fonts,
+            open_log_folder,
             desktop::edit_custom_css,
             desktop::autostart_status,
             desktop::set_autostart,

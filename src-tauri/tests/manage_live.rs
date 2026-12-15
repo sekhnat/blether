@@ -419,3 +419,18 @@ async fn weechats_files_are_saved_and_read_again() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn log_levels_are_set_and_removed() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    core.set_log_level("irc.libera.#rust", Some(3)).await.unwrap();
+    core.set_log_level("core.weechat", Some(0)).await.unwrap();
+    until("set", || async { core.option_names("logger.level.").await.unwrap().len() == 2 }).await;
+    let v = core.options(&["logger.level.irc.libera.#rust".into()]).await.unwrap();
+    assert_eq!(v[0].value.as_deref(), Some("3"));
+    core.set_log_level("irc.libera.#rust", None).await.unwrap();
+    until("removed", || async { core.option_names("logger.level.").await.unwrap() == ["logger.level.core.weechat"] }).await;
+    until("saved", || async { std::fs::read_to_string(wc.dir().join("logger.conf")).unwrap_or_default().contains("core.weechat = 0") }).await;
+    assert!(core.set_log_level("irc", Some(12)).await.is_err());
+}

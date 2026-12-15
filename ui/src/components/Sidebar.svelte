@@ -105,6 +105,15 @@
       ...(m.plugin === 'irc' && m.kind === 'channel'
         ? [{ id: 'channel-settings', label: 'Channel settings…', icon: 'settings' as const, onSelect: () => app.openChannelSettings(m) }]
         : []),
+      {
+        id: 'logging',
+        label: 'Logging…',
+        icon: 'terminal',
+        onSelect: () => {
+          app.logsBuffer = m.name;
+          app.openSettings('Logs');
+        },
+      },
       SEPARATOR,
       ...notifyItems(m),
       SEPARATOR,

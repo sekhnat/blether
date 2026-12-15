@@ -165,7 +165,8 @@ scripts/dev-relay.sh stop
 
 node ui/e2e/connections.e2e.mjs   # authentication, TLS, TOTP, UNIX and SSH, proxy, notifications, tray
 node ui/e2e/weechat.e2e.mjs       # Settings → Networks, WeeChat options, Scripts; joining channels
-node ui/e2e/manage.e2e.mjs        # Settings → Filters, Ignores, Aliases, Triggers…; channel settings
+node ui/e2e/manage.e2e.mjs        # Settings → Filters, Ignores, Aliases, Triggers, Plugins, Secured data,
+                                  # Relay, Proxies, Logs; channel settings, network accounts
 node ui/e2e/managed.e2e.mjs       # the built-in WeeChat and its service, with the systemd user session
 node ui/e2e/update.e2e.mjs        # install script, self-update (and a refused tampered one), uninstall
 ```

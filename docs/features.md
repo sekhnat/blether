@@ -272,6 +272,15 @@ without typing a new one). **Delete** asks first, naming the networks that use i
 (`irc.server_default.proxy`), from its next connection. Blether's own connection to WeeChat has
 its proxy in the connection's settings.
 
+### Logs
+
+Settings → **Logs** manages the logs WeeChat writes on the computer it runs on (its logger
+plugin): **Keep logs** for every buffer (`logger.file.auto_log`); **how much**, per buffer, network
+or plugin, from nothing to everything (`logger.level.*`), set, changed or removed; and the files:
+their folder, names, time format, the size at which they are rotated and whether rotated files are
+compressed. **Logging…** in a buffer's menu opens it for that buffer. For the built-in WeeChat,
+**Open the folder** shows its logs in the file manager.
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,
@@ -350,8 +359,8 @@ the version installed and the one running, and its folder.
 
 Right-click menus, all running WeeChat commands:
 
-- **buffers:** pin, copy the name, channel settings (IRC channels), notifications here (as in
-  settings, every message, or never), clear the messages, close (leaving an IRC channel);
+- **buffers:** pin, copy the name, channel settings (IRC channels), logging, notifications here
+  (as in settings, every message, or never), clear the messages, close (leaving an IRC channel);
 - **nicks** (in the member list, or a nick or avatar in a message): mention, message, whois,
   op/deop, voice/devoice, kick or kick and ban with a reason, ignore, and the list of
   ignored people (Settings → Ignores);

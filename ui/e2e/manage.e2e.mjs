@@ -373,6 +373,32 @@ try {
     await closeSettings();
   });
 
+  await step('Logs: from a buffer\'s Logging…, a level set for it and changed; rotation set; logs turned off and on', async () => {
+    await js(
+      `const el = ${sidebarItem('irc.ergo.#manage')}; const r = el.getBoundingClientRect();
+       el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 10, clientY: r.y + 5 }))`,
+    );
+    await click('[data-menu-item="logging"]');
+    await until('Logs, the buffer filled in', async () => (await js(`return document.querySelector('[data-log-buffer]')?.value`)) === 'irc.ergo.#manage', 10000);
+    await setValue('[data-log-level-new]', '4', true);
+    await press('[data-log-level-add]');
+    await until('set', () => exists('[data-log-level="irc.ergo.#manage"]'), 10000);
+    await until('saved', () => conf('logger.conf').includes('irc.ergo.#manage = 4'), 10000);
+    await setValue('[data-log-level="irc.ergo.#manage"] select', '9', true);
+    await until('changed', () => conf('logger.conf').includes('irc.ergo.#manage = 9'), 10000);
+    await setValue('[data-log-file="logger.file.rotation_size_max"] input', '50m');
+    await press('[data-log-file="logger.file.rotation_size_max"] [data-log-file-save]');
+    await until('rotation', () => conf('logger.conf').includes('rotation_size_max = "50m"'), 10000);
+    await shot('70-logs');
+    await press('[data-logs-auto] input');
+    await until('off', () => conf('logger.conf').includes('auto_log = off'), 10000);
+    await press('[data-logs-auto] input');
+    await until('on', () => conf('logger.conf').includes('auto_log = on'), 10000);
+    await press('[data-log-level="irc.ergo.#manage"] [data-log-level-remove]');
+    await until('removed', async () => !(await exists('[data-log-level="irc.ergo.#manage"]')), 10000);
+    await closeSettings();
+  });
+
   await step('Relay: Blether\'s own port kept; a port added and removed; the password changed (Blether gets in again with it); TOTP on and off; addresses that shut Blether out asked first', async () => {
     const relayPort = new URL(P.url).port;
     await section('Relay');

@@ -149,6 +149,9 @@ class AppState {
   /** The Settings section to open with (then cleared), else the first. */
   settingsSection = $state<string | null>(null);
 
+  /** The buffer Settings → Logs offers to set a level for (a buffer's Logging…). */
+  logsBuffer = $state<string | null>(null);
+
   /** Open Settings at a section (`Ignores`, `Uploads`…). */
   openSettings(section: string) {
     this.settingsSection = section;

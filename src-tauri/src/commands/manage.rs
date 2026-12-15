@@ -294,3 +294,27 @@ pub(crate) async fn save_config(app: State<'_, App>, profile_id: String) -> Resu
 pub(crate) async fn reload_config(app: State<'_, App>, profile_id: String) -> Result<(), String> {
     app.core(&profile_id)?.reload_config().await
 }
+
+/// How much of a buffer WeeChat logs (`level` null: as the buffers around it).
+#[tauri::command]
+pub(crate) async fn set_log_level(app: State<'_, App>, profile_id: String, buffer: String, level: Option<u8>) -> Result<(), String> {
+    app.core(&profile_id)?.set_log_level(&buffer, level).await
+}
+
+/// The built-in WeeChat's log folder, opened in the file manager.
+#[cfg(desktop)]
+#[tauri::command]
+pub(crate) async fn open_log_folder(handle: tauri::AppHandle, app: State<'_, App>, profile_id: String) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let home = match profile(&app, &profile_id)?.target {
+        Target::Managed { dir: Some(d) } => std::path::PathBuf::from(d),
+        Target::Managed { dir: None } => weechat_local::headless::Managed::default_location().dir,
+        _ => return Err("only the built-in WeeChat's logs are on this computer".into()),
+    };
+    let path = app.core(&profile_id)?.options(&["logger.file.path".into()]).await?.pop().and_then(|o| o.value).unwrap_or_default();
+    let folder = crate::admin::log_folder(&path, &home).ok_or_else(|| format!("Blether cannot tell where {path} is"))?;
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let shown = folder.display().to_string();
+    handle.opener().open_path(shown.clone(), None::<&str>).map_err(|e| e.to_string())?;
+    Ok(shown)
+}

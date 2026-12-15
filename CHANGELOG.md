@@ -16,6 +16,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   password kept in its secured data), added, edited, deleted, and chosen per network.
 - Settings → WeeChat options: WeeChat's files saved now, read again (asked first), and whether
   WeeChat saves them when it quits.
+- Settings → **Logs**: whether WeeChat keeps logs, how much per buffer, network or plugin
+  (**Logging…** in a buffer's menu), the files' folder, names, time format and rotation; the
+  built-in WeeChat's log folder opened.
 
 ## [0.23.0] - 2026-12-15
 

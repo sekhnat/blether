@@ -20,6 +20,7 @@
   import SecuredData from './settings/SecuredData.svelte';
   import Relay from './settings/Relay.svelte';
   import Proxies from './settings/Proxies.svelte';
+  import Logs from './settings/Logs.svelte';
   import WeechatOptions from './settings/WeechatOptions.svelte';
   import Notifications from './settings/Notifications.svelte';
   import Theme from './settings/Theme.svelte';
@@ -100,6 +101,8 @@
           <Relay />
         {:else if section === 'Proxies'}
           <Proxies />
+        {:else if section === 'Logs'}
+          <Logs />
         {:else if section === 'Keyboard'}
           <Keyboard bind:prefs />
         {:else if section === 'About'}
