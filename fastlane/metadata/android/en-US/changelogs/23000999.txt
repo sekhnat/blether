@@ -1,1 +1,0 @@
-WeeChat's aliases, triggers, plugins and secured data (with its passphrase) managed from Blether.

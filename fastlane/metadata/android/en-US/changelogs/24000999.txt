@@ -1,1 +1,1 @@
-WeeChat's relay (ports, password, TOTP, allowed addresses, TLS), proxies, files and logs managed from Blether.
+Manage WeeChat from Blether: filters, ignores, channel settings, NickServ accounts, aliases, triggers, plugins, secured data, the relay, proxies, its files and logs.

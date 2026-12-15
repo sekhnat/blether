@@ -69,17 +69,7 @@
   <releases>
     <release version="0.24.0" date="2026-12-15">
       <description>
-        <p>WeeChat's relay (ports, password, TOTP, allowed addresses, TLS), proxies, files and logs managed from Blether.</p>
-      </description>
-    </release>
-    <release version="0.23.0" date="2026-12-15">
-      <description>
-        <p>WeeChat's aliases, triggers, plugins and secured data (with its passphrase) managed from Blether.</p>
-      </description>
-    </release>
-    <release version="0.22.0" date="2026-12-15">
-      <description>
-        <p>WeeChat's filters, ignores and channel settings (topic, modes, key, limit, bans and other lists) from Blether; NickServ sign-in, registration and a sign-in check per network.</p>
+        <p>Manage WeeChat from Blether: filters, ignores, channel settings, NickServ accounts, aliases, triggers, plugins, secured data, the relay, proxies, its files and logs.</p>
       </description>
     </release>
     <release version="0.21.0" date="2026-12-14">

@@ -10,37 +10,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Settings → **Relay**: the relay's ports and sockets (added, removed; never Blether's own), its
-  password (Blether's own copy changed first, so it gets in again), TOTP (Blether keeps the new
-  secret and shows it for other clients), the addresses let in (asking before shutting out the
-  clients connected now), the TLS certificate and its reload, and the clients connected now.
-- Settings → **Proxies**: WeeChat's proxies for its IRC networks (SOCKS5, SOCKS4, HTTP, with a
-  password kept in its secured data), added, edited, deleted, and chosen per network.
-- Settings → WeeChat options: WeeChat's files saved now, read again (asked first), and whether
-  WeeChat saves them when it quits.
-- Settings → **Logs**: whether WeeChat keeps logs, how much per buffer, network or plugin
-  (**Logging…** in a buffer's menu), the files' folder, names, time format and rotation; the
-  built-in WeeChat's log folder opened.
-
-## [0.23.0] - 2026-12-15
-
-### Added
-
-- Settings → **Aliases**: WeeChat's aliases, searched; add or edit one (its name, what it runs,
-  with the command's help, its completion), delete one, restore WeeChat's defaults.
-- Settings → **Triggers**: WeeChat's triggers with a switch, Restart, Edit and Delete; add one
-  (what sets it off and its arguments, conditions, text changed, commands, what happens next);
-  WeeChat's own triggers restored; the trigger monitor opened.
-- Settings → **Plugins**: WeeChat's plugins, loaded or not, with Load, Unload, Reload and whether
-  WeeChat loads each when it starts; those whose unloading cuts something off ask first.
-- Settings → **Secured data**: the names of WeeChat's secured data (never their values), added,
-  replaced, deleted (naming the options that use one); the passphrase set, changed or removed,
-  and kept by Blether to give WeeChat when it starts; the passphrase command.
-
-## [0.22.0] - 2026-12-15
-
-### Added
-
 - Settings → **Filters**: WeeChat's filters, each with a switch, Edit and Delete; add one by
   buffer, tags and text, or a ready-made one (WeeChat's smart filter for joins and parts, every
   join, part and quit, nick changes); filtering turned off and on. The lines shown follow at once.
@@ -54,6 +23,27 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Settings → Networks → **Account…**: sign in to NickServ, register the nick, take back your nick
   (`GHOST`), with NickServ's answer; **Reconnect and check** says whether the network's SASL
   account and password are accepted. **Reconnect all** reconnects every network.
+- Settings → **Aliases**: WeeChat's aliases, searched; add or edit one (its name, what it runs,
+  with the command's help, its completion), delete one, restore WeeChat's defaults.
+- Settings → **Triggers**: WeeChat's triggers with a switch, Restart, Edit and Delete; add one
+  (what sets it off and its arguments, conditions, text changed, commands, what happens next);
+  WeeChat's own triggers restored; the trigger monitor opened.
+- Settings → **Plugins**: WeeChat's plugins, loaded or not, with Load, Unload, Reload and whether
+  WeeChat loads each when it starts; those whose unloading cuts something off ask first.
+- Settings → **Secured data**: the names of WeeChat's secured data (never their values), added,
+  replaced, deleted (naming the options that use one); the passphrase set, changed or removed,
+  and kept by Blether to give WeeChat when it starts; the passphrase command.
+- Settings → **Relay**: the relay's ports and sockets (added, removed; never Blether's own), its
+  password (Blether's own copy changed first, so it gets in again), TOTP (Blether keeps the new
+  secret and shows it for other clients), the addresses let in (asking before shutting out the
+  clients connected now), the TLS certificate and its reload, and the clients connected now.
+- Settings → **Proxies**: WeeChat's proxies for its IRC networks (SOCKS5, SOCKS4, HTTP, with a
+  password kept in its secured data), added, edited, deleted, and chosen per network.
+- Settings → WeeChat options: WeeChat's files saved now, read again (asked first), and whether
+  WeeChat saves them when it quits.
+- Settings → **Logs**: whether WeeChat keeps logs, how much per buffer, network or plugin
+  (**Logging…** in a buffer's menu), the files' folder, names, time format and rotation; the
+  built-in WeeChat's log folder opened.
 
 ### Fixed
 
@@ -280,9 +270,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: Back closes what is open, then leaves Blether running.
 
 [Unreleased]: https://github.com/sekhnat/blether/compare/v0.24.0...HEAD
-[0.24.0]: https://github.com/sekhnat/blether/compare/v0.23.0...v0.24.0
-[0.23.0]: https://github.com/sekhnat/blether/compare/v0.22.0...v0.23.0
-[0.22.0]: https://github.com/sekhnat/blether/compare/v0.21.0...v0.22.0
+[0.24.0]: https://github.com/sekhnat/blether/compare/v0.21.0...v0.24.0
 [0.21.0]: https://github.com/sekhnat/blether/compare/v0.19.2...v0.21.0
 [0.19.2]: https://github.com/sekhnat/blether/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/sekhnat/blether/compare/v0.19.0...v0.19.1

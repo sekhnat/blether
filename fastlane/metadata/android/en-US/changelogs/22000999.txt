@@ -1,1 +1,0 @@
-WeeChat's filters, ignores and channel settings (topic, modes, key, limit, bans and other lists) from Blether; NickServ sign-in, registration and a sign-in check per network.
