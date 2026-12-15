@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Blether",
   "mainBinaryName": "blether",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "identifier": "io.github.sekhnat.Blether",
   "build": {
     "beforeDevCommand": "sh -c 'if [ -d ui ]; then cd ui; fi; exec pnpm dev'",
@@ -85,7 +85,7 @@
     },
     "android": {
       "minSdkVersion": 26,
-      "versionCode": 23000999
+      "versionCode": 24000999
     }
   },
   "plugins": {

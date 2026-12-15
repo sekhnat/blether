@@ -1,0 +1,1 @@
+WeeChat's relay (ports, password, TOTP, allowed addresses, TLS), proxies, files and logs managed from Blether.
