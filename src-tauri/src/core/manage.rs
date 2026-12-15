@@ -5,7 +5,7 @@
 use weechat_api::Line;
 
 use super::*;
-use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, PluginAction, Plugins, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
 
 /// Where most commands are run and print.
 const CORE: &str = "core.weechat";
@@ -353,6 +353,74 @@ impl Core {
             Some(p) if remember => self.remember_passphrase(Some(p.to_owned())).await,
             _ => self.remember_passphrase(None).await,
         }
+    }
+
+    // ---- relay ----
+
+    /// The relay's ports (`ours`: how Blether reaches it), its sign-in and the clients connected.
+    pub async fn relay(&self, ours: &OurRelay) -> Result<Relay, String> {
+        let mut ports = self.options_under("relay.port.").await?;
+        ports.extend(self.options_under("relay.path.").await?);
+        let network: HashMap<String, String> = self
+            .options(&["password", "totp_secret", "allowed_ips", "tls_cert_key"].map(|o| format!("relay.network.{o}")))
+            .await?
+            .into_iter()
+            .map(|o| (o.name, o.value.unwrap_or_default()))
+            .collect();
+        let get = |o: &str| network.get(&format!("relay.network.{o}")).cloned().unwrap_or_default();
+        let lines = self.core_answer("/relay list", admin::relay_list_complete).await?;
+        Ok(Relay {
+            ports: admin::relay_ports(&ports, ours),
+            password: !get("password").is_empty(),
+            password_secured: admin::secured_name(&get("password")).is_some(),
+            totp: !get("totp_secret").is_empty(),
+            allowed_ips: get("allowed_ips"),
+            tls_cert_key: get("tls_cert_key"),
+            clients: admin::parse_relay_clients(&lines),
+        })
+    }
+
+    pub async fn add_relay_port(&self, port: &NewRelayPort) -> Result<(), String> {
+        self.run_commands(CORE, &[admin::relay_add_command(port)?, "/save relay".into()]).await
+    }
+
+    /// Remove a port; the one Blether is connected through is refused.
+    pub async fn delete_relay_port(&self, name: &str, ours: &OurRelay) -> Result<(), String> {
+        admin::check_relay_name(name)?;
+        let relay = self.relay(ours).await?;
+        let port = relay.ports.iter().find(|p| p.name == name).ok_or_else(|| format!("the relay has no port {name}"))?;
+        if port.ours {
+            return Err("Blether is connected through this one: removed, it would be cut off".into());
+        }
+        self.run_commands(CORE, &[format!("/relay del {name}"), "/save relay".into()]).await
+    }
+
+    /// Set an option of `relay.network`, or the secured data it uses when it is only that
+    /// (`${sec.data.relay}`), so a password kept there stays there.
+    async fn set_relay_secret(&self, option: &str, value: &str) -> Result<(), String> {
+        let name = format!("relay.network.{option}");
+        let now = self.options(std::slice::from_ref(&name)).await?.pop().and_then(|o| o.value).unwrap_or_default();
+        match admin::secured_name(&now) {
+            Some(data) if !value.is_empty() => self.run_commands(CORE, &[admin::secured_set_command(data, value)?, "/save".into()]).await,
+            _ => self.set_option(&name, Some(value)).await.map(|_| ()),
+        }
+    }
+
+    pub async fn set_relay_password(&self, password: &str) -> Result<(), String> {
+        if password.is_empty() {
+            return Err("a password: the relay refuses every client without one".into());
+        }
+        self.set_relay_secret("password", password).await
+    }
+
+    /// Set the relay's TOTP secret, or remove it (`None`).
+    pub async fn set_relay_totp(&self, secret: Option<&str>) -> Result<(), String> {
+        self.set_relay_secret("totp_secret", secret.unwrap_or("")).await
+    }
+
+    /// Load the relay's TLS certificate again (`/relay tlscertkey`), after it was renewed.
+    pub async fn reload_relay_certificate(&self) -> Result<(), String> {
+        self.run_commands(CORE, &["/relay tlscertkey".into()]).await
     }
 
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.

@@ -4,7 +4,10 @@
 use tauri::State;
 
 use crate::App;
-use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, PluginAction, Plugins, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::commands::connection::remembers_password;
+use crate::secrets::{self, Kind};
+use crate::settings::{Profile, Target};
+use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -155,4 +158,106 @@ pub(crate) async fn secured_usage(app: State<'_, App>, profile_id: String, name:
 #[tauri::command]
 pub(crate) async fn set_passphrase(app: State<'_, App>, profile_id: String, passphrase: Option<String>, remember: bool) -> Result<(), String> {
     app.core(&profile_id)?.set_passphrase(passphrase.as_deref(), remember).await
+}
+
+/// How a profile reaches its WeeChat's relay.
+fn our_relay(profile: &Profile) -> OurRelay {
+    match &profile.target {
+        Target::Remote { url, .. } => {
+            let port = match weechat_api::Endpoint::parse(url) {
+                // Behind a reverse proxy (a path), the URL's port is the proxy's.
+                Ok(weechat_api::Endpoint::Tcp { port, base_path, .. }) if base_path.is_empty() => Some(port),
+                _ => None,
+            };
+            OurRelay { port, ..Default::default() }
+        }
+        Target::Unix { path } => OurRelay { path: Some(path.clone()), ..Default::default() },
+        Target::Ssh { remote_socket: Some(s), .. } if !s.is_empty() => OurRelay { path: Some(s.clone()), ..Default::default() },
+        Target::Ssh { remote_port, .. } => OurRelay { port: *remote_port, ..Default::default() },
+        Target::Managed { .. } => OurRelay { any_unix: true, ..Default::default() },
+    }
+}
+
+fn profile(app: &App, profile_id: &str) -> Result<Profile, String> {
+    app.settings.lock().unwrap().profile(profile_id).cloned().ok_or_else(|| "unknown connection".to_owned())
+}
+
+#[tauri::command]
+pub(crate) async fn relay(app: State<'_, App>, profile_id: String) -> Result<Relay, String> {
+    let ours = our_relay(&profile(&app, &profile_id)?);
+    app.core(&profile_id)?.relay(&ours).await
+}
+
+#[tauri::command]
+pub(crate) async fn add_relay_port(app: State<'_, App>, profile_id: String, port: NewRelayPort) -> Result<(), String> {
+    app.core(&profile_id)?.add_relay_port(&port).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_relay_port(app: State<'_, App>, profile_id: String, name: String) -> Result<(), String> {
+    let ours = our_relay(&profile(&app, &profile_id)?);
+    app.core(&profile_id)?.delete_relay_port(&name, &ours).await
+}
+
+/// Change the relay's password: the connection's own (kept in the keyring, or for this session)
+/// first, so Blether still gets in when it reconnects; put back if WeeChat's change fails.
+#[tauri::command]
+pub(crate) async fn set_relay_password(app: State<'_, App>, profile_id: String, password: String) -> Result<(), String> {
+    let p = profile(&app, &profile_id)?;
+    let core = app.core(&profile_id)?;
+    let id = profile_id.clone();
+    let keep = remembers_password(&p);
+    let old = if keep {
+        let (id, pw) = (id.clone(), password.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let old = secrets::get(&id, Kind::Password);
+            secrets::set(&id, Kind::Password, &pw).map(|_| old)
+        })
+        .await
+        .map_err(|e| e.to_string())??
+    } else {
+        app.session_password.lock().unwrap().insert(id.clone(), password.clone())
+    };
+    if let Err(e) = core.set_relay_password(&password).await {
+        if keep {
+            let _ = tauri::async_runtime::spawn_blocking(move || match old {
+                Some(old) => secrets::set(&id, Kind::Password, &old).map(|_| ()),
+                None => {
+                    secrets::delete_kind(&id, Kind::Password);
+                    Ok(())
+                }
+            })
+            .await;
+        } else if let Some(old) = old {
+            app.session_password.lock().unwrap().insert(id, old);
+        }
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Turn the relay's TOTP on (a new secret, kept by Blether to make the codes itself, and
+/// returned to be added to an authenticator for other clients) or off.
+#[tauri::command]
+pub(crate) async fn set_relay_totp(app: State<'_, App>, profile_id: String, on: bool) -> Result<Option<String>, String> {
+    let core = app.core(&profile_id)?;
+    let id = profile_id.clone();
+    if on {
+        let secret = crate::admin::new_totp_secret()?;
+        let (key, s) = (id.clone(), secret.clone());
+        tauri::async_runtime::spawn_blocking(move || secrets::set(&key, Kind::TotpSecret, &s)).await.map_err(|e| e.to_string())??;
+        app.shell.profile_flag(&id, |p| &mut p.has_totp_secret, true);
+        core.set_relay_totp(Some(&secret)).await?;
+        Ok(Some(secret))
+    } else {
+        core.set_relay_totp(None).await?;
+        tauri::async_runtime::spawn_blocking(move || secrets::delete_kind(&id, Kind::TotpSecret)).await.map_err(|e| e.to_string())?;
+        app.shell.profile_flag(&profile_id, |p| &mut p.has_totp_secret, false);
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn reload_relay_certificate(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    app.core(&profile_id)?.reload_relay_certificate().await
 }

@@ -5,11 +5,13 @@
 //
 //   cargo build -p weechat-testkit --example serve --example ergo && cargo tauri build --no-bundle
 //   node ui/e2e/manage.e2e.mjs [screenshot-dir]
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   click,
+  clickText,
   closeSettings,
   js,
   openSettings,
@@ -322,6 +324,75 @@ try {
     await until('asked, naming the option', async () => (await textOf('.dialog.confirm'))?.includes('weechat.look.prefix_join'), 10000);
     await confirm();
     await until('deleted', () => exists('[data-secured-none]'), 10000);
+    await closeSettings();
+  });
+
+  await step('Relay: Blether\'s own port kept; a port added and removed; the password changed (Blether gets in again with it); TOTP on and off; addresses that shut Blether out asked first', async () => {
+    const relayPort = new URL(P.url).port;
+    await section('Relay');
+    await until('ports', () => exists('[data-relay-port="ipv4.api"] [data-relay-ours]'), 10000);
+    if (!(await js(`return document.querySelector('[data-relay-port="ipv4.api"] [data-relay-port-remove]').disabled`))) throw new Error('own port removable');
+    await press('[data-relay-add]');
+    await setValue('[data-relay-protocol]', 'weechat', true);
+    const free = await new Promise((r) => {
+      const srv = createServer().listen(0, '127.0.0.1', () => {
+        const port = srv.address().port;
+        srv.close(() => r(port));
+      });
+    });
+    await setValue('[data-relay-port-number]', String(free));
+    await press('[data-relay-add-save]');
+    await until('added', () => exists('[data-relay-port="weechat"]'), 10000);
+    await press('[data-relay-port="weechat"] [data-relay-port-remove]');
+    await confirm();
+    await until('removed', async () => !(await exists('[data-relay-port="weechat"]')), 10000);
+
+    await press('[data-relay-password-change]');
+    await setValue('[data-relay-new-password]', 'n3w relay pass');
+    await setValue('[data-relay-new-password-again]', 'n3w relay pass');
+    await press('[data-relay-password-save]');
+    await confirm();
+    await until('saved', () => conf('relay.conf').includes('password = "n3w relay pass"'), 10000);
+    // Blether's own copy changed first; it connects again with it.
+    const stored = () => {
+      const f = join(config, 'blether/secrets.json');
+      return existsSync(f) ? Object.entries(JSON.parse(readFileSync(f, 'utf8'))).find(([k]) => k.endsWith(':password'))?.[1] : undefined;
+    };
+    if (stored() !== 'n3w relay pass') throw new Error(`stored: ${stored()}`);
+    await closeSettings();
+    await click('.sidebar .profile');
+    await until('connections', () => exists('.profiles'));
+    await clickText('.profiles li .btn', 'Disconnect');
+    await until('disconnected', async () => !(await statusText()).startsWith('Connected'), 15000);
+    const connectButton = `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Connect')`;
+    await until('Connect', () => js(`return !!${connectButton}`), 10000);
+    await js(`${connectButton}.click()`);
+    await until('connected again with the new password', async () => (await statusText()).startsWith('Connected'), 30000);
+
+    await section('Relay');
+    await until('read again', () => exists('[data-relay-totp="false"]'), 10000);
+    await press('[data-relay-totp-switch]');
+    await confirm();
+    await until('secret shown', () => exists('[data-relay-totp-secret] code'), 10000);
+    await until('totp saved', () => /totp_secret = "[A-Z2-7]{32}"/.test(conf('relay.conf')), 10000);
+    await until('shown on', () => exists('[data-relay-totp="true"]'), 10000);
+    await shot('68-relay');
+    await press('[data-relay-totp-switch]');
+    await confirm();
+    await until('totp off', () => exists('[data-relay-totp="false"]'), 10000);
+
+    await setValue('[data-relay-allowed]', '^10\\.');
+    await press('[data-relay-allowed-save]');
+    await until('asked', async () => (await textOf('.dialog.confirm'))?.includes('127.0.0.1'), 10000);
+    await click('.dialog.confirm .btn:not([data-confirm-ok])');
+    await until('not saved', () => !conf('relay.conf').includes('allowed_ips = "^10'), 5000);
+    // The test server's password back, for what follows.
+    await press('[data-relay-password-change]');
+    await setValue('[data-relay-new-password]', P.password);
+    await setValue('[data-relay-new-password-again]', P.password);
+    await press('[data-relay-password-save]');
+    await confirm();
+    await until('the first password back', () => conf('relay.conf').includes(`password = "${P.password}"`), 10000);
     await closeSettings();
   });
 

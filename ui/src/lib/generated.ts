@@ -1151,6 +1151,63 @@ export interface Tuning {
    */
   time_gap?: number | null;
 }
+export interface Relay {
+  /**
+   * `relay.network.allowed_ips`: a regular expression of the addresses let in; empty: any.
+   */
+  allowed_ips: string;
+  clients: RelayClient[];
+  /**
+   * A password is set (its value is not read).
+   */
+  password: boolean;
+  /**
+   * The password is kept in WeeChat's secured data (`${sec.data.…}`).
+   */
+  password_secured: boolean;
+  ports: RelayPort[];
+  /**
+   * `relay.network.tls_cert_key`: the certificate and key of the `tls.` ports.
+   */
+  tls_cert_key: string;
+  /**
+   * A TOTP secret is set: clients give a code besides the password.
+   */
+  totp: boolean;
+}
+/**
+ * A client of the relay, connected now.
+ */
+export interface RelayClient {
+  /**
+   * The address it connects from (`127.0.0.1`), or WeeChat's word for a UNIX socket.
+   */
+  address: string;
+  /**
+   * `api`, `weechat` or `irc`.
+   */
+  protocol: string;
+}
+/**
+ * A port or a UNIX socket the relay listens on.
+ */
+export interface RelayPort {
+  /**
+   * As WeeChat names it: `[ipv4.][ipv6.][tls.]<protocol>`, `unix.[tls.]<protocol>`.
+   */
+  name: string;
+  /**
+   * Blether is connected through it: it cannot be removed here.
+   */
+  ours: boolean;
+  path: string | null;
+  port: number | null;
+  /**
+   * `api`, `weechat` or `irc.<network>`.
+   */
+  protocol: string;
+  tls: boolean;
+}
 /**
  * A script of the repository WeeChat installs from (`script.scripts.url`).
  */

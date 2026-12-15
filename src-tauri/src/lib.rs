@@ -194,7 +194,7 @@ impl Hub for TauriShell {
 
 impl TauriShell {
     /// Set a profile's flag about a saved secret, and tell the page.
-    fn profile_flag(&self, profile_id: &str, flag: impl FnOnce(&mut Profile) -> &mut bool, saved: bool) {
+    pub(crate) fn profile_flag(&self, profile_id: &str, flag: impl FnOnce(&mut Profile) -> &mut bool, saved: bool) {
         let Some(app) = self.handle().and_then(|h| h.try_state::<App>()) else { return };
         let profile = {
             let mut settings = app.settings.lock().unwrap();
@@ -492,6 +492,12 @@ macro_rules! commands {
             delete_secured,
             secured_usage,
             set_passphrase,
+            relay,
+            add_relay_port,
+            delete_relay_port,
+            set_relay_password,
+            set_relay_totp,
+            reload_relay_certificate,
             $($extra,)*
         ]
     };

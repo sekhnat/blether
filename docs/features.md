@@ -236,6 +236,27 @@ secrets options use as `${sec.data.name}`. Blether shows their names, never thei
 - **Passphrase command**: instead, a command WeeChat runs when it starts to get the passphrase
   (`sec.crypt.passphrase_command`).
 
+### Relay
+
+Settings → **Relay** manages WeeChat's relay, which Blether and other clients connect to, on
+every kind of connection:
+
+- **Ports and sockets**, with their protocol (api for Blether and Glowing Bear, weechat for
+  weechat-android and Lith, IRC through one of WeeChat's networks) and TLS. **Add…** a port or a
+  UNIX socket; **Remove** asks first. The one Blether is connected through is marked and cannot
+  be removed.
+- **Password**: **Change…** asks first. Blether changes its own copy for the connection first
+  (in the keyring, or for the session when it does not remember it), so it gets in again when it
+  reconnects; a password kept in WeeChat's secured data stays there.
+- **Two-factor codes (TOTP)**: turned on with a new secret, which Blether keeps to make its own
+  codes, and shows to add to an authenticator app for other clients; turned off, Blether forgets
+  it.
+- **Addresses let in** (`relay.network.allowed_ips`): a regular expression; when the clients
+  connected now would no longer get in, it asks first.
+- **TLS**: the certificate and key file, and **Reload** after it is renewed
+  (`/relay tlscertkey`).
+- The clients **connected now**, with their address and protocol.
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,

@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings → **Relay**: the relay's ports and sockets (added, removed; never Blether's own), its
+  password (Blether's own copy changed first, so it gets in again), TOTP (Blether keeps the new
+  secret and shows it for other clients), the addresses let in (asking before shutting out the
+  clients connected now), the TLS certificate and its reload, and the clients connected now.
+
 ## [0.23.0] - 2026-12-15
 
 ### Added

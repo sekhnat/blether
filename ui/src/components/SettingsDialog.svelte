@@ -18,6 +18,7 @@
   import Triggers from './settings/Triggers.svelte';
   import Plugins from './settings/Plugins.svelte';
   import SecuredData from './settings/SecuredData.svelte';
+  import Relay from './settings/Relay.svelte';
   import WeechatOptions from './settings/WeechatOptions.svelte';
   import Notifications from './settings/Notifications.svelte';
   import Theme from './settings/Theme.svelte';
@@ -94,6 +95,8 @@
           <Plugins />
         {:else if section === 'Secured'}
           <SecuredData />
+        {:else if section === 'Relay'}
+          <Relay />
         {:else if section === 'Keyboard'}
           <Keyboard bind:prefs />
         {:else if section === 'About'}

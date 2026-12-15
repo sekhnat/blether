@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, PluginAction, Trigger, TriggerAction};
+use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, NewRelayPort, OurRelay, PluginAction, Trigger, TriggerAction};
 use blether_lib::core::{ConnState, Core, Shell, UiEvent};
 use blether_lib::settings::{Prefs, Profile, Target};
 use weechat_api::Credentials;
@@ -302,4 +302,72 @@ async fn plugins_are_listed_unloaded_loaded_and_kept_from_loading() {
     core.set_plugin_autoload("typing", true).await.unwrap();
     assert!(get(&core.plugins().await.unwrap(), "typing").is_some_and(|t| t.autoload));
     until("still connected", || async { core.plugins().await.is_ok() }).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_relay_is_read_and_changed() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    let ours = OurRelay { path: Some(wc.socket.display().to_string()), ..Default::default() };
+    let r = core.relay(&ours).await.unwrap();
+    let names: Vec<(&str, bool)> = r.ports.iter().map(|p| (p.name.as_str(), p.ours)).collect();
+    assert_eq!(names, [("ipv4.api", false), ("unix.api", true)], "{r:?}");
+    assert!(r.password && !r.password_secured && !r.totp);
+    assert!(r.clients.iter().any(|c| c.protocol == "api"), "{r:?}");
+
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    core.add_relay_port(&NewRelayPort { protocol: "weechat".into(), tls: false, ip: Some("ipv4".into()), port: Some(free), path: None }).await.unwrap();
+    until("added", || async { core.relay(&ours).await.unwrap().ports.iter().any(|p| p.name == "ipv4.weechat" && p.port == Some(free)) }).await;
+    core.delete_relay_port("ipv4.weechat", &ours).await.unwrap();
+    until("removed", || async { !core.relay(&ours).await.unwrap().ports.iter().any(|p| p.name == "ipv4.weechat") }).await;
+    assert!(core.delete_relay_port("unix.api", &ours).await.is_err(), "Blether's own");
+
+    // A new password: a new client signs in with it, not the old one.
+    core.set_relay_password("n3w pass").await.unwrap();
+    assert!(core.set_relay_password("").await.is_err());
+    assert!(!signs_in(&wc, tk::PASSWORD).await);
+    assert!(signs_in(&wc, "n3w pass").await);
+
+    // Kept in the secured data when it was there.
+    core.run_commands("core.weechat", &["/secure set relay_pw n3w pass".into(), "/set relay.network.password \"${sec.data.relay_pw}\"".into()]).await.unwrap();
+    until("secured", || async { core.relay(&ours).await.unwrap().password_secured }).await;
+    core.set_relay_password("third").await.unwrap();
+    assert!(core.relay(&ours).await.unwrap().password_secured);
+    assert!(signs_in(&wc, "third").await);
+
+    let secret = blether_lib::admin::new_totp_secret().unwrap();
+    core.set_relay_totp(Some(&secret)).await.unwrap();
+    assert!(core.relay(&ours).await.unwrap().totp);
+    core.set_relay_totp(None).await.unwrap();
+    assert!(!core.relay(&ours).await.unwrap().totp);
+    core.reload_relay_certificate().await.unwrap();
+}
+
+/// Whether a new client gets in with this password (connected within 5 s).
+async fn signs_in(wc: &tk::TestWeechat, password: &str) -> bool {
+    let shell = Arc::new(Quiet::default());
+    let core = Core::new(shell.clone(), Prefs::default());
+    let profile = Profile {
+        id: "other".into(),
+        name: "other".into(),
+        target: Target::Unix { path: wc.socket.display().to_string() },
+        has_totp_secret: false,
+        remember_password: true,
+        has_ssh_secret: false,
+        has_secure_passphrase: false,
+        onboarded: false,
+        history: false,
+    };
+    let _ = core.connect(&profile, Credentials::new(password)).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut ok = false;
+    while tokio::time::Instant::now() < deadline {
+        if *shell.connected.lock().unwrap() {
+            ok = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    core.disconnect().await;
+    ok
 }

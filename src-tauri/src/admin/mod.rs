@@ -14,6 +14,7 @@ mod channel;
 mod filters;
 mod ignores;
 mod plugins;
+mod relay;
 mod secured;
 mod triggers;
 pub use account::*;
@@ -22,6 +23,7 @@ pub use channel::*;
 pub use filters::*;
 pub use ignores::*;
 pub use plugins::*;
+pub use relay::*;
 pub use secured::*;
 pub use triggers::*;
 
