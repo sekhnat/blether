@@ -529,6 +529,17 @@ impl Model {
                 self.buffers.insert(b.id, state);
                 out.push(Delta::BufferOrder { ids: self.buffer_ids() });
             }
+            // WeeChat's own input line changed (one event per key typed in its terminal
+            // interface): only those two fields change, so the title is not parsed again.
+            Event::BufferChanged { change: BufferChange::InputTextChanged | BufferChange::InputCursorMoved, buffer } => {
+                let Some(state) = self.buffers.get_mut(&buffer.id) else { return out };
+                if state.meta.input == buffer.input && state.meta.input_position == buffer.input_position {
+                    return out;
+                }
+                state.meta.input.clone_from(&buffer.input);
+                state.meta.input_position = buffer.input_position;
+                out.push(Delta::BufferUpdated { meta: Box::new(state.meta.clone()) });
+            }
             Event::BufferChanged { change, buffer } => {
                 let Some(state) = self.buffers.get_mut(&buffer.id) else { return out };
                 let old_number = state.meta.number;
@@ -843,6 +854,24 @@ mod tests {
         let deltas = model.apply(&message(1, 11));
         assert_eq!(hotlist_deltas(&deltas, 1), 1);
         assert_eq!(model.hotlist(1).counts, [0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn input_events_change_only_the_input() {
+        let mut model = Model::new();
+        let mut b = buffer(1, "irc.libera.#rust");
+        b.title = "\u{19}F05old title".into();
+        model.reset(None, &[b.clone()], &[], 0);
+        let title = model.buffers[&1].meta.title.clone();
+        // The event's buffer has another title: an input event does not apply it.
+        let changed = Buffer { title: "new title".into(), input: "hel".into(), input_position: 3, ..b.clone() };
+        let deltas = model.apply(&Event::BufferChanged { change: BufferChange::InputTextChanged, buffer: Box::new(changed.clone()) });
+        let [Delta::BufferUpdated { meta }] = deltas.as_slice() else { panic!("{deltas:?}") };
+        assert_eq!((meta.input.as_str(), meta.input_position), ("hel", 3));
+        assert_eq!(meta.title, title);
+        // The same input again: nothing to tell.
+        let again = model.apply(&Event::BufferChanged { change: BufferChange::InputCursorMoved, buffer: Box::new(changed) });
+        assert!(again.is_empty(), "{again:?}");
     }
 
     #[test]

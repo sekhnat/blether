@@ -53,6 +53,8 @@ impl Core {
                 Event::LineAdded { buffer_id, line } | Event::LineDataChanged { buffer_id, line } => {
                     self.store_lines(*buffer_id, std::slice::from_ref(line));
                 }
+                // WeeChat's own input line is not kept in the history: nothing to write per key.
+                Event::BufferChanged { change: weechat_api::event::BufferChange::InputTextChanged | weechat_api::event::BufferChange::InputCursorMoved, .. } => {}
                 Event::BufferOpened(b) | Event::BufferChanged { buffer: b, .. } => self.store_buffer(b),
                 Event::BufferClosed { buffer_id } => {
                     self.state().descriptions.remove(buffer_id);
