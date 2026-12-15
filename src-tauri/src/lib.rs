@@ -566,10 +566,13 @@ pub fn run() {
         .manage(media_cache.clone())
         .manage(Arc::new(media::Media::new(media_cache, blether_net::Net::guarded())))
         // Media held or proxied by Blether (previews, upload thumbnails).
+        // Called on the main thread: the response (a copy of the bytes, as the responder wants
+        // them owned) is made on another.
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |ctx, request, responder| {
-            let media = ctx.app_handle().state::<Arc<media::Media>>();
-            let range = request.headers().get("range").and_then(|v| v.to_str().ok());
-            responder.respond(media.respond(request.uri().path(), range));
+            let media = ctx.app_handle().state::<Arc<media::Media>>().inner().clone();
+            let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(str::to_owned);
+            let path = request.uri().path().to_owned();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(media.respond(&path, range.as_deref())));
         })
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {

@@ -30,9 +30,10 @@ pub(crate) async fn media_preview(
 }
 
 /// The bytes of an audio/video preview, for a `blob:` URL (WebKitGTK plays no custom
-/// schemes). Raw response: an ArrayBuffer in the page.
+/// schemes). Raw response: an ArrayBuffer in the page. Async, so the copy (up to the
+/// preview size limit) is not made on the main thread.
 #[tauri::command]
-pub(crate) fn media_bytes(media: State<'_, Arc<media::Media>>, src: String) -> Result<tauri::ipc::Response, String> {
+pub(crate) async fn media_bytes(media: State<'_, Arc<media::Media>>, src: String) -> Result<tauri::ipc::Response, String> {
     let (_, bytes) = media.bytes(&src).ok_or("preview no longer cached")?;
     Ok(tauri::ipc::Response::new(bytes.to_vec()))
 }
