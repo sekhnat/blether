@@ -126,6 +126,32 @@ describe('mentions kept by the reducer', () => {
   });
 });
 
+describe('applyDeltas', () => {
+  it('gives the same store as applying the deltas one at a time', () => {
+    const sessions = [deltas, ...(randomSessions as unknown as { deltas: Delta[] }[]).map((s) => s.deltas)];
+    for (const [i, ds] of sessions.entries()) {
+      expect(applyDeltas(emptyStore(), ds), `session ${i}`).toEqual(ds.reduce(applyDelta, emptyStore()));
+    }
+  });
+
+  it('appends a run of lines to one buffer at once, with their mentions', () => {
+    const base = deltas.reduce(applyDelta, emptyStore());
+    const [a, b] = base.order.map((id) => base.buffers[id].meta as BufferMeta);
+    const line = (id: number, highlight: boolean): LineView => ({
+      id, y: -1, date: id, displayed: true, highlight, notify_level: 1, prefix: [], message: [{ text: `l${id}` }], tags: [], nick: 'zed', self_msg: false, event: false,
+    });
+    const run: Delta[] = [
+      ...[1, 2, 3].map((n): Delta => ({ type: 'line_added', buffer_id: a.id, line: line(90000 + n, n === 2) })),
+      { type: 'line_added', buffer_id: b.id, line: line(90010, true) },
+      ...[4, 5].map((n): Delta => ({ type: 'line_added', buffer_id: a.id, line: line(90000 + n, n === 5) })),
+      { type: 'line_added', buffer_id: 987654, line: line(90020, true) },
+    ];
+    const merged = applyDeltas(base, run);
+    expect(merged).toEqual(run.reduce(applyDelta, base));
+    expect(merged.buffers[a.id].lines.slice(-5).map((l) => l.id)).toEqual([90001, 90002, 90003, 90004, 90005]);
+  });
+});
+
 describe('mergeStores', () => {
   it('lists each connection after the one before, and knows whose each buffer is', () => {
     const a = deltas.reduce(applyDelta, emptyStore());

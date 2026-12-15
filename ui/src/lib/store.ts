@@ -61,9 +61,38 @@ function update(store: Store, id: number, f: (b: BufferState) => BufferState): S
   return { ...store, buffers: { ...store.buffers, [id]: f(b) } };
 }
 
-/** A batch of deltas, in order (their order matters: each applies to the store the last left). */
+/** A batch of deltas, in order (their order matters: each applies to the store the last left).
+ * Consecutive `line_added` of one buffer (a burst of backlog) are appended at once: the same
+ * store as one at a time, without copying the buffer's lines for each. */
 export function applyDeltas(store: Store, deltas: Delta[]): Store {
-  return deltas.reduce(applyDelta, store);
+  let s = store;
+  for (let i = 0; i < deltas.length; ) {
+    const d = deltas[i];
+    let j = i + 1;
+    if (d.type === 'line_added') {
+      while (j < deltas.length) {
+        const n = deltas[j];
+        if (n.type !== 'line_added' || n.buffer_id !== d.buffer_id) break;
+        j++;
+      }
+    }
+    if (j - i > 1 && d.type === 'line_added') {
+      s = addLines(s, d.buffer_id, deltas.slice(i, j).map((x) => (x as typeof d).line));
+    } else {
+      s = applyDelta(s, d);
+    }
+    i = j;
+  }
+  return s;
+}
+
+/** Several `line_added` to buffer `id`, with their mentions. */
+function addLines(store: Store, id: number, lines: LineView[]): Store {
+  const next = update(store, id, (b) => ({ ...b, lines: [...b.lines, ...lines] }));
+  if (next === store) return store;
+  const meta = next.buffers[id].meta;
+  const items = lines.map((l) => lineMention(meta, l)).filter((it): it is MentionItem => !!it);
+  return items.length ? withMentions(next, id, [...(next.mentions[id] ?? []), ...items]) : next;
 }
 
 export function applyDelta(store: Store, d: Delta): Store {
