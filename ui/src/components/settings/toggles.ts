@@ -24,6 +24,7 @@ export const SECTIONS = [
   'Filters',
   'Ignores',
   'Aliases',
+  'Triggers',
 ] as const;
 export type Section = (typeof SECTIONS)[number];
 /** The first section of the WeeChat group. */

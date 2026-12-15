@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode};
+use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, Trigger, TriggerAction};
 use blether_lib::core::{ConnState, Core, Shell, UiEvent};
 use blether_lib::settings::{Prefs, Profile, Target};
 use weechat_api::Credentials;
@@ -236,4 +236,46 @@ async fn aliases_are_listed_added_edited_and_deleted() {
     until("restored", || async { core.aliases().await.unwrap().iter().any(|a| a.name == "j") }).await;
     until("saved", || async { std::fs::read_to_string(wc.dir().join("alias.conf")).unwrap_or_default().contains("j = \"join\"") }).await;
     assert!(core.save_alias(&Alias { name: "a b".into(), ..hey.clone() }, None).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn triggers_are_listed_added_edited_switched_and_restored() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    let t = core.triggers().await.unwrap();
+    assert!(t.triggers.iter().any(|t| t.name == "beep" && t.enabled && t.hook == "print"), "{t:?}");
+    assert!(t.defaults.contains(&"beep".to_owned()));
+
+    let hi = Trigger {
+        name: "hi".into(),
+        enabled: true,
+        hook: "command_run".into(),
+        arguments: "/hi".into(),
+        command: "/print -core said \"hi\" \\o/".into(),
+        return_code: "ok_eat".into(),
+        post_action: "none".into(),
+        ..Default::default()
+    };
+    core.save_trigger(&hi, None).await.unwrap();
+    until("added", || async { core.triggers().await.unwrap().triggers.contains(&hi) }).await;
+    assert!(core.save_trigger(&hi, None).await.is_err(), "a second one of the same name");
+    // It runs: /hi prints in the core buffer.
+    core.run_commands("core.weechat", &["/hi".into()]).await.unwrap();
+
+    let renamed = Trigger { name: "hello".into(), enabled: false, conditions: "${tg_argv1} != x".into(), ..hi.clone() };
+    core.save_trigger(&renamed, Some("hi")).await.unwrap();
+    until("edited", || async {
+        let t = core.triggers().await.unwrap().triggers;
+        t.contains(&renamed) && !t.iter().any(|t| t.name == "hi")
+    })
+    .await;
+    core.trigger_action(TriggerAction::Enable, "hello").await.unwrap();
+    core.trigger_action(TriggerAction::Restart, "hello").await.unwrap();
+    until("enabled", || async { core.triggers().await.unwrap().triggers.iter().any(|t| t.name == "hello" && t.enabled) }).await;
+    core.trigger_action(TriggerAction::Delete, "hello").await.unwrap();
+    core.trigger_action(TriggerAction::Delete, "beep").await.unwrap();
+    until("deleted", || async { !core.triggers().await.unwrap().triggers.iter().any(|t| t.name == "hello" || t.name == "beep") }).await;
+    core.trigger_action(TriggerAction::Restore, "beep").await.unwrap();
+    until("restored", || async { core.triggers().await.unwrap().triggers.iter().any(|t| t.name == "beep") }).await;
+    until("saved", || async { std::fs::read_to_string(wc.dir().join("trigger.conf")).unwrap_or_default().contains("beep.hook = print") }).await;
 }

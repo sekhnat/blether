@@ -18,6 +18,8 @@ export type {
   RepoScript,
   Scripts,
   SignInResult,
+  Trigger,
+  Triggers,
   Filter,
   Filters,
   Ignore,

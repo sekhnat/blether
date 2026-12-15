@@ -1246,3 +1246,36 @@ export interface SignInResult {
    */
   ok: boolean | null;
 }
+export interface Trigger {
+  arguments: string;
+  /**
+   * The commands run, separated by `;`.
+   */
+  command: string;
+  conditions: string;
+  enabled: boolean;
+  /**
+   * `signal`, `print`, `command`, `timer`, `modifier`…
+   */
+  hook: string;
+  name: string;
+  /**
+   * `none`, `disable` or `delete`, after it ran.
+   */
+  post_action: string;
+  /**
+   * The text changed (`/regex/replace/var` …).
+   */
+  regex: string;
+  /**
+   * `ok`, `ok_eat` or `error`.
+   */
+  return_code: string;
+}
+/**
+ * The triggers of a WeeChat, and the names of its default ones (`/trigger restore`).
+ */
+export interface Triggers {
+  defaults: string[];
+  triggers: Trigger[];
+}

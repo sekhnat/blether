@@ -197,6 +197,22 @@ runs (`$1`, `$*` for its arguments, `;` between several commands), with WeeChat'
 command, and how Tab completes its arguments; **Delete** asks first; **Restore** adds back
 WeeChat's default aliases that were deleted (`/alias missing`).
 
+### Triggers
+
+Settings → **Triggers** lists WeeChat's triggers (`/trigger`), which run commands or change text
+when something happens, each with what sets it off, its conditions and what it runs.
+
+- A switch, **Restart** (hooked again: a timer starts over), **Edit…** and **Delete** (asks
+  first).
+- **Add a trigger…**: its name, what sets it off (a line shown, a signal, a command run, a new
+  command, a timer, an option changed…) and that kind's arguments, its conditions, the text it
+  changes, the commands it runs, what WeeChat does next (carry on, stop there, an error) and
+  what happens to it after it runs (kept, switched off, deleted). It is created off and switched
+  on once filled in, so it never runs half set up.
+- WeeChat's own triggers that were deleted can be restored.
+- **Open the monitor** shows WeeChat's trigger monitor buffer (`/trigger monitor`), where each
+  trigger is shown as it runs.
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,

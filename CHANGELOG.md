@@ -10,6 +10,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - Settings → **Aliases**: WeeChat's aliases, searched; add or edit one (its name, what it runs,
   with the command's help, its completion), delete one, restore WeeChat's defaults.
+- Settings → **Triggers**: WeeChat's triggers with a switch, Restart, Edit and Delete; add one
+  (what sets it off and its arguments, conditions, text changed, commands, what happens next);
+  WeeChat's own triggers restored; the trigger monitor opened.
 
 ## [0.22.0] - 2026-12-15
 

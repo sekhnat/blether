@@ -5,7 +5,7 @@
 use weechat_api::Line;
 
 use super::*;
-use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult};
+use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult, Trigger, TriggerAction, Triggers};
 
 /// Where most commands are run and print.
 const CORE: &str = "core.weechat";
@@ -255,6 +255,28 @@ impl Core {
     /// Add WeeChat's default aliases that are missing (`/alias missing`).
     pub async fn restore_aliases(&self) -> Result<(), String> {
         self.run_commands(CORE, &["/alias missing".into(), "/save alias".into()]).await
+    }
+
+    // ---- triggers ----
+
+    /// The triggers, and the names of WeeChat's default ones (to restore).
+    pub async fn triggers(&self) -> Result<Triggers, String> {
+        let triggers = admin::triggers(&self.options_under("trigger.trigger.").await?);
+        let defaults = self.completed("/trigger restore ").await?;
+        Ok(Triggers { triggers, defaults })
+    }
+
+    /// Add a trigger (`old` none and not there yet), or save one edited (`old`: its name before).
+    pub async fn save_trigger(&self, trigger: &Trigger, old: Option<&str>) -> Result<(), String> {
+        let new = old.is_none();
+        if new && !self.option_names(&format!("trigger.trigger.{}.", trigger.name)).await?.is_empty() {
+            return Err(format!("there is a trigger {} already", trigger.name));
+        }
+        self.run_commands(CORE, &admin::trigger_save_commands(trigger, old, new)?).await
+    }
+
+    pub async fn trigger_action(&self, action: TriggerAction, name: &str) -> Result<(), String> {
+        self.run_commands(CORE, &admin::trigger_action_commands(action, name)?).await
     }
 
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.

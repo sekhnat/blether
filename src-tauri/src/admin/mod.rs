@@ -13,11 +13,13 @@ mod aliases;
 mod channel;
 mod filters;
 mod ignores;
+mod triggers;
 pub use account::*;
 pub use aliases::*;
 pub use channel::*;
 pub use filters::*;
 pub use ignores::*;
+pub use triggers::*;
 
 /// The kind of an option, told from the values `/set <option> ` completes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]

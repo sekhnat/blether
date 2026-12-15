@@ -247,6 +247,35 @@ try {
     await closeSettings();
   });
 
+  await step('Triggers: one added that runs on a command, edited off, deleted; a default deleted and restored; the monitor opened', async () => {
+    await section('Triggers');
+    await until('defaults', () => exists('[data-trigger="beep"]'), 10000);
+    await press('[data-trigger-add]');
+    await setValue('[data-trigger-name]', 'hello');
+    await setValue('[data-trigger-hook]', 'command_run', true);
+    await setValue('[data-trigger-arguments]', '/hello');
+    await setValue('[data-trigger-command]', '/print -core said "hi"');
+    await setValue('[data-trigger-return]', 'ok_eat', true);
+    await press('[data-trigger-save]');
+    await until('added', () => exists('[data-trigger="hello"]'), 10000);
+    await until('saved', () => conf('trigger.conf').includes('hello.command = "/print -core said \\"hi\\""'), 10000);
+    await shot('65-triggers');
+    await press('[data-trigger="hello"] [data-trigger-edit]');
+    await press('[data-trigger-enabled]');
+    await press('[data-trigger-save]');
+    await until('off', async () => (await exists('[data-trigger="hello"]')) && !(await checked('[data-trigger="hello"] [data-trigger-switch]')), 10000);
+    await press('[data-trigger="hello"] [data-trigger-delete]');
+    await confirm();
+    await until('deleted', async () => !(await exists('[data-trigger="hello"]')), 10000);
+    await press('[data-trigger="beep"] [data-trigger-delete]');
+    await confirm();
+    await until('restorable', () => exists('[data-trigger-default="beep"]'), 10000);
+    await press('[data-trigger-default="beep"] [data-trigger-restore]');
+    await until('restored', () => exists('[data-trigger="beep"]'), 10000);
+    await press('[data-triggers-monitor]');
+    await until('monitor shown', async () => (await js(`return document.querySelector('.main header h1')?.textContent`))?.includes('monitor'), 10000);
+  });
+
   console.log(`\n${passedCount()} passed`);
 } catch (e) {
   reportFailure(e);

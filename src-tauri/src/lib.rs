@@ -481,6 +481,9 @@ macro_rules! commands {
             save_alias,
             delete_alias,
             restore_aliases,
+            triggers,
+            save_trigger,
+            trigger_action,
             $($extra,)*
         ]
     };

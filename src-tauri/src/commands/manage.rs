@@ -4,7 +4,7 @@
 use tauri::State;
 
 use crate::App;
-use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult};
+use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult, Trigger, TriggerAction, Triggers};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -97,4 +97,20 @@ pub(crate) async fn delete_alias(app: State<'_, App>, profile_id: String, name: 
 #[tauri::command]
 pub(crate) async fn restore_aliases(app: State<'_, App>, profile_id: String) -> Result<(), String> {
     app.core(&profile_id)?.restore_aliases().await
+}
+
+#[tauri::command]
+pub(crate) async fn triggers(app: State<'_, App>, profile_id: String) -> Result<Triggers, String> {
+    app.core(&profile_id)?.triggers().await
+}
+
+/// Add a trigger (`old` null), or save one edited (`old`: its name before).
+#[tauri::command]
+pub(crate) async fn save_trigger(app: State<'_, App>, profile_id: String, trigger: Trigger, old: Option<String>) -> Result<(), String> {
+    app.core(&profile_id)?.save_trigger(&trigger, old.as_deref()).await
+}
+
+#[tauri::command]
+pub(crate) async fn trigger_action(app: State<'_, App>, profile_id: String, action: TriggerAction, name: String) -> Result<(), String> {
+    app.core(&profile_id)?.trigger_action(action, &name).await
 }
