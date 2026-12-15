@@ -289,7 +289,7 @@ fn connect_open(conns: &Arc<Connections>, settings: &Settings, history: &history
         core.set_eager_names(eager_names(settings, &profile.id));
         core.set_history(history_for(history, &profile, settings.prefs.history_days));
         tauri::async_runtime::spawn(async move {
-            let password = if remembers_password(&profile) { secrets::get(&profile.id, Kind::Password) } else { None };
+            let password = if remembers_password(&profile) { stored_password(&profile.id).await } else { None };
             let _ = connect_profile(&core, &profile, password, None).await;
         });
     }
