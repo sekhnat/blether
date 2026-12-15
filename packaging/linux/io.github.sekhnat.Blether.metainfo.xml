@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.23.0" date="2026-12-15">
+      <description>
+        <p>WeeChat's aliases, triggers, plugins and secured data (with its passphrase) managed from Blether.</p>
+      </description>
+    </release>
     <release version="0.22.0" date="2026-12-15">
       <description>
         <p>WeeChat's filters, ignores and channel settings (topic, modes, key, limit, bans and other lists) from Blether; NickServ sign-in, registration and a sign-in check per network.</p>

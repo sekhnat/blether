@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-15
+
 ### Added
 
 - Settings → **Aliases**: WeeChat's aliases, searched; add or edit one (its name, what it runs,
@@ -261,7 +263,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/sekhnat/blether/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/sekhnat/blether/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/sekhnat/blether/compare/v0.19.2...v0.21.0
 [0.19.2]: https://github.com/sekhnat/blether/compare/v0.19.1...v0.19.2
