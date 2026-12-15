@@ -74,8 +74,9 @@ async fn tls_requires_pinning_for_self_signed_cert() {
     let Some(wc) = tk::Builder::default().tls().start() else { return };
     let ep = Endpoint::parse(&wc.tls_url().unwrap()).unwrap();
     let err = connect(&ep, &creds(), &HashAlgo::ALL).await.err().expect("self-signed must be rejected");
-    let Error::UntrustedCertificate { fingerprint_sha256 } = err else { panic!("{err:?}") };
+    let Error::UntrustedCertificate { fingerprint_sha256, pinned, reason } = err else { panic!("{err:?}") };
     assert_eq!(fingerprint_sha256.len(), 64);
+    assert_eq!((pinned, reason), (None, CertProblem::Untrusted));
 
     let Endpoint::Tcp { host, port, .. } = ep else { unreachable!() };
     let pinned = Endpoint::tcp(host, port, Some(TlsConfig { pinned_sha256: Some(fingerprint_sha256.clone()) }));
@@ -84,7 +85,10 @@ async fn tls_requires_pinning_for_self_signed_cert() {
 
     let Endpoint::Tcp { host, port, .. } = pinned else { unreachable!() };
     let wrong = Endpoint::tcp(host, port, Some(TlsConfig { pinned_sha256: Some("00".repeat(32)) }));
-    assert!(matches!(connect(&wrong, &creds(), &HashAlgo::ALL).await, Err(Error::UntrustedCertificate { .. })));
+    // A changed certificate names the one trusted before.
+    let err = connect(&wrong, &creds(), &HashAlgo::ALL).await.err().expect("a wrong pin must be refused");
+    let Error::UntrustedCertificate { fingerprint_sha256: seen, pinned, .. } = err else { panic!("{err:?}") };
+    assert_eq!((seen, pinned), (fingerprint_sha256, Some("00".repeat(32))));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -572,7 +576,7 @@ async fn real_upgrade_over_tcp_emits_events_and_session_resyncs() {
 async fn real_upgrade_over_tls_reconnects_and_resyncs() {
     let Some(wc) = tk::Builder::default().tls().command("/buffer add keepme").start() else { return };
     let ep = Endpoint::parse(&wc.tls_url().unwrap()).unwrap();
-    let Err(Error::UntrustedCertificate { fingerprint_sha256 }) = connect(&ep, &creds(), &HashAlgo::ALL).await else {
+    let Err(Error::UntrustedCertificate { fingerprint_sha256, .. }) = connect(&ep, &creds(), &HashAlgo::ALL).await else {
         panic!("expected untrusted cert")
     };
     let Endpoint::Tcp { host, port, .. } = ep else { unreachable!() };
@@ -619,7 +623,7 @@ async fn relay_behind_reverse_proxy_under_a_path() {
     let tls_url = format!("https://localhost:{}/weechat/", proxy.tls_port);
     let err = connect(&Endpoint::parse(&tls_url).unwrap(), &creds(), &HashAlgo::ALL).await.err().expect("untrusted cert accepted");
     match err {
-        Error::UntrustedCertificate { fingerprint_sha256 } => assert_eq!(fingerprint_sha256, proxy.fingerprint),
+        Error::UntrustedCertificate { fingerprint_sha256, .. } => assert_eq!(fingerprint_sha256, proxy.fingerprint),
         other => panic!("expected an untrusted certificate, got {other:?}\nnginx: {}", proxy.log()),
     }
     let Endpoint::Tcp { host, port, base_path, .. } = Endpoint::parse(&tls_url).unwrap() else { unreachable!() };
@@ -711,7 +715,7 @@ async fn sessions_go_through_a_socks5_proxy() {
     // TLS through the proxy: the certificate is checked (and pinned) as directly.
     let tls_url = wc.tls_url().unwrap();
     let ep = Endpoint::parse(&tls_url).unwrap().with_proxy(Some(Proxy::parse(&socks.url("socks5")).unwrap()));
-    let Err(Error::UntrustedCertificate { fingerprint_sha256 }) = http::handshake(&ep, &HashAlgo::ALL).await else {
+    let Err(Error::UntrustedCertificate { fingerprint_sha256, .. }) = http::handshake(&ep, &HashAlgo::ALL).await else {
         panic!("self-signed must be rejected through the proxy too")
     };
     assert!(synced_through(&tls_url, Some(fingerprint_sha256), &socks.url("socks5")).await > 0);

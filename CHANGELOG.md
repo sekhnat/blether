@@ -12,6 +12,11 @@ versions follow [Semantic Versioning](https://semver.org/).
   `http://`, a relay (or someone in between) can no longer make Blether send the password as it
   is. A relay asking for more PBKDF2 iterations than WeeChat allows (1 000 000) is refused, and
   the hash is computed off the async runtime.
+- A relay whose certificate changed since it was trusted gets its own warning, **Certificate
+  changed**, with the fingerprint trusted before and the one presented now; **Replace and
+  connect** waits until you tick that you compared them. Before, it was the same one-click
+  dialog as a first connection. A certificate that is expired or issued for another name says so.
+- Trusting a certificate or an SSH host key only accepts the one the server just presented.
 
 ## [0.24.0] - 2026-12-15
 

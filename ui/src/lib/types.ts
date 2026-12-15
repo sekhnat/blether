@@ -46,6 +46,7 @@ export type {
   Plugins,
   Prefs,
   Problem,
+  CertProblem,
   Profile,
   Proxies,
   Relay,

@@ -136,7 +136,9 @@ impl Endpoint {
             Endpoint::Tcp { host, port, tls: Some(cfg), proxy, .. } => {
                 let s = Self::tcp_stream(host, *port, proxy.as_ref()).await?;
                 let seen = Arc::new(Mutex::new(None));
-                let verifier = Arc::new(PinningVerifier::new(cfg.pinned_sha256.clone(), seen.clone())?);
+                let verifier = PinningVerifier::new(cfg.pinned_sha256.clone(), seen.clone())?;
+                let pinned = verifier.pinned.clone();
+                let verifier = Arc::new(verifier);
                 let config = rustls::ClientConfig::builder_with_provider(Arc::new(
                     crypto_provider(),
                 ))
@@ -150,8 +152,8 @@ impl Endpoint {
                 match connector.connect(name, s).await {
                     Ok(tls) => Ok(Stream::Tls(Box::new(tls))),
                     Err(e) => {
-                        if let Some(fp) = seen.lock().unwrap().take() {
-                            return Err(Error::UntrustedCertificate { fingerprint_sha256: fp });
+                        if let Some((fingerprint_sha256, reason)) = seen.lock().unwrap().take() {
+                            return Err(Error::UntrustedCertificate { fingerprint_sha256, pinned, reason });
                         }
                         Err(Error::Tls(e.to_string()))
                     }
@@ -193,19 +195,46 @@ pub fn cert_fingerprint(cert: &CertificateDer<'_>) -> String {
     hex::encode(Sha256::digest(cert.as_ref()))
 }
 
+/// Why a certificate that is not pinned was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CertProblem {
+    /// Not signed by an authority the system trusts: a self-signed certificate (whether it
+    /// says it is a CA or not), or anything else that does not lead to a trusted root.
+    Untrusted,
+    /// Signed by a trusted authority, but expired.
+    Expired,
+    /// Signed by a trusted authority, for another name.
+    NameMismatch,
+}
+
+impl CertProblem {
+    fn of(e: &rustls::Error) -> CertProblem {
+        use rustls::CertificateError as C;
+        match e {
+            rustls::Error::InvalidCertificate(C::Expired | C::ExpiredContext { .. }) => CertProblem::Expired,
+            rustls::Error::InvalidCertificate(C::NotValidForName | C::NotValidForNameContext { .. }) => {
+                CertProblem::NameMismatch
+            }
+            _ => CertProblem::Untrusted,
+        }
+    }
+}
+
 /// Verifier that accepts system-trusted certificates or exactly the pinned one.
-/// When rejecting an untrusted certificate it records its fingerprint so the UI
-/// can offer trust-on-first-use.
+/// When rejecting an untrusted certificate it records its fingerprint and why, so the UI
+/// can offer trust-on-first-use (or warn that a pinned certificate changed).
 #[derive(Debug)]
 struct PinningVerifier {
+    /// Normalized: lowercase hex without separators.
     pinned: Option<String>,
     webpki: Option<Arc<WebPkiServerVerifier>>,
-    rejected: Arc<Mutex<Option<String>>>,
+    rejected: Arc<Mutex<Option<(String, CertProblem)>>>,
     provider: Arc<rustls::crypto::CryptoProvider>,
 }
 
 impl PinningVerifier {
-    fn new(pinned: Option<String>, rejected: Arc<Mutex<Option<String>>>) -> Result<Self> {
+    fn new(pinned: Option<String>, rejected: Arc<Mutex<Option<(String, CertProblem)>>>) -> Result<Self> {
         let provider = Arc::new(crypto_provider());
         let roots = crate::roots::system_roots();
         let webpki = if roots.is_empty() {
@@ -238,8 +267,8 @@ impl ServerCertVerifier for PinningVerifier {
             Some(v) => v.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now),
             None => Err(rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer)),
         };
-        if res.is_err() {
-            *self.rejected.lock().unwrap() = Some(fp);
+        if let Err(e) = &res {
+            *self.rejected.lock().unwrap() = Some((fp, CertProblem::of(e)));
         }
         res
     }
@@ -311,6 +340,29 @@ impl AsyncWrite for Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn why_a_certificate_was_refused() {
+        use rustls::CertificateError as C;
+        let of = |c: C| CertProblem::of(&rustls::Error::InvalidCertificate(c));
+        assert_eq!(of(C::UnknownIssuer), CertProblem::Untrusted);
+        assert_eq!(of(C::Expired), CertProblem::Expired);
+        assert_eq!(of(C::NotValidForName), CertProblem::NameMismatch);
+        assert_eq!(of(C::Revoked), CertProblem::Untrusted);
+    }
+
+    /// The verifier refuses a certificate that is not the pinned one and says what it saw.
+    #[test]
+    fn a_pin_that_does_not_match_is_recorded() {
+        let rejected = Arc::new(Mutex::new(None));
+        let v = PinningVerifier::new(Some("AB:CD".into()), rejected.clone()).unwrap();
+        assert_eq!(v.pinned.as_deref(), Some("abcd"));
+        let cert = CertificateDer::from(b"not a certificate".to_vec());
+        let name = ServerName::try_from("relay.example").unwrap();
+        assert!(v.verify_server_cert(&cert, &[], &name, &[], UnixTime::now()).is_err());
+        let (fp, _) = rejected.lock().unwrap().clone().expect("recorded");
+        assert_eq!(fp, cert_fingerprint(&cert));
+    }
 
     fn tcp(host: &str, port: u16, tls: bool, base_path: &str) -> Endpoint {
         Endpoint::Tcp { host: host.into(), port, tls: tls.then(TlsConfig::default), base_path: base_path.into(), proxy: None }

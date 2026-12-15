@@ -12,7 +12,7 @@ use crate::auth::{Credentials, HashAlgo};
 use crate::connection::{Connection, Eager, Incoming};
 use crate::error::{Error, Result};
 use crate::event::Event;
-use crate::transport::Endpoint;
+use crate::transport::{CertProblem, Endpoint};
 use crate::types::{Buffer, Colors, HotlistEntry, Version};
 use crate::{MIN_RELAY_API_VERSION, http};
 
@@ -79,7 +79,7 @@ pub enum FatalError {
     TotpRequired,
     TotpInvalid,
     NoCommonHashAlgo,
-    UntrustedCertificate { fingerprint_sha256: String },
+    UntrustedCertificate { fingerprint_sha256: String, pinned: Option<String>, reason: CertProblem },
     UnsupportedVersion(String),
 }
 
@@ -89,9 +89,11 @@ fn fatal(e: &Error) -> Option<FatalError> {
         Error::TotpRequired => FatalError::TotpRequired,
         Error::TotpInvalid => FatalError::TotpInvalid,
         Error::NoCommonHashAlgo => FatalError::NoCommonHashAlgo,
-        Error::UntrustedCertificate { fingerprint_sha256 } => {
-            FatalError::UntrustedCertificate { fingerprint_sha256: fingerprint_sha256.clone() }
-        }
+        Error::UntrustedCertificate { fingerprint_sha256, pinned, reason } => FatalError::UntrustedCertificate {
+            fingerprint_sha256: fingerprint_sha256.clone(),
+            pinned: pinned.clone(),
+            reason: *reason,
+        },
         Error::UnsupportedVersion { found, .. } => FatalError::UnsupportedVersion(found.clone()),
         _ => return None,
     })

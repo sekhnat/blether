@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { formatFingerprint } from '../lib/format';
   import { ANDROID, platformText } from '../lib/platform';
-  import type { ManagedStatus, Problem, Profile, Target } from '../lib/types';
+  import type { CertProblem, ManagedStatus, Problem, Profile, Target } from '../lib/types';
   import Icon from './Icon.svelte';
 
   type Kind = 'remote' | 'ssh' | 'unix' | 'managed';
@@ -39,6 +39,8 @@
   let keyPassphrase = $state('');
   let keyError = $state<string | null>(null);
   let copied = $state(false);
+  /** The new fingerprint of a changed certificate was checked (S3). */
+  let checkedNewCert = $state(false);
   let forgetSsh = $state(false);
   let password = $state('');
   let rememberPassword = $state(true);
@@ -237,9 +239,20 @@
 
   async function trust(failedProfile: Profile, problem: Problem) {
     if (problem.type !== 'untrusted_certificate') return;
-    await app.trustCertificate(failedProfile.id, problem.fingerprint);
+    const replace = problem.pinned !== null;
+    if (replace && !checkedNewCert) return;
+    checkedNewCert = false;
+    await app.trustCertificate(failedProfile.id, problem.fingerprint, replace);
     await app.connect(failedProfile.id);
   }
+
+  /** Why a certificate seen for the first time is not trusted. */
+  const untrustedWhy = (reason: CertProblem) =>
+    ({
+      untrusted: 'presented a certificate that is not signed by a trusted authority',
+      expired: 'presented a certificate that has expired',
+      name_mismatch: 'presented a certificate issued for another name',
+    })[reason];
 
   async function submitPassword(e: Event, failedProfile: Profile) {
     e.preventDefault();
@@ -275,11 +288,32 @@
 
 {#snippet problemPanel(failedProfile: Profile, problem: Problem)}
       <div class="problem" data-problem-for={failedProfile.name}>
-        {#if problem.type === 'untrusted_certificate'}
+        {#if problem.type === 'untrusted_certificate' && problem.pinned}
+          <div class="ptitle danger" data-cert-changed><Icon name="shield" /> Certificate changed</div>
+          <p>
+            <strong>{failedProfile.name}</strong> presented a different certificate from the one you trusted. This happens when the
+            certificate was renewed or replaced on the server, but also when someone intercepts the connection. Do not continue
+            unless you know the certificate changed.
+          </p>
+          <p class="hint">Trusted until now:</p>
+          <code class="fp old">{formatFingerprint(problem.pinned)}</code>
+          <p class="hint">Presented now:</p>
+          <code class="fp">{formatFingerprint(problem.fingerprint)}</code>
+          <p class="hint">On the server: <code>openssl x509 -in relay.pem -noout -fingerprint -sha256</code></p>
+          <label class="check">
+            <input type="checkbox" bind:checked={checkedNewCert} data-cert-checked /> I compared the new fingerprint with the server's
+          </label>
+          <div class="actions">
+            <button class="btn" onclick={() => app.disconnect(failedProfile.id)}>Cancel</button>
+            <button class="btn danger" disabled={!checkedNewCert} onclick={() => trust(failedProfile, problem)} data-cert-replace
+              >Replace and connect</button
+            >
+          </div>
+        {:else if problem.type === 'untrusted_certificate'}
           <div class="ptitle"><Icon name="shield" /> Unverified certificate</div>
           <p>
-            <strong>{failedProfile.name}</strong> presented a certificate that is not signed by a trusted authority. If you set up
-            this relay with a self-signed certificate, compare its SHA-256 fingerprint before trusting it:
+            <strong>{failedProfile.name}</strong> {untrustedWhy(problem.reason)}. If you set up this relay with a self-signed
+            certificate, compare its SHA-256 fingerprint before trusting it:
           </p>
           <code class="fp">{formatFingerprint(problem.fingerprint)}</code>
           <p class="hint">On the server: <code>openssl x509 -in relay.pem -noout -fingerprint -sha256</code></p>
@@ -894,6 +928,10 @@
     margin: 8px 0;
     font-size: 0.85em;
     line-height: 1.6;
+  }
+  .fp.old {
+    color: var(--fg-muted);
+    text-decoration: line-through;
   }
   .mono {
     font-family: var(--font-mono);

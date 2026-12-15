@@ -89,7 +89,9 @@ pub enum Problem {
     PasswordRequired,
     TotpRequired,
     TotpInvalid,
-    UntrustedCertificate { fingerprint: String },
+    /// The relay's certificate is not trusted. `pinned`: the fingerprint trusted before, when
+    /// there is one (the certificate changed: renewed, or someone is in between).
+    UntrustedCertificate { fingerprint: String, pinned: Option<String>, reason: weechat_api::CertProblem },
     /// Android: the SSH server's host key is not confirmed yet (`SHA256:…`).
     UnknownHostKey { fingerprint: String },
     UnsupportedVersion { version: String },
@@ -104,8 +106,8 @@ impl From<FatalError> for Problem {
             FatalError::TotpRequired => Problem::TotpRequired,
             FatalError::TotpInvalid => Problem::TotpInvalid,
             FatalError::NoCommonHashAlgo => Problem::NoCommonHashAlgo,
-            FatalError::UntrustedCertificate { fingerprint_sha256 } => {
-                Problem::UntrustedCertificate { fingerprint: fingerprint_sha256 }
+            FatalError::UntrustedCertificate { fingerprint_sha256, pinned, reason } => {
+                Problem::UntrustedCertificate { fingerprint: fingerprint_sha256, pinned, reason }
             }
             FatalError::UnsupportedVersion(version) => Problem::UnsupportedVersion { version },
         }

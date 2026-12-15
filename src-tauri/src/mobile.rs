@@ -1280,6 +1280,11 @@ pub(crate) fn keep_ssh_key(profile_id: &str, target: &crate::settings::Target) -
 /// The user confirmed the SSH server's host key: keep it and connect.
 #[tauri::command]
 pub(crate) async fn trust_host_key(app: State<'_, App>, profile_id: String, fingerprint: String) -> Result<(), String> {
+    // Only the key just presented for a first connection: a changed key is refused, not asked.
+    match app.core(&profile_id).ok().and_then(|c| c.status().problem) {
+        Some(crate::Problem::UnknownHostKey { fingerprint: seen }) if seen == fingerprint => {}
+        _ => return Err("no host key is waiting to be confirmed".into()),
+    }
     {
         let mut settings = app.settings.lock().unwrap();
         let p = settings.profiles.iter_mut().find(|p| p.id == profile_id).ok_or("unknown profile")?;

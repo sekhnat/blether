@@ -7,9 +7,10 @@ pub enum Error {
     #[error("TLS error: {0}")]
     Tls(String),
     /// The server presented a certificate that is not trusted by the system store and
-    /// does not match the pinned fingerprint. The UI can offer to pin `fingerprint_sha256`.
+    /// does not match the pinned fingerprint. The UI can offer to pin `fingerprint_sha256`;
+    /// `pinned` is the fingerprint trusted before, when there is one (the certificate changed).
     #[error("untrusted TLS certificate (SHA-256 {fingerprint_sha256})")]
-    UntrustedCertificate { fingerprint_sha256: String },
+    UntrustedCertificate { fingerprint_sha256: String, pinned: Option<String>, reason: crate::transport::CertProblem },
     /// The proxy could not be reached or refused (G23); the text names the proxy.
     #[error("{0}")]
     Proxy(String),

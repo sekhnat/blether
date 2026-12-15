@@ -24,7 +24,7 @@ pub use error::{Error, Result};
 pub use event::Event;
 pub use session::{Session, SessionConfig, SessionUpdate};
 pub use proxy::{Proxy, ProxyKind};
-pub use transport::{Endpoint, TlsConfig};
+pub use transport::{CertProblem, Endpoint, TlsConfig};
 pub use types::*;
 
 /// Lowest relay api version this client is tested against (`relay_api_version_number`).

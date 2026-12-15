@@ -218,13 +218,27 @@ pub(crate) async fn mark_all_read(app: State<'_, App>) -> Result<(), String> {
     app.conns.mark_all_read().await
 }
 
+/// Trust the certificate the relay of a profile just presented, and connect. Only that
+/// certificate can be trusted, and one trusted before is replaced only with `replace`
+/// (the page asks for an explicit confirmation first).
 #[tauri::command]
-pub(crate) async fn trust_certificate(app: State<'_, App>, profile_id: String, fingerprint: String) -> Result<(), String> {
+pub(crate) async fn trust_certificate(app: State<'_, App>, profile_id: String, fingerprint: String, replace: bool) -> Result<(), String> {
+    match app.core(&profile_id).ok().and_then(|c| c.status().problem) {
+        Some(Problem::UntrustedCertificate { fingerprint: seen, .. }) if seen == fingerprint => {}
+        Some(Problem::UntrustedCertificate { .. }) => return Err("this is not the certificate the relay presented".into()),
+        _ => return Err("no certificate is waiting to be trusted".into()),
+    }
     {
         let mut settings = app.settings.lock().unwrap();
         let p = settings.profiles.iter_mut().find(|p| p.id == profile_id).ok_or("unknown profile")?;
         match &mut p.target {
-            Target::Remote { pinned_cert, .. } => *pinned_cert = Some(fingerprint),
+            Target::Remote { pinned_cert, .. } => {
+                let other = pinned_cert.as_deref().is_some_and(|p| p.to_ascii_lowercase().replace(':', "") != fingerprint);
+                if other && !replace {
+                    return Err("this connection trusts another certificate".into());
+                }
+                *pinned_cert = Some(fingerprint);
+            }
             _ => return Err("not a TLS profile".into()),
         }
         settings.save().map_err(|e| e.to_string())?;

@@ -5,6 +5,10 @@
  * Where secrets end up; shown in the UI.
  */
 export type Backend = 'keyring' | 'file';
+/**
+ * Why a certificate that is not pinned was refused.
+ */
+export type CertProblem = 'untrusted' | 'expired' | 'name_mismatch';
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed';
 /**
  * Incremental update for the UI.
@@ -190,6 +194,8 @@ export type Problem =
     }
   | {
       fingerprint: string;
+      pinned: string | null;
+      reason: CertProblem;
       type: 'untrusted_certificate';
     }
   | {

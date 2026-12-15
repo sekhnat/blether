@@ -1569,12 +1569,13 @@ class AppState {
     this.settings = { ...this.settings, profiles: this.settings.profiles.filter((p) => p.id !== id) };
   }
 
-  async trustCertificate(profileId: string, fingerprint: string) {
+  /** Pin the certificate the relay just presented; `replace` a different one pinned before. */
+  async trustCertificate(profileId: string, fingerprint: string, replace = false) {
     const profiles = this.settings.profiles.map((p) =>
       p.id === profileId && p.target.type === 'remote' ? { ...p, target: { ...p.target, pinned_cert: fingerprint } } : p,
     );
+    await invoke('trust_certificate', { profileId, fingerprint, replace });
     this.settings = { ...this.settings, profiles };
-    await invoke('trust_certificate', { profileId, fingerprint });
   }
 
   /** Write the settings to a file, without secrets (G22). */
