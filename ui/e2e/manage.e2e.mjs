@@ -327,6 +327,33 @@ try {
     await closeSettings();
   });
 
+  await step('Proxies: one added with a password, chosen for the network, edited (its password kept), deleted after asking', async () => {
+    await section('Proxies');
+    await until('none', () => exists('[data-proxies-none]'), 10000);
+    await press('[data-proxy-add]');
+    await setValue('[data-proxy-name]', 'tor');
+    await setValue('[data-proxy-password]', 's3cret');
+    await press('[data-proxy-save]');
+    await until('added', () => exists('[data-proxy="tor"]'), 10000);
+    await until('saved', () => conf('weechat.conf').includes('tor.password = "${sec.data.blether_proxy_tor}"'), 10000);
+    await setValue('[data-network-proxy="ergo"] select', 'tor', true);
+    await until('used', async () => (await textOf('[data-proxy="tor"] small'))?.includes('used by ergo'), 10000);
+    await shot('69-proxies');
+    await press('[data-proxy="tor"] [data-proxy-edit]');
+    await setValue('[data-proxy-kind]', 'http', true);
+    await setValue('[data-proxy-port]', '3128');
+    await press('[data-proxy-save]');
+    await until('edited', async () => (await textOf('[data-proxy="tor"] small'))?.startsWith('http · 127.0.0.1:3128'), 10000);
+    if (!(await textOf('[data-proxy="tor"] small')).includes('with a password')) throw new Error('password lost');
+    await press('[data-proxy="tor"] [data-proxy-delete]');
+    await until('asked, naming ergo', async () => (await textOf('.dialog.confirm'))?.includes('ergo'), 10000);
+    await confirm();
+    await until('deleted', () => exists('[data-proxies-none]'), 10000);
+    await setValue('[data-network-proxy="ergo"] select', '\u0000default', true);
+    await until('back to the default', () => !/ergo\.proxy = "tor"/.test(conf('irc.conf')), 10000);
+    await closeSettings();
+  });
+
   await step('Relay: Blether\'s own port kept; a port added and removed; the password changed (Blether gets in again with it); TOTP on and off; addresses that shut Blether out asked first', async () => {
     const relayPort = new URL(P.url).port;
     await section('Relay');

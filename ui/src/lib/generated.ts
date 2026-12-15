@@ -1151,6 +1151,36 @@ export interface Tuning {
    */
   time_gap?: number | null;
 }
+/**
+ * The proxies, and which proxy each network uses.
+ */
+export interface Proxies {
+  default: string;
+  /**
+   * Network and the proxy it uses (`None`: as `irc.server_default.proxy`, given in
+   * `default`).
+   */
+  networks: [string, string | null][];
+  proxies: WeechatProxy[];
+}
+export interface WeechatProxy {
+  address: string;
+  /**
+   * `auto`, `disable` or `force`.
+   */
+  ipv6: string;
+  /**
+   * `http`, `socks4` or `socks5`.
+   */
+  kind: string;
+  name: string;
+  /**
+   * A password is set (its value is not sent to the page).
+   */
+  password: boolean;
+  port: number;
+  username: string;
+}
 export interface Relay {
   /**
    * `relay.network.allowed_ips`: a regular expression of the addresses let in; empty: any.

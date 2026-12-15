@@ -12,6 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   password (Blether's own copy changed first, so it gets in again), TOTP (Blether keeps the new
   secret and shows it for other clients), the addresses let in (asking before shutting out the
   clients connected now), the TLS certificate and its reload, and the clients connected now.
+- Settings → **Proxies**: WeeChat's proxies for its IRC networks (SOCKS5, SOCKS4, HTTP, with a
+  password kept in its secured data), added, edited, deleted, and chosen per network.
 
 ## [0.23.0] - 2026-12-15
 

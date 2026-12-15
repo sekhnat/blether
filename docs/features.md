@@ -257,6 +257,16 @@ every kind of connection:
   (`/relay tlscertkey`).
 - The clients **connected now**, with their address and protocol.
 
+### Proxies
+
+Settings → **Proxies** manages WeeChat's proxies (`/proxy`), which its IRC networks can connect
+through (Tor, an HTTP proxy at work): SOCKS5, SOCKS4 or HTTP, with an address, port, IPv6 use, a
+username and a password (kept in WeeChat's secured data, and kept as it is when a proxy is edited
+without typing a new one). **Delete** asks first, naming the networks that use it. Under
+**Networks**, each network connects through a proxy, none, or as every network
+(`irc.server_default.proxy`), from its next connection. Blether's own connection to WeeChat has
+its proxy in the connection's settings.
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,

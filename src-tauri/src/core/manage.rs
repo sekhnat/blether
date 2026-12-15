@@ -5,7 +5,7 @@
 use weechat_api::Line;
 
 use super::*;
-use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Proxies, ProxyForm, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
 
 /// Where most commands are run and print.
 const CORE: &str = "core.weechat";
@@ -421,6 +421,38 @@ impl Core {
     /// Load the relay's TLS certificate again (`/relay tlscertkey`), after it was renewed.
     pub async fn reload_relay_certificate(&self) -> Result<(), String> {
         self.run_commands(CORE, &["/relay tlscertkey".into()]).await
+    }
+
+    // ---- proxies ----
+
+    /// WeeChat's proxies, and the proxy of each IRC network.
+    pub async fn proxies(&self) -> Result<Proxies, String> {
+        let proxies = admin::proxies(&self.options_under("weechat.proxy.").await?);
+        let names = admin::server_names(&self.option_names("irc.server.").await?);
+        let mut wanted: Vec<String> = names.iter().map(|n| format!("irc.server.{n}.proxy")).collect();
+        wanted.push("irc.server_default.proxy".into());
+        let values: HashMap<String, Option<String>> = self.options(&wanted).await?.into_iter().map(|o| (o.name, o.value)).collect();
+        let networks = names.iter().map(|n| (n.clone(), values.get(&format!("irc.server.{n}.proxy")).cloned().flatten())).collect();
+        let default = values.get("irc.server_default.proxy").cloned().flatten().unwrap_or_default();
+        Ok(Proxies { proxies, networks, default })
+    }
+
+    pub async fn save_proxy(&self, proxy: &ProxyForm) -> Result<(), String> {
+        admin::check_proxy_name(&proxy.name)?;
+        let new = self.option_names(&format!("weechat.proxy.{}.", proxy.name)).await?.is_empty();
+        self.run_commands(CORE, &admin::proxy_save_commands(proxy, new)?).await
+    }
+
+    pub async fn delete_proxy(&self, name: &str) -> Result<(), String> {
+        admin::check_proxy_name(name)?;
+        let ours = self.completed("/secure del ").await?.contains(&admin::proxy_secret(name));
+        self.run_commands(CORE, &admin::proxy_delete_commands(name, ours)?).await
+    }
+
+    /// Have a network connect through a proxy (`None`: as the default; empty: none). It applies
+    /// when the network next connects.
+    pub async fn set_network_proxy(&self, network: &str, proxy: Option<&str>) -> Result<(), String> {
+        self.run_commands(CORE, &[admin::network_proxy_command(network, proxy)?, "/save irc".into()]).await
     }
 
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.

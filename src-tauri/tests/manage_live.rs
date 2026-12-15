@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, NewRelayPort, OurRelay, PluginAction, Trigger, TriggerAction};
+use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, NewRelayPort, OurRelay, PluginAction, ProxyForm, Trigger, TriggerAction};
 use blether_lib::core::{ConnState, Core, Shell, UiEvent};
 use blether_lib::settings::{Prefs, Profile, Target};
 use weechat_api::Credentials;
@@ -370,4 +370,32 @@ async fn signs_in(wc: &tk::TestWeechat, password: &str) -> bool {
     }
     core.disconnect().await;
     ok
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn proxies_are_added_edited_used_and_deleted() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    core.run_commands("core.weechat", &["/server add net 127.0.0.1/6667".into()]).await.unwrap();
+    until("network", || async { core.proxies().await.unwrap().networks.len() == 1 }).await;
+    assert!(core.proxies().await.unwrap().proxies.is_empty());
+
+    let tor = ProxyForm { name: "tor".into(), kind: "socks5".into(), address: "127.0.0.1".into(), port: 9050, ipv6: "disable".into(), username: "me".into(), password: Some("s3cret".into()) };
+    core.save_proxy(&tor).await.unwrap();
+    until("added", || async { core.proxies().await.unwrap().proxies.len() == 1 }).await;
+    let p = core.proxies().await.unwrap().proxies.pop().unwrap();
+    assert_eq!((p.kind.as_str(), p.address.as_str(), p.port, p.ipv6.as_str(), p.username.as_str(), p.password), ("socks5", "127.0.0.1", 9050, "disable", "me", true));
+    // Edited, its password kept.
+    core.save_proxy(&ProxyForm { kind: "http".into(), port: 3128, password: None, ..tor.clone() }).await.unwrap();
+    until("edited", || async { core.proxies().await.unwrap().proxies.first().is_some_and(|p| p.kind == "http" && p.port == 3128 && p.password) }).await;
+
+    core.set_network_proxy("net", Some("tor")).await.unwrap();
+    until("used", || async { core.proxies().await.unwrap().networks == [("net".to_owned(), Some("tor".to_owned()))] }).await;
+    core.set_network_proxy("net", None).await.unwrap();
+    until("as the default", || async { core.proxies().await.unwrap().networks == [("net".to_owned(), None)] }).await;
+
+    core.delete_proxy("tor").await.unwrap();
+    until("deleted", || async { core.proxies().await.unwrap().proxies.is_empty() }).await;
+    until("its secret gone", || async { !core.secured_data().await.unwrap().names.contains(&"blether_proxy_tor".to_owned()) }).await;
+    assert!(core.save_proxy(&ProxyForm { kind: "ftp".into(), ..tor }).await.is_err());
 }

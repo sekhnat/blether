@@ -498,6 +498,10 @@ macro_rules! commands {
             set_relay_password,
             set_relay_totp,
             reload_relay_certificate,
+            proxies,
+            save_proxy,
+            delete_proxy,
+            set_network_proxy,
             $($extra,)*
         ]
     };

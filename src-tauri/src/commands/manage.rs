@@ -7,7 +7,7 @@ use crate::App;
 use crate::commands::connection::remembers_password;
 use crate::secrets::{self, Kind};
 use crate::settings::{Profile, Target};
-use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Proxies, ProxyForm, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -260,4 +260,25 @@ pub(crate) async fn set_relay_totp(app: State<'_, App>, profile_id: String, on: 
 #[tauri::command]
 pub(crate) async fn reload_relay_certificate(app: State<'_, App>, profile_id: String) -> Result<(), String> {
     app.core(&profile_id)?.reload_relay_certificate().await
+}
+
+#[tauri::command]
+pub(crate) async fn proxies(app: State<'_, App>, profile_id: String) -> Result<Proxies, String> {
+    app.core(&profile_id)?.proxies().await
+}
+
+#[tauri::command]
+pub(crate) async fn save_proxy(app: State<'_, App>, profile_id: String, proxy: ProxyForm) -> Result<(), String> {
+    app.core(&profile_id)?.save_proxy(&proxy).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_proxy(app: State<'_, App>, profile_id: String, name: String) -> Result<(), String> {
+    app.core(&profile_id)?.delete_proxy(&name).await
+}
+
+/// A network's proxy (`proxy` null: as the default; empty: none).
+#[tauri::command]
+pub(crate) async fn set_network_proxy(app: State<'_, App>, profile_id: String, network: String, proxy: Option<String>) -> Result<(), String> {
+    app.core(&profile_id)?.set_network_proxy(&network, proxy.as_deref()).await
 }
