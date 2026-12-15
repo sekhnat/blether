@@ -16,6 +16,7 @@ export type {
   OptionValue,
   RepoScript,
   Scripts,
+  SignInResult,
   Filter,
   Filters,
   Ignore,

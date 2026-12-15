@@ -195,6 +195,27 @@ try {
     await click('[data-channel-close]');
   });
 
+  await step('Networks → Account: register the nick with NickServ, sign in, check the sign-in; Reconnect all', async () => {
+    await section('Networks');
+    await press('[data-network-row="ergo"] [data-network-account]');
+    const panel = '[data-network-account-panel="ergo"]';
+    await until('panel', () => exists(panel));
+    await setValue(`${panel} [data-account-new-password]`, 'hunter22');
+    await press(`${panel} [data-account-register]`);
+    await until('NickServ answered', async () => (await textOf(`${panel} [data-account-answer]`))?.includes('Account created'), 15000);
+    await setValue(`${panel} [data-account-password]`, 'hunter22');
+    await press(`${panel} [data-account-identify]`);
+    await until('NickServ answered again', async () => !(await textOf(`${panel} [data-account-answer]`))?.includes('Account created'), 15000);
+    await shot('63-network-account');
+    await press(`${panel} [data-account-check]`);
+    // No SASL set up: reconnected, nothing to tell of SASL.
+    await until('checked', () => exists(`${panel} [data-account-check-result="null"]`), 40000);
+    await until('connected again', async () => (await textOf('[data-network-row="ergo"] [data-network-state]')) === 'Connected', 20000);
+    await press('[data-networks-reconnect-all]');
+    await until('connected after all', async () => (await textOf('[data-network-row="ergo"] [data-network-state]')) === 'Connected', 30000);
+    await closeSettings();
+  });
+
   console.log(`\n${passedCount()} passed`);
 } catch (e) {
   reportFailure(e);

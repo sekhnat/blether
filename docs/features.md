@@ -115,6 +115,12 @@ sign-in, channels and whether they are connected (live).
 - **Remove** (asks first) disconnects and deletes the network, with the passwords Blether kept
   for it in WeeChat's secure data; its buffers close.
 - **Add a network…**: Libera Chat, OFTC, hackint, Snoonet, Rizon or any server.
+- **Account…** (while connected): sign in to NickServ (`IDENTIFY`, with an account name if it
+  is not the nick), register the nick used now (`REGISTER`, with an email address where the
+  network wants one), take back your nick from an old connection (`GHOST`), each with NickServ's
+  answer; and **Reconnect and check**, which reconnects the network and says whether its SASL
+  account and password were accepted.
+- **Reconnect all** reconnects every network (`/reconnect -all`).
 
 ### Joining channels
 

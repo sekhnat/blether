@@ -8,9 +8,11 @@
 
 use serde::{Deserialize, Serialize};
 
+mod account;
 mod channel;
 mod filters;
 mod ignores;
+pub use account::*;
 pub use channel::*;
 pub use filters::*;
 pub use ignores::*;

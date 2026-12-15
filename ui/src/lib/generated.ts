@@ -1219,3 +1219,16 @@ export interface Settings {
     [k: string]: string[];
   };
 }
+/**
+ * How a sign-in went.
+ */
+export interface SignInResult {
+  /**
+   * What the server or NickServ said (colours stripped), last lines first.
+   */
+  messages: string[];
+  /**
+   * `None`: the server said nothing that tells (no SASL, or no answer in time).
+   */
+  ok: boolean | null;
+}

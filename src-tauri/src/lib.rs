@@ -474,6 +474,9 @@ macro_rules! commands {
             channel_info,
             channel_mode_list,
             change_channel,
+            account_action,
+            test_sign_in,
+            reconnect_all,
             $($extra,)*
         ]
     };

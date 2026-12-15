@@ -422,10 +422,27 @@
   border-radius: 8px;
   background: var(--bg-elev);
 }
-.settings-scope .form .row input.text,
+.settings-scope .form .row input.text:not(.word),
 .settings-scope .form .row select.text,
 .settings-scope .form .row textarea.text {
   min-width: min(320px, 100%);
+}
+/* A row whose controls go under its label (several fields and a button). */
+.settings-scope .row.stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.settings-scope .row.stack > span:first-child {
+  flex: none;
+  padding-bottom: 2px;
+}
+.settings-scope .row.stack .buttons {
+  justify-content: flex-start;
+  padding-bottom: 8px;
+}
+.settings-scope .row.stack input.text.word {
+  flex: 0 1 12em;
+  width: 12em;
 }
 
 /* Narrow windows and phones: the sections above the body, which no longer scrolls on its own.

@@ -5,7 +5,7 @@
 use weechat_api::Line;
 
 use super::*;
-use crate::admin::{self, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode};
+use crate::admin::{self, AccountAction, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult};
 
 /// Where most commands are run and print.
 const CORE: &str = "core.weechat";
@@ -141,6 +141,92 @@ impl Core {
     pub async fn change_channel(&self, server: &str, channel: &str, change: &ChannelChange, key: Option<&str>) -> Result<(), String> {
         let (name, _) = self.channel_buffer(server, channel)?;
         self.run_commands(&name, &admin::channel_commands(server, channel, change, key)?).await
+    }
+
+    // ---- accounts ----
+
+    /// The lines added to buffers since `since` (their newest line id when it was taken), as
+    /// tags and message.
+    async fn lines_since(&self, since: &[(BufferId, i64)]) -> Result<Vec<(Vec<String>, String)>, String> {
+        let conn = self.connection().await?;
+        let mut out = Vec::new();
+        for (id, last) in since {
+            let Ok(lines) = conn.lines(*id, -200, Colors::Strip).await else { continue };
+            out.extend(lines.into_iter().filter(|l| l.id > *last).map(|l| (l.tags, l.message)));
+        }
+        Ok(out)
+    }
+
+    /// The newest line id of each buffer (-1 for an empty one).
+    async fn newest_lines(&self, ids: &[BufferId]) -> Result<Vec<(BufferId, i64)>, String> {
+        let conn = self.connection().await?;
+        let mut out = Vec::new();
+        for id in ids {
+            let last = conn.lines(*id, -1, Colors::Strip).await.map_err(|e| e.to_string())?.last().map_or(-1, |l| l.id);
+            out.push((*id, last));
+        }
+        Ok(out)
+    }
+
+    /// The server buffer of a network and its private buffer with NickServ, if open.
+    fn nickserv_buffers(&self, server: &str) -> Vec<BufferId> {
+        let state = self.state();
+        let names = [format!("irc.server.{server}"), format!("irc.{server}.nickserv")];
+        state.model.buffer_ids().into_iter().filter(|id| state.model.meta(*id).is_some_and(|m| names.iter().any(|n| m.name.eq_ignore_ascii_case(n)))).collect()
+    }
+
+    /// Ask NickServ, on a connected network, and return what it answers within a few seconds (in
+    /// the server buffer, or the private buffer with NickServ, which WeeChat may open for it).
+    pub async fn account_action(&self, server: &str, action: &AccountAction) -> Result<SignInResult, String> {
+        admin::check_network_name(server)?;
+        let cmd = admin::account_command(action)?;
+        if !self.network_connected(server) {
+            return Err(format!("{server} is not connected"));
+        }
+        let mut since = self.newest_lines(&self.nickserv_buffers(server)).await?;
+        self.run_commands(&format!("irc.server.{server}"), &[cmd]).await?;
+        let from_nickserv = |tags: &Vec<String>| tags.iter().any(|t| t.eq_ignore_ascii_case("nick_nickserv"));
+        let mut messages = Vec::new();
+        for i in 0..40 {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            // A buffer opened since: all its lines are new.
+            for id in self.nickserv_buffers(server) {
+                if !since.iter().any(|(b, _)| *b == id) {
+                    since.push((id, -1));
+                }
+            }
+            let lines = self.lines_since(&since).await?;
+            let now: Vec<String> = lines.into_iter().filter(|(t, _)| from_nickserv(t)).map(|(_, m)| m).collect();
+            // NickServ often answers in several lines: wait a moment after the first.
+            if !now.is_empty() && now.len() == messages.len() && i > 3 {
+                break;
+            }
+            messages = now;
+        }
+        Ok(SignInResult { ok: None, messages })
+    }
+
+    /// Reconnect a network and tell how its sign-in went (SASL's answer), waiting up to 30 s.
+    pub async fn test_sign_in(&self, server: &str) -> Result<SignInResult, String> {
+        admin::check_network_name(server)?;
+        let server_buffer = format!("irc.server.{server}");
+        let id = self.state().model.find_by_name(&server_buffer).ok_or_else(|| format!("{server} has no buffer: connect it first"))?;
+        let since = self.newest_lines(&[id]).await?;
+        let cmd = if self.network_connected(server) { format!("/reconnect {server}") } else { format!("/connect {server}") };
+        self.run_commands(CORE, &[cmd]).await?;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let lines = self.lines_since(&since).await?;
+            if admin::sign_in_over(&lines) || Instant::now() > deadline {
+                return Ok(admin::sasl_result(&lines));
+            }
+        }
+    }
+
+    /// Reconnect every network.
+    pub async fn reconnect_all(&self) -> Result<(), String> {
+        self.run_commands(CORE, &["/reconnect -all".into()]).await
     }
 
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.

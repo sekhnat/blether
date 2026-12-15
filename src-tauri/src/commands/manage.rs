@@ -4,7 +4,7 @@
 use tauri::State;
 
 use crate::App;
-use crate::admin::{ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode};
+use crate::admin::{AccountAction, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -59,4 +59,21 @@ pub(crate) async fn channel_mode_list(app: State<'_, App>, profile_id: String, s
 #[tauri::command]
 pub(crate) async fn change_channel(app: State<'_, App>, profile_id: String, server: String, channel: String, change: ChannelChange, key: Option<String>) -> Result<(), String> {
     app.core(&profile_id)?.change_channel(&server, &channel, &change, key.as_deref()).await
+}
+
+/// Ask NickServ (identify, register, ghost) on a network: what it answered.
+#[tauri::command]
+pub(crate) async fn account_action(app: State<'_, App>, profile_id: String, server: String, action: AccountAction) -> Result<SignInResult, String> {
+    app.core(&profile_id)?.account_action(&server, &action).await
+}
+
+/// Reconnect a network and tell how its sign-in went.
+#[tauri::command]
+pub(crate) async fn test_sign_in(app: State<'_, App>, profile_id: String, server: String) -> Result<SignInResult, String> {
+    app.core(&profile_id)?.test_sign_in(&server).await
+}
+
+#[tauri::command]
+pub(crate) async fn reconnect_all(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    app.core(&profile_id)?.reconnect_all().await
 }

@@ -18,10 +18,14 @@ versions follow [Semantic Versioning](https://semver.org/).
   topic, the modes (invite only, moderated, no messages from outside, topic by operators,
   secret), the key and the limit, joining it when the network connects, inviting someone, and the
   lists of bans, exceptions and invite exceptions with Remove and Add.
+- Settings → Networks → **Account…**: sign in to NickServ, register the nick, take back your nick
+  (`GHOST`), with NickServ's answer; **Reconnect and check** says whether the network's SASL
+  account and password are accepted. **Reconnect all** reconnects every network.
 
 ### Fixed
 
 - A channel's modes in its header now follow changes (WeeChat's `buffer_modes_changed`).
+- Settings → Networks no longer shows the keys of the channels a network joins.
 
 ## [0.21.0] - 2026-12-14
 

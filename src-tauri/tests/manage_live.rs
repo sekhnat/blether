@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use blether_lib::admin::{ChannelChange, Filter, FilterAction, ListMode};
+use blether_lib::admin::{AccountAction, ChannelChange, Filter, FilterAction, ListMode};
 use blether_lib::core::{ConnState, Core, Shell, UiEvent};
 use blether_lib::settings::{Prefs, Profile, Target};
 use weechat_api::Credentials;
@@ -173,4 +173,41 @@ async fn a_channel_is_read_and_changed() {
     change(ChannelChange::Invite { nick: "nobody".into() }).await;
     assert!(core.channel_info("ergo", "#nowhere").await.is_err());
     assert!(core.change_channel("ergo", "#live", &ChannelChange::Mode { letter: 'o', on: true }, None).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_is_registered_identified_and_used_for_sasl() {
+    let Some(ergo) = tk::TestErgo::start() else { return };
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    core.run_commands(
+        "core.weechat",
+        &[format!("/server add ergo 127.0.0.1/{} -notls -nicks=acct", ergo.port), "/set irc.server.ergo.anti_flood 0".into(), "/connect ergo".into()],
+    )
+    .await
+    .unwrap();
+    until("connected", || async { core.network_connected("ergo") }).await;
+
+    let r = core.account_action("ergo", &AccountAction::Register { password: "hunter22".into(), email: None }).await.unwrap();
+    assert!(r.messages.iter().any(|m| m.contains("Account created")), "{r:?}");
+    let r = core.account_action("ergo", &AccountAction::Identify { account: Some("acct".into()), password: "hunter22".into() }).await.unwrap();
+    assert!(!r.messages.is_empty(), "{r:?}");
+    let r = core.account_action("ergo", &AccountAction::Ghost { nick: "nobody".into() }).await.unwrap();
+    assert!(!r.messages.is_empty(), "{r:?}");
+    assert!(core.account_action("ergo", &AccountAction::Identify { account: None, password: "two words".into() }).await.is_err());
+    assert!(core.account_action("nowhere", &AccountAction::Ghost { nick: "x".into() }).await.is_err());
+
+    // No SASL: the reconnection says nothing of it.
+    assert_eq!(core.test_sign_in("ergo").await.unwrap().ok, None);
+    until("connected again", || async { core.network_connected("ergo") }).await;
+    // SASL with the account, then with a wrong password.
+    core.run_commands("core.weechat", &["/set irc.server.ergo.sasl_username acct".into(), "/set irc.server.ergo.sasl_password hunter22".into()]).await.unwrap();
+    let r = core.test_sign_in("ergo").await.unwrap();
+    assert_eq!(r.ok, Some(true), "{r:?}");
+    until("connected again", || async { core.network_connected("ergo") }).await;
+    core.run_commands("core.weechat", &["/set irc.server.ergo.sasl_password wrong".into(), "/set irc.server.ergo.sasl_fail continue".into()]).await.unwrap();
+    let r = core.test_sign_in("ergo").await.unwrap();
+    assert_eq!(r.ok, Some(false), "{r:?}");
+    assert!(!r.messages.is_empty());
+    core.reconnect_all().await.unwrap();
 }
