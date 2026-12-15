@@ -150,7 +150,7 @@
       <input type="checkbox" checked={onExit.value === 'on'} onchange={(e) => setOnExit(e.currentTarget.checked)} />
     </label>
   {/if}
-  <div class="row">
+  <div class="row" data-options-search>
     <span>Search<small>{names ? `${matches.length} of ${names.length} options` : 'Asking WeeChat…'}</small></span>
     <input class="text" type="search" placeholder="irc.look nick colour" bind:value={filter} aria-label="Search options" data-options-filter />
   </div>

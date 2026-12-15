@@ -199,7 +199,7 @@ try {
   await step('WeeChat options: search, a switch saved in WeeChat, Reset, and its help', async () => {
     const conf = () => readFileSync(join(P.dir, 'weechat.conf'), 'utf8');
     await section('WeeChat');
-    await until('names', async () => (await textOf('.dialog.settings .body .row small'))?.includes('options'));
+    await until('names', async () => (await textOf('[data-options-search] small'))?.includes('options'));
     await setValue('[data-options-filter]', 'look confirm_quit');
     const row = '[data-option="weechat.look.confirm_quit"]';
     await until('the option and its value', () => exists(`${row} input[type=checkbox]`));
