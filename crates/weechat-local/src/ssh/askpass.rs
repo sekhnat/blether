@@ -23,6 +23,10 @@ use tokio::net::UnixListener;
 /// as the helper.
 pub const SOCKET_ENV: &str = "BLETHER_ASKPASS_SOCK";
 
+/// The most bytes of a request read: ssh's prompts are a few lines (a host key question,
+/// the longest, is under 1 KiB).
+const MAX_REQUEST: usize = 64 << 10;
+
 /// What ssh is asking for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptKind {
@@ -131,7 +135,7 @@ async fn serve(listener: UnixListener, handler: Handler, pending: Arc<AtomicUsiz
         let pending = pending.clone();
         tokio::spawn(async move {
             let mut req = Vec::new();
-            if stream.read_to_end(&mut req).await.is_err() {
+            if (&mut stream).take(MAX_REQUEST as u64).read_to_end(&mut req).await.is_err() {
                 return;
             }
             let req = String::from_utf8_lossy(&req);
@@ -256,6 +260,16 @@ mod tests {
         assert_eq!(ask_async(sock.clone(), "Touch your key", "none").await.as_deref(), Some(""));
         assert_eq!(seen.lock().unwrap().len(), 1);
         assert_eq!(server.pending.load(Ordering::SeqCst), 0);
+        // A request is read up to MAX_REQUEST bytes, however much is sent.
+        let long: &'static str = Box::leak(format!("Verification code {}: ", "x".repeat(MAX_REQUEST * 2)).into_boxed_str());
+        let _ = tokio::task::spawn_blocking({
+            let sock = sock.clone();
+            move || ask(&sock, long, "")
+        })
+        .await
+        .unwrap();
+        let last = seen.lock().unwrap().last().cloned().unwrap();
+        assert!(last.text.len() < MAX_REQUEST, "{}", last.text.len());
         drop(server);
         assert!(!sock.exists());
 
