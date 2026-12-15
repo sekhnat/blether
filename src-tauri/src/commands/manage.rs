@@ -4,7 +4,7 @@
 use tauri::State;
 
 use crate::App;
-use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, PluginAction, Plugins, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, PluginAction, Plugins, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -128,4 +128,31 @@ pub(crate) async fn plugin_action(app: State<'_, App>, profile_id: String, actio
 #[tauri::command]
 pub(crate) async fn set_plugin_autoload(app: State<'_, App>, profile_id: String, name: String, on: bool) -> Result<(), String> {
     app.core(&profile_id)?.set_plugin_autoload(&name, on).await
+}
+
+#[tauri::command]
+pub(crate) async fn secured_data(app: State<'_, App>, profile_id: String) -> Result<SecuredData, String> {
+    app.core(&profile_id)?.secured_data().await
+}
+
+#[tauri::command]
+pub(crate) async fn set_secured(app: State<'_, App>, profile_id: String, name: String, value: String) -> Result<(), String> {
+    app.core(&profile_id)?.set_secured(&name, &value).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_secured(app: State<'_, App>, profile_id: String, name: String) -> Result<(), String> {
+    app.core(&profile_id)?.delete_secured(&name).await
+}
+
+/// The options that use a secured data.
+#[tauri::command]
+pub(crate) async fn secured_usage(app: State<'_, App>, profile_id: String, name: String) -> Result<Vec<String>, String> {
+    app.core(&profile_id)?.secured_usage(&name).await
+}
+
+/// Set, change or remove (null) WeeChat's passphrase; `remember`: Blether keeps it.
+#[tauri::command]
+pub(crate) async fn set_passphrase(app: State<'_, App>, profile_id: String, passphrase: Option<String>, remember: bool) -> Result<(), String> {
+    app.core(&profile_id)?.set_passphrase(passphrase.as_deref(), remember).await
 }

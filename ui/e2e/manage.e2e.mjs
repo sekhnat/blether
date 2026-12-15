@@ -292,6 +292,39 @@ try {
     await closeSettings();
   });
 
+  await step('Secured data: added, where it is used, replaced, deleted; a passphrase set and removed', async () => {
+    await section('Secured');
+    await until('read', () => exists('[data-secured-passphrase="false"]'), 10000);
+    await setValue('[data-secured-name]', 'e2e_secret');
+    await setValue('[data-secured-value]', 'hunter2 with spaces');
+    await press('[data-secured-add]');
+    await until('added', () => exists('[data-secured="e2e_secret"]'), 10000);
+    await P.ctl('command /set weechat.look.prefix_join "${sec.data.e2e_secret}"');
+    await press('[data-secured="e2e_secret"] [data-secured-usage]');
+    await until('used', async () => (await textOf('[data-secured="e2e_secret"] small'))?.includes('weechat.look.prefix_join'), 10000);
+    await press('[data-secured="e2e_secret"] [data-secured-replace]');
+    await setValue('[data-secured-new-value]', 'other');
+    await press('[data-secured-replace-save]');
+    await until('replaced', async () => !(await exists('[data-secured-new-value]')), 10000);
+    // No passphrase: WeeChat keeps the value as it is.
+    await until('the new value saved', () => conf('sec.conf').includes('e2e_secret = "other"'), 10000);
+    await press('[data-secured-passphrase-set]');
+    await setValue('[data-passphrase]', 'a long passphrase');
+    await setValue('[data-passphrase-again]', 'a long passphrase');
+    await press('[data-passphrase-save]');
+    await until('encrypted', () => exists('[data-secured-passphrase="true"]'), 10000);
+    await until('sec.conf encrypted', () => conf('sec.conf').includes('__passphrase__ = on'), 10000);
+    await shot('67-secured-data');
+    await press('[data-secured-passphrase-remove]');
+    await confirm();
+    await until('not encrypted', () => exists('[data-secured-passphrase="false"]'), 10000);
+    await press('[data-secured="e2e_secret"] [data-secured-delete]');
+    await until('asked, naming the option', async () => (await textOf('.dialog.confirm'))?.includes('weechat.look.prefix_join'), 10000);
+    await confirm();
+    await until('deleted', () => exists('[data-secured-none]'), 10000);
+    await closeSettings();
+  });
+
   console.log(`\n${passedCount()} passed`);
 } catch (e) {
   reportFailure(e);

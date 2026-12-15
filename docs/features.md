@@ -222,6 +222,20 @@ them those that hide passwords as you type) or scripts asks first; reloading the
 (Blether connects again), and the relay cannot be unloaded: Blether talks to WeeChat through it.
 When a plugin cannot be loaded (a scripting language missing on the system), Blether says so.
 
+### Secured data
+
+Settings → **Secured data** manages WeeChat's secured data (`/secure`), the passwords and other
+secrets options use as `${sec.data.name}`. Blether shows their names, never their values.
+
+- **Add** a name and its value; **Replace…** a value; **Where used?** names the options that use
+  one; **Delete** asks first, naming those options (they get an empty value).
+- **Passphrase**: whether one encrypts the data on disk (without one, `sec.conf` holds it as
+  plain text), **Set a passphrase…**, **Change…** or **Remove**. WeeChat needs it each time it
+  starts: with **Blether remembers it**, Blether keeps it (as with
+  [Remember it](#weechats-secured-data)) and gives it to WeeChat when it waits for it.
+- **Passphrase command**: instead, a command WeeChat runs when it starts to get the passphrase
+  (`sec.crypt.passphrase_command`).
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,

@@ -1195,6 +1195,18 @@ export interface SearchResults {
   hits: BufferHit[];
   truncated: boolean;
 }
+export interface SecuredData {
+  names: string[];
+  /**
+   * A passphrase encrypts them on disk; `None` when WeeChat's words were not understood.
+   */
+  passphrase: boolean | null;
+  /**
+   * `sec.crypt.passphrase_command`: a command WeeChat runs when it starts to get the
+   * passphrase.
+   */
+  passphrase_command: string;
+}
 export interface Settings {
   /**
    * Full name of the buffer last viewed, per profile id.

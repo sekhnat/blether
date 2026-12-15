@@ -487,6 +487,11 @@ macro_rules! commands {
             plugins,
             plugin_action,
             set_plugin_autoload,
+            secured_data,
+            set_secured,
+            delete_secured,
+            secured_usage,
+            set_passphrase,
             $($extra,)*
         ]
     };

@@ -17,6 +17,7 @@
   import Aliases from './settings/Aliases.svelte';
   import Triggers from './settings/Triggers.svelte';
   import Plugins from './settings/Plugins.svelte';
+  import SecuredData from './settings/SecuredData.svelte';
   import WeechatOptions from './settings/WeechatOptions.svelte';
   import Notifications from './settings/Notifications.svelte';
   import Theme from './settings/Theme.svelte';
@@ -29,7 +30,7 @@
   const sections = SECTIONS.filter((s) => !ANDROID || !DESKTOP_ONLY_SECTIONS.has(s));
   // The Theme section is named after the current theme ("River settings" in Appearance opens it).
   const current = $derived(look(prefs.theme));
-  const sectionName = (s: Section) => (s === 'Theme' ? current.name : s === 'WeeChat' ? 'WeeChat options' : s);
+  const sectionName = (s: Section) => (s === 'Theme' ? current.name : s === 'WeeChat' ? 'WeeChat options' : s === 'Secured' ? 'Secured data' : s);
 
   let section = $state<Section>((SECTIONS as readonly string[]).includes(app.settingsSection ?? '') ? (app.settingsSection as Section) : 'Appearance');
   app.settingsSection = null;
@@ -91,6 +92,8 @@
           <Triggers />
         {:else if section === 'Plugins'}
           <Plugins />
+        {:else if section === 'Secured'}
+          <SecuredData />
         {:else if section === 'Keyboard'}
           <Keyboard bind:prefs />
         {:else if section === 'About'}

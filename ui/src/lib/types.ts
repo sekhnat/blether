@@ -48,6 +48,7 @@ export type {
   Problem,
   Profile,
   Script,
+  SecuredData,
   SearchResults,
   Settings,
   SoundMode,

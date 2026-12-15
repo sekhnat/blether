@@ -15,6 +15,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   WeeChat's own triggers restored; the trigger monitor opened.
 - Settings → **Plugins**: WeeChat's plugins, loaded or not, with Load, Unload, Reload and whether
   WeeChat loads each when it starts; those whose unloading cuts something off ask first.
+- Settings → **Secured data**: the names of WeeChat's secured data (never their values), added,
+  replaced, deleted (naming the options that use one); the passphrase set, changed or removed,
+  and kept by Blether to give WeeChat when it starts; the passphrase command.
 
 ## [0.22.0] - 2026-12-15
 

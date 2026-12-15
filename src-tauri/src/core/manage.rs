@@ -5,7 +5,7 @@
 use weechat_api::Line;
 
 use super::*;
-use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, PluginAction, Plugins, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, PluginAction, Plugins, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
 
 /// Where most commands are run and print.
 const CORE: &str = "core.weechat";
@@ -297,6 +297,62 @@ impl Core {
         admin::check_plugin_name(name)?;
         let autoload = self.plugins().await?.autoload;
         self.set_option("weechat.plugin.autoload", Some(&admin::autoload_with(&autoload, name, on))).await.map(|_| ())
+    }
+
+    // ---- secured data ----
+
+    /// The names of the secured data, whether a passphrase is set (from WeeChat's `/secure`
+    /// buffer, opened for it and closed again) and the passphrase command.
+    pub async fn secured_data(&self) -> Result<SecuredData, String> {
+        const BUFFER: &str = "core.secured_data";
+        let names = self.completed("/secure del ").await?;
+        let conn = self.connection().await?;
+        let was_open = self.has_buffer(BUFFER);
+        if !was_open {
+            self.run_commands(CORE, &["/secure".into()]).await?;
+        }
+        let mut passphrase = None;
+        for _ in 0..40 {
+            let found = self.state().model.find_by_name(BUFFER);
+            if let Some(id) = found {
+                let lines = conn.lines(id, -20, Colors::Strip).await.map_err(|e| e.to_string())?;
+                passphrase = admin::parse_passphrase_state(&messages(&lines));
+                if passphrase.is_some() || !lines.is_empty() {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        if !was_open && self.has_buffer(BUFFER) {
+            self.run_commands(CORE, &[format!("/buffer close {BUFFER}")]).await?;
+        }
+        let passphrase_command = self.options(&["sec.crypt.passphrase_command".into()]).await?.pop().and_then(|o| o.value).unwrap_or_default();
+        Ok(SecuredData { names: names.into_iter().filter(|n| admin::check_secured_name(n).is_ok()).collect(), passphrase, passphrase_command })
+    }
+
+    pub async fn set_secured(&self, name: &str, value: &str) -> Result<(), String> {
+        self.run_commands(CORE, &[admin::secured_set_command(name, value)?]).await
+    }
+
+    pub async fn delete_secured(&self, name: &str) -> Result<(), String> {
+        admin::check_secured_name(name)?;
+        self.run_commands(CORE, &[format!("/secure del {name}")]).await
+    }
+
+    /// The options that use a secured data (every option's value is read: a second or so).
+    pub async fn secured_usage(&self, name: &str) -> Result<Vec<String>, String> {
+        admin::check_secured_name(name)?;
+        Ok(admin::options_using(name, &self.options_under("").await?))
+    }
+
+    /// Set, change or remove (`None`) WeeChat's passphrase; Blether keeps it (`remember`) to give
+    /// it to WeeChat when it starts encrypted, or forgets the one it kept.
+    pub async fn set_passphrase(&self, passphrase: Option<&str>, remember: bool) -> Result<(), String> {
+        self.run_commands(CORE, &[admin::passphrase_command(passphrase)?]).await?;
+        match passphrase {
+            Some(p) if remember => self.remember_passphrase(Some(p.to_owned())).await,
+            _ => self.remember_passphrase(None).await,
+        }
     }
 
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.

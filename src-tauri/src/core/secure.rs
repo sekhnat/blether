@@ -109,6 +109,26 @@ pub(super) struct SecureState {
 }
 
 impl Core {
+    /// Keep WeeChat's passphrase for the connection's profile (it was changed from Blether), or
+    /// forget it (`None`).
+    pub(super) async fn remember_passphrase(&self, passphrase: Option<String>) -> Result<(), String> {
+        let profile = self.secure().profile.as_ref().map(|p| p.0.clone()).ok_or("not connected")?;
+        let id = profile.clone();
+        let saved = passphrase.is_some();
+        tokio::task::spawn_blocking(move || match passphrase {
+            Some(pw) => secrets::set(&id, Kind::WeechatPassphrase, &pw).map(|_| ()),
+            None => {
+                secrets::delete_kind(&id, Kind::WeechatPassphrase);
+                Ok(())
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        self.shell.secure_passphrase_saved(&profile, saved);
+        Ok(())
+    }
+
     fn secure(&self) -> std::sync::MutexGuard<'_, SecureState> {
         self.secure.lock().unwrap()
     }
