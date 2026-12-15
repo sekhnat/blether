@@ -798,3 +798,27 @@ async fn filters_change_displayed_without_an_event() {
     wc.command("/filter toggle");
     eventually(|| async { conn.lines(id, -10, Colors::Strip).await.unwrap().iter().all(|l| l.displayed).then_some(()) }).await;
 }
+
+/// A connection the relay went away from says it is closed, while its handle is still held.
+#[tokio::test(flavor = "multi_thread")]
+async fn is_closed_once_the_relay_goes_away() {
+    let Some(mut wc) = tk::start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+    let (conn, mut rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
+    conn.version().await.unwrap();
+    assert!(!conn.is_closed());
+    wc.kill();
+    let closed = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(m) = rx.recv().await {
+            if matches!(m, Incoming::Closed(_)) {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false);
+    assert!(closed, "no Closed from the reader");
+    assert!(conn.is_closed());
+    assert!(matches!(conn.version().await, Err(Error::Closed)));
+}

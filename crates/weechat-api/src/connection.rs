@@ -6,7 +6,7 @@
 //! always sets (the relay echoes `null` otherwise). Frames with `code == 0` are events.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -64,6 +64,9 @@ pub struct Connection {
     out: mpsc::UnboundedSender<Message>,
     pending: Pending,
     next_id: Arc<AtomicU64>,
+    /// Set when the socket can no longer be used: the server closed it or it broke (the
+    /// reader ended), a write failed, or [`Connection::close`] was sent.
+    closed: Arc<AtomicBool>,
 }
 
 impl Connection {
@@ -105,7 +108,9 @@ impl Connection {
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
         let (in_tx, in_rx) = mpsc::unbounded_channel::<Incoming>();
         let pending: Pending = Arc::default();
+        let closed = Arc::new(AtomicBool::new(false));
 
+        let writer_closed = closed.clone();
         tokio::spawn(async move {
             while let Some(msg) = out_rx.recv().await {
                 let is_close = matches!(msg, Message::Close(_));
@@ -113,11 +118,13 @@ impl Connection {
                     break;
                 }
             }
+            writer_closed.store(true, Ordering::SeqCst);
             let _ = sink.close().await;
         });
 
         let reader_pending = pending.clone();
         let reader_out = out_tx.clone();
+        let reader_closed = closed.clone();
         tokio::spawn(async move {
             let reason = loop {
                 let msg = match source.next().await {
@@ -140,17 +147,21 @@ impl Connection {
                 };
                 dispatch(&text, &reader_pending, &in_tx);
             };
+            reader_closed.store(true, Ordering::SeqCst);
             // Fail all outstanding requests.
             reader_pending.lock().unwrap().clear();
             let _ = in_tx.send(Incoming::Closed(reason));
         });
 
-        Ok((Connection { out: out_tx, pending, next_id: Arc::new(AtomicU64::new(1)) }, in_rx))
+        Ok((Connection { out: out_tx, pending, next_id: Arc::new(AtomicU64::new(1)), closed }, in_rx))
     }
 
     /// Send several requests in one frame (executed in order by the relay) and wait for
     /// every response. Error responses are returned as frames, not as `Err`.
     pub async fn batch(&self, requests: &[Request]) -> Result<Vec<RawFrame>> {
+        if self.is_closed() {
+            return Err(Error::Closed);
+        }
         let mut receivers = Vec::with_capacity(requests.len());
         let mut payload = Vec::with_capacity(requests.len());
         for r in requests {
@@ -165,12 +176,22 @@ impl Connection {
             receivers.push((id, rx));
         }
         let frame = if payload.len() == 1 { payload.pop().unwrap() } else { Value::Array(payload) };
-        self.out.send(Message::Text(frame.to_string().into())).map_err(|_| Error::Closed)?;
+        let sent = self.out.send(Message::Text(frame.to_string().into()));
+        // Closed meanwhile: the reader may have failed the pending requests before these were added.
+        if sent.is_err() || self.is_closed() {
+            let mut pending = self.pending.lock().unwrap();
+            for (id, _) in &receivers {
+                pending.remove(id);
+            }
+            return Err(Error::Closed);
+        }
 
+        // One deadline for the whole batch, not one per response.
+        let deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
         let mut frames = Vec::with_capacity(receivers.len());
         let mut receivers = receivers.into_iter();
         while let Some((id, rx)) = receivers.next() {
-            let error = match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
+            let error = match tokio::time::timeout_at(deadline, rx).await {
                 Ok(Ok(f)) => {
                     frames.push(f);
                     continue;
@@ -343,8 +364,9 @@ impl Connection {
         let _ = self.out.send(Message::Close(None));
     }
 
+    /// The socket is closed or broken: requests fail with [`Error::Closed`] from now on.
     pub fn is_closed(&self) -> bool {
-        self.out.is_closed()
+        self.closed.load(Ordering::SeqCst) || self.out.is_closed()
     }
 }
 
