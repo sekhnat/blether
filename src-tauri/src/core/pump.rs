@@ -102,6 +102,71 @@ impl Core {
         self.emit_deltas(deltas);
     }
 
+    /// A fresh full state from WeeChat (each connection and reconnection). In this order:
+    pub(super) async fn on_synced(self: &Arc<Self>, version: weechat_api::Version, buffers: Vec<weechat_api::Buffer>, hotlist: Vec<weechat_api::HotlistEntry>) {
+        // 1. Forget what was known of the previous connection.
+        self.state().scripts = None;
+        self.state().search_cache.clear();
+        self.state().pages.clear();
+        self.state().from_store.clear();
+        self.state().descriptions.clear();
+        // 2. What the history held before this sync's lines are written (G19).
+        if let Some((store, profile)) = self.history() {
+            let stored = tokio::task::spawn_blocking(move || store.buffers(&profile)).await;
+            let stored: HashMap<String, (i64, i64)> = match stored {
+                Ok(Ok(b)) => b
+                    .into_iter()
+                    .filter_map(|b| Some((b.meta.name, (b.oldest?.timestamp_millis(), b.newest?.timestamp_millis()))))
+                    .collect(),
+                _ => HashMap::new(),
+            };
+            self.state().stored = stored;
+        }
+        // 3. The model starts over; the page gets the new state as one Reset.
+        let delta = self.state().model.reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
+        // Mentions made while Blether was away arrive here, not as new lines.
+        if let Delta::Reset { buffers, .. } = &delta {
+            for b in buffers {
+                self.record_mentions(b.meta.id, &b.lines);
+            }
+            // And what was missed meanwhile, told now if off screen (A1).
+            self.notify_missed(buffers);
+        }
+        self.emit_deltas(vec![delta]);
+        // 4. The buffers and their lines go to the history (after step 2 read it).
+        for b in &buffers {
+            self.store_buffer(b);
+        }
+        // 5. Connected.
+        self.set_status(|s| {
+            s.state = ConnState::Connected;
+            s.offline_history = false;
+            s.reason = None;
+            s.message = None;
+            s.problem = None;
+            s.retry_in_ms = None;
+            s.weechat_version = Some(version.weechat_version.clone());
+        });
+        // 6. WeeChat's secured data, left encrypted?
+        self.secure_synced(&buffers);
+        // 7. The shown buffer is read.
+        let read = self.state().view.read();
+        for id in read {
+            self.mark_read(id).await;
+        }
+        // 8. Lines older than WeeChat's, from the history, in the background.
+        if self.history().is_some() {
+            let ids: Vec<BufferId> = buffers.iter().filter(|b| b.lines.is_some()).map(|b| b.id).collect();
+            let weak = Arc::downgrade(self);
+            tokio::spawn(async move {
+                for id in ids {
+                    let Some(core) = weak.upgrade() else { return };
+                    core.fill_from_history(id).await;
+                }
+            });
+        }
+    }
+
     pub(super) fn emit_deltas(&self, deltas: Vec<Delta>) {
         let hot_changed = deltas.iter().any(|d| matches!(d, Delta::Hotlist { .. } | Delta::Reset { .. } | Delta::BufferClosed { .. }));
         if !deltas.is_empty() {
@@ -141,65 +206,7 @@ pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedRec
                     s.retry_in_ms = None;
                     s.latency_ms = None;
                 }),
-                SessionUpdate::Synced { version, buffers, hotlist } => {
-                    core.state().scripts = None;
-                    core.state().search_cache.clear();
-                    core.state().pages.clear();
-                    core.state().from_store.clear();
-                    core.state().descriptions.clear();
-                    // What the history held before this sync's lines are written (G19).
-                    if let Some((store, profile)) = core.history() {
-                        let stored = tokio::task::spawn_blocking(move || store.buffers(&profile)).await;
-                        let stored: HashMap<String, (i64, i64)> = match stored {
-                            Ok(Ok(b)) => b
-                                .into_iter()
-                                .filter_map(|b| Some((b.meta.name, (b.oldest?.timestamp_millis(), b.newest?.timestamp_millis()))))
-                                .collect(),
-                            _ => HashMap::new(),
-                        };
-                        core.state().stored = stored;
-                    }
-                    let delta = core.state().model.reset(Some(version.clone()), &buffers, &hotlist, INITIAL_LINES);
-                    // Mentions made while Blether was away arrive here, not as new lines.
-                    if let Delta::Reset { buffers, .. } = &delta {
-                        for b in buffers {
-                            core.record_mentions(b.meta.id, &b.lines);
-                        }
-                        // And what was missed meanwhile, told now if off screen (A1).
-                        core.notify_missed(buffers);
-                    }
-                    core.emit_deltas(vec![delta]);
-                    for b in &buffers {
-                        core.store_buffer(b);
-                    }
-                    core.set_status(|s| {
-                        s.state = ConnState::Connected;
-                        s.offline_history = false;
-                        s.reason = None;
-                        s.message = None;
-                        s.problem = None;
-                        s.retry_in_ms = None;
-                        s.weechat_version = Some(version.weechat_version.clone());
-                    });
-                    // WeeChat's secured data, left encrypted?
-                    core.secure_synced(&buffers);
-                    // The shown buffer is read.
-                    let read = core.state().view.read();
-                    for id in read {
-                        core.mark_read(id).await;
-                    }
-                    if core.history().is_some() {
-                        let ids: Vec<BufferId> =
-                            buffers.iter().filter(|b| b.lines.is_some()).map(|b| b.id).collect();
-                        let weak = Arc::downgrade(&core);
-                        tokio::spawn(async move {
-                            for id in ids {
-                                let Some(core) = weak.upgrade() else { return };
-                                core.fill_from_history(id).await;
-                            }
-                        });
-                    }
-                }
+                SessionUpdate::Synced { version, buffers, hotlist } => core.on_synced(version, buffers, hotlist).await,
                 SessionUpdate::Event(_) => unreachable!("events are handled in batches"),
                 SessionUpdate::Latency(d) => {
                     core.set_status(|s| {
