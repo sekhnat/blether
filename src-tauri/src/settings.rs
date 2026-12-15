@@ -558,11 +558,11 @@ impl Settings {
         true
     }
 
+    /// Write `settings.json`, readable only by the user (0600 in a 0700 directory): it names
+    /// servers, SSH destinations and proxies, and holds the Up1 API key.
     pub fn save(&self) -> std::io::Result<()> {
-        std::fs::create_dir_all(dir())?;
-        let tmp = path().with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(tmp, path())
+        crate::drafts::private_dir(&dir())?;
+        crate::drafts::write_private(&path(), &serde_json::to_vec_pretty(self)?)
     }
 
     pub fn profile(&self, id: &str) -> Option<&Profile> {

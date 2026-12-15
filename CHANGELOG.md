@@ -20,6 +20,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - With **Remove location and camera data** on, an image whose data cannot be removed (one that
   does not parse, or a HEIC, AVIF or TIFF photo) is no longer uploaded as it is: the upload sheet
   says why. Before, it went out unchanged while the sheet said the data was removed.
+- `settings.json` is readable only by you (0600), and Blether's configuration folder is narrowed
+  to 0700 if it was open to others.
 
 ## [0.24.0] - 2026-12-15
 

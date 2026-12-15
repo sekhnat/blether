@@ -106,6 +106,20 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
+/// Make `dir` (and its missing parents) a directory only the user can open: created 0700, or
+/// narrowed to 0700 if it exists open to others (`DirBuilder::mode` leaves an existing one as
+/// it is). Only for Blether's own directories, never for one the user chose.
+pub fn private_dir(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let mut perms = std::fs::metadata(dir)?.permissions();
+    if perms.mode() & 0o077 != 0 {
+        perms.set_mode(perms.mode() & 0o700);
+        std::fs::set_permissions(dir, perms)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
@@ -146,5 +160,19 @@ mod tests {
         d.delete().unwrap();
         assert!(!path.exists());
         d.delete().unwrap();
+    }
+
+    #[test]
+    fn private_dir_narrows_an_open_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let made = root.path().join("new/blether");
+        private_dir(&made).unwrap();
+        assert_eq!(mode(&made), 0o700);
+        let open = root.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        private_dir(&open).unwrap();
+        assert_eq!(mode(&open), 0o700);
     }
 }
