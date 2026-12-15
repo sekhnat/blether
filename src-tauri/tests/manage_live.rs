@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use blether_lib::admin::{Filter, FilterAction};
+use blether_lib::admin::{ChannelChange, Filter, FilterAction, ListMode};
 use blether_lib::core::{ConnState, Core, Shell, UiEvent};
 use blether_lib::settings::{Prefs, Profile, Target};
 use weechat_api::Credentials;
@@ -114,4 +114,63 @@ async fn ignores_are_listed_added_and_deleted() {
     assert!(core.delete_ignore(&list[2]).await.is_err());
     assert!(core.add_ignore("a b", None, None).await.is_err());
     until("saved", || async { std::fs::read_to_string(wc.dir().join("irc.conf")).unwrap_or_default().contains("example") }).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channel_is_read_and_changed() {
+    let Some(ergo) = tk::TestErgo::start() else { return };
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    core.run_commands(
+        "core.weechat",
+        &[format!("/server add ergo 127.0.0.1/{} -notls -nicks=chanop -autojoin=#other", ergo.port), "/set irc.server.ergo.anti_flood 0".into(), "/connect ergo".into()],
+    )
+    .await
+    .unwrap();
+    until("connected", || async { core.network_connected("ergo") }).await;
+    core.join_channel("ergo", "#live", None).await.unwrap();
+    until("joined", || async { core.has_buffer("irc.ergo.#live") }).await;
+    // The user created it: an operator.
+    let change = |c: ChannelChange| {
+        let core = core.clone();
+        async move { core.change_channel("ergo", "#live", &c, Some("s3cret")).await.unwrap() }
+    };
+    change(ChannelChange::Topic { text: "Hello there".into() }).await;
+    change(ChannelChange::Mode { letter: 'm', on: true }).await;
+    change(ChannelChange::Key { key: Some("s3cret".into()) }).await;
+    change(ChannelChange::Limit { limit: Some(12) }).await;
+    until("topic and modes", || async {
+        let i = core.channel_info("ergo", "#live").await.unwrap();
+        i.topic == "Hello there" && i.modes.contains('m') && i.key.as_deref() == Some("s3cret") && i.limit == Some(12)
+    })
+    .await;
+    let i = core.channel_info("ergo", "#live").await.unwrap();
+    assert!(!i.autojoin);
+
+    change(ChannelChange::List { mode: ListMode::Bans, mask: "bad!*@*".into(), add: true }).await;
+    change(ChannelChange::List { mode: ListMode::Exceptions, mask: "good!*@*".into(), add: true }).await;
+    until("ban listed", || async { core.channel_mode_list("ergo", "#live", ListMode::Bans).await.unwrap().iter().any(|e| e.mask == "bad!*@*") }).await;
+    let bans = core.channel_mode_list("ergo", "#live", ListMode::Bans).await.unwrap();
+    assert!(bans[0].about.contains("chanop"), "{bans:?}");
+    assert_eq!(core.channel_mode_list("ergo", "#live", ListMode::Exceptions).await.unwrap()[0].mask, "good!*@*");
+    assert!(core.channel_mode_list("ergo", "#live", ListMode::Invites).await.unwrap().is_empty());
+    change(ChannelChange::List { mode: ListMode::Bans, mask: "bad!*@*".into(), add: false }).await;
+    until("ban removed", || async { core.channel_mode_list("ergo", "#live", ListMode::Bans).await.unwrap().is_empty() }).await;
+
+    change(ChannelChange::Key { key: None }).await;
+    change(ChannelChange::Limit { limit: None }).await;
+    change(ChannelChange::Mode { letter: 'm', on: false }).await;
+    change(ChannelChange::Topic { text: "".into() }).await;
+    change(ChannelChange::Autojoin { on: true }).await;
+    until("cleared, joined on start", || async {
+        let i = core.channel_info("ergo", "#live").await.unwrap();
+        i.topic.is_empty() && !i.modes.contains('m') && i.key.is_none() && i.limit.is_none() && i.autojoin
+    })
+    .await;
+    until("saved", || async { std::fs::read_to_string(wc.dir().join("irc.conf")).unwrap_or_default().lines().any(|l| l.starts_with("ergo.autojoin =") && l.contains("#live")) }).await;
+    change(ChannelChange::Autojoin { on: false }).await;
+    until("not joined on start", || async { !core.channel_info("ergo", "#live").await.unwrap().autojoin }).await;
+    change(ChannelChange::Invite { nick: "nobody".into() }).await;
+    assert!(core.channel_info("ergo", "#nowhere").await.is_err());
+    assert!(core.change_channel("ergo", "#live", &ChannelChange::Mode { letter: 'o', on: true }, None).await.is_err());
 }

@@ -471,6 +471,9 @@ macro_rules! commands {
             ignores,
             add_ignore,
             delete_ignore,
+            channel_info,
+            channel_mode_list,
+            change_channel,
             $($extra,)*
         ]
     };

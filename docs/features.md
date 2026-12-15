@@ -124,6 +124,23 @@ channels of …** asks the server for its channel list (WeeChat's `/list`, which
 seconds on big networks) and lists the 300 biggest, with their users and topic, searched by
 words in the name or topic; a click joins. WeeChat's list buffer is closed with the dialog.
 
+### Channel settings
+
+**Channel settings…** in a channel's menu in the buffer list (or the gear in its header) opens
+its settings, all through WeeChat's commands in the channel's buffer:
+
+- the **topic**, changed or removed;
+- the **modes**: invite only, moderated, no messages from outside, only operators change the
+  topic, secret, and the **key** and **limit** (read from the server's answer to `/mode`), each
+  set or removed;
+- **Join when … connects**: the channel in the network's list of channels to join (`/autojoin`);
+- **Invite** someone;
+- the lists of **bans**, **exceptions** and **invite exceptions**, asked of the server when shown,
+  each entry with who set it and when, and **Remove**; **Add** puts a mask on the list shown.
+
+When you are not an operator there, it says so: the server refuses most changes. WeeChat sends
+one message to the server every few seconds at most, so a list can take a moment.
+
 ### WeeChat options
 
 Settings → **WeeChat options** searches every option of WeeChat (those of `/set` and `/fset`) by
@@ -244,8 +261,8 @@ the version installed and the one running, and its folder.
 
 Right-click menus, all running WeeChat commands:
 
-- **buffers:** pin, copy the name, notifications here (as in settings, every message, or
-  never), clear the messages, close (leaving an IRC channel);
+- **buffers:** pin, copy the name, channel settings (IRC channels), notifications here (as in
+  settings, every message, or never), clear the messages, close (leaving an IRC channel);
 - **nicks** (in the member list, or a nick or avatar in a message): mention, message, whois,
   op/deop, voice/devoice, kick or kick and ban with a reason, ignore, and the list of
   ignored people (Settings → Ignores);

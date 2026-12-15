@@ -18,6 +18,7 @@ import {
   serveErgo,
   serveWeechat,
   setShotsDir,
+  selectBuffer,
   shot,
   sidebarItem,
   startApp,
@@ -148,6 +149,52 @@ try {
   });
 
   await closeSettings();
+
+  await step('Channel settings from the buffer menu: topic, moderated, key, limit, joining on connect, a ban added and removed', async () => {
+    await selectBuffer('irc.ergo.#manage');
+    await js(
+      `const el = ${sidebarItem('irc.ergo.#manage')}; const r = el.getBoundingClientRect();
+       el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 10, clientY: r.y + 5 }))`,
+    );
+    await click('[data-menu-item="channel-settings"]');
+    const d = '[data-channel-settings="#manage"]';
+    await until('dialog', () => exists(d));
+    // mgr created the channel: an operator.
+    await until('operator', async () => !(await exists('[data-channel-not-op]')), 10000);
+    await setValue('[data-channel-topic]', 'Managed from Blether');
+    await press('[data-channel-topic-save]');
+    await until('topic', () => js(`return document.querySelector('.main header .topic')?.textContent.includes('Managed from Blether')`), 15000);
+    await press('[data-channel-mode="m"] input');
+    await until('moderated', () => js(`return document.querySelector('.main header .modes')?.textContent.includes('m')`), 15000);
+    await setValue('[data-channel-key]', 's3cret');
+    await press('[data-channel-key-set]');
+    await until('key', () => exists('[data-channel-key-remove]'), 15000);
+    await setValue('[data-channel-limit]', '25');
+    await press('[data-channel-limit-set]');
+    await until('limit', async () => (await textOf('[data-channel-limit-row] small')) === 'At most 25 people.', 15000);
+    // The network was added with #manage to join: off, then on again.
+    const autojoined = () => conf('irc.conf').split('\n').some((l) => l.startsWith('ergo.autojoin =') && l.includes('#manage'));
+    if (!(await checked('[data-channel-autojoin] input'))) throw new Error('joined on connect at first');
+    await press('[data-channel-autojoin] input');
+    await until('not joined on connect', async () => !autojoined(), 15000);
+    await press('[data-channel-autojoin] input');
+    await until('joined on connect', autojoined, 15000);
+    await setValue('[data-channel-list-mask]', 'bad!*@*');
+    await press('[data-channel-list-add]');
+    await until('ban listed', () => exists('[data-channel-list-entry="bad!*@*"]'), 30000);
+    await shot('62-channel-settings');
+    await press('[data-channel-list-entry="bad!*@*"] [data-channel-list-remove]');
+    await until('ban removed', () => exists('[data-channel-list-empty]'), 30000);
+    await press('[data-channel-key-remove]');
+    await until('no key', async () => !(await exists('[data-channel-key-remove]')), 15000);
+    await click('[data-channel-close]');
+    await until('closed', async () => !(await exists(d)));
+    // The header's gear opens it too.
+    await click('[data-channel-settings-open]');
+    await until('dialog again', () => exists(d));
+    await click('[data-channel-close]');
+  });
+
   console.log(`\n${passedCount()} passed`);
 } catch (e) {
   reportFailure(e);

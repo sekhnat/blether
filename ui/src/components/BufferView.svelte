@@ -210,6 +210,11 @@
         >
           <Icon name="image" size={16} />
         </button>
+        {#if m.plugin === 'irc' && m.kind === 'channel'}
+          <button class="icon-btn" onclick={() => app.openChannelSettings(m)} title="Channel settings" aria-label="Channel settings" data-channel-settings-open>
+            <Icon name="settings" size={16} />
+          </button>
+        {/if}
         <button
           class="icon-btn"
           class:on={pinned}

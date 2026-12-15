@@ -663,6 +663,16 @@ class AppState {
 
   /** The Join dialog: a channel of a network, typed or picked from its list (JoinDialog). */
   joinOpen = $state<{ profileId: string; server: string } | null>(null);
+  /** A channel's settings (ChannelDialog): its topic, modes, lists… */
+  channelSettings = $state<{ profileId: string; server: string; channel: string; bufferId: number } | null>(null);
+
+  /** Open a channel's settings, for an IRC channel's buffer. */
+  openChannelSettings(m: BufferMeta) {
+    const profileId = this.owner[m.id];
+    const channel = m.local_variables.channel;
+    if (!profileId || !m.server || !channel || m.plugin !== 'irc' || m.kind !== 'channel') return;
+    this.channelSettings = { profileId, server: m.server, channel, bufferId: m.id };
+  }
 
   /** Join a channel of a network and show it when it opens (shown at once if already open). */
   async joinChannel(profileId: string, server: string, channel: string, key: string | null = null) {

@@ -142,6 +142,11 @@ async fn initial_sync_then_buffer_lifecycle_events() {
     let Event::BufferChanged { buffer, .. } = ev else { unreachable!() };
     assert_eq!(buffer.title, "Hello title");
 
+    wc.input("core.tk1", "/buffer set modes +nt");
+    let ev = wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::ModesChanged, .. })).await;
+    let Event::BufferChanged { buffer, .. } = ev else { unreachable!() };
+    assert_eq!(buffer.modes, "+nt");
+
     wc.input("core.tk1", "/buffer set localvar_set_server testnet");
     let ev = wait_event(&mut rx, |e| matches!(e, Event::BufferChanged { change: BufferChange::LocalvarAdded, .. })).await;
     let Event::BufferChanged { buffer, .. } = ev else { unreachable!() };

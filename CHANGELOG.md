@@ -14,6 +14,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Settings → **Ignores**: who WeeChat ignores, as typed and where (everywhere, a network, a
   channel), with **Stop ignoring**; ignore a nick, a mask or a regular expression. A nick's menu
   opens it (**Ignored people…**) instead of printing `/ignore list`.
+- **Channel settings** (a channel's menu in the buffer list, or the gear in its header): the
+  topic, the modes (invite only, moderated, no messages from outside, topic by operators,
+  secret), the key and the limit, joining it when the network connects, inviting someone, and the
+  lists of bans, exceptions and invite exceptions with Remove and Add.
+
+### Fixed
+
+- A channel's modes in its header now follow changes (WeeChat's `buffer_modes_changed`).
 
 ## [0.21.0] - 2026-12-14
 

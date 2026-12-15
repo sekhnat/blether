@@ -4,7 +4,7 @@
 use tauri::State;
 
 use crate::App;
-use crate::admin::{Filter, FilterAction, Filters, Ignore};
+use crate::admin::{ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -42,4 +42,21 @@ pub(crate) async fn add_ignore(app: State<'_, App>, profile_id: String, mask: St
 #[tauri::command]
 pub(crate) async fn delete_ignore(app: State<'_, App>, profile_id: String, ignore: Ignore) -> Result<(), String> {
     app.core(&profile_id)?.delete_ignore(&ignore).await
+}
+
+#[tauri::command]
+pub(crate) async fn channel_info(app: State<'_, App>, profile_id: String, server: String, channel: String) -> Result<ChannelInfo, String> {
+    app.core(&profile_id)?.channel_info(&server, &channel).await
+}
+
+/// Bans, exceptions or invite exceptions of a channel.
+#[tauri::command]
+pub(crate) async fn channel_mode_list(app: State<'_, App>, profile_id: String, server: String, channel: String, mode: ListMode) -> Result<Vec<ListEntry>, String> {
+    app.core(&profile_id)?.channel_mode_list(&server, &channel, mode).await
+}
+
+/// Change a channel (`key`: its key now, to remove it).
+#[tauri::command]
+pub(crate) async fn change_channel(app: State<'_, App>, profile_id: String, server: String, channel: String, change: ChannelChange, key: Option<String>) -> Result<(), String> {
+    app.core(&profile_id)?.change_channel(&server, &channel, &change, key.as_deref()).await
 }

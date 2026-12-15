@@ -102,6 +102,9 @@
         ? { id: 'unhide', label: 'Unhide', icon: 'eye', onSelect: () => run('/buffer unhide') }
         : { id: 'hide', label: 'Hide', icon: 'eyeOff', onSelect: () => run('/buffer hide') },
       { id: 'copy-name', label: 'Copy name', icon: 'copy', onSelect: () => navigator.clipboard.writeText(m.name).catch(() => {}) },
+      ...(m.plugin === 'irc' && m.kind === 'channel'
+        ? [{ id: 'channel-settings', label: 'Channel settings…', icon: 'settings' as const, onSelect: () => app.openChannelSettings(m) }]
+        : []),
       SEPARATOR,
       ...notifyItems(m),
       SEPARATOR,

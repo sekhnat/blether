@@ -448,6 +448,30 @@ export interface Channel {
   users: number;
 }
 /**
+ * A channel as Blether shows it in its settings.
+ */
+export interface ChannelInfo {
+  /**
+   * The network joins it when it connects (it is in `irc.server.<name>.autojoin`).
+   */
+  autojoin: boolean;
+  channel: string;
+  /**
+   * The key (`+k`), when the server told it.
+   */
+  key: string | null;
+  /**
+   * The most people (`+l`).
+   */
+  limit: number | null;
+  /**
+   * The channel's mode letters (`ntk`), without `+`.
+   */
+  modes: string;
+  server: string;
+  topic: string;
+}
+/**
  * The channels of a network, from its `/list` buffer.
  */
 export interface ChannelList {
@@ -577,6 +601,16 @@ export interface IrcLink {
    * `ircs://`.
    */
   tls: boolean;
+}
+/**
+ * An entry of a channel's list.
+ */
+export interface ListEntry {
+  /**
+   * What WeeChat says of it: who set it and when (`banned by ada (…) on Tue, 15 Dec…`).
+   */
+  about: string;
+  mask: string;
 }
 /**
  * One line that mentioned the user.

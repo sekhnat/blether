@@ -42,6 +42,8 @@ pub enum BufferChange {
     Unhidden,
     Renamed,
     TitleChanged,
+    /// A channel's modes (`+nt`), as the buffer shows them.
+    ModesChanged,
     TimeForEachLineChanged,
     LocalvarAdded,
     LocalvarChanged,
@@ -94,6 +96,7 @@ impl Event {
             "buffer_unhidden" => change(Unhidden, body)?,
             "buffer_renamed" => change(Renamed, body)?,
             "buffer_title_changed" => change(TitleChanged, body)?,
+            "buffer_modes_changed" => change(ModesChanged, body)?,
             "buffer_time_for_each_line_changed" => change(TimeForEachLineChanged, body)?,
             "buffer_localvar_added" => change(LocalvarAdded, body)?,
             "buffer_localvar_changed" => change(LocalvarChanged, body)?,
