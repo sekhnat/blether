@@ -166,7 +166,7 @@ async fn read_response<S: AsyncRead + Unpin>(stream: &mut S, method: &str, limit
             let mut chunk = [0u8; 8192];
             let n = stream.read(&mut chunk).await?;
             if n == 0 {
-                break;
+                return Err(Error::Http(format!("response cut short: {} of {len} bytes", body.len())));
             }
             body.extend_from_slice(&chunk[..n]);
         }
@@ -200,7 +200,10 @@ fn decode_chunked(mut data: &[u8]) -> Result<Vec<u8>> {
             return Err(Error::Http("truncated chunk".into()));
         }
         out.extend_from_slice(&data[..size]);
-        data = data.get(size + 2..).unwrap_or_default();
+        if data.get(size..size + 2) != Some(b"\r\n") {
+            return Err(Error::Http("chunk not followed by CRLF".into()));
+        }
+        data = &data[size + 2..];
     }
 }
 
@@ -277,6 +280,18 @@ mod tests {
     fn chunked() {
         let data = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
         assert_eq!(super::decode_chunked(data).unwrap(), b"hello world");
+        // Each chunk's data must end with CRLF.
+        assert!(super::decode_chunked(b"5\r\nhelloXX6\r\n world\r\n0\r\n\r\n").is_err());
+        assert!(super::decode_chunked(b"5\r\nhello").is_err());
+    }
+
+    #[tokio::test]
+    async fn body_shorter_than_its_content_length_is_an_error() {
+        let mut data = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc".as_slice();
+        let err = read_response(&mut data, "GET", MAX_RESPONSE_BYTES).await.unwrap_err();
+        assert!(matches!(&err, Error::Http(m) if m.contains("cut short")), "{err:?}");
+        let mut whole = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc".as_slice();
+        assert_eq!(read_response(&mut whole, "GET", MAX_RESPONSE_BYTES).await.unwrap().body, b"abc");
     }
 
     /// Nothing listens there: the request is refused before connecting.
