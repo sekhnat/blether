@@ -331,32 +331,16 @@ impl Connection {
             None => vec![true; list.len()],
             Some(e) => e.select(&list, &hotlist),
         };
-        let requests: Vec<_> = list
-            .iter()
-            .zip(&wanted)
-            .filter(|(_, w)| **w)
-            .map(|(b, _)| self.buffer(b.id, lines, true, colors))
-            .collect();
-        let mut fetched = futures_util::stream::iter(requests).buffered(SYNC_FETCHES).collect::<Vec<_>>().await.into_iter();
-        let mut buffers = Vec::with_capacity(list.len());
-        for (mut listed, want) in list.into_iter().zip(wanted) {
-            if !want {
-                listed.lines = None;
-                listed.nicklist_root = None;
-                buffers.push(listed);
-                continue;
-            }
-            match fetched.next().expect("one fetch per eager buffer") {
-                Ok(full) => buffers.push(full),
-                // Closed since it was listed: its BufferClosed event follows.
-                Err(Error::Request { .. }) => {
-                    listed.lines = Some(Vec::new());
-                    buffers.push(listed);
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        Ok((buffers, hotlist))
+        let fetched = self.fetch_eager(&list, &wanted, lines, colors).await;
+        Ok((merge_fetched(list, &wanted, fetched)?, hotlist))
+    }
+
+    /// The buffers of `list` that `wanted` selects, with their last `lines` lines and their
+    /// nicklist, [`SYNC_FETCHES`] at a time; one result per selected buffer, in order.
+    async fn fetch_eager(&self, list: &[Buffer], wanted: &[bool], lines: i32, colors: Colors) -> Vec<Result<Buffer>> {
+        let requests: Vec<_> =
+            list.iter().zip(wanted).filter(|(_, w)| **w).map(|(b, _)| self.buffer(b.id, lines, true, colors)).collect();
+        futures_util::stream::iter(requests).buffered(SYNC_FETCHES).collect().await
     }
 
     /// Close the socket gracefully.
@@ -368,6 +352,31 @@ impl Connection {
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst) || self.out.is_closed()
     }
+}
+
+/// The listed buffers, each replaced by its fetch when it was `wanted`. One closed since it
+/// was listed (the relay refused its fetch) is kept without lines: its `BufferClosed` event
+/// follows.
+fn merge_fetched(list: Vec<Buffer>, wanted: &[bool], fetched: Vec<Result<Buffer>>) -> Result<Vec<Buffer>> {
+    let mut fetched = fetched.into_iter();
+    let mut buffers = Vec::with_capacity(list.len());
+    for (mut listed, &want) in list.into_iter().zip(wanted) {
+        if !want {
+            listed.lines = None;
+            listed.nicklist_root = None;
+            buffers.push(listed);
+            continue;
+        }
+        match fetched.next().expect("one fetch per eager buffer") {
+            Ok(full) => buffers.push(full),
+            Err(Error::Request { .. }) => {
+                listed.lines = Some(Vec::new());
+                buffers.push(listed);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(buffers)
 }
 
 /// Buffers fetched at once during [`Connection::sync`].
