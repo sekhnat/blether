@@ -125,7 +125,7 @@ const ALL_TOGGLES: Partial<Record<Section, Toggle[]>> = {
   ],
   Uploads: [
     { key: 'upload_confirm', label: 'Ask before uploading' },
-    { key: 'upload_strip_metadata', label: 'Remove location and camera data', help: 'From JPEG, PNG and WebP images, without re-encoding them.' },
+    { key: 'upload_strip_metadata', label: 'Remove location and camera data', help: 'From JPEG, PNG and WebP images, without re-encoding them. Other photos (HEIC, TIFF…) are not uploaded while this is on.' },
     { key: 'upload_hide_name', label: 'Hide the file name', help: 'The upload is named "upload.png" and so on. Only people with the link could see the name anyway.' },
     { key: 'upload_auto_send', label: 'Send immediately after upload', help: 'Otherwise the link is put in the message box.' },
     { key: 'upload_history', label: 'Remember my uploads so I can delete them', help: 'Kept on this computer until they expire (12 hours).' },

@@ -17,6 +17,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   connect** waits until you tick that you compared them. Before, it was the same one-click
   dialog as a first connection. A certificate that is expired or issued for another name says so.
 - Trusting a certificate or an SSH host key only accepts the one the server just presented.
+- With **Remove location and camera data** on, an image whose data cannot be removed (one that
+  does not parse, or a HEIC, AVIF or TIFF photo) is no longer uploaded as it is: the upload sheet
+  says why. Before, it went out unchanged while the sheet said the data was removed.
 
 ## [0.24.0] - 2026-12-15
 

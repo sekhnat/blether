@@ -138,12 +138,11 @@ impl Uploads {
         let strip = prefs.upload_strip_metadata;
         let upload_name = upload_name(&name, &mime, prefs.upload_hide_name);
         let enc = tokio::task::spawn_blocking(move || {
-            let data = if strip { strip_metadata(&mime, &bytes) } else { bytes.to_vec() };
-            up1::encrypt(&data, &mime, &upload_name)
+            let data = if strip { strip_metadata(&mime, &bytes)? } else { bytes.to_vec() };
+            up1::encrypt(&data, &mime, &upload_name).map_err(|e| e.to_string())
         })
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())??;
         let server = up1::Server::new(&prefs.upload_up1_server, &prefs.upload_up1_api_key);
         let delkey = server.upload(&self.net.client(), &enc).await.map_err(|e| e.to_string())?;
         *last = Some(Instant::now());
@@ -241,8 +240,10 @@ pub fn upload_name(name: &str, mime: &str, hide: bool) -> String {
 }
 
 /// Remove location and camera data (EXIF, XMP, IPTC, comments) from JPEG, PNG and WebP
-/// without re-encoding; other files, and files that fail to parse, are returned unchanged.
-pub fn strip_metadata(mime: &str, bytes: &[u8]) -> Vec<u8> {
+/// without re-encoding. Files that are not images, and images that carry no such data (GIF,
+/// BMP, icons, SVG), are returned unchanged. Any other image, and one of those three that
+/// fails to parse, is an error: it would go out with its metadata.
+pub fn strip_metadata(mime: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
     use img_parts::{Bytes, ImageEXIF};
     use img_parts::jpeg::{Jpeg, markers};
     let input = Bytes::copy_from_slice(bytes);
@@ -265,9 +266,17 @@ pub fn strip_metadata(mime: &str, bytes: &[u8]) -> Vec<u8> {
             w.remove_chunks_by_id(*b"XMP ");
             w.encoder().bytes()
         }),
-        _ => None,
+        "image/gif" | "image/bmp" | "image/x-icon" | "image/vnd.microsoft.icon" | "image/svg+xml" => return Ok(bytes.to_vec()),
+        m if !m.starts_with("image/") => return Ok(bytes.to_vec()),
+        m => {
+            let kind = m.trim_start_matches("image/").trim_start_matches("x-").to_ascii_uppercase();
+            return Err(format!(
+                "Blether cannot remove location and camera data from {kind} images. To send this one as it is, \
+                 turn off “Remove location and camera data” in Settings."
+            ));
+        }
     };
-    out.map(|b| b.to_vec()).unwrap_or_else(|| bytes.to_vec())
+    out.map(|b| b.to_vec()).ok_or_else(|| "This image could not be read, so its location and camera data could not be removed.".to_owned())
 }
 
 #[cfg(test)]
@@ -328,12 +337,21 @@ mod tests {
         let with_gps = jpeg.encoder().bytes().to_vec();
         assert!(with_gps.windows(6).any(|w| w == b"Exif\0\0"), "test image has EXIF");
 
-        let stripped = strip_metadata("image/jpeg", &with_gps);
+        let stripped = strip_metadata("image/jpeg", &with_gps).unwrap();
         assert!(!stripped.windows(4).any(|w| w == b"Exif"), "EXIF removed");
         assert_eq!(stripped, original, "everything else byte-identical");
-        // Not an image of that type: unchanged.
-        assert_eq!(strip_metadata("image/jpeg", b"not a jpeg"), b"not a jpeg");
-        assert_eq!(strip_metadata("text/plain", &with_gps), with_gps);
+        // Not an image: unchanged.
+        assert_eq!(strip_metadata("text/plain", &with_gps).unwrap(), with_gps);
+    }
+
+    /// An image whose metadata cannot be removed is not sent with it.
+    #[test]
+    fn metadata_that_cannot_be_removed_is_an_error() {
+        assert!(strip_metadata("image/jpeg", b"not a jpeg").unwrap_err().contains("could not be read"));
+        assert!(strip_metadata("image/heic", b"....ftypheic").unwrap_err().contains("HEIC images"));
+        assert!(strip_metadata("image/x-canon-cr2", b"II*").unwrap_err().contains("CANON-CR2"));
+        assert_eq!(strip_metadata("image/gif", b"GIF89a").unwrap(), b"GIF89a");
+        assert_eq!(strip_metadata("application/pdf", b"%PDF").unwrap(), b"%PDF");
     }
 
     #[test]
@@ -351,7 +369,7 @@ mod tests {
             .unwrap();
         let png = std::fs::read(&path).unwrap();
         assert!(png.windows(4).any(|w| w == b"tEXt"), "magick wrote a text chunk");
-        let stripped = strip_metadata("image/png", &png);
+        let stripped = strip_metadata("image/png", &png).unwrap();
         assert!(!stripped.windows(4).any(|w| w == b"tEXt") && !stripped.windows(4).any(|w| w == b"iTXt"));
         assert!(stripped.windows(4).any(|w| w == b"IDAT"));
     }
