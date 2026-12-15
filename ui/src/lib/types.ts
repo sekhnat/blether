@@ -42,6 +42,8 @@ export type {
   NickView,
   Nicklist,
   NotifyOverride,
+  Plugin,
+  Plugins,
   Prefs,
   Problem,
   Profile,

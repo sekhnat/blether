@@ -13,6 +13,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Settings → **Triggers**: WeeChat's triggers with a switch, Restart, Edit and Delete; add one
   (what sets it off and its arguments, conditions, text changed, commands, what happens next);
   WeeChat's own triggers restored; the trigger monitor opened.
+- Settings → **Plugins**: WeeChat's plugins, loaded or not, with Load, Unload, Reload and whether
+  WeeChat loads each when it starts; those whose unloading cuts something off ask first.
 
 ## [0.22.0] - 2026-12-15
 

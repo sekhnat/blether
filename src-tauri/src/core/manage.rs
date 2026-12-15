@@ -5,7 +5,7 @@
 use weechat_api::Line;
 
 use super::*;
-use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, PluginAction, Plugins, SignInResult, Trigger, TriggerAction, Triggers};
 
 /// Where most commands are run and print.
 const CORE: &str = "core.weechat";
@@ -277,6 +277,26 @@ impl Core {
 
     pub async fn trigger_action(&self, action: TriggerAction, name: &str) -> Result<(), String> {
         self.run_commands(CORE, &admin::trigger_action_commands(action, name)?).await
+    }
+
+    // ---- plugins ----
+
+    pub async fn plugins(&self) -> Result<Plugins, String> {
+        let loaded = self.completed("/plugin unload ").await?;
+        let available = self.completed("/plugin load ").await?;
+        let autoload = self.options(&["weechat.plugin.autoload".into()]).await?.pop().and_then(|o| o.value).unwrap_or_default();
+        Ok(admin::plugins(&loaded, &available, &autoload))
+    }
+
+    pub async fn plugin_action(&self, action: PluginAction, name: &str) -> Result<(), String> {
+        self.run_commands(CORE, &[admin::plugin_command(action, name)?]).await
+    }
+
+    /// Have WeeChat load a plugin when it starts, or not (`weechat.plugin.autoload`).
+    pub async fn set_plugin_autoload(&self, name: &str, on: bool) -> Result<(), String> {
+        admin::check_plugin_name(name)?;
+        let autoload = self.plugins().await?.autoload;
+        self.set_option("weechat.plugin.autoload", Some(&admin::autoload_with(&autoload, name, on))).await.map(|_| ())
     }
 
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.

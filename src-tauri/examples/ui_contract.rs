@@ -5,7 +5,7 @@
 //!
 //! CI runs both and fails when the file checked in differs.
 
-use blether_lib::admin::{Alias, ChannelInfo, ChannelList, ListEntry, Filters, Ignore, Network, OptionHelp, OptionValue, RepoScript, Scripts, SignInResult, Triggers};
+use blether_lib::admin::{Alias, ChannelInfo, ChannelList, ListEntry, Filters, Ignore, Network, OptionHelp, OptionValue, Plugins, RepoScript, Scripts, SignInResult, Triggers};
 use blether_lib::core::{ConnectionInfo, Mention, PageEvent, SearchResults, UiEvent};
 use blether_lib::settings::Settings;
 use schemars::generate::SchemaSettings;
@@ -35,6 +35,7 @@ fn main() {
         ("ListEntry", generator.subschema_for::<ListEntry>()),
         ("Alias", generator.subschema_for::<Alias>()),
         ("Triggers", generator.subschema_for::<Triggers>()),
+        ("Plugins", generator.subschema_for::<Plugins>()),
         ("SignInResult", generator.subschema_for::<SignInResult>()),
     ];
     let definitions: Map<String, Value> = generator.take_definitions(true).into_iter().collect();

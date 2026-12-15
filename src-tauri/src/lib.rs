@@ -484,6 +484,9 @@ macro_rules! commands {
             triggers,
             save_trigger,
             trigger_action,
+            plugins,
+            plugin_action,
+            set_plugin_autoload,
             $($extra,)*
         ]
     };

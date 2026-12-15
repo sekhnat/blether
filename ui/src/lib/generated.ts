@@ -812,6 +812,21 @@ export interface Profile {
   remember_password: boolean;
   target: Target;
 }
+export interface Plugin {
+  /**
+   * WeeChat loads it when it starts.
+   */
+  autoload: boolean;
+  loaded: boolean;
+  name: string;
+}
+export interface Plugins {
+  /**
+   * `weechat.plugin.autoload` as it is (`*,!tcl`).
+   */
+  autoload: string;
+  plugins: Plugin[];
+}
 export interface Prefs {
   /**
    * Android: lock Blether (fingerprint or the phone's PIN) when it comes back on screen:

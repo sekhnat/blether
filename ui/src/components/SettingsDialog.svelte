@@ -16,6 +16,7 @@
   import Ignores from './settings/Ignores.svelte';
   import Aliases from './settings/Aliases.svelte';
   import Triggers from './settings/Triggers.svelte';
+  import Plugins from './settings/Plugins.svelte';
   import WeechatOptions from './settings/WeechatOptions.svelte';
   import Notifications from './settings/Notifications.svelte';
   import Theme from './settings/Theme.svelte';
@@ -88,6 +89,8 @@
           <Aliases />
         {:else if section === 'Triggers'}
           <Triggers />
+        {:else if section === 'Plugins'}
+          <Plugins />
         {:else if section === 'Keyboard'}
           <Keyboard bind:prefs />
         {:else if section === 'About'}

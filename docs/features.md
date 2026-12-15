@@ -213,6 +213,15 @@ when something happens, each with what sets it off, its conditions and what it r
 - **Open the monitor** shows WeeChat's trigger monitor buffer (`/trigger monitor`), where each
   trigger is shown as it runs.
 
+### Plugins
+
+Settings → **Plugins** lists WeeChat's plugins (`/plugin`), loaded or not, with what each does:
+**Load**, **Unload** and **Reload**, and **At start**, whether WeeChat loads it when it starts
+(`weechat.plugin.autoload`). Unloading IRC (every network disconnects), aliases, triggers (among
+them those that hide passwords as you type) or scripts asks first; reloading the relay asks too
+(Blether connects again), and the relay cannot be unloaded: Blether talks to WeeChat through it.
+When a plugin cannot be loaded (a scripting language missing on the system), Blether says so.
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,

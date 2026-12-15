@@ -4,7 +4,7 @@
 use tauri::State;
 
 use crate::App;
-use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, PluginAction, Plugins, SignInResult, Trigger, TriggerAction, Triggers};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -113,4 +113,19 @@ pub(crate) async fn save_trigger(app: State<'_, App>, profile_id: String, trigge
 #[tauri::command]
 pub(crate) async fn trigger_action(app: State<'_, App>, profile_id: String, action: TriggerAction, name: String) -> Result<(), String> {
     app.core(&profile_id)?.trigger_action(action, &name).await
+}
+
+#[tauri::command]
+pub(crate) async fn plugins(app: State<'_, App>, profile_id: String) -> Result<Plugins, String> {
+    app.core(&profile_id)?.plugins().await
+}
+
+#[tauri::command]
+pub(crate) async fn plugin_action(app: State<'_, App>, profile_id: String, action: PluginAction, name: String) -> Result<(), String> {
+    app.core(&profile_id)?.plugin_action(action, &name).await
+}
+
+#[tauri::command]
+pub(crate) async fn set_plugin_autoload(app: State<'_, App>, profile_id: String, name: String, on: bool) -> Result<(), String> {
+    app.core(&profile_id)?.set_plugin_autoload(&name, on).await
 }

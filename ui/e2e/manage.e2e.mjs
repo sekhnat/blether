@@ -276,6 +276,22 @@ try {
     await until('monitor shown', async () => (await js(`return document.querySelector('.main header h1')?.textContent`))?.includes('monitor'), 10000);
   });
 
+  await step('Plugins: listed; one unloaded and loaded again; kept from loading at start; the relay cannot be unloaded', async () => {
+    await section('Plugins');
+    await until('listed', () => exists('[data-plugin="typing"]'), 10000);
+    if (!(await js(`return document.querySelector('[data-plugin="relay"] [data-plugin-unload]').disabled`))) throw new Error('relay unloadable');
+    await press('[data-plugin="typing"] [data-plugin-unload]');
+    await until('unloaded', async () => (await textOf('[data-plugin="typing"] [data-plugin-state]')) === 'Not loaded', 10000);
+    await press('[data-plugin="typing"] [data-plugin-load]');
+    await until('loaded', async () => (await textOf('[data-plugin="typing"] [data-plugin-state]')) === 'Loaded', 10000);
+    await press('[data-plugin="tcl"] [data-plugin-autoload]');
+    await until('not at start', () => /autoload = "[^"]*!tcl/.test(conf('weechat.conf')), 10000);
+    await shot('66-plugins');
+    await press('[data-plugin="tcl"] [data-plugin-autoload]');
+    await until('at start again', () => conf('weechat.conf').includes('autoload = "*"'), 10000);
+    await closeSettings();
+  });
+
   console.log(`\n${passedCount()} passed`);
 } catch (e) {
   reportFailure(e);

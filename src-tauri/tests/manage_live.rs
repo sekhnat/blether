@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, Trigger, TriggerAction};
+use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, PluginAction, Trigger, TriggerAction};
 use blether_lib::core::{ConnState, Core, Shell, UiEvent};
 use blether_lib::settings::{Prefs, Profile, Target};
 use weechat_api::Credentials;
@@ -278,4 +278,28 @@ async fn triggers_are_listed_added_edited_switched_and_restored() {
     core.trigger_action(TriggerAction::Restore, "beep").await.unwrap();
     until("restored", || async { core.triggers().await.unwrap().triggers.iter().any(|t| t.name == "beep") }).await;
     until("saved", || async { std::fs::read_to_string(wc.dir().join("trigger.conf")).unwrap_or_default().contains("beep.hook = print") }).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plugins_are_listed_unloaded_loaded_and_kept_from_loading() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    let p = core.plugins().await.unwrap();
+    let get = |p: &blether_lib::admin::Plugins, n: &str| p.plugins.iter().find(|x| x.name == n).cloned();
+    assert!(get(&p, "relay").is_some_and(|r| r.loaded && r.autoload), "{p:?}");
+    assert!(get(&p, "typing").is_some_and(|t| t.loaded), "{p:?}");
+    assert!(core.plugin_action(PluginAction::Unload, "relay").await.is_err());
+
+    core.plugin_action(PluginAction::Unload, "typing").await.unwrap();
+    until("unloaded", || async { get(&core.plugins().await.unwrap(), "typing").is_some_and(|t| !t.loaded) }).await;
+    core.plugin_action(PluginAction::Load, "typing").await.unwrap();
+    until("loaded", || async { get(&core.plugins().await.unwrap(), "typing").is_some_and(|t| t.loaded) }).await;
+    core.plugin_action(PluginAction::Reload, "typing").await.unwrap();
+
+    core.set_plugin_autoload("typing", false).await.unwrap();
+    let p = core.plugins().await.unwrap();
+    assert!(get(&p, "typing").is_some_and(|t| !t.autoload) && p.autoload.contains("!typing"), "{p:?}");
+    core.set_plugin_autoload("typing", true).await.unwrap();
+    assert!(get(&core.plugins().await.unwrap(), "typing").is_some_and(|t| t.autoload));
+    until("still connected", || async { core.plugins().await.is_ok() }).await;
 }

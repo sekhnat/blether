@@ -13,12 +13,14 @@ mod aliases;
 mod channel;
 mod filters;
 mod ignores;
+mod plugins;
 mod triggers;
 pub use account::*;
 pub use aliases::*;
 pub use channel::*;
 pub use filters::*;
 pub use ignores::*;
+pub use plugins::*;
 pub use triggers::*;
 
 /// The kind of an option, told from the values `/set <option> ` completes.
