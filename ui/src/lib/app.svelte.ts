@@ -3,7 +3,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { tick } from 'svelte';
 import type { MenuEntry } from '../components/ContextMenu.svelte';
-import { announcement, isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, plain, serverMatches, type PasteCheck } from './format';
+import { announcement, isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, nextHeld, plain, serverMatches, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { findHits } from './find';
 import { layout } from './layout.svelte';
@@ -56,6 +56,7 @@ export const DEFAULT_PREFS: Prefs = {
   sidebar_unread_includes_low: false,
   respect_weechat_pinned: true,
   pinned_section: true,
+  sidebar_highlights_on_top: false,
   sidebar_group_by_server: true,
   sidebar_filter_field: false,
   sound: 'off',
@@ -561,10 +562,18 @@ class AppState {
     this.notifyView();
   }
 
+  /** Buffers shown in a pane (none while the Mentions view is). */
+  shownIds = $state<ReadonlySet<number>>(new Set());
+  /** Shown buffers kept in the sidebar's Highlights section until left (format.ts `nextHeld`). */
+  held = $state<ReadonlySet<number>>(new Set());
+
   /** Tell the core what is shown: the buffer, and in a split view the other pane's. */
   notifyView() {
     // While the Mentions view is shown, no buffer is being read.
     const beside = this.splitBuffer ? this.split : null;
+    const shown = this.view === 'mentions' || this.current === null ? [] : beside === null ? [this.current] : [this.current, beside];
+    this.held = nextHeld(this.held, this.shownIds, shown, (id) => this.store.buffers[id]?.hotlist.counts);
+    this.shownIds = new Set(shown);
     invoke('set_view', { bufferId: this.view === 'mentions' ? null : this.current, beside, focused: this.focused }).catch(() => {});
   }
 

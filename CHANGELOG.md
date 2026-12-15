@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings → Sidebar → **Move buffers that mention you to the top** (off by default): buffers
+  with a highlight or a private message are listed in a **Highlights** section right under
+  Mentions, with their server named. One you open stays there while you read it, and goes back
+  under its server once you open another buffer.
+
 ## [0.24.1] - 2026-12-15
 
 ### Security

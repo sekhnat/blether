@@ -301,6 +301,8 @@ the version installed and the one running, and its folder.
 
 - Buffer list grouped by server, with unread, private-message and highlight counts.
 - Pinned buffers, an unread-only view and a filter field in the sidebar.
+- Optionally, buffers with a highlight or private message lifted into a Highlights section under
+  Mentions until read and left.
 - **Split view:** Ctrl+click a buffer in the list (or "Open beside" in its menu) to show it
   beside the current one, on a window at least 1200 px wide. Each pane has its own header,
   messages and message box; clicking or typing in one makes it the current buffer, and both are

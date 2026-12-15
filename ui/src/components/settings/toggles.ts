@@ -47,6 +47,11 @@ const ALL_TOGGLES: Partial<Record<Section, Toggle[]>> = {
     { key: 'sidebar_unread_includes_low', label: 'Count joins and parts as unread' },
     { key: 'pinned_section', label: 'Show pinned buffers in their own section', help: 'Pin a buffer from its right-click menu or the pin button above the messages.' },
     {
+      key: 'sidebar_highlights_on_top',
+      label: 'Move buffers that mention you to the top',
+      help: 'Buffers with a highlight or a private message are listed in a Highlights section under Mentions. Once read and you open another buffer, they go back under their server.',
+    },
+    {
       key: 'respect_weechat_pinned',
       label: "Respect WeeChat's pinned buffer variable",
       help: 'Buffers with the local variable "pinned" set to true (as Glowing Bear pins them) count as pinned.',

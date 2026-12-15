@@ -1006,6 +1006,11 @@ export interface Prefs {
    */
   sidebar_group_by_server: boolean;
   /**
+   * Buffers with a highlight or private message are listed in a Highlights section under
+   * Mentions until read and left; then they go back under their server.
+   */
+  sidebar_highlights_on_top: boolean;
+  /**
    * Sidebar: the header button toggling `sidebar_unread_only`.
    */
   sidebar_unread_button: boolean;

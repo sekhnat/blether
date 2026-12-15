@@ -118,6 +118,8 @@ export interface SidebarOpts {
   filter?: string;
   /** Buffers hidden in WeeChat get a "Hidden" group at the bottom. */
   includeHidden?: boolean;
+  /** Buffers listed in the Highlights section (`highlightGroup`), left out here. */
+  lifted?: ReadonlySet<number>;
   current?: number | null;
   counts?: (id: number) => Counts | undefined;
 }
@@ -148,7 +150,7 @@ export function sidebarGroups(metas: BufferMeta[], opts: SidebarOpts = {}): Side
   const keep = (m: BufferMeta) =>
     (!opts.unreadOnly || unread(m) || m.id === opts.current || pinned(m)) && (!filter || bufferScore(filter, m) >= 0);
 
-  const visible = metas.filter((m) => !m.hidden);
+  const visible = metas.filter((m) => !m.hidden && !opts.lifted?.has(m.id));
   const groups: SidebarGroup[] = [];
   const pinGroup: SidebarGroup = { key: 'pinned', title: 'Pinned', header: null, items: [] };
   const item = (m: BufferMeta): SidebarItem => ({ meta: m, pinned: pinned(m), detail: null });
@@ -196,6 +198,53 @@ export function sidebarGroups(metas: BufferMeta[], opts: SidebarOpts = {}): Side
     }
   }
   return groups;
+}
+
+/** Unread activity that notifies: a private message or a highlight. */
+export const notifies = (c: Counts | undefined): boolean => !!c && c[2] + c[3] > 0;
+
+/**
+ * The buffers held in the Highlights section while shown: one that comes into a pane while it
+ * notifies stays held until it leaves every pane. One already shown when activity arrives is not
+ * held, so it does not move while being read.
+ */
+export function nextHeld(
+  held: ReadonlySet<number>,
+  shownBefore: ReadonlySet<number>,
+  shownNow: readonly number[],
+  counts: (id: number) => Counts | undefined,
+): Set<number> {
+  return new Set(shownNow.filter((id) => held.has(id) || (!shownBefore.has(id) && notifies(counts(id)))));
+}
+
+export interface HighlightOpts {
+  counts: (id: number) => Counts | undefined;
+  /** Buffers shown in a pane. */
+  shown: ReadonlySet<number>;
+  /** Shown buffers kept in the section (`nextHeld`). */
+  held: ReadonlySet<number>;
+  filter?: string;
+  /** Pinned buffers keep their pin mark here. */
+  pinned?: (m: BufferMeta) => boolean;
+}
+
+/**
+ * The Highlights section, under Mentions: buffers with a private message or a highlight, in
+ * WeeChat order. A shown buffer stays only while held. Hidden buffers and IRC server buffers
+ * (which head their group) are never lifted. Each item names its server, being out of its group.
+ */
+export function highlightGroup(metas: BufferMeta[], opts: HighlightOpts): SidebarGroup | null {
+  const filter = opts.filter?.trim() ?? '';
+  const items = metas
+    .filter(
+      (m) =>
+        !m.hidden &&
+        !(m.plugin === 'irc' && m.kind === 'server') &&
+        (opts.shown.has(m.id) ? opts.held.has(m.id) : notifies(opts.counts(m.id))) &&
+        (!filter || bufferScore(filter, m) >= 0),
+    )
+    .map((m): SidebarItem => ({ meta: m, pinned: !!opts.pinned?.(m), detail: m.server ?? null }));
+  return items.length ? { key: 'highlights', title: 'Highlights', header: null, items } : null;
 }
 
 /** The best match for the sidebar filter, for Enter in the filter field. */

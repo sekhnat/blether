@@ -3,7 +3,7 @@
   import { layout } from '../lib/layout.svelte';
   import { badge as badgeOf, heat } from '../lib/activity';
   import { app } from '../lib/app.svelte';
-  import { kindGlyph, shortLabel, sidebarGroups, topMatch } from '../lib/format';
+  import { highlightGroup, kindGlyph, shortLabel, sidebarGroups, topMatch, type SidebarItem } from '../lib/format';
   import { connectionsSummary, statusText } from '../lib/status';
   import type { Conn } from '../lib/app.svelte';
   import type { BufferMeta, NotifyOverride } from '../lib/types';
@@ -12,6 +12,19 @@
   import Icon from './Icon.svelte';
 
   let filter = $state('');
+  /** Buffers with a highlight or a private message, under Mentions (when that setting is on). */
+  const highlights = $derived(
+    app.prefs.sidebar_highlights_on_top
+      ? highlightGroup(app.allMetas, {
+          counts: (id) => app.store.buffers[id]?.hotlist.counts,
+          shown: app.shownIds,
+          held: app.held,
+          filter: app.prefs.sidebar_filter_field ? filter : '',
+          pinned: (m) => app.isPinned(m),
+        })
+      : null,
+  );
+  const lifted = $derived(new Set(highlights?.items.map((it) => it.meta.id)));
   /** Each connection's groups (one section per connection when several are open; their keys
    *  then start with the profile id). */
   const sections = $derived(
@@ -28,12 +41,13 @@
         includeHidden: app.prefs.show_hidden_buffers,
         current: app.current,
         counts: (id) => app.store.buffers[id]?.hotlist.counts,
+        lifted,
       });
       const prefix = app.several ? `${conn.profileId}:` : '';
       return { conn, name: app.profileById(conn.profileId)?.name ?? 'WeeChat', groups: groups.map((g) => ({ ...g, key: prefix + g.key })) };
     }),
   );
-  const groups = $derived(sections.flatMap((s) => s.groups));
+  const groups = $derived([...(highlights ? [highlights] : []), ...sections.flatMap((s) => s.groups)]);
   /** Several connections: the header sums them up. */
   const summary = $derived(app.several ? connectionsSummary(app.conns.map((c) => c.status)) : null);
   let collapsed = $state<Record<string, boolean>>({});
@@ -251,6 +265,50 @@
   const statusLabel = $derived(statusText(app.status));
 </script>
 
+{#snippet bufferItem(it: SidebarItem, groupKey: string)}
+  {@const m = it.meta}
+  {@const b = badge(m)}
+  <li>
+    <button
+      class="item"
+      class:active={app.view === 'buffer' && app.current === m.id}
+      class:beside={!!app.splitBuffer && app.split === m.id}
+      class:unread={unread(m)}
+      class:pinned={it.pinned}
+      class:hidden={m.hidden}
+      onclick={(e) => ((e.ctrlKey || e.metaKey) && layout.splitFits && !ANDROID ? app.openBeside(m.id) : app.select(m.id))}
+      oncontextmenu={(e) => onItemMenu(e, m)}
+      onpointerdown={(e) => onPressStart(e, m)}
+      onpointerup={onPressEnd}
+      onpointercancel={onPressEnd}
+      onpointerleave={onPressEnd}
+      title={m.name}
+      data-buffer={m.name}
+    >
+      {#if numbers === 'all'}<span class="num">{String(navIndex?.get(m.id) ?? 0).padStart(2, '0')}</span>{/if}
+      <span class="glyph" data-kind={m.kind}>
+        {#if app.cyber}{kindGlyph(m.kind)}{:else if m.kind === 'channel'}<Icon name="hash" size={14} />{:else if m.kind === 'private'}<Icon
+            name="at"
+            size={14}
+          />{:else if m.kind === 'server'}<Icon name="server" size={14} />{:else}<Icon name="dot" size={14} stroke={5} />{/if}
+      </span>
+      {#if heatMax}
+        {@const h = heat(unreadMessages(m), heatMax)}
+        <span class="heat" aria-hidden="true" data-heat><span style:width="{h}%"></span></span>
+      {/if}
+      <span class="label">{shortLabel(m)}{#if it.detail}<small class="detail">{it.detail}</small>{/if}</span>
+      {#if it.pinned && groupKey !== 'pinned'}<span class="pin-mark" title="Pinned"
+          >{#if app.cyber}▲{:else}<Icon name="pin" size={12} />{/if}</span
+        >{/if}
+      {#if b}<span class="badge {b.cls}">{b.n > 999 ? '999+' : b.n}</span>
+      {:else if navIndex && numbers === 'alt'}
+        {@const n = navIndex.get(m.id) ?? 0}
+        {#if n >= 1 && n <= 9}<span class="index" title="Alt+{n}">{String(n).padStart(2, '0')}</span>{/if}
+      {/if}
+    </button>
+  </li>
+{/snippet}
+
 {#snippet jump()}
   {#if app.prefs.sidebar_filter_field}
     <label class="jump filter">
@@ -362,6 +420,23 @@
         </button>
       </li>
     </ul>
+    {#if highlights}
+      <section data-group="highlights">
+        <div class="group-head">
+          <button class="chev" class:closed={collapsed.highlights} onclick={() => (collapsed.highlights = !collapsed.highlights)} aria-label="Toggle Highlights">
+            <Icon name="chevron" size={13} stroke={2.2} />
+          </button>
+          <span class="group-title static">Highlights</span>
+        </div>
+        {#if !collapsed.highlights}
+          <ul>
+            {#each highlights.items as it (it.meta.id)}
+              {@render bufferItem(it, highlights.key)}
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
     {#each sections as sec (sec.conn.profileId)}
       {@const conn = sec.conn}
       {@const connKey = `conn:${conn.profileId}`}
@@ -423,47 +498,7 @@
         {#if !collapsed[g.key]}
           <ul>
             {#each g.items as it (it.meta.id)}
-              {@const m = it.meta}
-              {@const b = badge(m)}
-              <li>
-                <button
-                  class="item"
-                  class:active={app.view === 'buffer' && app.current === m.id}
-                  class:beside={!!app.splitBuffer && app.split === m.id}
-                  class:unread={unread(m)}
-                  class:pinned={it.pinned}
-                  class:hidden={m.hidden}
-                  onclick={(e) => ((e.ctrlKey || e.metaKey) && layout.splitFits && !ANDROID ? app.openBeside(m.id) : app.select(m.id))}
-                  oncontextmenu={(e) => onItemMenu(e, m)}
-                  onpointerdown={(e) => onPressStart(e, m)}
-                  onpointerup={onPressEnd}
-                  onpointercancel={onPressEnd}
-                  onpointerleave={onPressEnd}
-                  title={m.name}
-                  data-buffer={m.name}
-                >
-                  {#if numbers === 'all'}<span class="num">{String(navIndex?.get(m.id) ?? 0).padStart(2, '0')}</span>{/if}
-                  <span class="glyph" data-kind={m.kind}>
-                    {#if app.cyber}{kindGlyph(m.kind)}{:else if m.kind === 'channel'}<Icon name="hash" size={14} />{:else if m.kind === 'private'}<Icon
-                        name="at"
-                        size={14}
-                      />{:else if m.kind === 'server'}<Icon name="server" size={14} />{:else}<Icon name="dot" size={14} stroke={5} />{/if}
-                  </span>
-                  {#if heatMax}
-                    {@const h = heat(unreadMessages(m), heatMax)}
-                    <span class="heat" aria-hidden="true" data-heat><span style:width="{h}%"></span></span>
-                  {/if}
-                  <span class="label">{shortLabel(m)}{#if it.detail}<small class="detail">{it.detail}</small>{/if}</span>
-                  {#if it.pinned && g.key !== 'pinned'}<span class="pin-mark" title="Pinned"
-                      >{#if app.cyber}▲{:else}<Icon name="pin" size={12} />{/if}</span
-                    >{/if}
-                  {#if b}<span class="badge {b.cls}">{b.n > 999 ? '999+' : b.n}</span>
-                  {:else if navIndex && numbers === 'alt'}
-                    {@const n = navIndex.get(m.id) ?? 0}
-                    {#if n >= 1 && n <= 9}<span class="index" title="Alt+{n}">{String(n).padStart(2, '0')}</span>{/if}
-                  {/if}
-                </button>
-              </li>
+              {@render bufferItem(it, g.key)}
             {/each}
           </ul>
         {/if}

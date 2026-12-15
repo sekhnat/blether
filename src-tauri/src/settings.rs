@@ -178,6 +178,9 @@ pub struct Prefs {
     pub respect_weechat_pinned: bool,
     /// Pinned buffers get their own section at the top of the sidebar.
     pub pinned_section: bool,
+    /// Buffers with a highlight or private message are listed in a Highlights section under
+    /// Mentions until read and left; then they go back under their server.
+    pub sidebar_highlights_on_top: bool,
     /// Group sidebar buffers by IRC server; otherwise a flat list in buffer-number order.
     pub sidebar_group_by_server: bool,
     /// A filter field in the sidebar instead of the "Jump to…" button.
@@ -425,6 +428,7 @@ impl Default for Prefs {
             sidebar_unread_includes_low: false,
             respect_weechat_pinned: true,
             pinned_section: true,
+            sidebar_highlights_on_top: false,
             sidebar_group_by_server: true,
             sidebar_filter_field: false,
             sound: SoundMode::Off,
@@ -684,6 +688,7 @@ mod tests {
         let p = &s.prefs;
         assert!(!p.sidebar_unread_only && p.sidebar_unread_button && !p.sidebar_unread_includes_low);
         assert!(p.respect_weechat_pinned && p.pinned_section && p.sidebar_group_by_server && !p.sidebar_filter_field);
+        assert!(!p.sidebar_highlights_on_top);
         assert_eq!((p.sound, p.sound_file.as_deref(), p.sound_when_focused), (SoundMode::Off, None, false));
         assert!(p.font_family.is_empty() && p.mono_font_family.is_empty() && !p.custom_css);
         assert!(p.link_channels && p.colour_swatches && !p.math);

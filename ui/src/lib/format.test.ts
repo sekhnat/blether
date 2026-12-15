@@ -15,6 +15,8 @@ import {
   pace,
   plain,
   sidebarGroups,
+  highlightGroup,
+  nextHeld,
   topMatch,
   swatchSegments,
   mathSegments,
@@ -247,6 +249,60 @@ describe('sidebarGroups', () => {
     expect(topMatch(sidebarGroups(metas), 'bob')!.id).toBe(5);
     expect(topMatch(sidebarGroups(metas), 'zzz')).toBeNull();
     expect(topMatch(sidebarGroups(metas), '  ')).toBeNull();
+  });
+
+  describe('Highlights section', () => {
+    const none = new Set<number>();
+    const lift = (over: Partial<Parameters<typeof highlightGroup>[1]> = {}) => highlightGroup(metas, { counts, shown: none, held: none, ...over });
+    const ids = (g: ReturnType<typeof highlightGroup>) => g?.items.map((i) => (i.detail ? `${i.meta.id}:${i.detail}` : i.meta.id)) ?? [];
+
+    it('lifts buffers with a private message or a highlight, naming their server', () => {
+      // 3 has plain messages, 4 joins only: they stay where they are.
+      expect(ids(lift())).toEqual(['5:libera', '7:oftc']);
+      expect(lift({ counts: () => [3, 3, 0, 0] })).toBeNull();
+    });
+
+    it('leaves them out of their own group, pinned ones included', () => {
+      const all = (id: number) => (id === 9 ? ([0, 0, 0, 2] as const) : counts(id));
+      const g = lift({ counts: all, pinned: (m) => m.id === 9 });
+      expect(ids(g)).toEqual(['5:libera', '7:oftc', '9:oftc']);
+      expect(g!.items.map((i) => i.pinned)).toEqual([false, false, true]);
+      const lifted = new Set(g!.items.map((i) => i.meta.id));
+      expect(shape(sidebarGroups(metas, { counts: all, lifted }))).toEqual([
+        ['WeeChat', null, [1]],
+        ['libera', 2, [3, 4]],
+        ['oftc', 6, []],
+      ]);
+    });
+
+    it('never lifts a server buffer or a hidden one', () => {
+      expect(ids(lift({ counts: () => [0, 0, 1, 1] }))).toEqual([1, '3:libera', '4:libera', '5:libera', '7:oftc', '9:oftc']);
+    });
+
+    it('keeps a shown buffer only while it is held', () => {
+      expect(ids(lift({ shown: new Set([7]) }))).toEqual(['5:libera']);
+      expect(ids(lift({ shown: new Set([7]), held: new Set([7]) }))).toEqual(['5:libera', '7:oftc']);
+      // Read (no counts left) but still shown and held: it stays until left.
+      expect(ids(lift({ counts: () => [0, 0, 0, 0], shown: new Set([7]), held: new Set([7]) }))).toEqual(['7:oftc']);
+    });
+
+    it('applies the filter', () => {
+      expect(ids(lift({ filter: 'bob' }))).toEqual(['5:libera']);
+      expect(lift({ filter: 'zzz' })).toBeNull();
+    });
+
+    it('holds a buffer opened while it notifies, until it leaves every pane', () => {
+      // Opening #rust on oftc (a highlight): held.
+      let held = nextHeld(none, new Set([3]), [7], counts);
+      expect([...held]).toEqual([7]);
+      // Read now, still shown (beside another one): still held.
+      held = nextHeld(held, new Set([7]), [7, 3], () => [0, 0, 0, 0]);
+      expect([...held]).toEqual([7]);
+      // Left: no longer held.
+      expect([...nextHeld(held, new Set([7, 3]), [3], counts)]).toEqual([]);
+      // Already shown when the highlight arrives: not held.
+      expect([...nextHeld(none, new Set([7]), [7], counts)]).toEqual([]);
+    });
   });
 });
 

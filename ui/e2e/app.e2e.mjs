@@ -1193,6 +1193,32 @@ try {
     await until('grouped again', () => js(`return !!document.querySelector('.sidebar section[data-group="irc:ergo"]')`));
   });
 
+  await step('with highlights on top, a buffer that mentions you moves under Mentions until read and left', async () => {
+    const target = 'irc.ergo.#weechat';
+    await openBuffer('irc.ergo.#blether', 'blether');
+    dev('say', 'alice', '#weechat', 'blether: up here?');
+    await until('hl badge', () => js(`return !!${sidebarItem(target)}?.querySelector('.badge.hl')`));
+    // Off by default: it stays under its server.
+    if (!(await inGroup('irc:ergo', target)) || (await js(`return !!document.querySelector('.sidebar section[data-group=highlights]')`)))
+      throw new Error('lifted while the setting is off');
+    await setPref('sidebar_highlights_on_top', true, SETTINGS);
+    await until('lifted', () => inGroup('highlights', target));
+    if (await inGroup('irc:ergo', target)) throw new Error('still listed under its server too');
+    // Right under the Mentions entry.
+    const next = await js(`return document.querySelector('.sidebar nav ul.views').nextElementSibling?.dataset.group`);
+    if (next !== 'highlights') throw new Error(`under Mentions: ${next}`);
+    await shot('05e-highlights-on-top');
+    await click(`.sidebar section[data-group=highlights] .item[title="${target}"]`);
+    await until('#weechat selected', async () => (await bufferTitle())?.includes('#weechat'));
+    await until('read', () => js(`return !${sidebarItem(target)}?.querySelector('.badge')`));
+    await sleep(1000);
+    if (!(await inGroup('highlights', target))) throw new Error('moved while still being read');
+    await openBuffer('irc.ergo.#blether', 'blether');
+    await until('back under its server', () => inGroup('irc:ergo', target));
+    if (await inGroup('highlights', target)) throw new Error('still under Mentions');
+    await setPref('sidebar_highlights_on_top', false, SETTINGS);
+  });
+
   await step('the filter field filters in place and Enter opens the top match (F5)', async () => {
     await setPref('sidebar_filter_field', true, SETTINGS);
     if (await js(`return !!document.querySelector('.sidebar button.jump')`)) throw new Error('"Jump to…" still shown');

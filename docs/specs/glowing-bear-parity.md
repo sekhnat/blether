@@ -549,6 +549,7 @@ Global settings go in `Prefs`; per-profile settings in `Profile` or keyed by pro
 | Count joins/parts as unread | `sidebar_unread_includes_low` | global | bool | off | F5a |
 | Respect WeeChat's `pinned` buffer variable | `respect_weechat_pinned` | global | bool | on | F5b |
 | Show pinned buffers in their own section | `pinned_section` | global | bool | on | F5b |
+| Move buffers that mention you to the top | `sidebar_highlights_on_top` | global | bool | off | — |
 | Group buffers by server | `sidebar_group_by_server` | global | bool | on | F5c |
 | Filter field in sidebar | `sidebar_filter_field` | global | bool | off | F5d |
 | Show "Mark all as read" | `mark_all_read_menu` | global | bool | on | F6 |
