@@ -5,6 +5,8 @@
 //! (it only finds Termux's bundle): [`system_roots`] reads those directories there, and falls
 //! back to the Mozilla set bundled with Blether if none can be read.
 
+use std::sync::{Arc, OnceLock};
+
 use rustls::RootCertStore;
 #[cfg(any(target_os = "android", test))]
 use rustls::pki_types::CertificateDer;
@@ -16,8 +18,15 @@ use rustls::pki_types::pem::PemObject;
 #[cfg(target_os = "android")]
 const ANDROID_CA_DIRS: &[&str] = &["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"];
 
-/// The trusted root certificates (empty if none can be found).
-pub fn system_roots() -> RootCertStore {
+/// The trusted root certificates (empty if none can be found), read once per process: every
+/// TLS connection (each reconnection attempt too) uses them, and reading hundreds of PEM
+/// files each time is slow. Certificates installed meanwhile count from the next start.
+pub fn system_roots() -> Arc<RootCertStore> {
+    static ROOTS: OnceLock<Arc<RootCertStore>> = OnceLock::new();
+    ROOTS.get_or_init(|| Arc::new(load_system_roots())).clone()
+}
+
+fn load_system_roots() -> RootCertStore {
     let mut roots = RootCertStore::empty();
     #[cfg(target_os = "android")]
     {
