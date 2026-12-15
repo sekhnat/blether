@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+# BLETHER_MEDIA_ALLOW lets the end-to-end tests reach their local media server. Never in a release.
+test-hooks = []
+
 [dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "stream", "socks"] }
 rustls.workspace = true

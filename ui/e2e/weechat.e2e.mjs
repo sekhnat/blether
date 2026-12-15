@@ -4,7 +4,7 @@
 // (search, change, reset, help) and Scripts (from a repository served here: allow downloads,
 // install, unload, remove).
 //
-//   cargo build -p weechat-testkit --example serve --example ergo && cargo tauri build --no-bundle
+//   cargo build -p weechat-testkit --example serve --example ergo && cargo tauri build --no-bundle --features test-hooks
 //   node ui/e2e/weechat.e2e.mjs [screenshot-dir]
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

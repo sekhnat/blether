@@ -7,8 +7,9 @@
 //!   around it) and for IP-literal URLs and every redirect hop (checked here, as those
 //!   never reach the resolver).
 //!
-//! Tests may allow exact loopback socket addresses with `BLETHER_MEDIA_ALLOW` (see
-//! [`allow_from_env`]); nothing else is exempt.
+//! Builds with the `test-hooks` feature (the end-to-end tests' build, never a release) may
+//! allow exact loopback socket addresses with `BLETHER_MEDIA_ALLOW` (see [`allow_from_env`]);
+//! nothing else is exempt.
 //!
 //! Every client follows the proxy set with [`set_proxy`] (the connected profile's, G23):
 //! through it, a host name is resolved by the proxy, so only IP-literal URLs can be checked
@@ -66,7 +67,7 @@ pub struct Net {
 
 impl Net {
     /// For URLs from messages (media previews): non-public addresses are refused, except
-    /// those in `BLETHER_MEDIA_ALLOW`.
+    /// those in `BLETHER_MEDIA_ALLOW` in a `test-hooks` build.
     pub fn guarded() -> Net {
         Net::new(Policy { block_private: true, allow: allow_from_env() })
     }
@@ -165,8 +166,12 @@ fn check(url: &Url, policy: &Policy) -> Result<(), Error> {
 }
 
 /// Socket addresses allowed for tests: `BLETHER_MEDIA_ALLOW=127.0.0.1:8080,[::1]:9000`.
-/// Only loopback addresses are accepted, each with its exact port.
+/// Only loopback addresses are accepted, each with its exact port, and only with the
+/// `test-hooks` feature: otherwise none, whatever the environment says.
 pub fn allow_from_env() -> Vec<SocketAddr> {
+    if !cfg!(feature = "test-hooks") {
+        return Vec::new();
+    }
     std::env::var("BLETHER_MEDIA_ALLOW")
         .unwrap_or_default()
         .split(',')

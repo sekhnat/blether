@@ -2,7 +2,7 @@
 // real WeeChats on a real IRC server (scripts/dev-relay.sh). No dependencies.
 //
 //   scripts/dev-relay.sh start
-//   cargo tauri build --no-bundle
+//   cargo tauri build --no-bundle --features test-hooks
 //   node ui/e2e/app.e2e.mjs [screenshot-dir]
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';

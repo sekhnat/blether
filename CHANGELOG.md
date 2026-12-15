@@ -22,6 +22,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   says why. Before, it went out unchanged while the sheet said the data was removed.
 - `settings.json` is readable only by you (0600), and Blether's configuration folder is narrowed
   to 0700 if it was open to others.
+- Release builds ignore `BLETHER_MEDIA_ALLOW`, which let media previews reach loopback addresses
+  for the end-to-end tests; only builds with the `test-hooks` feature read it.
 
 ## [0.24.0] - 2026-12-15
 

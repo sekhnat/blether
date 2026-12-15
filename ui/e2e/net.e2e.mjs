@@ -2,7 +2,7 @@
 // over a real IRC channel (scripts/dev-relay.sh). Contacts the third-party sites, so it is
 // not part of the default suites; run it before releases and look at the screenshots.
 //
-//   scripts/dev-relay.sh start && cargo tauri build --no-bundle
+//   scripts/dev-relay.sh start && cargo tauri build --no-bundle --features test-hooks
 //   BLETHER_NET_TESTS=1 node ui/e2e/net.e2e.mjs [screenshot-dir]
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';

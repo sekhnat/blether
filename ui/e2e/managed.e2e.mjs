@@ -7,7 +7,7 @@
 // $XDG_RUNTIME_DIR/systemd/user, all removed afterwards.
 //
 //   cargo build -p weechat-testkit --example ergo
-//   cargo tauri build --no-bundle && node ui/e2e/managed.e2e.mjs [screenshot-dir]
+//   cargo tauri build --no-bundle --features test-hooks && node ui/e2e/managed.e2e.mjs [screenshot-dir]
 import { mkdtempSync, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';

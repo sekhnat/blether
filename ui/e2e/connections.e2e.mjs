@@ -2,7 +2,7 @@
 // `serve`): auth errors, TLS certificate trust, TOTP, UNIX socket and SSH profiles, reconnect
 // after restart, /upgrade, scrollback paging, desktop notifications and the tray item.
 //
-//   cargo build -p weechat-testkit --example serve && cargo tauri build --no-bundle
+//   cargo build -p weechat-testkit --example serve && cargo tauri build --no-bundle --features test-hooks
 //   node ui/e2e/connections.e2e.mjs [screenshot-dir]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';

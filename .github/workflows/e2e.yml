@@ -92,7 +92,7 @@ jobs:
         run: pnpm -C ui install --frozen-lockfile
       - name: Build the app and the test servers
         run: |
-          cargo tauri build --no-bundle
+          cargo tauri build --no-bundle --features test-hooks
           cargo build -p weechat-testkit --example serve --example up1 --example ergo
 
       # The managed WeeChat runs as a sandboxed systemd user service (headless.rs, unit_file):

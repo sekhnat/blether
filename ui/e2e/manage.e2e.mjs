@@ -3,7 +3,7 @@
 // channel settings, sign-in tools, aliases, triggers, plugins, secured data, the relay, proxies,
 // WeeChat's files and logs.
 //
-//   cargo build -p weechat-testkit --example serve --example ergo && cargo tauri build --no-bundle
+//   cargo build -p weechat-testkit --example serve --example ergo && cargo tauri build --no-bundle --features test-hooks
 //   node ui/e2e/manage.e2e.mjs [screenshot-dir]
 import { existsSync, readFileSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:net';

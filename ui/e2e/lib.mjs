@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /**
- * The app under test: the release build from `cargo tauri build --no-bundle` (cargo test and
- * clippy rebuild target/debug without the embedded UI), or e.g. a packaged AppImage via BLETHER_APP.
+ * The app under test: the release build from `cargo tauri build --no-bundle --features test-hooks` (cargo test and
+ * clippy rebuild target/debug without the embedded UI), or e.g. a packaged AppImage via BLETHER_APP. Without the
+ * test-hooks feature (any packaged build) BLETHER_MEDIA_ALLOW is ignored: media previews from the local test server
+ * are refused, so app.e2e.mjs's preview steps fail there.
  */
 export let APP = process.env.BLETHER_APP ?? join(ROOT, 'target/release/blether');
 /** Test another program from the next startApp on (e.g. an AppImage after a build). */
@@ -144,7 +146,7 @@ export async function startApp(env, args = []) {
   const href = await js('return location.href');
   if (href.startsWith('http://localhost')) {
     await stopApp();
-    throw new Error(`${APP} loads the Vite dev server (${href}); build it with \`cargo tauri build --no-bundle\``);
+    throw new Error(`${APP} loads the Vite dev server (${href}); build it with \`cargo tauri build --no-bundle --features test-hooks\``);
   }
   await js(RECORDER);
 }

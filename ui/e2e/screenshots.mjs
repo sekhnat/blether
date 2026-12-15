@@ -2,7 +2,7 @@
 // conversation staged over real IRC (scripts/dev-relay.sh) by a few plain IRC clients.
 //
 //   scripts/dev-relay.sh start          # a fresh relay: no history from earlier runs
-//   cargo tauri build --no-bundle
+//   cargo tauri build --no-bundle --features test-hooks
 //   BLETHER_E2E_SCALE=2 BLETHER_E2E_SCREEN=1280x900 node ui/e2e/screenshots.mjs [dir]
 //
 // Writes theme-<id>.png and settings-themes-{abyss,light}.png into dir (default: a temporary

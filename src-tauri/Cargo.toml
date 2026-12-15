@@ -15,6 +15,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# For the end-to-end tests' build (`cargo tauri build --no-bundle --features test-hooks`):
+# BLETHER_MEDIA_ALLOW opens loopback addresses to media previews. Never in a release.
+test-hooks = ["blether-net/test-hooks"]
+
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png", "linux-ksni"] }
 tauri-plugin-dialog = "2"
