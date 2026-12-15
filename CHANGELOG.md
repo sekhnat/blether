@@ -28,6 +28,13 @@ versions follow [Semantic Versioning](https://semver.org/).
   only if you chose it in Blether's file dialog or dropped it on the window in the last ten
   minutes.
 
+### Changed
+
+- Faster with long buffers: a burst of new lines (backlog after a reconnection) is added in one
+  step instead of copying the buffer's lines once per line. Typing in WeeChat's own terminal no
+  longer re-reads the buffer's title or writes the local history at every key.
+- A connection the relay dropped fails what is asked of it at once, instead of after a minute.
+
 ## [0.24.0] - 2026-12-15
 
 ### Added
