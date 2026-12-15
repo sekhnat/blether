@@ -6558,6 +6558,7 @@ dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
  "blether-net",
+ "bytes",
  "ccm",
  "getrandom 0.3.4",
  "reqwest",

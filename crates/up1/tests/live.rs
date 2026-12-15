@@ -50,7 +50,7 @@ async fn upload_download_delete_against_up1() {
 
     // Too large: refused before anything is sent (the server would silently truncate it).
     let before = srv.stored_files();
-    let big = up1::Encrypted { seed: enc2.seed.clone(), ident: "a".repeat(22), data: vec![0; up1::MAX_BYTES + 10_000] };
+    let big = up1::Encrypted { seed: enc2.seed.clone(), ident: "a".repeat(22), data: vec![0; up1::MAX_BYTES + 10_000].into() };
     assert!(matches!(server.upload(&net.client(), &big).await, Err(Error::TooLarge)));
     assert_eq!(srv.stored_files(), before, "nothing reached the server");
 }

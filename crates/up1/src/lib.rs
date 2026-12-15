@@ -82,7 +82,8 @@ pub struct Encrypted {
     pub seed: String,
     /// The server-side name (base64url).
     pub ident: String,
-    pub data: Vec<u8>,
+    /// The ciphertext: cheap to clone (a reference count).
+    pub data: bytes::Bytes,
 }
 
 /// A decrypted file.
@@ -151,7 +152,7 @@ pub fn encrypt_with_seed(seed: &[u8; 16], file: &[u8], mime: &str, name: &str) -
     }
     let p = Params::from_seed(seed);
     let data = ccm_seal(&p.key, &p.iv, &plaintext(file, mime, name));
-    Ok(Encrypted { seed: URL_SAFE_NO_PAD.encode(seed), ident: p.ident_b64(), data })
+    Ok(Encrypted { seed: URL_SAFE_NO_PAD.encode(seed), ident: p.ident_b64(), data: data.into() })
 }
 
 /// Encrypt a file under a fresh random seed.
@@ -193,7 +194,10 @@ pub fn decrypt(seed: &str, bytes: &[u8]) -> Result<Decrypted> {
     }
     let header = String::from_utf16(&units).map_err(|_| Error::BadHeader)?;
     let header: Header = serde_json::from_str(&header).map_err(|_| Error::BadHeader)?;
-    Ok(Decrypted { mime: header.mime, name: header.name, data: pt[i..].to_vec() })
+    // The file follows the header: moved down in place rather than copied.
+    let mut data = pt;
+    data.drain(..i);
+    Ok(Decrypted { mime: header.mime, name: header.name, data })
 }
 
 /// An Up1 server: its base URL (ending in `/`) and upload API key.
@@ -229,12 +233,14 @@ impl Server {
         (base_norm.eq_ignore_ascii_case(&self.base) && valid).then_some(seed)
     }
 
-    /// Upload an encrypted file; returns its delete key.
+    /// Upload an encrypted file; returns its delete key. Its data (up to 50 MB) is shared with
+    /// the request, not copied.
     pub async fn upload(&self, client: &reqwest::Client, file: &Encrypted) -> Result<String> {
         if file.data.len() > MAX_BYTES + 4096 {
             return Err(Error::TooLarge);
         }
-        let part = reqwest::multipart::Part::bytes(file.data.clone())
+        let body = reqwest::Body::from(file.data.clone());
+        let part = reqwest::multipart::Part::stream_with_length(body, file.data.len() as u64)
             .file_name("blob")
             .mime_str("application/octet-stream")
             .expect("valid MIME type");
@@ -259,7 +265,8 @@ impl Server {
             return Err(Error::NotFound);
         }
         let resp = resp.error_for_status()?;
-        Ok(resp.bytes().await?.to_vec())
+        // Without a copy when the body is one buffer.
+        Ok(resp.bytes().await?.into())
     }
 
     /// The link that deletes an upload (what [`Server::delete`] opens; also works in a browser).
