@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use crate::*;
+use crate::util::percent_decode;
 
 /// Uploads are on (the commands refuse otherwise).
 pub(crate) fn uploads_on(app: &App) -> Result<Prefs, String> {
@@ -12,25 +13,6 @@ pub(crate) fn uploads_on(app: &App) -> Result<Prefs, String> {
         return Err("uploads are turned off".into());
     }
     Ok(prefs)
-}
-
-/// `%XX` decoding (file names come percent-encoded in a header).
-pub(crate) fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Hold pasted bytes (raw invoke body; name and type in `x-name`/`x-mime`) for upload.

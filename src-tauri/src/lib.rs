@@ -23,6 +23,8 @@ pub mod saved;
 #[cfg(any(mobile, test))]
 mod read_notices;
 pub mod upload;
+mod util;
+use util::now_ms;
 pub mod watch;
 pub mod secrets;
 pub mod settings;
@@ -305,11 +307,6 @@ fn set_media_proxy(settings: &Settings, open: &[String]) {
 /// The history store a profile writes to when it connects: open if it keeps its history.
 fn history_for(history: &history::History, profile: &Profile, days: u32) -> Option<Arc<blether_store::Store>> {
     if profile.history { history.open(days) } else { None }
-}
-
-/// Milliseconds since the Unix epoch.
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
 impl App {

@@ -7,6 +7,7 @@
 //! not a channel, so it opens no channel.
 
 use serde::Serialize;
+use crate::util::percent_decode;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct IrcLink {
@@ -90,24 +91,6 @@ fn split_host_port(authority: &str) -> Option<(String, Option<u16>)> {
 
 fn valid_channel(c: &str) -> bool {
     c.len() > 1 && c.len() <= 200 && !c.chars().any(|ch| ch.is_whitespace() || ch.is_control() || ch == ',' || ch == '\u{7}')
-}
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The first IRC link among command-line arguments.

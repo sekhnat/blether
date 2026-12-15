@@ -10,7 +10,7 @@ use std::io::Write as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use blether_net::Net;
 use serde::{Deserialize, Serialize};
@@ -87,10 +87,6 @@ pub struct Uploads {
     net: Net,
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
-}
-
 impl Uploads {
     pub fn new(history_path: PathBuf) -> Uploads {
         // The Up1 server is the user's choice, so it may be on the LAN: no address block.
@@ -150,7 +146,7 @@ impl Uploads {
         // Still holding `last`: uploads finishing together would otherwise each read the
         // history and write it back without the other's record.
         if prefs.upload_history {
-            let record = Record { ident: enc.ident.clone(), delkey, server: server.base.clone(), name, link: link.clone(), time: now_ms() };
+            let record = Record { ident: enc.ident.clone(), delkey, server: server.base.clone(), name, link: link.clone(), time: crate::util::now_ms() as u64 };
             let mut all = self.history();
             all.push(record);
             if let Err(e) = self.save_history(&all) {
@@ -166,7 +162,7 @@ impl Uploads {
     pub fn history(&self) -> Vec<Record> {
         let mut all: Vec<Record> =
             std::fs::read(&self.history_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let cutoff = now_ms().saturating_sub(KEEP.as_millis() as u64);
+        let cutoff = (crate::util::now_ms() as u64).saturating_sub(KEEP.as_millis() as u64);
         all.retain(|r| r.time > cutoff);
         all.sort_by_key(|r| std::cmp::Reverse(r.time));
         all
@@ -386,8 +382,8 @@ mod tests {
             link: "https://x/#s".into(),
             time,
         };
-        let old = now_ms() - KEEP.as_millis() as u64 - 1000;
-        u.save_history(&[rec("old", old), rec("new", now_ms())]).unwrap();
+        let old = crate::util::now_ms() as u64 - KEEP.as_millis() as u64 - 1000;
+        u.save_history(&[rec("old", old), rec("new", crate::util::now_ms() as u64)]).unwrap();
         use std::os::unix::fs::PermissionsExt as _;
         let mode = std::fs::metadata(dir.path().join("uploads.json")).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
