@@ -12,6 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::error::{Error, Result};
+use crate::transport::bracket;
 
 /// Time for the whole proxy handshake.
 pub const PROXY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -212,10 +213,6 @@ fn socks5_reply(code: u8) -> String {
         _ => "unknown error from the proxy",
     }
     .to_owned()
-}
-
-fn bracket(host: &str) -> String {
-    if host.contains(':') { format!("[{host}]") } else { host.to_owned() }
 }
 
 #[cfg(test)]

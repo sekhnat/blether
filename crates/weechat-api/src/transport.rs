@@ -115,7 +115,7 @@ impl Endpoint {
     pub fn host_header(&self) -> String {
         match self {
             Endpoint::Tcp { host, port, tls, .. } => {
-                let host = if host.contains(':') { format!("[{host}]") } else { host.clone() };
+                let host = bracket(host);
                 match (tls.is_some(), port) {
                     (true, 443) | (false, 80) => host,
                     _ => format!("{host}:{port}"),
@@ -161,6 +161,11 @@ impl Endpoint {
             }
         }
     }
+}
+
+/// A host as it goes before `:port` in a URL or `Host` header: an IPv6 address in brackets.
+pub(crate) fn bracket(host: &str) -> String {
+    if host.contains(':') { format!("[{host}]") } else { host.to_owned() }
 }
 
 /// `/weechat/` → `/weechat`, `/` → ``, `/a//b/api` → `/a/b`.

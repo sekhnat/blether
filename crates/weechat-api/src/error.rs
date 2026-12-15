@@ -16,8 +16,10 @@ pub enum Error {
     Proxy(String),
     #[error("HTTP protocol error: {0}")]
     Http(String),
+    /// Boxed: the WebSocket error is large and would make every `Result` of this crate as
+    /// large. Made with `?` from the unboxed error (the `From` impl below).
     #[error("WebSocket error: {0}")]
-    WebSocket(#[from] Box<tokio_tungstenite::tungstenite::Error>),
+    WebSocket(#[source] Box<tokio_tungstenite::tungstenite::Error>),
     #[error("authentication failed: {0}")]
     Auth(String),
     #[error("a TOTP code is required by this relay")]
