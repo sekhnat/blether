@@ -3,6 +3,7 @@
   // change), searched by words in its name; each with a control for its kind, Reset, and
   // WeeChat's own help for it. Changes are saved in WeeChat's configuration at once.
   import { invoke } from '@tauri-apps/api/core';
+  import { app } from '../../lib/app.svelte';
   import type { OptionHelp, OptionValue } from '../../lib/types';
   import WeechatPicker from './WeechatPicker.svelte';
 
@@ -67,6 +68,54 @@
     }
   }
 
+  // WeeChat's files: saved now, read again, and saved when WeeChat quits.
+  const ON_EXIT = 'weechat.look.save_config_on_exit';
+  let onExit = $state<OptionValue | null>(null);
+  let filesBusy = $state(false);
+  let filesDone = $state<string | null>(null);
+  $effect(() => {
+    const id = profileId;
+    onExit = null;
+    filesDone = null;
+    if (!id) return;
+    invoke<OptionValue[]>('option_values', { profileId: id, names: [ON_EXIT] })
+      .then((v) => profileId === id && (onExit = v[0] ?? null))
+      .catch(() => {});
+  });
+
+  async function files(action: 'save_config' | 'reload_config', done: string) {
+    filesBusy = true;
+    filesDone = null;
+    loadError = null;
+    try {
+      await invoke(action, { profileId });
+      filesDone = done;
+      // What is shown may have changed: asked for again.
+      if (action === 'reload_config') values = {};
+    } catch (e) {
+      loadError = String(e);
+    }
+    filesBusy = false;
+  }
+
+  function reload() {
+    app.ask = {
+      title: "Read WeeChat's files again?",
+      message: 'WeeChat reads its settings from its files: any change made since they were last saved is lost (Blether saves its own changes at once).',
+      confirmLabel: 'Read again',
+      danger: true,
+      onConfirm: () => files('reload_config', 'Read again from the files.'),
+    };
+  }
+
+  async function setOnExit(on: boolean) {
+    try {
+      onExit = await invoke<OptionValue>('set_option', { profileId, name: ON_EXIT, value: on ? 'on' : 'off' });
+    } catch (e) {
+      loadError = String(e);
+    }
+  }
+
   async function toggleHelp(name: string) {
     open = { ...open, [name]: !open[name] };
     if (!open[name] || help[name]) return;
@@ -84,6 +133,23 @@
     WeeChat's own settings, as <code>/set</code> and <code>/fset</code> change them. A change is saved in WeeChat at once; Reset sets an option
     back to its default (a network's options follow <code>irc.server_default</code> again).
   </p>
+  <div class="row" data-weechat-files>
+    <span
+      >WeeChat's files<small
+        >{filesDone ?? "Its settings, in files like weechat.conf and irc.conf: written now (/save), or read again (/reload)."}</small
+      ></span
+    >
+    <span class="buttons">
+      <button class="btn" disabled={filesBusy} onclick={() => files('save_config', 'Saved.')} data-weechat-save>Save now</button>
+      <button class="btn" disabled={filesBusy} onclick={reload} data-weechat-reload>Read again…</button>
+    </span>
+  </div>
+  {#if onExit}
+    <label class="row" data-weechat-save-on-exit>
+      <span>Save when WeeChat quits<small>Changes made in WeeChat itself are written to its files when it quits (<code>{ON_EXIT}</code>).</small></span>
+      <input type="checkbox" checked={onExit.value === 'on'} onchange={(e) => setOnExit(e.currentTarget.checked)} />
+    </label>
+  {/if}
   <div class="row">
     <span>Search<small>{names ? `${matches.length} of ${names.length} options` : 'Asking WeeChat…'}</small></span>
     <input class="text" type="search" placeholder="irc.look nick colour" bind:value={filter} aria-label="Search options" data-options-filter />

@@ -455,6 +455,18 @@ impl Core {
         self.run_commands(CORE, &[admin::network_proxy_command(network, proxy)?, "/save irc".into()]).await
     }
 
+    // ---- files ----
+
+    /// Write every option to WeeChat's files (`/save`).
+    pub async fn save_config(&self) -> Result<(), String> {
+        self.run_commands(CORE, &["/save".into()]).await
+    }
+
+    /// Read WeeChat's files again (`/reload`): what was changed and not saved is lost.
+    pub async fn reload_config(&self) -> Result<(), String> {
+        self.run_commands(CORE, &["/reload".into()]).await
+    }
+
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.
     async fn refilter(&self) -> Result<(), String> {
         tokio::time::sleep(Duration::from_millis(150)).await;

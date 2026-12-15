@@ -399,3 +399,23 @@ async fn proxies_are_added_edited_used_and_deleted() {
     until("its secret gone", || async { !core.secured_data().await.unwrap().names.contains(&"blether_proxy_tor".to_owned()) }).await;
     assert!(core.save_proxy(&ProxyForm { kind: "ftp".into(), ..tor }).await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn weechats_files_are_saved_and_read_again() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    let conf = || std::fs::read_to_string(wc.dir().join("weechat.conf")).unwrap_or_default();
+    // Changed without saving, then saved.
+    core.run_commands("core.weechat", &["/set weechat.look.prefix_suffix \"x\"".into()]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!conf().contains("prefix_suffix = \"x\""));
+    core.save_config().await.unwrap();
+    until("saved", || async { conf().contains("prefix_suffix = \"x\"") }).await;
+    // Changed without saving, then read again: back to what the file has.
+    core.run_commands("core.weechat", &["/set weechat.look.prefix_suffix \"y\"".into()]).await.unwrap();
+    core.reload_config().await.unwrap();
+    until("reloaded", || async {
+        core.options(&["weechat.look.prefix_suffix".into()]).await.unwrap().pop().and_then(|o| o.value).as_deref() == Some("x")
+    })
+    .await;
+}

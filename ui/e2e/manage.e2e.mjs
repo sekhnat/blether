@@ -354,6 +354,25 @@ try {
     await closeSettings();
   });
 
+  await step("WeeChat options: WeeChat's files saved now and read again (asked first); saving on quit switched", async () => {
+    await P.ctl('command /set weechat.look.prefix_suffix "x"');
+    await section('WeeChat');
+    await until('files', () => exists('[data-weechat-save-on-exit] input'), 10000);
+    await press('[data-weechat-save]');
+    await until('saved', () => conf('weechat.conf').includes('prefix_suffix = "x"'), 10000);
+    await P.ctl('command /set weechat.look.prefix_suffix "y"');
+    await press('[data-weechat-reload]');
+    await confirm();
+    await until('read again', async () => (await textOf('[data-weechat-files] small')) === 'Read again from the files.', 10000);
+    await press('[data-weechat-save-on-exit] input');
+    await until('not on quit', () => conf('weechat.conf').includes('save_config_on_exit = off'), 10000);
+    await press('[data-weechat-save-on-exit] input');
+    await until('on quit', () => conf('weechat.conf').includes('save_config_on_exit = on'), 10000);
+    await press('[data-weechat-save]');
+    await until('the value read again kept', () => conf('weechat.conf').includes('prefix_suffix = "x"'), 10000);
+    await closeSettings();
+  });
+
   await step('Relay: Blether\'s own port kept; a port added and removed; the password changed (Blether gets in again with it); TOTP on and off; addresses that shut Blether out asked first', async () => {
     const relayPort = new URL(P.url).port;
     await section('Relay');

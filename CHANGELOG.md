@@ -14,6 +14,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   clients connected now), the TLS certificate and its reload, and the clients connected now.
 - Settings → **Proxies**: WeeChat's proxies for its IRC networks (SOCKS5, SOCKS4, HTTP, with a
   password kept in its secured data), added, edited, deleted, and chosen per network.
+- Settings → WeeChat options: WeeChat's files saved now, read again (asked first), and whether
+  WeeChat saves them when it quits.
 
 ## [0.23.0] - 2026-12-15
 

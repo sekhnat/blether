@@ -156,6 +156,11 @@ so. A change is saved in WeeChat at once (`/save`). **Reset** sets an option bac
 and **?** shows WeeChat's help for it (its description, values and default; WeeChat prints it in
 its core buffer, as `/help` does).
 
+At the top, **WeeChat's files**: **Save now** writes every option to WeeChat's files (`/save`),
+**Read again…** reads them again after asking (`/reload`: what was changed in WeeChat and not
+saved is lost), and **Save when WeeChat quits** (`weechat.look.save_config_on_exit`). WeeChat does
+not tell clients whether it has unsaved changes; Blether saves its own at once.
+
 ### Scripts
 
 Settings → **Scripts** lists the scripts loaded (Reload, Unload, Remove) and those installed but

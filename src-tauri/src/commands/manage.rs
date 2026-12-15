@@ -282,3 +282,15 @@ pub(crate) async fn delete_proxy(app: State<'_, App>, profile_id: String, name: 
 pub(crate) async fn set_network_proxy(app: State<'_, App>, profile_id: String, network: String, proxy: Option<String>) -> Result<(), String> {
     app.core(&profile_id)?.set_network_proxy(&network, proxy.as_deref()).await
 }
+
+/// Write every option to WeeChat's files (`/save`).
+#[tauri::command]
+pub(crate) async fn save_config(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    app.core(&profile_id)?.save_config().await
+}
+
+/// Read WeeChat's files again (`/reload`).
+#[tauri::command]
+pub(crate) async fn reload_config(app: State<'_, App>, profile_id: String) -> Result<(), String> {
+    app.core(&profile_id)?.reload_config().await
+}

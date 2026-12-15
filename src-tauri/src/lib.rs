@@ -502,6 +502,8 @@ macro_rules! commands {
             save_proxy,
             delete_proxy,
             set_network_proxy,
+            save_config,
+            reload_config,
             $($extra,)*
         ]
     };
