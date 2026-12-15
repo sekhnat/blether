@@ -11,6 +11,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Settings → **Filters**: WeeChat's filters, each with a switch, Edit and Delete; add one by
   buffer, tags and text, or a ready-made one (WeeChat's smart filter for joins and parts, every
   join, part and quit, nick changes); filtering turned off and on. The lines shown follow at once.
+- Settings → **Ignores**: who WeeChat ignores, as typed and where (everywhere, a network, a
+  channel), with **Stop ignoring**; ignore a nick, a mask or a regular expression. A nick's menu
+  opens it (**Ignored people…**) instead of printing `/ignore list`.
 
 ## [0.21.0] - 2026-12-14
 

@@ -13,6 +13,7 @@
   import Networks from './settings/Networks.svelte';
   import Scripts from './settings/Scripts.svelte';
   import Filters from './settings/Filters.svelte';
+  import Ignores from './settings/Ignores.svelte';
   import WeechatOptions from './settings/WeechatOptions.svelte';
   import Notifications from './settings/Notifications.svelte';
   import Theme from './settings/Theme.svelte';
@@ -79,6 +80,8 @@
           <Scripts />
         {:else if section === 'Filters'}
           <Filters />
+        {:else if section === 'Ignores'}
+          <Ignores />
         {:else if section === 'Keyboard'}
           <Keyboard bind:prefs />
         {:else if section === 'About'}

@@ -148,6 +148,12 @@ class AppState {
   settingsOpen = $state(false);
   /** The Settings section to open with (then cleared), else the first. */
   settingsSection = $state<string | null>(null);
+
+  /** Open Settings at a section (`Ignores`, `Uploads`…). */
+  openSettings(section: string) {
+    this.settingsSection = section;
+    this.settingsOpen = true;
+  }
   /** The shares list (files uploaded from Blether, SharesDialog). */
   sharesOpen = $state(false);
   /** Show the connection manager even while connected. */
@@ -1137,6 +1143,7 @@ class AppState {
         },
       };
     }
+    if (action === 'ignores') return { ...item, onSelect: () => this.openSettings('Ignores') };
     if (!ASKS.has(action)) return { ...item, onSelect: () => run() };
     if (action === 'ignore') {
       const mask = ignoreMask(nick, tags);
@@ -1145,7 +1152,7 @@ class AppState {
         onSelect: () =>
           (this.ask = {
             title: `Ignore ${nick}?`,
-            message: `WeeChat will hide what ${mask} says${meta.server ? ` on ${meta.server}` : ''}. To undo it, run /ignore list, then /ignore del with the ignore's number.`,
+            message: `WeeChat will hide what ${mask} says${meta.server ? ` on ${meta.server}` : ''}. Settings → Ignores lists who is ignored, to undo it.`,
             confirmLabel: 'Ignore',
             danger: true,
             onConfirm: () => run({ mask }),

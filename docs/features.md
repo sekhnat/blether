@@ -158,6 +158,14 @@ text in some buffers, in WeeChat and in every client, with what each one hides.
 
 Changes are saved in WeeChat at once, and the lines Blether already shows follow them.
 
+### Ignores
+
+Settings → **Ignores** lists the nicks and hosts WeeChat hides (`/ignore`), as they were typed
+(`spam*`, `*!*@example.org`) or as a regular expression, and where: everywhere, on a network, or
+in a channel of it. **Stop ignoring** deletes one; the form ignores a nick, a mask with `*`
+wildcards or a regular expression, everywhere or on one network and channel. **Ignore…** in a
+nick's menu adds one too, and **Ignored people…** opens this list.
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,
@@ -239,8 +247,8 @@ Right-click menus, all running WeeChat commands:
 - **buffers:** pin, copy the name, notifications here (as in settings, every message, or
   never), clear the messages, close (leaving an IRC channel);
 - **nicks** (in the member list, or a nick or avatar in a message): mention, message, whois,
-  op/deop, voice/devoice, kick or kick and ban with a reason, ignore, and show WeeChat's
-  ignore list;
+  op/deop, voice/devoice, kick or kick and ban with a reason, ignore, and the list of
+  ignored people (Settings → Ignores);
 - **messages:** copy the message, the selection or its link, quote it in the input, and save it.
 
 Leaving, clearing, kicking and ignoring ask first.

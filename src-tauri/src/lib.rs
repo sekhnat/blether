@@ -468,6 +468,9 @@ macro_rules! commands {
             save_filter,
             filter_action,
             set_filtering,
+            ignores,
+            add_ignore,
+            delete_ignore,
             $($extra,)*
         ]
     };

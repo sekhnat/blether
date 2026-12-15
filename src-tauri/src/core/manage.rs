@@ -5,7 +5,7 @@
 use weechat_api::Line;
 
 use super::*;
-use crate::admin::{self, Filter, FilterAction, Filters};
+use crate::admin::{self, Filter, FilterAction, Filters, Ignore};
 
 /// Where most commands are run and print.
 const CORE: &str = "core.weechat";
@@ -73,6 +73,27 @@ impl Core {
         let cmd = if on { "/filter enable" } else { "/filter disable" };
         self.run_commands(CORE, &[cmd.into(), "/save weechat".into()]).await?;
         self.refilter().await
+    }
+
+    // ---- ignores ----
+
+    pub async fn ignores(&self) -> Result<Vec<Ignore>, String> {
+        Ok(admin::parse_ignores(&self.core_answer("/ignore list", admin::ignores_complete).await?))
+    }
+
+    pub async fn add_ignore(&self, mask: &str, server: Option<&str>, channel: Option<&str>) -> Result<(), String> {
+        self.run_commands(CORE, &[admin::ignore_add_command(mask, server, channel)?, "/save irc".into()]).await
+    }
+
+    /// Delete an ignore: found again by its mask, network and channel (its number changes when
+    /// one before it goes).
+    pub async fn delete_ignore(&self, ignore: &Ignore) -> Result<(), String> {
+        let now = self.ignores().await?;
+        let found = now
+            .iter()
+            .find(|i| i.mask == ignore.mask && i.server == ignore.server && i.channel == ignore.channel)
+            .ok_or("WeeChat no longer has this ignore")?;
+        self.run_commands(CORE, &[format!("/ignore del {}", found.number), "/save irc".into()]).await
     }
 
     /// WeeChat applies a change on its next main-loop turn and tells clients nothing.

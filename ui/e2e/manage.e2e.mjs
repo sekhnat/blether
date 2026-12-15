@@ -19,6 +19,7 @@ import {
   serveWeechat,
   setShotsDir,
   shot,
+  sidebarItem,
   startApp,
   statusText,
   step,
@@ -115,6 +116,35 @@ try {
     await confirm();
     await until('deleted', async () => !(await exists('[data-filter="robots"]')), 10000);
     if ((await count('[data-filter]')) !== 1) throw new Error('one filter left');
+  });
+
+  await step('an IRC network on ergo, with a channel', async () => {
+    await P.ctl(`command /server add ergo 127.0.0.1/${ERGO.port} -notls -nicks=mgr -autojoin=#manage`);
+    await P.ctl('command /connect ergo');
+    await until('channel joined', () => js(`return !!${sidebarItem('irc.ergo.#manage')}`), 30000);
+  });
+
+  await step('Ignores: added everywhere and on a network, listed in words, one deleted', async () => {
+    await section('Ignores');
+    await until('none', () => exists('[data-ignores-none]'), 10000);
+    await setValue('[data-ignore-mask]', 'troll');
+    await press('[data-ignore-add]');
+    await until('troll', () => exists('[data-ignore="troll"]'), 10000);
+    await setValue('[data-ignore-mask]', '*!*@spam.example');
+    await setValue('[data-ignore-server]', 'ergo', true);
+    await until('channel field', () => exists('[data-ignore-channel]'));
+    await setValue('[data-ignore-channel]', '#manage');
+    await press('[data-ignore-add]');
+    await until('mask', () => exists('[data-ignore="*!*@spam.example"]'), 10000);
+    const t = await textOf('[data-ignore="*!*@spam.example"] small');
+    if (t !== 'in #manage on ergo') throw new Error(t);
+    if ((await textOf('[data-ignore="troll"] small')) !== 'everywhere') throw new Error('troll everywhere');
+    await until('saved', () => conf('irc.conf').includes('spam'), 10000);
+    await shot('61-ignores');
+    await press('[data-ignore="troll"] [data-ignore-delete]');
+    await confirm();
+    await until('deleted', async () => !(await exists('[data-ignore="troll"]')), 10000);
+    if ((await count('[data-ignore]')) !== 1) throw new Error('one ignore left');
   });
 
   await closeSettings();

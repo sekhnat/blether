@@ -17,6 +17,7 @@ export type {
   Scripts,
   Filter,
   Filters,
+  Ignore,
   BufferHit,
   BufferKey,
   BufferMeta,

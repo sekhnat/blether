@@ -90,3 +90,28 @@ async fn filters_are_listed_added_edited_switched_and_deleted() {
     assert!(core.save_filter(&Filter { name: "a b".into(), ..smart.clone() }, None).await.is_err());
     assert!(core.filter_action(FilterAction::Delete, "x /quit").await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ignores_are_listed_added_and_deleted() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    assert!(core.ignores().await.unwrap().is_empty());
+    core.add_ignore("spam*", None, None).await.unwrap();
+    core.add_ignore("b@example.org", Some("libera"), Some("#rust")).await.unwrap();
+    core.add_ignore("re:^bot[0-9]$", Some("oftc"), None).await.unwrap();
+    let list = core.ignores().await.unwrap();
+    assert_eq!(list.iter().map(|i| (i.mask.as_str(), i.server.as_str(), i.channel.as_str())).collect::<Vec<_>>(), [
+        ("^spam.*$", "*", "*"),
+        ("^b@example\\.org$", "libera", "#rust"),
+        ("^^bot[0-9]$$", "oftc", "*"),
+    ]);
+    // The first one deleted: the others' numbers change, and the right one still goes.
+    core.delete_ignore(&list[0]).await.unwrap();
+    core.delete_ignore(&list[2]).await.unwrap();
+    let left = core.ignores().await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!((left[0].number, left[0].mask.as_str()), (1, "^b@example\\.org$"));
+    assert!(core.delete_ignore(&list[2]).await.is_err());
+    assert!(core.add_ignore("a b", None, None).await.is_err());
+    until("saved", || async { std::fs::read_to_string(wc.dir().join("irc.conf")).unwrap_or_default().contains("example") }).await;
+}

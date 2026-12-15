@@ -44,7 +44,7 @@ export const NICK_LABELS: Record<NickAction, string> = {
   kick: 'Kick…',
   kickban: 'Kick and ban…',
   ignore: 'Ignore…',
-  ignores: 'Show ignores',
+  ignores: 'Ignored people…',
   watch: 'Watch',
   unwatch: 'Stop watching',
 };
@@ -52,7 +52,7 @@ export const NICK_LABELS: Record<NickAction, string> = {
 /** Actions that ask first (with ConfirmDialog). */
 export const ASKS: ReadonlySet<NickAction> = new Set(['kick', 'kickban', 'ignore']);
 
-/** The WeeChat command for a nick action (`mention` has none). `reason`: kick reason;
+/** The WeeChat command for a nick action (`mention`, `watch` and `ignores`, which opens Settings → Ignores, have none). `reason`: kick reason;
  *  `mask`: what to ignore (see {@link ignoreMask}); `server`: where the ignore applies. */
 export function ircCommand(action: NickAction, nick: string, opts: { reason?: string; mask?: string; server?: string | null } = {}): string | null {
   const reason = opts.reason?.trim();
@@ -60,6 +60,7 @@ export function ircCommand(action: NickAction, nick: string, opts: { reason?: st
     case 'mention':
     case 'watch':
     case 'unwatch':
+    case 'ignores':
       return null;
     case 'query':
       return `/query ${nick}`;
@@ -68,8 +69,6 @@ export function ircCommand(action: NickAction, nick: string, opts: { reason?: st
       return reason ? `/${action} ${nick} ${reason}` : `/${action} ${nick}`;
     case 'ignore':
       return `/ignore addreplace ${opts.mask ?? nick}${opts.server ? ` ${opts.server}` : ''}`;
-    case 'ignores':
-      return '/ignore list';
     default:
       return `/${action} ${nick}`;
   }

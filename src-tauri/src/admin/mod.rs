@@ -9,7 +9,9 @@
 use serde::{Deserialize, Serialize};
 
 mod filters;
+mod ignores;
 pub use filters::*;
+pub use ignores::*;
 
 /// The kind of an option, told from the values `/set <option> ` completes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]

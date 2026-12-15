@@ -538,6 +538,27 @@ export interface Filters {
   enabled: boolean | null;
   filters: Filter[];
 }
+/**
+ * An ignore of WeeChat, as `/ignore list` shows it.
+ */
+export interface Ignore {
+  /**
+   * `*`: every channel.
+   */
+  channel: string;
+  /**
+   * The regular expression WeeChat matches nicks and hosts against (`^spam.*$` for `spam*`).
+   */
+  mask: string;
+  /**
+   * Its number in the list (`/ignore del <number>`), which changes when one before it goes.
+   */
+  number: number;
+  /**
+   * `*`: every network.
+   */
+  server: string;
+}
 export interface IrcLink {
   /**
    * Channels to open (with their `#`), in order.

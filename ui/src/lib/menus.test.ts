@@ -29,7 +29,7 @@ describe('ircCommand', () => {
     expect(ircCommand('kickban', 'bob', { reason: '' })).toBe('/kickban bob');
     expect(ircCommand('ignore', 'bob', { mask: 'b@example.org', server: 'libera' })).toBe('/ignore addreplace b@example.org libera');
     expect(ircCommand('ignore', 'bob')).toBe('/ignore addreplace bob');
-    expect(ircCommand('ignores', 'bob')).toBe('/ignore list');
+    expect(ircCommand('ignores', 'bob')).toBeNull();
   });
 });
 
