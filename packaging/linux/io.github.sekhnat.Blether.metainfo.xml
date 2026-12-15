@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.25.0" date="2026-12-15">
+      <description>
+        <p>Buffers that mention you can move to the top of the buffer list, under Mentions, until read.</p>
+      </description>
+    </release>
     <release version="0.24.1" date="2026-12-15">
       <description>
         <p>Security hardening: no password downgrade over ws://, a changed relay certificate warned about, images that would keep their location refused, files read or written only when chosen.</p>
