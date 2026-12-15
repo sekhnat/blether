@@ -121,16 +121,19 @@ class AppState {
   mentionHistory = $state<Mention[]>([]);
   /** The profiles whose mentions and saved messages are loaded. */
   private mentionsProfiles = new Set<string>();
+  /** The time, to the minute: the Mentions view's window of recent private messages moves
+   * with it, not only when the store changes. */
+  private minute = $state(Date.now());
   /** Rows of the Mentions view: the history and what the loaded buffers hold. */
   mentions = $derived(
-    mentionItems(this.mentionHistory, Object.values(this.store.mentions).flat(), Object.values(this.store.buffers).map((b) => b.meta), Date.now(), this.owner),
+    mentionItems(this.mentionHistory, Object.values(this.store.mentions).flat(), Object.values(this.store.buffers).map((b) => b.meta), this.minute, this.owner),
   );
   /** The Mentions view's list: mentions, or the saved messages. */
   mentionsTab = $state<'mentions' | 'saved'>('mentions');
   /** The saved messages of the open profiles (saved.jsonl), oldest first. */
   saved = $state<Mention[]>([]);
   /** Rows of the Saved list: the saved lines, with their buffers in this session. */
-  savedItems = $derived(mentionItems(this.saved, [], Object.values(this.store.buffers).map((b) => b.meta), Date.now(), this.owner));
+  savedItems = $derived(mentionItems(this.saved, [], Object.values(this.store.buffers).map((b) => b.meta), this.minute, this.owner));
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
   /** SSH password/passphrase questions waiting for the user, oldest first. */
@@ -262,6 +265,7 @@ class AppState {
     this.sandboxed = info.sandboxed;
     this.attached = true;
     if (info.irc_link) this.openIrcLink(info.irc_link);
+    setInterval(() => (this.minute = Date.now()), 60_000);
     window.addEventListener('focus', () => this.setFocused(true));
     window.addEventListener('blur', () => this.setFocused(false));
     // Interaction proves the user is looking, even if the compositor did not report focus
