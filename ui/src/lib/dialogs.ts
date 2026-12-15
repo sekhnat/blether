@@ -1,8 +1,10 @@
-// File choosers for Settings (G22). The e2e suites cannot drive the native dialog (it is
-// outside the web view), so they may queue the paths it would return in
-// `window.__bletherDialogAnswers`; nothing else sets it.
+// File choosers. The dialogs are opened by Blether's core, which remembers what was chosen:
+// it reads or writes a file for the page only if the person chose it there (or dropped it on
+// the window). The e2e suites cannot drive the native dialog (it is outside the web view), so
+// they may queue the paths it would return in `window.__bletherDialogAnswers`; only a build
+// with the test-hooks feature accepts those.
 
-import { open, save } from '@tauri-apps/plugin-dialog';
+import { invoke } from '@tauri-apps/api/core';
 
 type Filter = { name: string; extensions: string[] };
 
@@ -14,14 +16,13 @@ function queued(): string | undefined {
 /** A file to write, or null if the dialog was cancelled. */
 export async function chooseSavePath(title: string, defaultPath: string, filters: Filter[]): Promise<string | null> {
   const answer = queued();
-  if (answer !== undefined) return answer;
-  return await save({ title, defaultPath, filters });
+  if (answer !== undefined) return invoke<string>('choose_answered', { path: answer });
+  return invoke<string | null>('choose_save', { title, defaultPath, filters });
 }
 
 /** A file to read, or null if the dialog was cancelled. */
-export async function chooseOpenPath(title: string, filters: Filter[]): Promise<string | null> {
+export async function chooseOpenPath(title: string, filters: Filter[] = []): Promise<string | null> {
   const answer = queued();
-  if (answer !== undefined) return answer;
-  const path = await open({ title, multiple: false, directory: false, filters });
-  return typeof path === 'string' ? path : null;
+  if (answer !== undefined) return invoke<string>('choose_answered', { path: answer });
+  return invoke<string | null>('choose_open', { title, filters });
 }

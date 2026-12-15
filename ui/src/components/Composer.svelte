@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
+  import { chooseOpenPath } from '../lib/dialogs';
   import { ANDROID, platformText } from '../lib/platform';
   import { layout } from '../lib/layout.svelte';
   import { applyCompletion, completedCommand, cpLen, pasteSheet } from '../lib/format';
@@ -325,9 +326,8 @@
   }
 
   async function attach() {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const path = await open({ title: 'Upload a file', multiple: false, directory: false });
-    if (typeof path === 'string') app.uploadPath(path);
+    const path = await chooseOpenPath('Upload a file');
+    if (path) app.uploadPath(path);
   }
 
   function autosize() {

@@ -110,6 +110,14 @@ pub(crate) fn started(handle: &AppHandle) {
 
 /// Closing the window: keep running in the tray, ask whether to, or quit.
 pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
+    // Files dropped on the window count as chosen (the page then asks to upload one).
+    if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
+        && let Some(chosen) = window.app_handle().try_state::<crate::chosen::Chosen>()
+    {
+        for p in paths {
+            chosen.allow(p.display().to_string());
+        }
+    }
     if let WindowEvent::CloseRequested { api, .. } = event {
         // Closed while still starting up: nothing to ask, just close.
         let Some(app) = window.app_handle().try_state::<App>() else { return };

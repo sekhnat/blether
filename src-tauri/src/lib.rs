@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod alerted;
 mod alerts;
+mod chosen;
 mod commands;
 pub mod connections;
 #[cfg(desktop)]
@@ -410,6 +411,9 @@ macro_rules! commands {
             custom_css,
             upload_prepare,
             upload_prepare_path,
+            chosen::choose_open,
+            chosen::choose_save,
+            chosen::choose_answered,
             upload_cancel,
             upload_start,
             upload_history,
@@ -515,7 +519,7 @@ pub fn run() {
     init_logging();
 
     let media_cache = Arc::new(media::MediaCache::default());
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().manage(chosen::Chosen::default());
     #[cfg(desktop)]
     let builder = builder
         .plugin(desktop::single_instance())

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { app } from '../lib/app.svelte';
+  import { chooseOpenPath } from '../lib/dialogs';
   import { formatFingerprint } from '../lib/format';
   import { ANDROID, platformText } from '../lib/platform';
   import type { CertProblem, ManagedStatus, Problem, Profile, Target } from '../lib/types';
@@ -219,9 +220,8 @@
     }
   }
   async function chooseKeyFile() {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const path = await open({ title: 'SSH private key', multiple: false, directory: false });
-    if (typeof path === 'string') await importKey(path);
+    const path = await chooseOpenPath('SSH private key');
+    if (path) await importKey(path);
   }
   async function copyKey() {
     if (!publicKey) return;

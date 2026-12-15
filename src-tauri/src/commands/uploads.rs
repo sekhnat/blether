@@ -57,8 +57,9 @@ pub(crate) fn chosen_file(chosen: &str) -> tauri_plugin_fs::FilePath {
     }
 }
 
-/// The contents of a chosen file.
+/// The contents of a file the person chose ([`crate::chosen`]); any other path is refused.
 pub(crate) async fn read_chosen(handle: &AppHandle, chosen: &str) -> Result<Vec<u8>, String> {
+    crate::chosen::check(handle, chosen)?;
     #[cfg(desktop)]
     {
         let _ = handle;
@@ -72,8 +73,10 @@ pub(crate) async fn read_chosen(handle: &AppHandle, chosen: &str) -> Result<Vec<
     }
 }
 
-/// Write a chosen file (on the desktop readable only by the user, as the files Blether keeps).
+/// Write a file the person chose ([`crate::chosen`]; any other path is refused), on the
+/// desktop readable only by the user, as the files Blether keeps.
 pub(crate) async fn write_chosen(handle: &AppHandle, chosen: &str, bytes: Vec<u8>) -> Result<(), String> {
+    crate::chosen::check(handle, chosen)?;
     #[cfg(desktop)]
     {
         let _ = handle;

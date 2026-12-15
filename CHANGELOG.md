@@ -24,6 +24,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   to 0700 if it was open to others.
 - Release builds ignore `BLETHER_MEDIA_ALLOW`, which let media previews reach loopback addresses
   for the end-to-end tests; only builds with the `test-hooks` feature read it.
+- Blether reads or writes a file for the page (an upload, a settings import or export, an SSH key)
+  only if you chose it in Blether's file dialog or dropped it on the window in the last ten
+  minutes.
 
 ## [0.24.0] - 2026-12-15
 
