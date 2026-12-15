@@ -31,13 +31,17 @@ async fn paste_upload_remember_and_delete() {
     assert!(preview.starts_with("blether-media://localhost/"));
     assert_eq!(cache.respond(preview.trim_start_matches("blether-media://localhost"), None).body(), &png);
 
+    // Its metadata cannot be removed: refused while that is asked for, and still waiting.
+    let err = uploads.start(&cache, &p.id, &prefs).await.unwrap_err();
+    assert!(err.contains("could not be read"), "{err}");
+    let as_is = Prefs { upload_strip_metadata: false, ..prefs.clone() };
     let t0 = std::time::Instant::now();
-    let done = uploads.start(&cache, &p.id, &prefs).await.unwrap();
+    let done = uploads.start(&cache, &p.id, &as_is).await.unwrap();
     let server = up1::Server::new(&srv.url, &srv.api_key);
     let seed = server.seed_of(&done.link).expect("a link to the configured server");
     let file = up1::decrypt(seed, &server.download(&Net::trusted().client(), seed).await.unwrap()).unwrap();
     assert_eq!((file.mime.as_str(), file.name.as_str()), ("image/png", "upload.png"), "name hidden by default");
-    assert_eq!(file.data, png, "unparseable PNG passes through unchanged");
+    assert_eq!(file.data, png, "sent as it is with stripping off");
     assert!(cache.get(&format!("upload-{}", p.id)).is_none(), "thumbnail released");
 
     let history = uploads.history();
