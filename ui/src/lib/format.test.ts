@@ -256,6 +256,9 @@ describe('spans and colors', () => {
     expect(spanStyle(red)).toEqual({ cls: '', style: 'color:var(--c-lightred)' });
     expect(spanStyle({ text: 'x', attrs: ATTR.BOLD | ATTR.ITALIC })).toEqual({ cls: 'b i', style: '' });
     expect(cssColor('@chat_nick')).toBe('var(--r-chat_nick, inherit)');
+    // Nothing but a role name goes into the CSS value.
+    expect(cssColor('@x) ; background: url(https://e.example/)')).toBeNull();
+    expect(cssColor('@')).toBeNull();
     expect(cssColor('9')).toBe('var(--t-9)');
     expect(cssColor('214')).toContain('#ffaf00');
     expect(cssColor('default')).toBeNull();

@@ -29,7 +29,8 @@ export const BASIC_COLORS = new Set([
 /** CSS value for a color token, or null for "inherit". Theme variables keep colors readable. */
 export function cssColor(token: string | null | undefined): string | null {
   if (!token || token === 'default') return null;
-  if (token.startsWith('@')) return `var(--r-${token.slice(1)}, inherit)`;
+  // An option role (`@chat_nick`): only a plain name may go into the CSS value.
+  if (token.startsWith('@')) return /^@[a-z_]+$/.test(token) ? `var(--r-${token.slice(1)}, inherit)` : null;
   if (BASIC_COLORS.has(token)) return `var(--c-${token})`;
   const n = Number(token);
   if (Number.isInteger(n) && n >= 0 && n < 256) {
