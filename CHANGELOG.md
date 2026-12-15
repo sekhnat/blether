@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- The relay's answer to the handshake must be a password hash Blether offered: over `ws://` or
+  `http://`, a relay (or someone in between) can no longer make Blether send the password as it
+  is. A relay asking for more PBKDF2 iterations than WeeChat allows (1 000 000) is refused, and
+  the hash is computed off the async runtime.
+
 ## [0.24.0] - 2026-12-15
 
 ### Added

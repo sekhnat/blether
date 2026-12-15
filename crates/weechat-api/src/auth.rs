@@ -9,6 +9,7 @@
 //! TOTP codes go in the `x-weechat-totp` header.
 
 use std::fmt;
+use std::ops::RangeInclusive;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -36,6 +37,11 @@ impl HashAlgo {
         HashAlgo::Sha256,
         HashAlgo::Plain,
     ];
+
+    /// PBKDF2, which runs the number of iterations the relay asks for.
+    pub fn is_pbkdf2(self) -> bool {
+        matches!(self, HashAlgo::Pbkdf2Sha256 | HashAlgo::Pbkdf2Sha512)
+    }
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -97,6 +103,11 @@ impl fmt::Debug for Credentials {
         f.debug_struct("Credentials").field("password", &"..").field("totp", &self.totp).finish()
     }
 }
+
+/// The PBKDF2 iterations a relay may ask for: the range of WeeChat's
+/// `relay.network.password_hash_iterations`. More would keep a thread busy for minutes at
+/// every connection attempt.
+pub const ITERATIONS: RangeInclusive<u32> = 1..=1_000_000;
 
 /// Negotiated authentication parameters (result of the handshake).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,6 +205,12 @@ impl Credentials {
             None => {}
         }
         Ok(headers)
+    }
+
+    /// [`Credentials::headers`] on a blocking thread, as PBKDF2 can take a while.
+    pub async fn headers_blocking(&self, params: &AuthParams) -> Result<Vec<(&'static str, String)>> {
+        let (creds, params) = (self.clone(), *params);
+        tokio::task::spawn_blocking(move || creds.headers(&params)).await.map_err(|e| Error::Auth(e.to_string()))?
     }
 }
 

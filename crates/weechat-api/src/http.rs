@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
-use crate::auth::{AuthParams, Credentials, HashAlgo};
+use crate::auth::{AuthParams, Credentials, HashAlgo, ITERATIONS};
 use crate::error::{Error, Result};
 use crate::transport::Endpoint;
 use crate::types::HandshakeResponse;
@@ -205,13 +205,28 @@ fn decode_chunked(mut data: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// `POST /api/handshake`: negotiate the password hash algorithm.
+///
+/// The answer must be one of the algorithms offered: on a plaintext transport the handshake
+/// can be rewritten on the way, and `plain` (left out of the offer there) would send the
+/// password as it is. PBKDF2 iterations must be within [`ITERATIONS`].
 pub async fn handshake(endpoint: &Endpoint, offer: &[HashAlgo]) -> Result<AuthParams> {
     let algos: Vec<&str> = offer.iter().map(|a| a.as_str()).collect();
     let body = serde_json::json!({ "password_hash_algo": algos });
     let resp = request(endpoint, "POST", &endpoint.http_path("/api/handshake"), &[], Some(&body)).await?.check("POST /api/handshake")?;
-    let hs: HandshakeResponse = resp.json()?;
-    let algo = hs.password_hash_algo.as_deref().ok_or(Error::NoCommonHashAlgo)?.parse()?;
-    Ok(AuthParams { algo, iterations: hs.password_hash_iterations, totp_required: hs.totp })
+    params_of(offer, resp.json()?)
+}
+
+/// The parameters a handshake answer gives, if acceptable for this offer.
+fn params_of(offer: &[HashAlgo], hs: HandshakeResponse) -> Result<AuthParams> {
+    let algo: HashAlgo = hs.password_hash_algo.as_deref().ok_or(Error::NoCommonHashAlgo)?.parse()?;
+    if !offer.contains(&algo) {
+        return Err(Error::NoCommonHashAlgo);
+    }
+    let iterations = hs.password_hash_iterations;
+    if algo.is_pbkdf2() && !ITERATIONS.contains(&iterations) {
+        return Err(Error::Auth(format!("the relay asks for {iterations} PBKDF2 iterations (at most {})", ITERATIONS.end())));
+    }
+    Ok(AuthParams { algo, iterations, totp_required: hs.totp })
 }
 
 /// Authenticated REST call returning JSON (or `Value::Null` for 204).
@@ -223,7 +238,7 @@ pub async fn call(
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value> {
-    let headers = creds.headers(params)?;
+    let headers = creds.headers_blocking(params).await?;
     let resp = request(endpoint, method, path, &headers, body).await?.check(&format!("{method} {path}"))?;
     if resp.body.is_empty() { Ok(Value::Null) } else { resp.json() }
 }
@@ -233,6 +248,30 @@ mod tests {
     use super::*;
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
+
+    fn answer(algo: &str, iterations: u32) -> HandshakeResponse {
+        HandshakeResponse { password_hash_algo: Some(algo.into()), password_hash_iterations: iterations, totp: false }
+    }
+
+    #[test]
+    fn handshake_answer_must_be_offered() {
+        let offer = [HashAlgo::Pbkdf2Sha512, HashAlgo::Sha256];
+        assert!(matches!(params_of(&offer, answer("plain", 0)), Err(Error::NoCommonHashAlgo)));
+        assert!(matches!(params_of(&offer, answer("sha512", 0)), Err(Error::NoCommonHashAlgo)));
+        assert_eq!(params_of(&offer, answer("sha256", 0)).unwrap().algo, HashAlgo::Sha256);
+        let none = HandshakeResponse::default();
+        assert!(matches!(params_of(&offer, none), Err(Error::NoCommonHashAlgo)));
+    }
+
+    #[test]
+    fn pbkdf2_iterations_are_bounded() {
+        let offer = HashAlgo::ALL;
+        assert_eq!(params_of(&offer, answer("pbkdf2+sha512", 100_000)).unwrap().iterations, 100_000);
+        assert!(matches!(params_of(&offer, answer("pbkdf2+sha512", 0)), Err(Error::Auth(_))));
+        assert!(matches!(params_of(&offer, answer("pbkdf2+sha256", u32::MAX)), Err(Error::Auth(_))));
+        // Iterations mean nothing to the other algorithms.
+        assert!(params_of(&offer, answer("sha512", 0)).is_ok());
+    }
 
     #[test]
     fn chunked() {
