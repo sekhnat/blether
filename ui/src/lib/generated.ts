@@ -506,6 +506,38 @@ export interface Version {
   weechat_version_git: string;
   weechat_version_number: number;
 }
+/**
+ * A filter of WeeChat.
+ */
+export interface Filter {
+  /**
+   * The buffers it applies to (`irc.libera.#rust`, `irc.*`, `*`; `!` excludes one).
+   */
+  buffers: string[];
+  enabled: boolean;
+  name: string;
+  /**
+   * The text of the lines it hides, a regular expression (`*`: any; `!` before it: lines
+   * that do not match; `\t` separates the prefix from the message).
+   */
+  regex: string;
+  /**
+   * The tags of the lines it hides (`irc_join,irc_part`; `+` joins tags that must all be
+   * there): `*` for any line.
+   */
+  tags: string;
+}
+/**
+ * The filters of a WeeChat.
+ */
+export interface Filters {
+  /**
+   * Whether filtering is on (`/filter toggle`); `None` when WeeChat's words for it were not
+   * understood (another language).
+   */
+  enabled: boolean | null;
+  filters: Filter[];
+}
 export interface IrcLink {
   /**
    * Channels to open (with their `#`), in order.

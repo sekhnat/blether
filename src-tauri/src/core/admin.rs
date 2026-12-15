@@ -14,7 +14,7 @@ const BATCH: usize = 200;
 
 impl Core {
     /// The completions of several inputs on the core buffer, in order.
-    async fn completions(&self, inputs: &[String]) -> Result<Vec<Completion>, String> {
+    pub(super) async fn completions(&self, inputs: &[String]) -> Result<Vec<Completion>, String> {
         let conn = self.connection().await?;
         let mut out = Vec::with_capacity(inputs.len());
         for chunk in inputs.chunks(BATCH) {

@@ -50,7 +50,7 @@ use crate::connections::{Connections, Hub};
 use crate::core::{Alert, ConnectionInfo, Core, PageEvent, Problem, Status, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{NotifyOverride, Prefs, Profile, Settings, Target};
-use crate::commands::{admin::*, connection::*, media::*, settings::*, uploads::*};
+use crate::commands::{admin::*, connection::*, manage::*, media::*, settings::*, uploads::*};
 
 /// The window layer, which every connection reports to ([`Hub`]).
 struct TauriShell {
@@ -464,6 +464,10 @@ macro_rules! commands {
             script_action,
             enable_script_downloads,
             script_repository,
+            filters,
+            save_filter,
+            filter_action,
+            set_filtering,
             $($extra,)*
         ]
     };

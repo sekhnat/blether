@@ -8,6 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod filters;
+pub use filters::*;
+
 /// The kind of an option, told from the values `/set <option> ` completes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]

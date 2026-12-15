@@ -15,13 +15,17 @@ export const SECTIONS = [
   'Notifications',
   'Uploads',
   'Connection',
+  'Keyboard',
+  'About',
+  // Managing the connected WeeChat: grouped under its name in the list.
   'Networks',
   'WeeChat',
   'Scripts',
-  'Keyboard',
-  'About',
+  'Filters',
 ] as const;
 export type Section = (typeof SECTIONS)[number];
+/** The first section of the WeeChat group. */
+export const FIRST_WEECHAT_SECTION: Section = 'Networks';
 
 const ALL_TOGGLES: Partial<Record<Section, Toggle[]>> = {
   Appearance: [

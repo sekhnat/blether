@@ -15,6 +15,8 @@ export type {
   OptionValue,
   RepoScript,
   Scripts,
+  Filter,
+  Filters,
   BufferHit,
   BufferKey,
   BufferMeta,

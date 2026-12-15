@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings → **Filters**: WeeChat's filters, each with a switch, Edit and Delete; add one by
+  buffer, tags and text, or a ready-made one (WeeChat's smart filter for joins and parts, every
+  join, part and quit, nick changes); filtering turned off and on. The lines shown follow at once.
+
 ## [0.21.0] - 2026-12-14
 
 ### Added

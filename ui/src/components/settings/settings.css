@@ -24,6 +24,17 @@
   flex-direction: column;
   gap: 2px;
   padding: 6px 8px 16px 12px;
+  /* As tall as the body: the list scrolls on its own. */
+  max-height: max(200px, min(70vh, 88vh - 72px));
+  overflow-y: auto;
+}
+.settings-scope nav .nav-group {
+  margin: 12px 10px 4px;
+  font-size: 0.75em;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-faint);
 }
 .settings-scope nav button {
   text-align: left;
@@ -403,6 +414,20 @@
   font-size: 0.88em;
 }
 
+/* A form inside a section (a filter, an alias…): set off from the list above it. */
+.settings-scope .form {
+  margin: 12px 0;
+  padding: 4px 12px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+}
+.settings-scope .form .row input.text,
+.settings-scope .form .row select.text,
+.settings-scope .form .row textarea.text {
+  min-width: min(320px, 100%);
+}
+
 /* Narrow windows and phones: the sections above the body, which no longer scrolls on its own.
    Last in the file, so these win over the rules above. */
 @media (max-width: 560px) {
@@ -412,6 +437,11 @@
   .settings-scope nav {
     flex-direction: row;
     flex-wrap: wrap;
+    max-height: none;
+    overflow: visible;
+  }
+  .settings-scope nav .nav-group {
+    flex-basis: 100%;
   }
   .settings-scope .body {
     border-left: none;
@@ -491,3 +521,4 @@
   font-size: 0.9em;
   padding-inline: 8px;
 }
+

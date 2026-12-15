@@ -12,12 +12,13 @@
   import Messages from './settings/Messages.svelte';
   import Networks from './settings/Networks.svelte';
   import Scripts from './settings/Scripts.svelte';
+  import Filters from './settings/Filters.svelte';
   import WeechatOptions from './settings/WeechatOptions.svelte';
   import Notifications from './settings/Notifications.svelte';
   import Theme from './settings/Theme.svelte';
   import Toggles from './settings/Toggles.svelte';
   import Uploads from './settings/Uploads.svelte';
-  import { SECTIONS, TOGGLES, type Section } from './settings/toggles';
+  import { FIRST_WEECHAT_SECTION, SECTIONS, TOGGLES, type Section } from './settings/toggles';
   import './settings/settings.css';
 
   let prefs = $state<Prefs>({ ...app.prefs });
@@ -48,6 +49,7 @@
     <div class="columns">
       <nav aria-label="Settings sections">
         {#each sections as s (s)}
+          {#if s === FIRST_WEECHAT_SECTION}<div class="nav-group" aria-hidden="true">Managing WeeChat</div>{/if}
           <button class:on={section === s} aria-current={section === s ? 'page' : undefined} data-section-link={s} onclick={() => (section = s)}>{sectionName(s)}</button>
         {/each}
       </nav>
@@ -75,6 +77,8 @@
           <WeechatOptions />
         {:else if section === 'Scripts'}
           <Scripts />
+        {:else if section === 'Filters'}
+          <Filters />
         {:else if section === 'Keyboard'}
           <Keyboard bind:prefs />
         {:else if section === 'About'}

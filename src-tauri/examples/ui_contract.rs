@@ -5,7 +5,7 @@
 //!
 //! CI runs both and fails when the file checked in differs.
 
-use blether_lib::admin::{ChannelList, Network, OptionHelp, OptionValue, RepoScript, Scripts};
+use blether_lib::admin::{ChannelList, Filters, Network, OptionHelp, OptionValue, RepoScript, Scripts};
 use blether_lib::core::{ConnectionInfo, Mention, PageEvent, SearchResults, UiEvent};
 use blether_lib::settings::Settings;
 use schemars::generate::SchemaSettings;
@@ -29,6 +29,7 @@ fn main() {
         ("ChannelList", generator.subschema_for::<ChannelList>()),
         ("Scripts", generator.subschema_for::<Scripts>()),
         ("RepoScript", generator.subschema_for::<RepoScript>()),
+        ("Filters", generator.subschema_for::<Filters>()),
     ];
     let definitions: Map<String, Value> = generator.take_definitions(true).into_iter().collect();
     let properties: Map<String, Value> = roots.into_iter().map(|(name, schema)| (name.to_owned(), schema.to_value())).collect();

@@ -29,6 +29,7 @@ mod admin;
 mod alerts;
 mod connect;
 mod history;
+mod manage;
 mod options;
 mod pump;
 mod read;

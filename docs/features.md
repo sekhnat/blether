@@ -143,6 +143,21 @@ proxy if it has one), searched by name, description or tag, popular ones first; 
 has WeeChat install and load one. Scripts run inside WeeChat with its rights: install only those
 you trust.
 
+### Filters
+
+Settings → **Filters** lists WeeChat's filters (`/filter`), which hide lines by their tags or
+text in some buffers, in WeeChat and in every client, with what each one hides.
+
+- Each filter has a switch, **Edit…** (its name, buffers, tags and text) and **Delete** (asks
+  first).
+- **Add a filter…**: the buffers (`*`, a network's `irc.libera.*`, a channel, `!` to leave one
+  out), the tags of the lines (`irc_join,irc_part`) and their text (a regular expression; `!`
+  first for lines that do not match). Ready-made ones hide the joins, parts and quits of people
+  who did not speak lately (WeeChat's smart filter), every join, part and quit, or nick changes.
+- **Filtering** turns every filter off and on again (`/filter toggle`).
+
+Changes are saved in WeeChat at once, and the lines Blether already shows follow them.
+
 ### The built-in WeeChat
 
 Settings → Connection shows the built-in WeeChat's service: running or stopped and since when,
