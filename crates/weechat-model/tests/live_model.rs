@@ -379,3 +379,27 @@ async fn refetched_lines_take_new_filters() {
     assert_eq!(after.len(), before.len());
     assert!(model.refresh_displayed(id, &fetched).is_empty(), "nothing changes twice");
 }
+
+/// Plain text of a buffer's lines in the model.
+fn texts(model: &Model, id: weechat_api::BufferId) -> Vec<String> {
+    model.lines(id).iter().map(|l| l.plain_text()).collect()
+}
+
+/// A line dated in year 10000 or later (an IRC server's `@time`, a script) is written as
+/// `10000-…`: it must not fail the sync, nor be lost as an event.
+#[tokio::test(flavor = "multi_thread")]
+async fn lines_dated_after_year_9999_are_kept() {
+    let Some(wc) = tk::Builder::default().command("/buffer add far").start() else { return };
+    wc.command("/print -buffer core.far -date 253402300800 far before");
+    let (conn, mut rx) = connect(&wc).await;
+    let mut model = Model::new();
+    let buffers = conn.initial_sync(LINES, Colors::Weechat).await.expect("the sync does not fail");
+    model.reset(None, &buffers, &[], LINES);
+    let far = model.find_by_name("core.far").unwrap();
+    wc.command("/print -buffer core.far -date 253402300800 far after");
+    wc.command("/print marker-far");
+    drain_until_marker(&mut model, &mut rx, "marker-far").await;
+    assert_eq!(texts(&model, far), ["far before", "far after"]);
+    let max = chrono::DateTime::parse_from_rfc3339("9999-12-31T23:59:59Z").unwrap().timestamp_millis();
+    assert!(model.lines(far).iter().all(|l| l.date == max), "dates kept at the latest a client can show");
+}

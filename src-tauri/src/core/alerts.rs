@@ -156,6 +156,9 @@ impl Core {
 
     /// A line arrived while connected: whatever it notifies was told then.
     pub(super) fn saw_line(&self, date: i64) {
+        // A line dated in the future (a server's wrong clock, a script) must not hide the
+        // lines that arrive until then.
+        let date = date.min(chrono::Utc::now().timestamp_millis());
         if let Some((_, until)) = self.state().alerted.as_mut() {
             *until = (*until).max(date);
         }
@@ -189,7 +192,9 @@ impl Core {
                 }
             }
         }
-        let newest = buffers.iter().flat_map(|b| b.lines.iter()).map(|l| l.date).max();
+        // Not past now: see `saw_line`.
+        let now = chrono::Utc::now().timestamp_millis();
+        let newest = buffers.iter().flat_map(|b| b.lines.iter()).map(|l| l.date.min(now)).max();
         if let Some(until) = since.into_iter().chain(newest).max() {
             self.state().alerted = Some((profile.clone(), until));
             self.shell.set_alerted_until(&profile, until);

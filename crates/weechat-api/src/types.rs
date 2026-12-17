@@ -37,6 +37,23 @@ pub fn de_opt_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Erro
     Ok(Option::<W>::deserialize(d)?.map(|W(v)| v))
 }
 
+/// The latest date [`de_date`] gives: 9999-12-31T23:59:59Z, the last one ISO 8601's four-digit
+/// years (and the page's dates) can write.
+pub const LATEST_DATE: DateTime<Utc> = DateTime::from_timestamp(253_402_300_799, 0).unwrap();
+
+/// Deserialize a date WeeChat wrote, never failing on one that is valid for WeeChat:
+/// a date in year 10000 or later (an IRC server's `@time`, a script's line) is written with
+/// five digits or more and becomes [`LATEST_DATE`]; anything else that is not a date (`""`
+/// when the C library cannot convert the time) becomes the epoch, as a line with no date.
+pub fn de_date<'de, D: Deserializer<'de>>(d: D) -> Result<DateTime<Utc>, D::Error> {
+    let s = std::borrow::Cow::<str>::deserialize(d)?;
+    if let Ok(date) = s.parse::<DateTime<Utc>>() {
+        return Ok(date);
+    }
+    let year_digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    Ok(if year_digits > 4 && s.as_bytes().get(year_digits) == Some(&b'-') { LATEST_DATE } else { DateTime::UNIX_EPOCH })
+}
+
 /// Buffer id (stable for the lifetime of the buffer, unrelated to its number).
 pub type BufferId = i64;
 /// Line id: a per-buffer increasing sequence.
@@ -120,7 +137,9 @@ pub struct Line {
     pub id: LineId,
     /// Line number for free-content buffers; -1 for formatted buffers.
     pub y: i32,
+    #[serde(deserialize_with = "de_date")]
     pub date: DateTime<Utc>,
+    #[serde(deserialize_with = "de_date")]
     pub date_printed: DateTime<Utc>,
     pub displayed: bool,
     pub highlight: bool,
@@ -208,6 +227,7 @@ pub struct Nick {
 pub struct HotlistEntry {
     /// Highest priority: 0 low, 1 message, 2 private, 3 highlight.
     pub priority: i8,
+    #[serde(deserialize_with = "de_date")]
     pub date: DateTime<Utc>,
     #[serde(deserialize_with = "de_id")]
     pub buffer_id: BufferId,
@@ -299,5 +319,19 @@ mod tests {
         let n: Nick = serde_json::from_str(r#"{"id":1796667441521876,"parent_group_id":1.79666744151952e+15}"#).unwrap();
         assert_eq!(n.parent_group_id, 1_796_667_441_519_520);
         assert!(serde_json::from_str::<Nick>(r#"{"id":1.5}"#).is_err());
+    }
+
+    /// Dates WeeChat can write that chrono's default rejects: year 10000 or later, and `""`.
+    #[test]
+    fn dates_out_of_range_are_kept() {
+        let line = |date: &str| serde_json::from_str::<Line>(&format!(r#"{{"id":0,"date":"{date}","date_printed":"2026-12-17T19:07:39.238284Z"}}"#)).unwrap();
+        assert_eq!(line("10000-01-01T00:00:00.000000Z").date, LATEST_DATE);
+        assert_eq!(line("31690-07-08T12:00:00.000000Z").date, LATEST_DATE);
+        assert_eq!(line("").date, DateTime::UNIX_EPOCH);
+        assert_eq!(line("0000-01-01T00:00:00.000000Z").date.timestamp(), -62_167_219_200);
+        assert_eq!(line("2026-12-17T19:07:39.238284Z").date.timestamp_micros(), 1_797_534_459_238_284);
+        assert_eq!(LATEST_DATE.to_rfc3339(), "9999-12-31T23:59:59+00:00");
+        let h: HotlistEntry = serde_json::from_str(r#"{"date":"10000-01-01T00:00:00.000000Z","buffer_id":1}"#).unwrap();
+        assert_eq!(h.date, LATEST_DATE);
     }
 }

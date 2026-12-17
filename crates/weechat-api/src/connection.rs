@@ -369,7 +369,8 @@ impl Connection {
 
 /// The listed buffers, each replaced by its fetch when it was `wanted`. One closed since it
 /// was listed (the relay refused its fetch) is kept without lines: its `BufferClosed` event
-/// follows.
+/// follows. So is one whose fetch this client cannot decode: one buffer must not fail the
+/// sync, which would fail again on every reconnect.
 fn merge_fetched(list: Vec<Buffer>, wanted: &[bool], fetched: Vec<Result<Buffer>>) -> Result<Vec<Buffer>> {
     let mut fetched = fetched.into_iter();
     let mut buffers = Vec::with_capacity(list.len());
@@ -383,6 +384,11 @@ fn merge_fetched(list: Vec<Buffer>, wanted: &[bool], fetched: Vec<Result<Buffer>
         match fetched.next().expect("one fetch per eager buffer") {
             Ok(full) => buffers.push(full),
             Err(Error::Request { .. }) => {
+                listed.lines = Some(Vec::new());
+                buffers.push(listed);
+            }
+            Err(Error::Json(e)) => {
+                tracing::warn!("buffer {}: cannot decode its lines: {e}", listed.name);
                 listed.lines = Some(Vec::new());
                 buffers.push(listed);
             }
