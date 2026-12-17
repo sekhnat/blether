@@ -442,3 +442,29 @@ async fn relay_plugin_buffers_are_left_out() {
     assert!(!kept.iter().any(|n| n.starts_with("relay.")), "{kept:?}");
     assert!(model.total_unread().is_empty(), "relay.list's own hotlist entry is not counted: {:?}", model.total_unread());
 }
+
+/// A free buffer's line printed again at the same `y` (as /list, fset and /script redraw a
+/// row) keeps its id: WeeChat sends `buffer_line_added` with that id again, and the new text
+/// must replace the old.
+#[tokio::test(flavor = "multi_thread")]
+async fn free_buffer_lines_redrawn_in_place_are_shown() {
+    let Some(wc) = tk::Builder::default().command("/print -newbuffer fb -free -y 0 zero").start() else { return };
+    wc.command("/print -buffer core.fb -y 1 one");
+    wc.command("/print -buffer core.fb -y 2 two");
+    let (conn, mut rx) = connect(&wc).await;
+    let mut model = Model::new();
+    model.reset(None, &conn.initial_sync(LINES, Colors::Weechat).await.unwrap(), &[], LINES);
+    let fb = model.find_by_name("core.fb").unwrap();
+    assert_eq!(texts(&model, fb), ["zero", "one", "two"]);
+
+    wc.command("/print -buffer core.fb -y 1 replaced");
+    wc.command("/print -buffer core.fb -y 4 four");
+    wc.command("/print -buffer core.fb -y 3 three");
+    wc.command("/print marker-fb");
+    let deltas = drain_until_marker(&mut model, &mut rx, "marker-fb").await;
+    assert_eq!(texts(&model, fb), ["zero", "replaced", "two", "three", "four"]);
+    assert!(deltas.iter().any(|d| matches!(d, Delta::LineUpdated { line, .. } if line.plain_text() == "replaced")));
+    let ids: Vec<_> = model.lines(fb).iter().map(|l| l.id).collect();
+    assert!(ids.windows(2).all(|w| w[0] < w[1]), "ids unique and in order: {ids:?}");
+    assert_matches_fresh_sync(&model, &conn, LINES).await;
+}

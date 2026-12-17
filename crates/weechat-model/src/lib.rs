@@ -354,6 +354,25 @@ impl BufferState {
         }
     }
 
+    /// A free buffer's line printed again at its `y` (its id): it replaces the line held with
+    /// that id, or, if none is held (trimmed, or loaded only in part), takes its place among
+    /// them, so that ids stay unique and in order. Not counted as unread: a redraw.
+    fn redraw(&mut self, buffer_id: BufferId, view: LineView) -> Option<Delta> {
+        match self.lines.binary_search_by_key(&view.id, |l| l.id) {
+            Ok(i) if self.lines[i] == view => None,
+            Ok(i) => {
+                self.lines[i] = view.clone();
+                Some(Delta::LineUpdated { buffer_id, line: Box::new(view) })
+            }
+            // Older than every line held: what was trimmed stays out.
+            Err(0) => None,
+            Err(i) => {
+                self.lines.insert(i, view);
+                Some(Delta::BufferLoaded { buffer: Box::new(self.snapshot()) })
+            }
+        }
+    }
+
     /// Counts of lines after `line_id`, by the same rule as the optimistic update in
     /// [`Model::apply`]: displayed lines from others, by notify level.
     fn counts_after(&self, line_id: LineId) -> Hotlist {
@@ -580,10 +599,16 @@ impl Model {
             Event::LineAdded { buffer_id, line } => {
                 let max_lines = self.max_lines();
                 let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
-                // Line ids increase within a buffer: one not above the newest held was handled
-                // already (lines fetched after subscribing, at the initial sync, can include
-                // lines whose events are still queued) or trimmed since.
+                // Line ids increase within a formatted buffer: one not above the newest held
+                // was handled already (lines fetched after subscribing, at the initial sync, can
+                // include lines whose events are still queued) or trimmed since.
                 if state.lines.back().is_some_and(|l| l.id >= line.id) {
+                    // In a free buffer the id is the line's `y`: a line printed again at a `y`
+                    // replaces it (as /list, fset and /script redraw a row), and WeeChat sends it
+                    // again with the same id.
+                    if state.meta.free {
+                        out.extend(state.redraw(*buffer_id, LineView::from_line(line)));
+                    }
                     return out;
                 }
                 let view = LineView::from_line(line);
@@ -869,6 +894,28 @@ mod tests {
         assert!(model.apply(&Event::BufferOpened(Box::new(list))).is_empty());
         assert!(model.apply(&message(3, 1)).is_empty());
         assert_eq!(model.buffer_ids(), [2]);
+    }
+
+    /// In a free buffer a line printed at a `y` that is held replaces it (once), one between
+    /// held lines takes its place, and one older than all of them stays out.
+    #[test]
+    fn free_buffer_lines_printed_again_replace_the_line_at_their_y() {
+        let row = |id: LineId, text: &str| Event::LineAdded { buffer_id: 1, line: Box::new(Line { id, y: id as i32, message: text.into(), ..Line::default() }) };
+        let mut fb = buffer(1, "core.fb");
+        fb.kind = BufferType::Free;
+        let mut model = Model::new();
+        model.reset(None, &[fb], &[], 0);
+        for (id, text) in [(2, "two"), (4, "four"), (6, "six")] {
+            model.apply(&row(id, text));
+        }
+        let texts = |m: &Model| m.lines(1).iter().map(|l| l.plain_text()).collect::<Vec<_>>();
+        let deltas = model.apply(&row(4, "FOUR"));
+        assert!(matches!(&deltas[..], [Delta::LineUpdated { line, .. }] if line.plain_text() == "FOUR"), "{deltas:?}");
+        assert!(model.apply(&row(4, "FOUR")).is_empty(), "the same line again changes nothing");
+        assert!(matches!(&model.apply(&row(5, "five"))[..], [Delta::BufferLoaded { .. }]));
+        assert!(model.apply(&row(1, "one")).is_empty());
+        assert_eq!(texts(&model), ["two", "FOUR", "five", "six"]);
+        assert_eq!(model.hotlist(1).counts, [3, 0, 0, 0], "the three new lines; a redraw is not unread");
     }
 
     #[test]
