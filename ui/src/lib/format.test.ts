@@ -6,6 +6,7 @@ import {
   announcement,
   applyCompletion,
   buildRows,
+  dayLabel,
   cpLen,
   dropPrefix,
   eventSummary,
@@ -131,6 +132,26 @@ describe('buildRows (recorded #rust lines)', () => {
 
   it('marks the highlight line', () => {
     expect(rust.lines.filter((l) => l.highlight).map((l) => l.nick)).toEqual(['bob']);
+  });
+
+  // A repeated key stops Svelte's keyed {#each}: the page is no longer updated at all.
+  const keysOf = (rows: ReturnType<typeof buildRows>) => rows.map((r) => r.key);
+
+  it('gives every row its own key when dates go back, as in a free buffer (core.secured_data)', () => {
+    // A free buffer's blank lines have no date (0) between dated ones.
+    const day = new Date(2026, 11, 16, 20).getTime();
+    const lines = rust.lines.filter((l) => !l.event).map((l, i) => ({ ...l, id: i, date: i % 2 ? 0 : day + i * 1000 }));
+    const rows = buildRows(lines, { readMarker: null, showEvents: true });
+    expect(new Set(keysOf(rows)).size).toBe(rows.length);
+    // One separator: undated lines and lines back in time start no day.
+    expect(rows.filter((r) => r.kind === 'day').map((r) => r.kind === 'day' && r.label)).toEqual([dayLabel(day)]);
+  });
+
+  it('gives every row its own key when lines from this computer and from WeeChat alternate', () => {
+    const lines = rust.lines.filter((l) => !l.event).map((l, i) => ({ ...l, date: 1_000_000 + i * 1000, id: i % 2 ? i : -10 - i }));
+    const rows = buildRows(lines, { readMarker: null, showEvents: true });
+    expect(rows.filter((r) => r.kind === 'note').length).toBeGreaterThan(1);
+    expect(new Set(keysOf(rows)).size).toBe(rows.length);
   });
 });
 

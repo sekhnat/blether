@@ -6,6 +6,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Blether no longer stays on **Connecting…** for good when the buffer it opens is a free one,
+  such as WeeChat's `/secure` buffer (`core.secured_data`). Its blank lines have no date, so the
+  same day separator was listed twice, and the page stopped updating: the connection was up
+  behind it. Lines without a date, or older than the line before, no longer start a day, and
+  no two rows of a buffer share a key.
+
 ## [0.25.1] - 2026-12-17
 
 ### Fixed

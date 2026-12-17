@@ -287,18 +287,29 @@ export function buildRows(
   opts: { readMarker: number | null; showEvents: boolean; now?: number; away?: Away | null; showFiltered?: boolean },
 ): Row[] {
   const rows: Row[] = [];
+  // Every row gets its own key: a repeated one stops Svelte's keyed {#each}, and the page is
+  // no longer updated at all. Repeats (the history note, when lines from this computer and
+  // WeeChat's alternate) get a suffix; the first keeps its key.
+  const used = new Map<string, number>();
+  const push = (row: Row) => {
+    const n = used.get(row.key) ?? 0;
+    used.set(row.key, n + 1);
+    rows.push(n ? { ...row, key: `${row.key}~${n}` } : row);
+  };
   let stored = false;
   let awayPlaced = !opts.away;
-  let lastDay = '';
+  // The start of the day of the last separator: a day starts only with a later one, so lines
+  // without a date (0, as in a free buffer such as core.secured_data) or back in time start none.
+  let lastDayStart = -Infinity;
   let prev: LineView | null = null;
   let markerPlaced = false;
   let pendingEvents: LineView[] = [];
   const flushEvents = () => {
     if (!pendingEvents.length) return;
     if (pendingEvents.length === 1) {
-      rows.push({ kind: 'line', key: `l${pendingEvents[0].id}`, line: pendingEvents[0], continued: false });
+      push({ kind: 'line', key: `l${pendingEvents[0].id}`, line: pendingEvents[0], continued: false });
     } else {
-      rows.push({ kind: 'events', key: `e${pendingEvents[0].id}`, lines: pendingEvents });
+      push({ kind: 'events', key: `e${pendingEvents[0].id}`, lines: pendingEvents });
     }
     pendingEvents = [];
   };
@@ -307,7 +318,7 @@ export function buildRows(
     if (fromHistory(line)) stored = true;
     else if (stored) {
       flushEvents();
-      rows.push({ kind: 'note', key: 'stored', text: platformText('The messages above come from this computer') });
+      push({ kind: 'note', key: 'stored', text: platformText('The messages above come from this computer') });
       stored = false;
       prev = null;
     }
@@ -316,20 +327,20 @@ export function buildRows(
       const text = opts.away.complete
         ? 'While you were away'
         : 'While you were away · earlier messages are no longer in WeeChat';
-      rows.push({ kind: 'note', key: 'away', text });
+      push({ kind: 'note', key: 'away', text });
       awayPlaced = true;
       prev = null;
     }
-    const day = dayKey(line.date);
-    if (day !== lastDay) {
+    const dayStart = line.date > 0 ? new Date(line.date).setHours(0, 0, 0, 0) : -Infinity;
+    if (dayStart > lastDayStart) {
       flushEvents();
-      rows.push({ kind: 'day', key: `d${day}`, label: dayLabel(line.date, opts.now) });
-      lastDay = day;
+      push({ kind: 'day', key: `d${dayKey(line.date)}`, label: dayLabel(line.date, opts.now) });
+      lastDayStart = dayStart;
       prev = null;
     }
     if (!markerPlaced && opts.readMarker !== null && opts.readMarker >= 0 && line.id > opts.readMarker && !line.self_msg) {
       flushEvents();
-      rows.push({ kind: 'unread', key: 'unread' });
+      push({ kind: 'unread', key: 'unread' });
       markerPlaced = true;
       prev = null;
     }
@@ -345,7 +356,7 @@ export function buildRows(
       prev.nick === line.nick &&
       !line.tags.includes('irc_action') &&
       line.date - prev.date < 5 * 60_000;
-    rows.push({ kind: 'line', key: `l${line.id}`, line, continued });
+    push({ kind: 'line', key: `l${line.id}`, line, continued });
     prev = line;
   }
   flushEvents();
