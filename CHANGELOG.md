@@ -6,6 +6,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A connection attempt that failed or was given up during its sync no longer stays open in
+  the background. Each one kept receiving WeeChat's events and counted against the relay's
+  `relay.network.max_clients` (5 by default), so after a few of them the relay turned every
+  new connection away, Blether's and other clients' alike, until Blether quit. A closed
+  connection now also leaves at once: WeeChat does not answer the close, so it stayed open.
+
 ## [0.25.0] - 2026-12-15
 
 ### Added

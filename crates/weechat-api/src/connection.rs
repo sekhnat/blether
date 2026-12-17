@@ -110,8 +110,14 @@ impl Connection {
         let pending: Pending = Arc::default();
         let closed = Arc::new(AtomicBool::new(false));
 
+        // Dropped when the writer ends (the close frame sent, or a write failed): the reader
+        // then stops too, which drops the socket. WeeChat does not answer a close frame, so
+        // waiting for its own would only keep the client counted against
+        // `relay.network.max_clients`, and a reader left running keeps the socket open for good.
+        let (writer_done_tx, mut writer_done) = oneshot::channel::<()>();
         let writer_closed = closed.clone();
         tokio::spawn(async move {
+            let _done = writer_done_tx;
             while let Some(msg) = out_rx.recv().await {
                 let is_close = matches!(msg, Message::Close(_));
                 if sink.send(msg).await.is_err() || is_close {
@@ -123,11 +129,16 @@ impl Connection {
         });
 
         let reader_pending = pending.clone();
-        let reader_out = out_tx.clone();
+        // Weak, so that the writer ends (and closes the socket) once every handle is dropped.
+        let reader_out = out_tx.downgrade();
         let reader_closed = closed.clone();
         tokio::spawn(async move {
             let reason = loop {
-                let msg = match source.next().await {
+                let next = tokio::select! {
+                    next = source.next() => next,
+                    _ = &mut writer_done => break None,
+                };
+                let msg = match next {
                     None => break None,
                     Some(Err(e)) => break Some(e.to_string()),
                     Some(Ok(m)) => m,
@@ -139,7 +150,9 @@ impl Connection {
                         Err(_) => continue,
                     },
                     Message::Ping(p) => {
-                        let _ = reader_out.send(Message::Pong(p));
+                        if let Some(out) = reader_out.upgrade() {
+                            let _ = out.send(Message::Pong(p));
+                        }
                         continue;
                     }
                     Message::Close(frame) => break frame.map(|f| f.reason.to_string()).filter(|r| !r.is_empty()),

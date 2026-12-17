@@ -59,6 +59,39 @@ async fn every_hash_algo_authenticates_over_tcp_and_unix() {
     }
 }
 
+/// A connection closed, or dropped without `close` (an attempt that failed or was cancelled
+/// during its sync), must leave the relay at once: WeeChat counts every open socket against
+/// `relay.network.max_clients`, a socket left open keeps receiving the synced events, and
+/// WeeChat does not answer a close frame by closing its side.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_or_dropped_connection_leaves_the_relay() {
+    let Some(wc) = tk::Builder::default().command("/set relay.network.max_clients 1").start() else { return };
+    let ep = Endpoint::parse(&wc.url()).unwrap();
+
+    // The relay's only client slot must come free soon after.
+    let take_the_slot = || async {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            match connect(&ep, &creds(), &HashAlgo::ALL).await {
+                Ok(c) => return c,
+                Err(_) if tokio::time::Instant::now() < deadline => tokio::time::sleep(Duration::from_millis(50)).await,
+                Err(e) => panic!("the previous connection still holds the relay's only slot: {e}"),
+            }
+        }
+    };
+
+    let (conn, rx) = take_the_slot().await;
+    conn.sync(-10, Colors::Weechat, None).await.unwrap();
+    drop((conn, rx));
+
+    let (conn, _rx) = take_the_slot().await;
+    conn.sync(-10, Colors::Weechat, None).await.unwrap();
+    conn.close();
+
+    let (conn, _rx) = take_the_slot().await;
+    conn.version().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn wrong_password_is_auth_error() {
     let Some(wc) = tk::start() else { return };
