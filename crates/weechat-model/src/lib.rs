@@ -759,6 +759,40 @@ impl Model {
         Some(Delta::Hotlist { buffer_id: id, hotlist: state.hotlist })
     }
 
+    /// A free buffer's lines fetched again (`requested`: the count asked for). WeeChat sends no
+    /// event when a row is cleared or the last one freed: these replace the lines held.
+    /// `BufferLoaded` if anything changed; `None` for a buffer not loaded, or not free.
+    pub fn replace_lines(&mut self, id: BufferId, fetched: &[Line], requested: i32) -> Option<Delta> {
+        let max_lines = self.max_lines();
+        let state = self.buffers.get_mut(&id).filter(|s| s.loaded && s.meta.free)?;
+        let lines: VecDeque<LineView> = fetched[fetched.len().saturating_sub(max_lines)..].iter().map(LineView::from_line).collect();
+        if lines == state.lines {
+            return None;
+        }
+        state.lines = lines;
+        state.has_more = fetched.len() > max_lines || requested != 0 && fetched.len() >= requested.unsigned_abs() as usize;
+        Some(Delta::BufferLoaded { buffer: Box::new(state.snapshot()) })
+    }
+
+    /// The numbers WeeChat gives the buffers now, from a fresh list: closing a buffer lowers
+    /// the numbers of those after it with no event. A `BufferUpdated` for each that changed,
+    /// then the new order.
+    pub fn set_numbers(&mut self, listed: &[Buffer]) -> Vec<Delta> {
+        let mut out = Vec::new();
+        for b in listed {
+            if let Some(state) = self.buffers.get_mut(&b.id)
+                && state.meta.number != b.number
+            {
+                state.meta.number = b.number;
+                out.push(Delta::BufferUpdated { meta: Box::new(state.meta.clone()) });
+            }
+        }
+        if !out.is_empty() {
+            out.push(Delta::BufferOrder { ids: self.buffer_ids() });
+        }
+        out
+    }
+
     /// Whether a buffer's lines and nicklist were fetched (unknown buffers count as loaded:
     /// there is nothing to fetch).
     pub fn is_loaded(&self, id: BufferId) -> bool {
@@ -933,6 +967,29 @@ mod tests {
         assert!(deltas.iter().any(|d| matches!(d, Delta::LinesCleared { buffer_id: 1 })), "{deltas:?}");
         model.apply(&message(1, 0));
         assert_eq!(model.lines(1).iter().map(|l| l.id).collect::<Vec<_>>(), [0]);
+    }
+
+    /// A free buffer fetched again takes the lines WeeChat holds now; a formatted one is left
+    /// alone. Numbers follow a fresh list.
+    #[test]
+    fn free_buffers_refetched_and_numbers_relisted() {
+        let row = |id: LineId, text: &str| Line { id, y: id as i32, message: text.into(), ..Line::default() };
+        let mut fb = buffer(1, "core.fb");
+        fb.kind = BufferType::Free;
+        fb.number = 2;
+        fb.lines = Some(vec![row(0, "zero"), row(1, "one"), row(2, "two")]);
+        let mut model = Model::new();
+        model.reset(None, &[fb.clone(), Buffer { number: 3, ..buffer(2, "core.b") }], &[], -300);
+        let now = [row(0, ""), row(1, "one")];
+        assert!(matches!(model.replace_lines(1, &now, -300), Some(Delta::BufferLoaded { .. })));
+        assert_eq!(model.lines(1).iter().map(|l| l.plain_text()).collect::<Vec<_>>(), ["", "one"]);
+        assert!(model.replace_lines(1, &now, -300).is_none(), "unchanged");
+        assert!(model.replace_lines(2, &now, -300).is_none(), "not free");
+
+        let relisted = [Buffer { number: 1, ..buffer(1, "core.fb") }, Buffer { number: 3, ..buffer(2, "core.b") }];
+        let deltas = model.set_numbers(&relisted);
+        assert!(matches!(&deltas[..], [Delta::BufferUpdated { meta }, Delta::BufferOrder { .. }] if meta.id == 1 && meta.number == 1), "{deltas:?}");
+        assert!(model.set_numbers(&relisted).is_empty());
     }
 
     #[test]

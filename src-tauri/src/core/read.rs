@@ -44,8 +44,13 @@ impl Core {
             self.flush_pending_read(Some(prev)).await;
         }
         for id in buffer.into_iter().chain(beside) {
+            let loaded = self.state().model.is_loaded(id);
             if let Err(e) = self.ensure_loaded(id).await {
                 tracing::warn!("loading buffer {id}: {e}");
+            }
+            // A free buffer shown again: rows WeeChat cleared meanwhile sent no event.
+            if loaded {
+                self.refresh_free(id).await;
             }
         }
         // Leaving a buffer: move WeeChat's read marker to its end (like switching in the TUI).

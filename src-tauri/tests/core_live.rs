@@ -1446,3 +1446,44 @@ async fn no_log_lines_are_not_kept_in_the_history() {
     let stored: Vec<String> = store.all("test", "core.nl", None).unwrap().iter().map(|l| l.message.clone()).collect();
     assert_eq!(stored, ["kept"]);
 }
+
+/// Clearing a free buffer's line (printing nothing at its `y`) sends no event: Blether fetches
+/// the buffer again after its next lines, and when it is shown.
+#[tokio::test(flavor = "multi_thread")]
+async fn free_buffer_lines_cleared_in_weechat_are_cleared_here() {
+    let Some(wc) = tk::Builder::default().command("/print -newbuffer fc -free -y 0 zero").start() else { return };
+    wc.command("/print -buffer core.fc -y 1 one");
+    wc.command("/print -buffer core.fc -y 2 two");
+    let (core, rec) = connected(&wc).await;
+    let fc = rec.buffer_id("core.fc").await;
+    poll("three lines", || texts(&core, fc) == ["zero", "one", "two"]).await;
+
+    // Cleared, then a redraw of another row.
+    wc.command("/print -buffer core.fc -y 0");
+    wc.command("/print -buffer core.fc -y 1 one again");
+    poll("cleared with the redraw", || texts(&core, fc) == ["", "one again", "two"]).await;
+
+    // Cleared alone (the last line is freed): seen when the buffer is shown.
+    wc.command("/print -buffer core.fc -y 2");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    core.set_view(Some(fc), None, true).await;
+    poll("cleared when shown", || texts(&core, fc) == ["", "one again"]).await;
+}
+
+/// WeeChat lowers the numbers of the buffers after one that closes, without an event:
+/// Blether's numbers follow.
+#[tokio::test(flavor = "multi_thread")]
+async fn buffer_numbers_follow_weechat_after_a_close() {
+    let Some(wc) = tk::Builder::default().command("/buffer add na").command("/buffer add nb").command("/buffer add nc").start() else {
+        return;
+    };
+    let (core, rec) = connected(&wc).await;
+    let nc = rec.buffer_id("core.nc").await;
+    let number = |id| {
+        let Delta::Reset { buffers, .. } = core.snapshot() else { unreachable!() };
+        buffers.iter().find(|b| b.meta.id == id).map(|b| b.meta.number)
+    };
+    assert_eq!(number(nc), Some(4));
+    wc.input("core.nb", "/buffer close");
+    poll("nc renumbered", || number(nc) == Some(3)).await;
+}

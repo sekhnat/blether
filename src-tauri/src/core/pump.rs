@@ -66,6 +66,16 @@ impl Core {
             if let Delta::LinesCleared { buffer_id } | Delta::BufferClosed { buffer_id } = d {
                 self.state().search_cache.remove(*buffer_id);
             }
+            if let Delta::BufferClosed { .. } = d {
+                self.refresh_numbers_soon();
+            }
+        }
+        for ev in events {
+            if let Event::LineAdded { buffer_id, .. } = ev
+                && self.state().model.meta(*buffer_id).is_some_and(|m| m.free)
+            {
+                self.refresh_free_soon(*buffer_id);
+            }
         }
         let answers = self.secure_lines(events);
         // The buffers being read that got lines (one per pane at most).
@@ -90,6 +100,65 @@ impl Core {
             self.hotlist_kick.notify_one();
         }
         deltas
+    }
+
+    /// Fetch a free buffer's lines again in a moment ([`REFRESH_SETTLE`]), once for the lines
+    /// that come meanwhile: WeeChat sends no event when one of its rows is cleared, or the last
+    /// one freed, which scripts do while they redraw.
+    pub(super) fn refresh_free_soon(self: &Arc<Self>, buffer_id: BufferId) {
+        if !self.state().free_refresh.insert(buffer_id) {
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(REFRESH_SETTLE).await;
+            let Some(core) = weak.upgrade() else { return };
+            core.state().free_refresh.remove(&buffer_id);
+            core.refresh_free(buffer_id).await;
+        });
+    }
+
+    /// Fetch a free buffer's lines again (as many as are held, at least a sync's), for those
+    /// WeeChat cleared without an event.
+    pub(super) async fn refresh_free(&self, buffer_id: BufferId) {
+        let held = {
+            let model = &self.state().model;
+            if !model.meta(buffer_id).is_some_and(|m| m.free) || !model.is_loaded(buffer_id) {
+                return;
+            }
+            model.line_count(buffer_id)
+        };
+        let count = -i32::try_from(held.max(INITIAL_LINES.unsigned_abs() as usize)).unwrap_or(i32::MAX);
+        let Ok(conn) = self.connection().await else { return };
+        // Closed meanwhile: nothing to do.
+        let Ok(lines) = conn.lines(buffer_id, count, Colors::Weechat).await else { return };
+        let delta = self.state().model.replace_lines(buffer_id, &lines, count);
+        if let Some(delta) = delta {
+            self.state().search_cache.remove(buffer_id);
+            self.emit_deltas(vec![delta]);
+        }
+    }
+
+    /// Fetch the buffer numbers again in a moment ([`REFRESH_SETTLE`]): when a buffer closes,
+    /// WeeChat lowers the numbers of those after it without an event.
+    pub(super) fn refresh_numbers_soon(self: &Arc<Self>) {
+        if std::mem::replace(&mut self.state().numbers_refresh, true) {
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(REFRESH_SETTLE).await;
+            let Some(core) = weak.upgrade() else { return };
+            core.state().numbers_refresh = false;
+            let Ok(conn) = core.connection().await else { return };
+            match conn.buffers(0, false, Colors::Strip).await {
+                Ok(listed) => {
+                    let deltas = core.state().model.set_numbers(&listed);
+                    core.emit_deltas(deltas);
+                }
+                Err(e) => tracing::warn!("fetching the buffer numbers: {e}"),
+            }
+        });
     }
 
     /// [`Core::handle_events`] and send the result, if there are events; empties `events`.

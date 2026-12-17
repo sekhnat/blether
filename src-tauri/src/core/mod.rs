@@ -248,6 +248,9 @@ impl schemars::JsonSchema for PageEvent {
 
 /// How long after a `/filter` command its lines are fetched again.
 const FILTER_SETTLE: Duration = Duration::from_millis(300);
+/// How long a free buffer's lines, or the buffer numbers after a close, wait before they are
+/// fetched again: a redraw or a series of closes is done by then, and fetched once.
+const REFRESH_SETTLE: Duration = Duration::from_millis(300);
 
 /// A WeeChat `/filter` command (any case), whose changes WeeChat does not send to clients.
 fn is_filter_command(input: &str) -> bool {
@@ -345,6 +348,10 @@ struct State {
     /// The profile connected to and the newest line date seen from it ([`Core::notify_missed`]),
     /// kept through a disconnect.
     alerted: Option<(String, i64)>,
+    /// Free buffers to fetch again shortly ([`Core::refresh_free_soon`]).
+    free_refresh: HashSet<BufferId>,
+    /// The buffer numbers are to be fetched again shortly ([`Core::refresh_numbers_soon`]).
+    numbers_refresh: bool,
 }
 
 impl State {
@@ -361,6 +368,8 @@ impl State {
         self.descriptions.clear();
         self.pending_read.clear();
         self.pages.clear();
+        self.free_refresh.clear();
+        self.numbers_refresh = false;
     }
 }
 
