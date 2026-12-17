@@ -37,6 +37,31 @@ async fn drain_until_marker(model: &mut Model, rx: &mut tokio::sync::mpsc::Unbou
     deltas
 }
 
+/// The state Blether built from events must be what WeeChat reports now: a model rebuilt from
+/// a fresh sync (`lines` per buffer) has the same buffers, in the same order, with the same
+/// metadata, lines and nicks. Returns the incremental model's snapshots.
+async fn assert_matches_fresh_sync(model: &Model, conn: &Connection, lines: i32) -> Vec<weechat_model::BufferSnapshot> {
+    let fresh_buffers = conn.initial_sync(lines, Colors::Weechat).await.unwrap();
+    let mut fresh = Model::new();
+    fresh.reset(None, &fresh_buffers, &[], lines);
+
+    let a = model.snapshots();
+    let b = fresh.snapshots();
+    assert_eq!(a.iter().map(|s| &s.meta.name).collect::<Vec<_>>(), b.iter().map(|s| &s.meta.name).collect::<Vec<_>>());
+    for (x, y) in a.iter().zip(&b) {
+        assert_eq!(x.meta, y.meta, "meta of {}", x.meta.name);
+        assert_eq!(x.lines, y.lines, "lines of {}", x.meta.name);
+        let mut xn = x.nicklist.clone();
+        let mut yn = y.nicklist.clone();
+        for n in [&mut xn, &mut yn] {
+            n.groups.sort_by_key(|g| g.id);
+            n.nicks.sort_by_key(|n| n.id);
+        }
+        assert_eq!(xn, yn, "nicklist of {}", x.meta.name);
+    }
+    a
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn incremental_model_equals_fresh_sync() {
     let Some(wc) = tk::Builder::default().script("lines.py").script("nicklist.py").start() else { return };
@@ -76,24 +101,7 @@ async fn incremental_model_equals_fresh_sync() {
     assert!(deltas.iter().any(|d| matches!(d, Delta::BufferClosed { .. })));
     assert!(deltas.iter().any(|d| matches!(d, Delta::BufferOrder { .. })));
 
-    let fresh_buffers = conn.initial_sync(LINES, Colors::Weechat).await.unwrap();
-    let mut fresh = Model::new();
-    fresh.reset(None, &fresh_buffers, &[], LINES);
-
-    let a = model.snapshots();
-    let b = fresh.snapshots();
-    assert_eq!(a.iter().map(|s| &s.meta.name).collect::<Vec<_>>(), b.iter().map(|s| &s.meta.name).collect::<Vec<_>>());
-    for (x, y) in a.iter().zip(&b) {
-        assert_eq!(x.meta, y.meta, "meta of {}", x.meta.name);
-        assert_eq!(x.lines, y.lines, "lines of {}", x.meta.name);
-        let mut xn = x.nicklist.clone();
-        let mut yn = y.nicklist.clone();
-        for n in [&mut xn, &mut yn] {
-            n.groups.sort_by_key(|g| g.id);
-            n.nicks.sort_by_key(|n| n.id);
-        }
-        assert_eq!(xn, yn, "nicklist of {}", x.meta.name);
-    }
+    let a = assert_matches_fresh_sync(&model, &conn, LINES).await;
 
     let m1 = a.iter().find(|s| s.meta.name == "core.m1").unwrap();
     assert_eq!(m1.meta.title[0].text, "Topic for m1");
