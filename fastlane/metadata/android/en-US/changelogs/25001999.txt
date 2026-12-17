@@ -1,0 +1,1 @@
+Connections that failed or were closed no longer stay open and fill the relay's client limit.

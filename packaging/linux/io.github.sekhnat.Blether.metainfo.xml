@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.25.1" date="2026-12-17">
+      <description>
+        <p>Connections that failed or were closed no longer stay open and fill the relay's client limit.</p>
+      </description>
+    </release>
     <release version="0.25.0" date="2026-12-15">
       <description>
         <p>Buffers that mention you can move to the top of the buffer list, under Mentions, until read.</p>

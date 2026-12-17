@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-17
+
 ### Fixed
 
 - A connection attempt that failed or was given up during its sync no longer stays open in
@@ -317,7 +319,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.1...HEAD
+[0.25.1]: https://github.com/sekhnat/blether/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/sekhnat/blether/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/sekhnat/blether/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/sekhnat/blether/compare/v0.21.0...v0.24.0
