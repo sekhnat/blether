@@ -237,14 +237,15 @@ impl Connection {
         self.request_json(Request::get("/api/version")).await
     }
 
-    /// All buffers. `lines`: negative = last N lines, 0 = none, positive = first N.
+    /// All buffers. `lines`: negative = last N lines, 0 = none, positive = first N. Free
+    /// buffers get the same count (WeeChat would send them all their lines).
     pub async fn buffers(&self, lines: i32, nicks: bool, colors: Colors) -> Result<Vec<Buffer>> {
         self.request_json(Request::get(buffers_path(lines, nicks, colors))).await
     }
 
     pub async fn buffer(&self, id: BufferId, lines: i32, nicks: bool, colors: Colors) -> Result<Buffer> {
         self.request_json(Request::get(format!(
-            "/api/buffers/{id}?lines={lines}&nicks={nicks}&colors={}",
+            "/api/buffers/{id}?lines={lines}&lines_free={lines}&nicks={nicks}&colors={}",
             colors.as_str()
         )))
         .await
@@ -434,7 +435,7 @@ impl Eager {
 }
 
 fn buffers_path(lines: i32, nicks: bool, colors: Colors) -> String {
-    format!("/api/buffers?lines={lines}&nicks={nicks}&colors={}", colors.as_str())
+    format!("/api/buffers?lines={lines}&lines_free={lines}&nicks={nicks}&colors={}", colors.as_str())
 }
 
 fn check(frame: RawFrame) -> Result<RawFrame> {

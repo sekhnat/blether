@@ -403,3 +403,27 @@ async fn lines_dated_after_year_9999_are_kept() {
     let max = chrono::DateTime::parse_from_rfc3339("9999-12-31T23:59:59Z").unwrap().timestamp_millis();
     assert!(model.lines(far).iter().all(|l| l.date == max), "dates kept at the latest a client can show");
 }
+
+/// Free buffers come with every line unless `lines_free` says otherwise: the sync must give
+/// them the same window as formatted buffers.
+#[tokio::test(flavor = "multi_thread")]
+async fn free_buffers_sync_with_the_requested_line_count() {
+    let Some(wc) = tk::Builder::default().command("/print -newbuffer big -free -y 0 row 0").start() else { return };
+    wc.command("/repeat 9999 /print -buffer core.big -y ${repeat_index} row ${repeat_index}");
+    for i in 0.. {
+        if wc.get("/api/buffers/core.big/lines?lines=-1&colors=strip").to_string().contains("row 9999") {
+            break;
+        }
+        assert!(i < 500, "lines not printed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (conn, _rx) = connect(&wc).await;
+    let mut model = Model::new();
+    let started = std::time::Instant::now();
+    model.reset(None, &conn.initial_sync(-300, Colors::Weechat).await.unwrap(), &[], -300);
+    let took = started.elapsed();
+    let big = model.find_by_name("core.big").unwrap();
+    assert_eq!(model.line_count(big), 300, "synced in {took:?}");
+    assert!(model.snapshot(big).unwrap().has_more);
+    assert_eq!(texts(&model, big).last().map(String::as_str), Some("row 9999"));
+}

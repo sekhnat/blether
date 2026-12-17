@@ -334,10 +334,13 @@ struct BufferState {
 
 impl BufferState {
     /// `loaded`: whether `b` comes with its lines and nicklist; a buffer listed without
-    /// lines (`b.lines == None`) during a sync is not.
-    fn from_buffer(b: &Buffer, seq: usize, requested_lines: i32, loaded: bool) -> Self {
-        let lines: VecDeque<LineView> = b.lines.iter().flatten().map(LineView::from_line).collect();
-        let has_more = loaded && requested_lines != 0 && lines.len() >= requested_lines.unsigned_abs() as usize;
+    /// lines (`b.lines == None`) during a sync is not. At most `max_lines` lines are kept, the
+    /// newest (a free buffer opened with all its lines can hold tens of thousands).
+    fn from_buffer(b: &Buffer, seq: usize, requested_lines: i32, loaded: bool, max_lines: usize) -> Self {
+        let all = b.lines.as_deref().unwrap_or_default();
+        let lines: VecDeque<LineView> = all[all.len().saturating_sub(max_lines)..].iter().map(LineView::from_line).collect();
+        let has_more =
+            loaded && (all.len() > lines.len() || requested_lines != 0 && lines.len() >= requested_lines.unsigned_abs() as usize);
         BufferState {
             meta: BufferMeta::from_buffer(b),
             lines,
@@ -413,7 +416,8 @@ impl Model {
         self.requested_lines = requested_lines;
         self.buffers.clear();
         for (seq, b) in buffers.iter().enumerate() {
-            self.buffers.insert(b.id, BufferState::from_buffer(b, seq, requested_lines, b.lines.is_some()));
+            let state = BufferState::from_buffer(b, seq, requested_lines, b.lines.is_some(), self.max_lines());
+            self.buffers.insert(b.id, state);
         }
         self.next_seq = buffers.len();
         for h in hotlist {
@@ -524,7 +528,7 @@ impl Model {
                 let seq = self.next_seq;
                 self.next_seq += 1;
                 // A new buffer has nothing older to fetch.
-                let state = BufferState::from_buffer(b, seq, 0, true);
+                let state = BufferState::from_buffer(b, seq, 0, true, self.max_lines());
                 out.push(Delta::BufferOpened { buffer: Box::new(state.snapshot()) });
                 self.buffers.insert(b.id, state);
                 out.push(Delta::BufferOrder { ids: self.buffer_ids() });
@@ -825,6 +829,23 @@ mod tests {
 
     fn hotlist_deltas(deltas: &[Delta], id: BufferId) -> usize {
         deltas.iter().filter(|d| matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id)).count()
+    }
+
+    /// A buffer that comes with more lines than the model keeps (a free buffer opened with
+    /// all of them) keeps the newest, with more to load.
+    #[test]
+    fn buffers_arriving_with_too_many_lines_keep_the_newest() {
+        let mut big = buffer(1, "core.big");
+        big.kind = BufferType::Free;
+        big.lines = Some((0..10).map(|id| Line { id, y: id as i32, ..Line::default() }).collect());
+        let mut model = Model::with_max_lines(4);
+        model.reset(None, &[big.clone()], &[], -300);
+        assert_eq!(model.lines(1).iter().map(|l| l.id).collect::<Vec<_>>(), [6, 7, 8, 9]);
+        assert!(model.has_more(1));
+        big.id = 2;
+        model.apply(&Event::BufferOpened(Box::new(big)));
+        assert_eq!(model.line_count(2), 4);
+        assert!(model.has_more(2));
     }
 
     #[test]
