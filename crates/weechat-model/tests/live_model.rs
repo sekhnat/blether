@@ -468,3 +468,25 @@ async fn free_buffer_lines_redrawn_in_place_are_shown() {
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "ids unique and in order: {ids:?}");
     assert_matches_fresh_sync(&model, &conn, LINES).await;
 }
+
+/// `buffer_type_changed` frees every line of the buffer in WeeChat; the lines printed after it
+/// start again from id 0.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_buffer_turned_free_drops_its_old_lines() {
+    let Some(wc) = tk::Builder::default().command("/buffer add tb").start() else { return };
+    wc.command("/print -buffer core.tb formatted one");
+    wc.command("/print -buffer core.tb formatted two");
+    let (conn, mut rx) = connect(&wc).await;
+    let mut model = Model::new();
+    model.reset(None, &conn.initial_sync(LINES, Colors::Weechat).await.unwrap(), &[], LINES);
+    let tb = model.find_by_name("core.tb").unwrap();
+    assert_eq!(model.line_count(tb), 2);
+
+    wc.input("core.tb", "/buffer set type free");
+    wc.command("/print -buffer core.tb -y 0 free zero");
+    wc.command("/print marker-tb");
+    drain_until_marker(&mut model, &mut rx, "marker-tb").await;
+    assert_eq!(texts(&model, tb), ["free zero"]);
+    assert!(model.meta(tb).unwrap().free);
+    assert_matches_fresh_sync(&model, &conn, LINES).await;
+}

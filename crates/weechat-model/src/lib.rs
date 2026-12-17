@@ -581,7 +581,9 @@ impl Model {
                 }
                 let renumbered = state.meta.number != old_number;
                 out.push(Delta::BufferUpdated { meta: Box::new(state.meta.clone()) });
-                if *change == BufferChange::Cleared {
+                // A change of type (formatted ↔ free) frees every line in WeeChat, with no
+                // `buffer_cleared`; the new lines' ids start again below the old ones.
+                if matches!(change, BufferChange::Cleared | BufferChange::TypeChanged) {
                     state.lines.clear();
                     state.has_more = false;
                     out.push(Delta::LinesCleared { buffer_id: buffer.id });
@@ -916,6 +918,21 @@ mod tests {
         assert!(model.apply(&row(1, "one")).is_empty());
         assert_eq!(texts(&model), ["two", "FOUR", "five", "six"]);
         assert_eq!(model.hotlist(1).counts, [3, 0, 0, 0], "the three new lines; a redraw is not unread");
+    }
+
+    /// A buffer turned free (or back) loses its lines, as in WeeChat; the new ones are kept.
+    #[test]
+    fn a_change_of_type_clears_the_lines() {
+        let mut model = Model::new();
+        model.reset(None, &[buffer(1, "core.tb")], &[], 0);
+        model.apply(&message(1, 10));
+        let mut free = buffer(1, "core.tb");
+        free.kind = BufferType::Free;
+        free.lines = None;
+        let deltas = model.apply(&Event::BufferChanged { change: BufferChange::TypeChanged, buffer: Box::new(free) });
+        assert!(deltas.iter().any(|d| matches!(d, Delta::LinesCleared { buffer_id: 1 })), "{deltas:?}");
+        model.apply(&message(1, 0));
+        assert_eq!(model.lines(1).iter().map(|l| l.id).collect::<Vec<_>>(), [0]);
     }
 
     #[test]
