@@ -26,7 +26,7 @@ pub const BATCH_LINES: usize = 200;
 /// Longest time a queued line waits for its commit.
 pub const BATCH_DELAY: Duration = Duration::from_secs(2);
 
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS lines (
     profile TEXT NOT NULL,
@@ -107,11 +107,13 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version < SCHEMA_VERSION {
+        if version < 1 {
             let tx = conn.transaction()?;
             tx.execute_batch(SCHEMA)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
+        } else if version < 2 {
+            forget_unkept_lines(&mut conn)?;
         }
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new().name("blether-store".into()).spawn(move || writer(conn, rx))?;
@@ -287,6 +289,24 @@ impl Drop for Store {
             let _ = t.join();
         }
     }
+}
+
+/// Version 2: lines are no longer kept for free buffers (the /secure buffer showed decrypted
+/// secrets in them) nor when tagged `no_log`. Remove those an older version wrote, overwriting
+/// the freed pages and compacting the file so that nothing of them stays on disk.
+fn forget_unkept_lines(conn: &mut Connection) -> rusqlite::Result<()> {
+    conn.pragma_update(None, "secure_delete", true)?;
+    let tx = conn.transaction()?;
+    tx.execute(
+        "DELETE FROM lines WHERE buffer = 'core.secured_data'
+            OR tags LIKE '%\"no_log\"%'
+            OR EXISTS (SELECT 1 FROM buffers b WHERE b.profile = lines.profile AND b.name = lines.buffer
+                       AND json_extract(b.meta, '$.type') = 'free')",
+        [],
+    )?;
+    tx.pragma_update(None, "user_version", 2)?;
+    tx.commit()?;
+    conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
 }
 
 const COLUMNS: &str = "line_id, y, date_us, date_printed_us, displayed, highlight, notify_level, prefix, message, tags";
@@ -514,5 +534,38 @@ mod tests {
         let other = Connection::open(&path).unwrap();
         let n: i64 = other.query_row("SELECT COUNT(*) FROM lines", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+
+    /// A history written before version 2 loses, once, the lines of free buffers (the /secure
+    /// buffer's decrypted values) and lines tagged `no_log`; the rest stays.
+    #[test]
+    fn opening_an_older_history_forgets_free_buffer_and_no_log_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let mut secure = buffer("core.secured_data");
+            secure.kind = weechat_api::BufferType::Free;
+            write(&store, "p", &secure, &[line(6, 1000, "  tk_secret = \"s3cr3t-value\"")], 1);
+            let mut fset = buffer("fset.fset");
+            fset.kind = weechat_api::BufferType::Free;
+            write(&store, "p", &fset, &[line(0, 1000, "weechat.look.x")], 1);
+            let mut private = line(1, 1000, "private");
+            private.tags = vec!["no_log".into()];
+            write(&store, "p", &buffer("irc.libera.#a"), &[private, line(2, 1001, "kept")], 1);
+            store.flush().unwrap();
+        }
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", 1).unwrap();
+
+        let store = Store::open(&path).unwrap();
+        assert!(store.all("p", "core.secured_data", None).unwrap().is_empty());
+        assert!(store.all("p", "fset.fset", None).unwrap().is_empty());
+        let kept: Vec<String> = store.all("p", "irc.libera.#a", None).unwrap().into_iter().map(|l| l.message).collect();
+        assert_eq!(kept, ["kept"]);
+        drop(store);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(!bytes.windows(12).any(|w| w == b"s3cr3t-value"), "nothing left on disk");
+        let version: i32 = Connection::open(&path).unwrap().pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
     }
 }

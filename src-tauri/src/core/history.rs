@@ -32,12 +32,16 @@ impl Core {
         Some((store, self.state().status.profile_id.clone()?))
     }
 
-    /// Write lines of a buffer to the local history, if it is kept.
+    /// Write lines of a buffer to the local history, if it is kept. A free buffer's lines are
+    /// never kept (see [`kept`]).
     pub(super) fn store_lines(&self, buffer_id: BufferId, lines: &[weechat_api::Line]) {
+        if self.state().model.meta(buffer_id).is_some_and(|m| m.free) {
+            return;
+        }
         if let Some((store, profile)) = self.history()
             && let Some(name) = self.buffer_name(buffer_id)
         {
-            store.write_lines(&profile, &name, lines);
+            store.write_lines(&profile, &name, &kept(lines));
         }
     }
 
@@ -48,8 +52,10 @@ impl Core {
         self.state().descriptions.insert(buffer.id, description);
         if let Some((store, profile)) = self.history() {
             store.write_buffer(&profile, buffer, Utc::now().timestamp_millis());
-            if let Some(lines) = &buffer.lines {
-                store.write_lines(&profile, &buffer.name, lines);
+            if let Some(lines) = &buffer.lines
+                && buffer.kind != weechat_api::BufferType::Free
+            {
+                store.write_lines(&profile, &buffer.name, &kept(lines));
             }
         }
     }
@@ -93,7 +99,9 @@ impl Core {
     /// sync's lines do not reach back to it (catch-up, marked as away), then say whether the
     /// history has lines older than those loaded.
     pub(super) async fn fill_from_history(&self, buffer_id: BufferId) {
-        let Some((store, profile)) = self.history() else { return };
+        if self.history().is_none() {
+            return;
+        }
         let Some(name) = self.buffer_name(buffer_id) else { return };
         let Some((_, newest)) = self.state().stored.get(&name).copied() else { return };
         let mut fetched_more = false;
@@ -109,7 +117,7 @@ impl Core {
             let Ok(conn) = self.connection().await else { return };
             let want = have + self.next_page(buffer_id);
             let Ok(lines) = conn.lines(buffer_id, -(want as i32), Colors::Weechat).await else { return };
-            store.write_lines(&profile, &name, &lines);
+            self.store_lines(buffer_id, &lines);
             let delta = self.state().model.prepend_lines(buffer_id, &lines, want);
             self.emit_deltas(delta.into_iter().collect());
             fetched_more = true;
@@ -240,3 +248,14 @@ impl Core {
     }
 }
 
+/// The lines the local history keeps: not those WeeChat's logger skips (`no_log`). Free
+/// buffers (fset, /list, /script, and the /secure buffer, whose values are decrypted secrets)
+/// keep none at all: their callers skip them.
+fn kept(lines: &[weechat_api::Line]) -> std::borrow::Cow<'_, [weechat_api::Line]> {
+    let no_log = |l: &weechat_api::Line| l.tags.iter().any(|t| t == "no_log");
+    if lines.iter().any(no_log) {
+        lines.iter().filter(|l| !no_log(l)).cloned().collect::<Vec<_>>().into()
+    } else {
+        lines.into()
+    }
+}

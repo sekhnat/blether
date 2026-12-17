@@ -1412,3 +1412,37 @@ async fn an_irc_query_from_someone_new_alerts() {
     bob.command("/msg -server e ada hello from bob");
     poll("bob's query notified", || rec.notifications.lock().unwrap().iter().any(|n| n.1 == "hello from bob")).await;
 }
+
+/// The values `/secure` shows (alt-v in WeeChat) are decrypted secrets: they never reach the
+/// local history, nor does any other free buffer's content (fset, /list, /script).
+#[tokio::test(flavor = "multi_thread")]
+async fn secured_data_values_never_reach_the_history() {
+    let Some(wc) = tk::Builder::default().command("/secure set tk_secret s3cr3t-value").start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(blether_store::Store::open(&dir.path().join("history.db")).unwrap());
+    let (core, rec) = connected_keeping(&wc, &store).await;
+    wc.command("/secure");
+    let sec = rec.buffer_id("core.secured_data").await;
+    wc.input("core.secured_data", "/secure toggle_values");
+    poll("values shown", || texts(&core, sec).iter().any(|t| t.contains("s3cr3t-value"))).await;
+    store.flush().unwrap();
+    assert!(store.all("test", "core.secured_data", None).unwrap().is_empty(), "free buffers are not kept");
+    let text = std::fs::read(dir.path().join("history.db")).unwrap();
+    assert!(!text.windows(12).any(|w| w == b"s3cr3t-value"), "the secret is nowhere in the database");
+}
+
+/// Lines WeeChat's logger skips (`no_log`) are not kept in the local history either.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_log_lines_are_not_kept_in_the_history() {
+    let Some(wc) = tk::Builder::default().command("/buffer add nl").start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(blether_store::Store::open(&dir.path().join("history.db")).unwrap());
+    let (core, rec) = connected_keeping(&wc, &store).await;
+    let nl = rec.buffer_id("core.nl").await;
+    wc.command("/print -buffer core.nl -tags no_log not kept");
+    wc.command("/print -buffer core.nl kept");
+    poll("both lines", || texts(&core, nl).len() == 2).await;
+    store.flush().unwrap();
+    let stored: Vec<String> = store.all("test", "core.nl", None).unwrap().iter().map(|l| l.message.clone()).collect();
+    assert_eq!(stored, ["kept"]);
+}
