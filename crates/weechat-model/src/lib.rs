@@ -410,12 +410,19 @@ impl Model {
         self.max_lines.unwrap_or(MAX_LINES)
     }
 
+    /// Whether Blether leaves a buffer out: the relay plugin's own buffers (relay.list, the raw
+    /// buffer, `/remote` buffers) are listed by WeeChat, but no event about them is ever sent
+    /// to a relay client, so they could only be shown frozen, and stay once closed.
+    pub fn left_out(b: &Buffer) -> bool {
+        b.local_variables.get("plugin").is_some_and(|p| p == "relay")
+    }
+
     /// Replace all state with a fresh sync result.
     pub fn reset(&mut self, version: Option<Version>, buffers: &[Buffer], hotlist: &[HotlistEntry], requested_lines: i32) -> Delta {
         self.version = version.clone();
         self.requested_lines = requested_lines;
         self.buffers.clear();
-        for (seq, b) in buffers.iter().enumerate() {
+        for (seq, b) in buffers.iter().enumerate().filter(|(_, b)| !Self::left_out(b)) {
             let state = BufferState::from_buffer(b, seq, requested_lines, b.lines.is_some(), self.max_lines());
             self.buffers.insert(b.id, state);
         }
@@ -524,6 +531,7 @@ impl Model {
     pub fn apply(&mut self, event: &Event) -> Vec<Delta> {
         let mut out = Vec::new();
         match event {
+            Event::BufferOpened(b) if Self::left_out(b) => {}
             Event::BufferOpened(b) => {
                 let seq = self.next_seq;
                 self.next_seq += 1;
@@ -846,6 +854,21 @@ mod tests {
         model.apply(&Event::BufferOpened(Box::new(big)));
         assert_eq!(model.line_count(2), 4);
         assert!(model.has_more(2));
+    }
+
+    /// The relay plugin's buffers are left out, at a sync and when opened.
+    #[test]
+    fn relay_plugin_buffers_are_left_out() {
+        let mut list = buffer(1, "relay.relay.list");
+        list.local_variables.insert("plugin".into(), "relay".into());
+        let mut model = Model::new();
+        model.reset(None, &[list.clone(), buffer(2, "core.weechat")], &[HotlistEntry { buffer_id: 1, count: [0, 0, 1, 0], ..HotlistEntry::default() }], 0);
+        assert_eq!(model.buffer_ids(), [2]);
+        assert!(model.total_unread().is_empty());
+        list.id = 3;
+        assert!(model.apply(&Event::BufferOpened(Box::new(list))).is_empty());
+        assert!(model.apply(&message(3, 1)).is_empty());
+        assert_eq!(model.buffer_ids(), [2]);
     }
 
     #[test]

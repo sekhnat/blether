@@ -46,6 +46,9 @@ impl Core {
     }
 
     pub(super) fn store_buffer(&self, buffer: &weechat_api::Buffer) {
+        if weechat_model::Model::left_out(buffer) {
+            return;
+        }
         let mut description = buffer.clone();
         description.lines = None;
         description.nicklist_root = None;

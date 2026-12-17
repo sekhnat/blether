@@ -427,3 +427,18 @@ async fn free_buffers_sync_with_the_requested_line_count() {
     assert!(model.snapshot(big).unwrap().has_more);
     assert_eq!(texts(&model, big).last().map(String::as_str), Some("row 9999"));
 }
+
+/// The relay plugin's own buffers (relay.list, the raw buffer, /remote buffers) are listed by
+/// WeeChat, but no event about them is ever sent: Blether leaves them out.
+#[tokio::test(flavor = "multi_thread")]
+async fn relay_plugin_buffers_are_left_out() {
+    let Some(wc) = tk::Builder::default().command("/relay").command("/relay raw").start() else { return };
+    let (conn, _rx) = connect(&wc).await;
+    let names: Vec<String> = wc.get("/api/buffers?lines=0").as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap().to_owned()).collect();
+    assert!(names.iter().any(|n| n == "relay.relay.list") && names.iter().any(|n| n == "relay.relay_raw"), "{names:?}");
+    let mut model = Model::new();
+    model.reset(None, &conn.initial_sync(LINES, Colors::Weechat).await.unwrap(), &conn.hotlist().await.unwrap(), LINES);
+    let kept: Vec<String> = model.snapshots().iter().map(|s| s.meta.name.clone()).collect();
+    assert!(!kept.iter().any(|n| n.starts_with("relay.")), "{kept:?}");
+    assert!(model.total_unread().is_empty(), "relay.list's own hotlist entry is not counted: {:?}", model.total_unread());
+}
