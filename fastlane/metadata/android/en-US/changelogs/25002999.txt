@@ -1,0 +1,1 @@
+Blether no longer stays on Connecting when the buffer it opens is a free one, such as WeeChat's /secure buffer.
