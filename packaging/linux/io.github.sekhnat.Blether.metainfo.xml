@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.25.3" date="2026-12-18">
+      <description>
+        <p>The values shown in WeeChat's /secure buffer are no longer kept in the local history; free buffers such as /list and fset show their redrawn rows, and a line dated after year 9999 no longer stops Blether from connecting.</p>
+      </description>
+    </release>
     <release version="0.25.2" date="2026-12-17">
       <description>
         <p>Blether no longer stays on Connecting when the buffer it opens is a free one, such as WeeChat's /secure buffer.</p>

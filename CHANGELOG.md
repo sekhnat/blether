@@ -6,6 +6,35 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.3] - 2026-12-18
+
+### Security
+
+- With the local history on, the values shown in WeeChat's `/secure` buffer (its decrypted
+  secrets, once shown with alt-v) were written to the history database like any other line.
+  Lines of free buffers (`/secure`, fset, `/list`, `/script`) are no longer kept, nor are lines
+  WeeChat's own logger skips (`no_log`). A history written by an older version forgets them
+  once when it is opened, with the freed space overwritten and the file compacted.
+
+### Fixed
+
+- A line dated in year 10000 or later (an IRC server's `@time`, a script) no longer stops
+  Blether from connecting: the date could not be read, which failed the whole sync on every
+  reconnect. Such dates are shown as the last day of year 9999. A line dated in the future no
+  longer delays the notifications of messages missed while disconnected.
+- Rows a free buffer redraws in place (moving the selection in `/list`, fset or `/script`) now
+  show their new text. Rows WeeChat clears, which it says nothing about, are cleared shortly
+  after, or when the buffer is shown again.
+- A buffer that turns from formatted to free, or back, no longer keeps its old lines and drops
+  the new ones.
+- Free buffers are synced with the same number of lines as the others: a `/list` buffer of
+  thousands of channels came whole.
+- Buffer numbers follow WeeChat after a buffer closes (WeeChat lowers the numbers of those
+  after it without saying so).
+- The relay plugin's own buffers (`relay.list`, the raw buffer, `/remote` buffers) are no longer
+  listed: WeeChat never sends a client any update about them, so they showed frozen, counted
+  unread lines, and stayed after they were closed.
+
 ## [0.25.2] - 2026-12-17
 
 ### Fixed
@@ -329,7 +358,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.2...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.3...HEAD
+[0.25.3]: https://github.com/sekhnat/blether/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/sekhnat/blether/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/sekhnat/blether/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/sekhnat/blether/compare/v0.24.1...v0.25.0

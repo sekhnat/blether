@@ -1,0 +1,1 @@
+The values shown in WeeChat's /secure buffer are no longer kept in the local history; free buffers such as /list and fset show their redrawn rows, and a line dated after year 9999 no longer stops Blether from connecting.
