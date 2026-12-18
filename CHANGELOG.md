@@ -65,6 +65,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - In the dark theme, text on the purple accent (Send, the Latest button, primary buttons) and
   on red (the mentions count, highlight badges, Delete buttons) was too faint to read easily.
   It is now dark.
+- In the light theme, WeeChat's light cyan (its colour for nicks, and the logo in the core
+  buffer) and light green were too faint on white. Both are darker.
 
 ## [0.25.4] - 2026-12-18
 
