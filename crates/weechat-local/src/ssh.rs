@@ -10,7 +10,7 @@ pub mod askpass;
 
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
@@ -155,14 +155,24 @@ impl Drop for Tunnel {
     }
 }
 
-/// Local socket path for a tunnel identified by `id`.
+/// Local socket path for a tunnel identified by `id`: a new one at each call.
 pub fn local_socket_for(id: &str) -> PathBuf {
-    crate::runtime_dir().join("blether").join(format!("tunnel-{}.sock", safe_name(id)))
+    socket_path("tunnel", id)
 }
 
-/// Socket where the tunnel identified by `id` asks for passwords ([`askpass::AskpassServer`]).
+/// Socket where the tunnel identified by `id` asks for passwords ([`askpass::AskpassServer`]):
+/// a new one at each call.
 pub fn askpass_socket_for(id: &str) -> PathBuf {
-    crate::runtime_dir().join("blether").join(format!("askpass-{}.sock", safe_name(id)))
+    socket_path("askpass", id)
+}
+
+/// A path no other socket of this process has. A tunnel or askpass server of a connection
+/// that was replaced is dropped when its task ends, which can be after the replacement bound
+/// its socket: with one path per profile, it removed the new socket.
+fn socket_path(kind: &str, id: &str) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    crate::runtime_dir().join("blether").join(format!("{kind}-{}-{}-{n}.sock", safe_name(id), std::process::id()))
 }
 
 fn safe_name(id: &str) -> String {
@@ -179,4 +189,20 @@ pub async fn can_connect(destination: &str) -> bool {
         .status()
         .await
         .is_ok_and(|s| s.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_connection_gets_sockets_of_its_own() {
+        // A replaced connection's tunnel, dropped late, removes only its own sockets.
+        assert_ne!(askpass_socket_for("p1"), askpass_socket_for("p1"));
+        assert_ne!(local_socket_for("p1"), local_socket_for("p1"));
+        let a = askpass_socket_for("a/b c").file_name().unwrap().to_string_lossy().into_owned();
+        assert!(a.starts_with("askpass-a_b_c-") && a.ends_with(".sock"), "{a}");
+        // Within the limit of a UNIX socket path.
+        assert!(local_socket_for("0123456789abcdef").as_os_str().len() < 100);
+    }
 }

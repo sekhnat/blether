@@ -5,7 +5,7 @@
 //   cargo build -p weechat-testkit --example serve && cargo tauri build --no-bundle --features test-hooks
 //   node ui/e2e/connections.e2e.mjs [screenshot-dir]
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -880,8 +880,10 @@ try {
     await connectedTo(U.sshd.destination);
     const p = settings().profiles.find((p) => p.target.type === 'ssh');
     if (JSON.stringify(p.target.options) !== JSON.stringify(U.sshd.options)) throw new Error(`options ${JSON.stringify(p.target.options)}`);
-    const sock = join(process.env.XDG_RUNTIME_DIR, 'blether', `tunnel-${p.id.replace(/[^A-Za-z0-9-]/g, '_')}.sock`);
-    if (!existsSync(sock)) throw new Error(`tunnel socket ${sock} missing`);
+    // One socket per connection, named after the profile.
+    const dir = join(process.env.XDG_RUNTIME_DIR, 'blether');
+    const prefix = `tunnel-${p.id.replace(/[^A-Za-z0-9-]/g, '_')}-`;
+    if (!readdirSync(dir).some((f) => f.startsWith(prefix) && f.endsWith('.sock'))) throw new Error(`no ${prefix}*.sock in ${dir}`);
     await shot('16-ssh-connected');
   });
 

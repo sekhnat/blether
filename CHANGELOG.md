@@ -54,6 +54,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   missed until the next change.
 - An internal error in one part of Blether no longer makes later actions that touch the
   same state fail until a restart.
+- Reconnecting an SSH connection (after saving it, for example) could fail with
+  "Permission denied" instead of asking for the password or key passphrase.
 
 ## [0.25.4] - 2026-12-18
 
