@@ -6,8 +6,6 @@
 //! server has expired them (12 hours), so they can be deleted early.
 
 use std::collections::HashMap;
-use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -83,6 +81,8 @@ impl Share {
 pub struct Uploads {
     pending: Mutex<HashMap<String, Pending>>,
     last: tokio::sync::Mutex<Option<Instant>>,
+    /// Held from reading `history_path` to writing it back.
+    history_lock: Mutex<()>,
     history_path: PathBuf,
     net: Net,
 }
@@ -90,7 +90,7 @@ pub struct Uploads {
 impl Uploads {
     pub fn new(history_path: PathBuf) -> Uploads {
         // The Up1 server is the user's choice, so it may be on the LAN: no address block.
-        Uploads { pending: Mutex::default(), last: tokio::sync::Mutex::new(None), history_path, net: Net::trusted() }
+        Uploads { pending: Mutex::default(), last: tokio::sync::Mutex::new(None), history_lock: Mutex::new(()), history_path, net: Net::trusted() }
     }
 
     /// Hold a file for the confirmation sheet. Its type is sniffed from the bytes.
@@ -140,16 +140,14 @@ impl Uploads {
         .await
         .map_err(|e| e.to_string())??;
         let server = up1::Server::new(&prefs.upload_up1_server, &prefs.upload_up1_api_key);
-        let delkey = server.upload(&self.net.client(), &enc).await.map_err(|e| e.to_string())?;
+        let uploaded = server.upload(&self.net.client(), &enc).await;
+        // A failed attempt counts too: trying again waits as long.
         *last = Some(Instant::now());
+        let delkey = uploaded.map_err(|e| e.to_string())?;
         let link = server.link(&enc.seed);
-        // Still holding `last`: uploads finishing together would otherwise each read the
-        // history and write it back without the other's record.
         if prefs.upload_history {
             let record = Record { ident: enc.ident.clone(), delkey, server: server.base.clone(), name, link: link.clone(), time: crate::util::now_ms() as u64 };
-            let mut all = self.history();
-            all.push(record);
-            if let Err(e) = self.save_history(&all) {
+            if let Err(e) = self.remember(record) {
                 tracing::warn!("cannot save {}: {e}", self.history_path.display());
             }
         }
@@ -173,6 +171,20 @@ impl Uploads {
         self.history().into_iter().map(Share::of).collect()
     }
 
+    /// Add an upload to the history.
+    fn remember(&self, record: Record) -> std::io::Result<()> {
+        let _history = self.history_lock();
+        let mut all = self.history();
+        all.push(record);
+        self.save_history(&all)
+    }
+
+    /// Held while the history is read, changed and written back (by an upload, a delete or
+    /// forgetting them all), so that none undoes another.
+    fn history_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.history_lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn save_history(&self, all: &[Record]) -> std::io::Result<()> {
         if all.is_empty() {
             return match std::fs::remove_file(&self.history_path) {
@@ -180,13 +192,7 @@ impl Uploads {
                 _ => Ok(()),
             };
         }
-        if let Some(dir) = self.history_path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = self.history_path.with_extension("json.tmp");
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(all)?)?;
-        std::fs::rename(tmp, &self.history_path)
+        crate::drafts::write_private(&self.history_path, &serde_json::to_vec_pretty(all)?)
     }
 
     /// Delete an upload from its server now, and forget it.
@@ -198,12 +204,14 @@ impl Uploads {
             Ok(()) | Err(up1::Error::Server { code: 9, .. }) => {}
             Err(e) => return Err(e.to_string()),
         }
+        let _history = self.history_lock();
         let rest: Vec<Record> = self.history().into_iter().filter(|r| r.ident != ident).collect();
         self.save_history(&rest).map_err(|e| e.to_string())
     }
 
     /// Forget all remembered uploads (when the setting is turned off).
     pub fn forget_all(&self) {
+        let _history = self.history_lock();
         let _ = self.save_history(&[]);
     }
 }
@@ -395,5 +403,32 @@ mod tests {
         assert_eq!((json["ident"].as_str(), json["link"].as_str()), (Some("new"), Some("https://x/#s")), "the record's fields, flattened");
         u.forget_all();
         assert!(!dir.path().join("uploads.json").exists());
+    }
+
+    #[test]
+    fn uploads_remembered_at_once_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let u = std::sync::Arc::new(Uploads::new(dir.path().join("uploads.json")));
+        let now = crate::util::now_ms() as u64;
+        let threads: Vec<_> = (0..16)
+            .map(|i| {
+                let u = u.clone();
+                std::thread::spawn(move || {
+                    let record = Record {
+                        ident: format!("u{i}"),
+                        delkey: "k".into(),
+                        server: "https://x/".into(),
+                        name: "n".into(),
+                        link: "https://x/#s".into(),
+                        time: now + i,
+                    };
+                    u.remember(record).unwrap();
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(u.history().len(), 16);
     }
 }

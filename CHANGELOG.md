@@ -39,6 +39,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   them or damage the file, and a settings change could be undone by an older copy written a
   moment later. Each file is now written by one writer at a time, through a temporary file of
   its own.
+- An upload deleted from the list while another one finished could come back in the list.
+  A failed upload now also waits the 5 seconds between uploads before the next try.
 
 ## [0.25.4] - 2026-12-18
 
