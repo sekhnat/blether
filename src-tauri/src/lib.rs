@@ -586,7 +586,6 @@ pub fn run() {
             let to_tray = desktop::create_window(&handle, &settings)?;
             #[cfg(mobile)]
             let Started { conns, shell, history } = {
-                create_mobile_window(&handle, None)?;
                 mobile::init(&settings.prefs);
                 mobile::android_config(&settings.prefs);
                 // Started when the phone started (connect on boot): the page attaches to it.
@@ -630,6 +629,10 @@ pub fn run() {
                 history,
                 saved: saved::Saved::new(saved::path()),
             });
+            // Android's page may call commands while setup still runs: it is made once the
+            // state they use exists.
+            #[cfg(mobile)]
+            create_mobile_window(&handle, None)?;
             // Old lines leave the history once a day too, for sessions that last.
             let daily = handle.clone();
             tauri::async_runtime::spawn(async move {

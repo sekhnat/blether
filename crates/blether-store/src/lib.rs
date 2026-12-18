@@ -112,11 +112,17 @@ impl Store {
             tx.execute_batch(SCHEMA)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
-        } else if version < 2 {
-            forget_unkept_lines(&mut conn)?;
         }
+        // Done by the store's thread before anything queued: compacting a large file takes
+        // seconds on a phone, and the caller is starting the app.
+        let forget = (1..2).contains(&version);
         let (tx, rx) = mpsc::channel();
-        let thread = std::thread::Builder::new().name("blether-store".into()).spawn(move || writer(conn, rx))?;
+        let thread = std::thread::Builder::new().name("blether-store".into()).spawn(move || {
+            if forget && let Err(e) = forget_unkept_lines(&mut conn) {
+                tracing::warn!("history: removing lines no longer kept: {e}");
+            }
+            writer(conn, rx)
+        })?;
         Ok(Store { tx: Some(tx), thread: Some(thread), path: path.to_owned() })
     }
 
@@ -567,5 +573,32 @@ mod tests {
         assert!(!bytes.windows(12).any(|w| w == b"s3cr3t-value"), "nothing left on disk");
         let version: i32 = Connection::open(&path).unwrap().pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
         assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    /// Blether opens the history while starting; an older file's clean-up (seconds on a
+    /// phone) is not waited for there: Android's page found the app not started yet.
+    #[test]
+    fn opening_an_older_history_does_not_wait_for_its_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let mut private = line(1, 1000, "private");
+            private.tags = vec!["no_log".into()];
+            write(&store, "p", &buffer("irc.libera.#a"), &[private, line(2, 1001, "kept")], 1);
+            store.flush().unwrap();
+        }
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", 1).unwrap();
+        // Another writer holds the file, so the clean-up cannot run yet.
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+        let started = Instant::now();
+        let store = Store::open(&path).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1), "opened in {:?}", started.elapsed());
+
+        other.execute_batch("COMMIT").unwrap();
+        let kept: Vec<String> = store.all("p", "irc.libera.#a", None).unwrap().into_iter().map(|l| l.message).collect();
+        assert_eq!(kept, ["kept"], "done before what was asked after it");
     }
 }
