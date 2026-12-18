@@ -216,6 +216,11 @@ impl Core {
             s.retry_in_ms = None;
             s.weechat_version = Some(version.weechat_version.clone());
         });
+        // The password typed for this connection worked: kept now.
+        let typed = self.typed_password.lock().unwrap().take();
+        if let Some(t) = typed {
+            self.shell.keep_password(&t.profile_id, t.password, t.remember);
+        }
         // 6. WeeChat's secured data, left encrypted?
         self.secure_synced(&buffers);
         // 7. The shown buffer is read.

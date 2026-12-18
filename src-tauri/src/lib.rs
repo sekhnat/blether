@@ -193,6 +193,20 @@ impl Hub for TauriShell {
     fn secure_passphrase_saved(&self, profile_id: &str, saved: bool) {
         self.profile_flag(profile_id, |p| &mut p.has_secure_passphrase, saved);
     }
+
+    fn keep_password(&self, profile_id: &str, password: String, remember: bool) {
+        if remember {
+            // The keyring may wait for an unlock: not on the core's task.
+            let id = profile_id.to_owned();
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Err(e) = secrets::set(&id, secrets::Kind::Password, &password) {
+                    tracing::warn!("cannot store password: {e}");
+                }
+            });
+        } else if let Some(app) = self.handle().and_then(|h| h.try_state::<App>()) {
+            app.session_password.lock().unwrap().insert(profile_id.to_owned(), password);
+        }
+    }
 }
 
 impl TauriShell {
@@ -292,7 +306,7 @@ fn connect_open(conns: &Arc<Connections>, settings: &Settings, history: &history
         core.set_history(history_for(history, &profile, settings.prefs.history_days));
         tauri::async_runtime::spawn(async move {
             let password = if remembers_password(&profile) { stored_password(&profile.id).await } else { None };
-            let _ = connect_profile(&core, &profile, password, None).await;
+            let _ = connect_profile(&core, &profile, password, None, false).await;
         });
     }
     set_media_proxy(settings, &conns.ids());

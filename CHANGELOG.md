@@ -41,6 +41,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   its own.
 - An upload deleted from the list while another one finished could come back in the list.
   A failed upload now also waits the 5 seconds between uploads before the next try.
+- A mistyped relay password, typed when Blether asked for it, replaced the saved one that
+  worked. A typed password is now saved only once WeeChat accepts it.
 
 ## [0.25.4] - 2026-12-18
 

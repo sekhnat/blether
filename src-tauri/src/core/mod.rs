@@ -268,6 +268,9 @@ pub trait Shell: Send + Sync + 'static {
     fn ssh_secret_saved(&self, _profile_id: &str, _saved: bool) {}
     /// WeeChat's `/secure` passphrase was saved for a profile, or removed.
     fn secure_passphrase_saved(&self, _profile_id: &str, _saved: bool) {}
+    /// A relay password typed for this connection worked (the sync came): keep it, in the
+    /// keyring when `remember`, else for this session.
+    fn keep_password(&self, _profile_id: &str, _password: String, _remember: bool) {}
     /// A line mentioned the user (mention history, G16). The same line can come again (in a
     /// resync, or as WeeChat's backlog after a restart): the receiver drops duplicates.
     fn mention(&self, _mention: Mention) {}
@@ -414,6 +417,16 @@ pub struct Core {
     /// Blether is off screen (Android): the relay is pinged less often ([`PING_OFF_SCREEN`]).
     off_screen: AtomicBool,
     read_kick: Arc<Notify>,
+    /// A relay password typed for the connection being made, kept ([`Shell::keep_password`])
+    /// once its sync comes, which means WeeChat accepted it; dropped by a disconnect.
+    typed_password: Mutex<Option<TypedPassword>>,
+}
+
+/// See [`Core::connect`]'s `typed`.
+struct TypedPassword {
+    profile_id: String,
+    password: String,
+    remember: bool,
 }
 
 impl Core {
@@ -435,6 +448,7 @@ impl Core {
             askpass_program: Mutex::new(std::env::current_exe().ok()),
             network: tokio::sync::watch::channel(0).0,
             off_screen: AtomicBool::new(false),
+            typed_password: Mutex::new(None),
             read_kick: Arc::new(Notify::new()),
         })
     }

@@ -38,20 +38,11 @@ pub(crate) async fn setup_irc(app: State<'_, App>, profile_id: String, form: irc
 }
 
 /// The password to connect a profile with: typed now, typed earlier this session, or
-/// remembered in the keyring. `None` means it must be asked for. The keyring is used on a
-/// blocking thread: over D-Bus, it may wait for the person to unlock it.
+/// remembered in the keyring. `None` means it must be asked for. One typed now is kept (in the
+/// keyring, or for this session) only once WeeChat accepts it: see [`connect_profile`]. The
+/// keyring is used on a blocking thread: over D-Bus, it may wait for the person to unlock it.
 pub(crate) async fn resolve_password(profile: &Profile, typed: Option<String>, session: &Mutex<HashMap<String, String>>) -> Option<String> {
     if let Some(pw) = typed.filter(|p| !p.is_empty()) {
-        if remembers_password(profile) {
-            let (id, kept) = (profile.id.clone(), pw.clone());
-            match tauri::async_runtime::spawn_blocking(move || secrets::set(&id, Kind::Password, &kept)).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => tracing::warn!("cannot store password: {e}"),
-                Err(e) => tracing::warn!("cannot store password: {e}"),
-            }
-        } else {
-            session.lock().unwrap().insert(profile.id.clone(), pw.clone());
-        }
         return Some(pw);
     }
     if let Some(pw) = session.lock().unwrap().get(&profile.id) {
@@ -83,13 +74,15 @@ pub(crate) fn eager_names(settings: &Settings, profile_id: &str) -> Vec<String> 
     names
 }
 
-pub(crate) async fn connect_profile(core: &Arc<Core>, profile: &Profile, password: Option<String>, totp_code: Option<String>) -> Result<(), String> {
+/// Connect with `password`; `typed`: it was typed for this connection, and is kept once it
+/// works ([`Core::connect`]).
+pub(crate) async fn connect_profile(core: &Arc<Core>, profile: &Profile, password: Option<String>, totp_code: Option<String>, typed: bool) -> Result<(), String> {
     match password {
         Some(pw) => {
             // The TOTP secret may come from the keyring: not on an async worker.
             let p = profile.clone();
             let creds = tauri::async_runtime::spawn_blocking(move || core::credentials(&p, pw, totp_code)).await.map_err(|e| e.to_string())?;
-            core.connect(profile, creds).await
+            core.connect_with(profile, creds, typed.then(|| remembers_password(profile))).await
         }
         None => {
             core.disconnect().await;
@@ -163,8 +156,9 @@ pub(crate) async fn connect_saved(app: &App, profile_id: &str, totp_code: Option
         core.set_history(history_for(&app.history, &p, settings.prefs.history_days));
         p
     };
+    let typed = password.as_deref().is_some_and(|p| !p.is_empty());
     let password = resolve_password(&profile, password, &app.session_password).await;
-    connect_profile(&core, &profile, password, totp_code).await
+    connect_profile(&core, &profile, password, totp_code, typed).await
 }
 
 /// The user's answer to an SSH password or passphrase pop-up; no `secret` cancels it.

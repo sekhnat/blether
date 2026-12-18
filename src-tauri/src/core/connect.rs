@@ -182,7 +182,16 @@ impl Core {
     /// others do not wait for the sign-in. A disconnect, or another connect, meanwhile abandons
     /// this attempt.
     pub async fn connect(self: &Arc<Self>, profile: &Profile, credentials: Credentials) -> Result<(), String> {
+        self.connect_with(profile, credentials, None).await
+    }
+
+    /// [`Core::connect`]. `typed`: the password was typed for this connection, and is kept
+    /// (in the keyring when `Some(true)`) only once WeeChat accepts it, so a mistyped one never
+    /// replaces a password that works.
+    pub async fn connect_with(self: &Arc<Self>, profile: &Profile, credentials: Credentials, typed: Option<bool>) -> Result<(), String> {
         self.disconnect().await;
+        *self.typed_password.lock().unwrap() =
+            typed.map(|remember| super::TypedPassword { profile_id: profile.id.clone(), password: credentials.password.clone(), remember });
         self.reset_secure(Some(profile));
         let attempt = self.attempt.fetch_add(1, Ordering::SeqCst) + 1;
         let current = || self.attempt.load(Ordering::SeqCst) == attempt;
@@ -284,8 +293,9 @@ impl Core {
         self.reset_secure(None);
         // Lines read meanwhile: tell WeeChat while there is a connection.
         self.flush_pending_read(None).await;
-        // An attempt still signing in is abandoned.
+        // An attempt still signing in is abandoned, and a password typed for it forgotten.
         self.attempt.fetch_add(1, Ordering::SeqCst);
+        self.typed_password.lock().unwrap().take();
         let old = self.active.lock().await.take();
         if old.is_some() {
             drop(old);

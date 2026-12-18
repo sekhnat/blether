@@ -27,6 +27,7 @@ struct Recorder {
     unread: Mutex<Option<Hotlist>>,
     mentions: Mutex<Vec<Mention>>,
     alerted: Mutex<HashMap<String, i64>>,
+    kept_passwords: Mutex<Vec<(String, String, bool)>>,
 }
 
 impl Shell for Recorder {
@@ -55,6 +56,9 @@ impl Shell for Recorder {
     }
     fn set_alerted_until(&self, profile_id: &str, date: i64) {
         self.alerted.lock().unwrap().insert(profile_id.to_owned(), date);
+    }
+    fn keep_password(&self, profile_id: &str, password: String, remember: bool) {
+        self.kept_passwords.lock().unwrap().push((profile_id.to_owned(), password, remember));
     }
 }
 
@@ -682,6 +686,39 @@ async fn bad_password_surfaces_a_problem() {
         })
         .await;
     assert!(matches!(problem, Problem::Auth { .. }), "{problem:?}");
+}
+
+/// A password typed for a connection is kept only once WeeChat accepts it: a mistyped one
+/// never replaces one that works, and one given without typing (from the keyring) is not
+/// saved again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typed_password_is_kept_only_once_it_works() {
+    let Some(wc) = tk::start() else { return };
+    let rec = Arc::new(Recorder::default());
+    let core = Core::new(rec.clone(), Prefs::default());
+    let failed = |rec: Arc<Recorder>| async move {
+        rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Failed)).then_some(())).await
+    };
+    let connected = |rec: Arc<Recorder>| async move {
+        rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(())).await
+    };
+
+    core.connect_with(&unix_profile(&wc), Credentials::new("mistyped"), Some(true)).await.unwrap();
+    failed(rec.clone()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(rec.kept_passwords.lock().unwrap().is_empty(), "a refused password was kept");
+
+    rec.events.lock().unwrap().clear();
+    core.connect_with(&unix_profile(&wc), Credentials::new(tk::PASSWORD), Some(false)).await.unwrap();
+    connected(rec.clone()).await;
+    assert_eq!(*rec.kept_passwords.lock().unwrap(), [("test".to_owned(), tk::PASSWORD.to_owned(), false)]);
+
+    // Kept once: a resync of the same connection does not keep it again.
+    rec.events.lock().unwrap().clear();
+    core.disconnect().await;
+    core.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
+    connected(rec.clone()).await;
+    assert_eq!(rec.kept_passwords.lock().unwrap().len(), 1);
 }
 
 /// SSH profile: the core opens a real `ssh -L` tunnel (through a private sshd) to the relay's

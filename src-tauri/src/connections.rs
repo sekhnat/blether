@@ -30,6 +30,7 @@ pub trait Hub: Send + Sync + 'static {
     fn set_alerted_until(&self, _profile_id: &str, _date: i64) {}
     fn ssh_secret_saved(&self, _profile_id: &str, _saved: bool) {}
     fn secure_passphrase_saved(&self, _profile_id: &str, _saved: bool) {}
+    fn keep_password(&self, _profile_id: &str, _password: String, _remember: bool) {}
 }
 
 /// The app-wide ids of the connections' buffers.
@@ -160,6 +161,10 @@ impl Shell for ConnShell {
 
     fn secure_passphrase_saved(&self, profile_id: &str, saved: bool) {
         self.hub.secure_passphrase_saved(profile_id, saved);
+    }
+
+    fn keep_password(&self, profile_id: &str, password: String, remember: bool) {
+        self.hub.keep_password(profile_id, password, remember);
     }
 }
 
