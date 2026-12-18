@@ -60,28 +60,26 @@ impl Drafts {
     /// Replace a profile's entries (empty ones are dropped, histories cut to [`HISTORY_MAX`])
     /// and write the file.
     pub fn set(&self, profile_id: &str, entries: ProfileDrafts) -> io::Result<()> {
-        let json = {
-            let mut all = self.all.lock().unwrap();
-            let entries: ProfileDrafts = entries
-                .into_iter()
-                .map(|(name, mut e)| {
-                    if e.draft.as_deref().is_some_and(|d| d.trim().is_empty()) {
-                        e.draft = None;
-                    }
-                    let extra = e.history.len().saturating_sub(HISTORY_MAX);
-                    e.history.drain(..extra);
-                    (name, e)
-                })
-                .filter(|(_, e)| !e.is_empty())
-                .collect();
-            if entries.is_empty() {
-                all.remove(profile_id);
-            } else {
-                all.insert(profile_id.to_owned(), entries);
-            }
-            serde_json::to_vec_pretty(&*all)?
-        };
-        write_private(&self.path, &json)
+        let mut all = self.all.lock().unwrap();
+        let entries: ProfileDrafts = entries
+            .into_iter()
+            .map(|(name, mut e)| {
+                if e.draft.as_deref().is_some_and(|d| d.trim().is_empty()) {
+                    e.draft = None;
+                }
+                let extra = e.history.len().saturating_sub(HISTORY_MAX);
+                e.history.drain(..extra);
+                (name, e)
+            })
+            .filter(|(_, e)| !e.is_empty())
+            .collect();
+        if entries.is_empty() {
+            all.remove(profile_id);
+        } else {
+            all.insert(profile_id.to_owned(), entries);
+        }
+        // Written under the lock: two changes at once land in the order they were made.
+        write_private(&self.path, &serde_json::to_vec_pretty(&*all)?)
     }
 
     /// Forget everything and remove the file.
@@ -94,16 +92,33 @@ impl Drafts {
     }
 }
 
-/// Write a file only the user can read (0600, its directory 0700), atomically.
+/// Write a file only the user can read (0600, its directory 0700), atomically: to a temporary
+/// file of its own beside it, renamed over it. Two writes at once never share a temporary
+/// file; one that fails leaves none behind.
 pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    std::fs::rename(tmp, path)
+    let tmp = temp_path(path);
+    let written = (|| {
+        // A new file, never one already there (or a link someone put in its place).
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// `.<name>.<pid>.<n>.tmp` beside `path`: its own for each write.
+fn temp_path(path: &Path) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()))
 }
 
 /// Make `dir` (and its missing parents) a directory only the user can open: created 0700, or
@@ -125,6 +140,30 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+
+    #[test]
+    fn writes_at_once_each_land_whole_and_leave_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.json");
+        let writers: Vec<_> = (0..16)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for j in 0..20 {
+                        write_private(&path, format!("[{i},{j},\"{}\"]", "x".repeat(i * 1000)).as_bytes()).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap();
+        }
+        let last: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).expect("one write, whole");
+        assert_eq!(last[1], 19);
+        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, ["f.json"], "temporary files left behind");
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
 
     fn entry(draft: Option<&str>, history: &[&str]) -> Entry {
         Entry { draft: draft.map(str::to_owned), history: history.iter().map(|s| (*s).to_owned()).collect() }

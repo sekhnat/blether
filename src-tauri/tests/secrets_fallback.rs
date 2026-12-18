@@ -44,12 +44,44 @@ fn fallback_file_is_written_atomically_with_mode_0600() {
     let map: BTreeMap<String, String> = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(map.get("p1:password").map(String::as_str), Some("second"));
     assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
-    assert!(!dir.join("secrets.json.tmp").exists(), "temporary file left behind");
+    assert_eq!(files(&dir), ["secrets.json"], "temporary file left behind");
     assert_eq!(secrets::get("p1", Kind::Password).as_deref(), Some("second"));
 
     secrets::delete_kind("p1", Kind::Password);
     assert_eq!(secrets::get("p1", Kind::Password), None);
-    assert!(!dir.join("secrets.json.tmp").exists());
+    assert_eq!(files(&dir), ["secrets.json"]);
+}
+
+fn files(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn secrets_saved_at_once_are_all_kept() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    config_dir();
+    let threads: Vec<_> = (0..16)
+        .map(|i| {
+            std::thread::spawn(move || {
+                for kind in [Kind::Password, Kind::TotpSecret, Kind::SshPassword] {
+                    secrets::set(&format!("c{i}"), kind, &format!("secret {i}")).unwrap();
+                }
+                secrets::delete_kind(&format!("c{i}"), Kind::SshPassword);
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    for i in 0..16 {
+        let id = format!("c{i}");
+        assert_eq!(secrets::get(&id, Kind::Password), Some(format!("secret {i}")), "{id}");
+        assert_eq!(secrets::get(&id, Kind::TotpSecret), Some(format!("secret {i}")), "{id}");
+        assert_eq!(secrets::get(&id, Kind::SshPassword), None, "{id}");
+        secrets::delete(&id);
+    }
 }
 
 #[test]

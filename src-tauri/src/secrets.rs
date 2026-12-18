@@ -84,18 +84,18 @@ fn read_fallback() -> BTreeMap<String, String> {
 }
 
 /// Written to a temporary file and renamed over the old one, so a crash leaves either
-/// the old file or the new one, never an empty one.
+/// the old file or the new one, never an empty one. Callers hold [`FALLBACK`] from reading the
+/// file to writing it back.
 fn write_fallback(map: &BTreeMap<String, String>) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    std::fs::create_dir_all(crate::settings::dir())?;
-    let tmp = fallback_path().with_extension("json.tmp");
-    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
-    // `mode` applies only when the file is created: a leftover one keeps its own.
-    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    f.write_all(&serde_json::to_vec(map)?)?;
-    f.sync_all()?;
-    std::fs::rename(tmp, fallback_path())
+    crate::drafts::write_private(&fallback_path(), &serde_json::to_vec(map)?)
+}
+
+/// Held while the fallback file is read, changed and written back, so that two secrets saved
+/// at once are both kept.
+static FALLBACK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn fallback_lock() -> std::sync::MutexGuard<'static, ()> {
+    FALLBACK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Where secrets end up; shown in the UI.
@@ -111,6 +111,7 @@ pub fn set(profile_id: &str, kind: Kind, value: &str) -> Result<Backend, String>
     match store::set(&acct, value) {
         Ok(()) => {
             // Remove any stale fallback copy.
+            let _lock = fallback_lock();
             let mut map = read_fallback();
             if map.remove(&acct).is_some() {
                 let _ = write_fallback(&map);
@@ -119,6 +120,7 @@ pub fn set(profile_id: &str, kind: Kind, value: &str) -> Result<Backend, String>
         }
         Err(e) => {
             tracing::warn!("secret store unavailable ({e}); storing secret in {}", fallback_path().display());
+            let _lock = fallback_lock();
             let mut map = read_fallback();
             map.insert(acct, value.to_owned());
             write_fallback(&map).map_err(|e| e.to_string())?;
@@ -169,6 +171,7 @@ pub fn delete(profile_id: &str) {
 pub fn delete_kind(profile_id: &str, kind: Kind) {
     let acct = account(profile_id, kind);
     store::delete(&acct);
+    let _lock = fallback_lock();
     let mut map = read_fallback();
     if map.remove(&acct).is_some() {
         let _ = write_fallback(&map);
@@ -178,6 +181,7 @@ pub fn delete_kind(profile_id: &str, kind: Kind) {
 /// Move the secrets kept in the fallback file into the store, where it can be reached now.
 #[cfg_attr(desktop, allow(dead_code))]
 pub fn move_fallback_to_store() {
+    let _lock = fallback_lock();
     let mut map = read_fallback();
     if map.is_empty() || !store::available() {
         return;

@@ -35,6 +35,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   refused them, and clicking did nothing.
 - A new relay password or TOTP set from Settings that WeeChat refused no longer stays in use:
   the previous one is kept, and a TOTP that was not turned on is no longer shown as on.
+- Secrets saved at the same moment without a keyring (in `secrets.json`) could lose one of
+  them or damage the file, and a settings change could be undone by an older copy written a
+  moment later. Each file is now written by one writer at a time, through a temporary file of
+  its own.
 
 ## [0.25.4] - 2026-12-18
 

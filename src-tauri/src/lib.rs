@@ -324,7 +324,9 @@ impl App {
             tokio::time::sleep(Duration::from_secs(2)).await;
             if current.load(Ordering::SeqCst) == generation {
                 let app = handle.state::<App>();
-                let settings = app.settings.lock().unwrap().clone();
+                // Under the lock, as every save: a newer save made meanwhile is never
+                // overwritten by this older copy.
+                let settings = app.settings.lock().unwrap();
                 if let Err(e) = settings.save() {
                     tracing::warn!("saving settings failed: {e}");
                 }
