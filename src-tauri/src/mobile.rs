@@ -12,7 +12,8 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
+use parking_lot::Mutex;
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
@@ -526,7 +527,7 @@ impl Mobile {
     }
 
     fn update_service(&self) {
-        let states: Vec<ConnState> = self.states.lock().unwrap().values().copied().collect();
+        let states: Vec<ConnState> = self.states.lock().values().copied().collect();
         let text = self.service_text(&states);
         self.service.send_if_modified(|current| {
             let changed = *current != text;
@@ -540,7 +541,7 @@ impl Mobile {
     /// own one goes with the service), gone again once Blether connects.
     pub(crate) fn status_changed(&self, profile_id: &str, status: &Status) {
         let (previous, others_failed, several) = {
-            let mut states = self.states.lock().unwrap();
+            let mut states = self.states.lock();
             let previous = match status.state {
                 // Closed (or never opened): no longer one of the connections.
                 ConnState::Idle if status.profile_id.is_none() => states.remove(profile_id),
@@ -602,7 +603,7 @@ fn service_text(states: &[ConnState]) -> Option<(String, i32)> {
 
 /// A profile's name, for notifications (once Tauri runs).
 fn profile_name(profile_id: &str) -> Option<String> {
-    app_state().and_then(|app| app.settings.lock().unwrap().profile(profile_id).map(|p| p.name.clone()))
+    app_state().and_then(|app| app.settings.lock().profile(profile_id).map(|p| p.name.clone()))
 }
 
 /// The process's one [`Mobile`]: the core reports to it from its first start, which may be
@@ -664,7 +665,7 @@ static BOOTED: Mutex<Option<crate::Started>> = Mutex::new(None);
 static BOOT_CONNS: OnceLock<Arc<Connections>> = OnceLock::new();
 
 pub(crate) fn take_booted() -> Option<crate::Started> {
-    BOOTED.lock().unwrap().take()
+    BOOTED.lock().take()
 }
 
 /// Start with no window and connect to the profiles open when Blether last ran, as on launch: when
@@ -697,7 +698,7 @@ pub(crate) fn boot_connect(dirs: weechat_local::Dirs, force: bool) -> bool {
     started.conns.mark_off_screen(true);
     crate::connect_open(&started.conns, &settings, &started.history);
     let _ = BOOT_CONNS.set(started.conns.clone());
-    *BOOTED.lock().unwrap() = Some(started);
+    *BOOTED.lock() = Some(started);
     true
 }
 
@@ -722,7 +723,7 @@ fn reconnect(dirs: weechat_local::Dirs) -> bool {
     #[cfg(target_os = "android")]
     if let Some(app) = bridge::APP.get().and_then(|a| a.try_state::<App>()) {
         let profiles = {
-            let settings = app.settings.lock().unwrap();
+            let settings = app.settings.lock();
             let mut ids = app.conns.ids();
             ids.extend(settings.open_profiles.iter().cloned());
             ids.dedup();
@@ -742,7 +743,7 @@ fn reconnect(dirs: weechat_local::Dirs) -> bool {
         return any;
     }
     if let Some(conns) = BOOT_CONNS.get() {
-        let history = BOOTED.lock().unwrap().as_ref().map(|s| s.history.clone());
+        let history = BOOTED.lock().as_ref().map(|s| s.history.clone());
         let Some(history) = history else { return false };
         let mut settings = crate::Settings::load();
         settings.open_profiles = connectable(&settings, &Default::default(), &settings.open_profiles);
@@ -779,11 +780,11 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
         let mut woken: Vec<String> = Vec::new();
         let conns = if let Some(app) = app_state() {
             let profiles = {
-                let settings = app.settings.lock().unwrap();
-                let mut ids = get().map(|m| m.parked.lock().unwrap().clone()).unwrap_or_default();
+                let settings = app.settings.lock();
+                let mut ids = get().map(|m| m.parked.lock().clone()).unwrap_or_default();
                 ids.extend(settings.open_profiles.iter().cloned());
                 ids.retain(|id| app.conns.get(id).is_none_or(|c| c.status().state == ConnState::Idle));
-                connectable(&settings, &app.session_password.lock().unwrap(), &ids)
+                connectable(&settings, &app.session_password.lock(), &ids)
             };
             if profiles.is_empty() && live.is_empty() {
                 tracing::info!("wake: no connection to make without a password prompt");
@@ -801,7 +802,7 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
             woken = profiles;
             app.conns.clone()
         } else if let Some(conns) = BOOT_CONNS.get() {
-            let history = BOOTED.lock().unwrap().as_ref().map(|s| s.history.clone());
+            let history = BOOTED.lock().as_ref().map(|s| s.history.clone());
             let mut settings = crate::Settings::load();
             let mut ids = settings.open_profiles.clone();
             ids.retain(|id| conns.get(id).is_none_or(|c| c.status().state == ConnState::Idle));
@@ -852,7 +853,7 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
         }
         // Reconnected when Blether comes back on screen, as after five minutes off it.
         if let Some(m) = get().filter(|_| app_state().is_some()) {
-            let mut parked = m.parked.lock().unwrap();
+            let mut parked = m.parked.lock();
             for p in woken {
                 if !parked.contains(&p) {
                     parked.push(p);
@@ -913,7 +914,7 @@ fn mark_read(buffer_id: i64) {
 /// A profile closed while off screen (or as if it were): connected again on return.
 pub(crate) fn park(profile_id: &str) {
     if let Some(m) = get() {
-        let mut parked = m.parked.lock().unwrap();
+        let mut parked = m.parked.lock();
         if !parked.iter().any(|p| p == profile_id) {
             parked.push(profile_id.to_owned());
         }
@@ -946,10 +947,10 @@ pub(crate) fn run_event(handle: &AppHandle, event: tauri::RunEvent) {
             let Some(app) = handle.try_state::<App>() else { return };
             for link in urls.iter().filter_map(|u| crate::irc_link::parse_irc_link(u.as_str())) {
                 // Not attached yet (starting up): kept for the UI, as on the desktop.
-                if app.shell.channel.lock().unwrap().is_some() {
+                if app.shell.channel.lock().is_some() {
                     app.shell.emit(UiEvent::IrcLink { link });
                 } else {
-                    *app.pending_link.lock().unwrap() = Some(link);
+                    *app.pending_link.lock() = Some(link);
                 }
             }
         }
@@ -972,7 +973,7 @@ pub(crate) fn alert(alert: Alert) {
         return;
     }
     if let Some(profile) = connections().and_then(|c| c.profile_of(alert.buffer_id)) {
-        NOTIFIED.lock().unwrap().insert(alert.buffer_id, profile);
+        NOTIFIED.lock().insert(alert.buffer_id, profile);
     }
     let reply = alert.kind == AlertKind::Line;
     in_background("notification", move || bridge::notify_message(alert.buffer_id, &alert.title, &alert.body, alert.nick.as_deref(), reply));
@@ -989,13 +990,13 @@ pub(crate) fn read_notices(profile_id: Option<&str>, read: ReadNotices) {
     let several = connections().is_some_and(|c| c.ids().len() > 1);
     let read = match read {
         ReadNotices::KeepOnly(keep) if several => {
-            let notified = NOTIFIED.lock().unwrap();
+            let notified = NOTIFIED.lock();
             ReadNotices::Cancel(notified.iter().filter(|(b, p)| Some(p.as_str()) == profile_id && !keep.contains(b)).map(|(b, _)| *b).collect())
         }
         read => read,
     };
     {
-        let mut notified = NOTIFIED.lock().unwrap();
+        let mut notified = NOTIFIED.lock();
         match &read {
             ReadNotices::Cancel(ids) => ids.iter().for_each(|b| drop(notified.remove(b))),
             ReadNotices::KeepOnly(keep) => notified.retain(|b, _| keep.contains(b)),
@@ -1020,7 +1021,7 @@ pub(crate) async fn app_visible(
     mobile.visible.store(visible, Ordering::Relaxed);
     let generation = mobile.hidden_generation.fetch_add(1, Ordering::SeqCst) + 1;
     if !visible {
-        *mobile.hidden.lock().unwrap() = Some(SystemTime::now());
+        *mobile.hidden.lock() = Some(SystemTime::now());
         // Android may end a process off screen without telling it.
         let h = handle.clone();
         tauri::async_runtime::spawn_blocking(move || h.state::<App>().flush_settings());
@@ -1039,7 +1040,7 @@ pub(crate) async fn app_visible(
             let open = app.conns.ids();
             if !open.is_empty() {
                 tracing::info!("off screen for {} minutes: disconnecting until Blether is back", BACKGROUND_GRACE.as_secs() / 60);
-                *mobile.parked.lock().unwrap() = open.clone();
+                *mobile.parked.lock() = open.clone();
                 for profile in open {
                     app.conns.close(&profile).await;
                 }
@@ -1050,8 +1051,8 @@ pub(crate) async fn app_visible(
 
     // Back on screen.
     app.conns.set_off_screen(false).await;
-    let away = mobile.hidden.lock().unwrap().take().and_then(|t| t.elapsed().ok());
-    let mut reconnect = std::mem::take(&mut *mobile.parked.lock().unwrap());
+    let away = mobile.hidden.lock().take().and_then(|t| t.elapsed().ok());
+    let mut reconnect = std::mem::take(&mut *mobile.parked.lock());
     let stale = !mobile.background.load(Ordering::Relaxed) && away.is_some_and(|a| a >= BACKGROUND_GRACE);
     if stale {
         // Frozen before the timer ran: the connections are likely dead without knowing it yet.
@@ -1076,7 +1077,7 @@ pub(crate) async fn app_visible(
         }
     }
 
-    if !mobile.asked_notifications.swap(true, Ordering::SeqCst) && app.settings.lock().unwrap().prefs.notifications {
+    if !mobile.asked_notifications.swap(true, Ordering::SeqCst) && app.settings.lock().prefs.notifications {
         let _ = native.call(&webview, "requestNotifications", serde_json::Value::Null).await;
     }
 
@@ -1242,7 +1243,7 @@ pub(crate) async fn ssh_new_key() -> Result<String, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    state().pending_keys.lock().unwrap().insert(public.clone(), private);
+    state().pending_keys.lock().insert(public.clone(), private);
     Ok(public)
 }
 
@@ -1257,7 +1258,7 @@ pub(crate) async fn ssh_import_key(handle: AppHandle, text: Option<String>, path
         _ => return Err("Paste a private key or choose its file.".into()),
     };
     let (private, public) = blether_ssh::import_key(&text, passphrase.as_deref()).map_err(|e| e.to_string())?;
-    state().pending_keys.lock().unwrap().insert(public.clone(), private);
+    state().pending_keys.lock().insert(public.clone(), private);
     Ok(public)
 }
 
@@ -1271,7 +1272,7 @@ pub(crate) fn keep_ssh_key(profile_id: &str, target: &crate::settings::Target) -
     };
     match public_key {
         Some(public) => {
-            if let Some(private) = state().pending_keys.lock().unwrap().remove(public) {
+            if let Some(private) = state().pending_keys.lock().remove(public) {
                 secrets::set(profile_id, Kind::SshKey, &private)?;
             }
         }
@@ -1289,7 +1290,7 @@ pub(crate) async fn trust_host_key(app: State<'_, App>, profile_id: String, fing
         _ => return Err("no host key is waiting to be confirmed".into()),
     }
     {
-        let mut settings = app.settings.lock().unwrap();
+        let mut settings = app.settings.lock();
         let p = settings.profiles.iter_mut().find(|p| p.id == profile_id).ok_or("unknown profile")?;
         match &mut p.target {
             crate::settings::Target::Ssh { host_key, .. } => *host_key = Some(fingerprint),
@@ -1319,7 +1320,7 @@ pub(crate) struct UpdateInfo {
 #[tauri::command]
 pub(crate) async fn android_update(handle: AppHandle, app: State<'_, App>, check: bool) -> Result<UpdateInfo, String> {
     use crate::update_channel::Channel;
-    let pref = app.settings.lock().unwrap().prefs.update_channel.clone();
+    let pref = app.settings.lock().prefs.update_channel.clone();
     let channel = pref.as_deref().and_then(Channel::parse).unwrap_or(Channel::Releases);
     let current = handle.package_info().version.clone();
     let mut info = UpdateInfo { version: current.to_string(), channel, newer: None, url: None };

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -20,14 +20,14 @@ pub struct Chosen(Mutex<HashMap<String, Instant>>);
 impl Chosen {
     /// The person chose `path` now.
     pub fn allow(&self, path: impl Into<String>) {
-        let mut chosen = self.0.lock().unwrap();
+        let mut chosen = self.0.lock();
         chosen.retain(|_, at| at.elapsed() < KEEP);
         chosen.insert(path.into(), Instant::now());
     }
 
     /// Whether `path` was chosen in the last [`KEEP`].
     pub fn contains(&self, path: &str) -> bool {
-        self.0.lock().unwrap().get(path).is_some_and(|at| at.elapsed() < KEEP)
+        self.0.lock().get(path).is_some_and(|at| at.elapsed() < KEEP)
     }
 }
 
@@ -127,7 +127,7 @@ mod tests {
         assert!(c.contains("/home/me/settings.json"));
         assert!(c.contains("/home/me/settings.json"), "usable more than once while fresh");
         assert!(!c.contains("/home/me/settings.json.bak"));
-        c.0.lock().unwrap().insert("/old".into(), Instant::now() - KEEP);
+        c.0.lock().insert("/old".into(), Instant::now() - KEEP);
         assert!(!c.contains("/old"), "expired");
     }
 }

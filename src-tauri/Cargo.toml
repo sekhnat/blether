@@ -21,6 +21,7 @@ tauri-build = { version = "2", features = [] }
 test-hooks = ["blether-net/test-hooks"]
 
 [dependencies]
+parking_lot.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png", "linux-ksni"] }
 tauri-plugin-dialog = "2"
 notify = "8"

@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -162,7 +163,7 @@ impl Connection {
             };
             reader_closed.store(true, Ordering::SeqCst);
             // Fail all outstanding requests.
-            reader_pending.lock().unwrap().clear();
+            reader_pending.lock().clear();
             let _ = in_tx.send(Incoming::Closed(reason));
         });
 
@@ -180,7 +181,7 @@ impl Connection {
         for r in requests {
             let id = format!("r{}", self.next_id.fetch_add(1, Ordering::Relaxed));
             let (tx, rx) = oneshot::channel();
-            self.pending.lock().unwrap().insert(id.clone(), tx);
+            self.pending.lock().insert(id.clone(), tx);
             let mut obj = json!({ "request": r.line(), "request_id": id });
             if let Some(b) = &r.body {
                 obj["body"] = b.clone();
@@ -192,7 +193,7 @@ impl Connection {
         let sent = self.out.send(Message::Text(frame.to_string().into()));
         // Closed meanwhile: the reader may have failed the pending requests before these were added.
         if sent.is_err() || self.is_closed() {
-            let mut pending = self.pending.lock().unwrap();
+            let mut pending = self.pending.lock();
             for (id, _) in &receivers {
                 pending.remove(id);
             }
@@ -213,7 +214,7 @@ impl Connection {
                 Err(_) => Error::Timeout,
             };
             // Nobody waits for the rest of the batch any more: forget it.
-            let mut pending = self.pending.lock().unwrap();
+            let mut pending = self.pending.lock();
             pending.remove(&id);
             for (id, _) in receivers {
                 pending.remove(&id);
@@ -479,7 +480,7 @@ fn dispatch(text: &str, pending: &Pending, events: &mpsc::UnboundedSender<Incomi
                 Err(e) => tracing::warn!("cannot decode event: {e}"),
             }
         } else if let Some(id) = frame.request_id.clone() {
-            if let Some(tx) = pending.lock().unwrap().remove(&id) {
+            if let Some(tx) = pending.lock().remove(&id) {
                 let _ = tx.send(frame);
             }
         } else {

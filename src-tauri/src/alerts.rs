@@ -14,7 +14,7 @@ use std::io;
 #[cfg(desktop)]
 use std::process::{Command, Stdio};
 #[cfg(desktop)]
-use std::sync::Mutex;
+use parking_lot::Mutex;
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -97,7 +97,7 @@ pub struct Alerter {
 #[cfg(desktop)]
 impl Alerter {
     fn server_plays_sound(&self) -> bool {
-        let mut caps = self.caps.lock().unwrap();
+        let mut caps = self.caps.lock();
         if caps.is_none() {
             *caps = notify_rust::get_capabilities().ok();
         }
@@ -134,7 +134,7 @@ impl Alerter {
                 Ok(_) => {}
                 Err(e) => {
                     tracing::warn!("notification failed: {e}");
-                    *self.caps.lock().unwrap() = None;
+                    *self.caps.lock() = None;
                 }
             }
         }

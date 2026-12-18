@@ -3,7 +3,8 @@
 //! trimmed to the days set in Settings when opened and once a day.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 
 use blether_store::Store;
 
@@ -24,7 +25,7 @@ impl History {
 
     /// The store, opened (and created) if needed; old lines are trimmed when it opens.
     pub fn open(&self, days: u32) -> Option<Arc<Store>> {
-        let mut slot = self.store.lock().unwrap();
+        let mut slot = self.store.lock();
         if slot.is_none() {
             match Store::open(&self.path) {
                 Ok(store) => {
@@ -40,7 +41,7 @@ impl History {
 
     /// The store if it is open or its file exists (never creates it).
     pub fn existing(&self, days: u32) -> Option<Arc<Store>> {
-        if self.store.lock().unwrap().is_none() && !self.path.exists() {
+        if self.store.lock().is_none() && !self.path.exists() {
             return None;
         }
         self.open(days)
@@ -48,7 +49,7 @@ impl History {
 
     /// Trim the open store to `days` (nothing if it is not open).
     pub fn purge(&self, days: u32) {
-        if let Some(store) = self.store.lock().unwrap().clone() {
+        if let Some(store) = self.store.lock().clone() {
             purge_in_background(store, days);
         }
     }

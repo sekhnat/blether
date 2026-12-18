@@ -10,7 +10,8 @@
 //! user chose to save is written only after the tunnel opens, so a wrong one is never kept.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak};
+use parking_lot::Mutex;
 
 use serde::Serialize;
 use weechat_local::ssh::askpass::{Handler, Prompt, PromptKind};
@@ -130,7 +131,7 @@ impl SshLogin {
     }
 
     pub fn cancelled(&self) -> bool {
-        self.state.lock().unwrap().cancelled
+        self.state.lock().cancelled
     }
 
     async fn answer(&self, prompt: Prompt) -> Option<String> {
@@ -143,7 +144,7 @@ impl SshLogin {
         let secret_kind = kind.secret_kind();
 
         let (retry, use_saved) = {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock();
             if st.cancelled {
                 return None;
             }
@@ -171,7 +172,7 @@ impl SshLogin {
         if let Some(k) = use_saved {
             let id = self.profile_id.clone();
             if let Some(saved) = blocking(move || secrets::get(&id, k)).await.flatten() {
-                self.state.lock().unwrap().run.insert(slot, Source::Saved);
+                self.state.lock().run.insert(slot, Source::Saved);
                 return Some(saved);
             }
         }
@@ -191,9 +192,9 @@ impl SshLogin {
             storage,
         });
         drop(core);
-        self.state.lock().unwrap().open.push(id);
+        self.state.lock().open.push(id);
         let answer = rx.await;
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock();
         st.open.retain(|&o| o != id);
         match answer {
             // The prompt was withdrawn (ssh gave up or the connection ended).
@@ -219,7 +220,7 @@ impl SshLogin {
     /// it opened, saves what the user asked to save and drops rejected saved secrets.
     pub async fn end_run(&self, opened: bool) {
         let (open, save, forget) = {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock();
             st.run.clear();
             let open = std::mem::take(&mut st.open);
             if !opened {

@@ -45,7 +45,7 @@ pub(crate) async fn resolve_password(profile: &Profile, typed: Option<String>, s
     if let Some(pw) = typed.filter(|p| !p.is_empty()) {
         return Some(pw);
     }
-    if let Some(pw) = session.lock().unwrap().get(&profile.id) {
+    if let Some(pw) = session.lock().get(&profile.id) {
         return Some(pw.clone());
     }
     if remembers_password(profile) { stored_password(&profile.id).await } else { None }
@@ -110,7 +110,7 @@ pub(crate) fn attach(app: State<'_, App>, channel: Channel<PageEvent>) -> Attach
     // Held while each connection's state is sent and until the channel is in place: an event
     // emitted meanwhile waits for it, and comes after the state it changes, never lost
     // between the two. (The core emits under none of the locks a snapshot takes.)
-    let mut slot = app.shell.channel.lock().unwrap();
+    let mut slot = app.shell.channel.lock();
     for (profile, core) in app.conns.all() {
         let send = |event| channel.send(PageEvent { profile_id: Some(profile.clone()), event });
         let status = core.status();
@@ -126,9 +126,9 @@ pub(crate) fn attach(app: State<'_, App>, channel: Channel<PageEvent>) -> Attach
     }
     *slot = Some(channel);
     drop(slot);
-    let irc_link = app.pending_link.lock().unwrap().take();
+    let irc_link = app.pending_link.lock().take();
     let sandboxed = std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists();
-    AttachInfo { statuses, settings: app.settings.lock().unwrap().clone(), irc_link, sandboxed }
+    AttachInfo { statuses, settings: app.settings.lock().clone(), irc_link, sandboxed }
 }
 
 #[tauri::command]
@@ -145,12 +145,12 @@ pub(crate) async fn connect(
 /// connections open already; one open to it already connects again.
 pub(crate) async fn connect_saved(app: &App, profile_id: &str, totp_code: Option<String>, password: Option<String>) -> Result<(), String> {
     let profile_id = profile_id.to_owned();
-    if app.settings.lock().unwrap().profile(&profile_id).is_none() {
+    if app.settings.lock().profile(&profile_id).is_none() {
         return Err("unknown profile".into());
     }
     let core = app.conns.open(&profile_id);
     let profile = {
-        let mut settings = app.settings.lock().unwrap();
+        let mut settings = app.settings.lock();
         let p = settings.profile(&profile_id).cloned().ok_or("unknown profile")?;
         if !settings.open_profiles.contains(&profile_id) {
             settings.set_open(&profile_id, true);
@@ -197,9 +197,9 @@ pub(crate) async fn disconnect(app: State<'_, App>, profile_id: String, keep_ope
 }
 
 pub(crate) async fn disconnect_profile(app: &App, profile_id: &str) {
-    app.session_password.lock().unwrap().remove(profile_id);
+    app.session_password.lock().remove(profile_id);
     app.conns.close(profile_id).await;
-    let mut settings = app.settings.lock().unwrap();
+    let mut settings = app.settings.lock();
     settings.set_open(profile_id, false);
     let _ = settings.save();
     set_media_proxy(&settings, &app.conns.ids());
@@ -243,7 +243,7 @@ pub(crate) async fn trust_certificate(app: State<'_, App>, profile_id: String, f
         _ => return Err("no certificate is waiting to be trusted".into()),
     }
     {
-        let mut settings = app.settings.lock().unwrap();
+        let mut settings = app.settings.lock();
         let p = settings.profiles.iter_mut().find(|p| p.id == profile_id).ok_or("unknown profile")?;
         match &mut p.target {
             Target::Remote { pinned_cert, .. } => {
@@ -314,7 +314,7 @@ pub(crate) async fn set_view(
     let name_and_profile = shown.and_then(|(core, local)| Some((core.buffer_name(local)?, core.status().profile_id?)));
     if let Some((name, profile)) = name_and_profile {
         let changed = {
-            let mut settings = app.settings.lock().unwrap();
+            let mut settings = app.settings.lock();
             if settings.prefs.restore_last_buffer && settings.last_buffer.get(&profile) != Some(&name) {
                 settings.last_buffer.insert(profile, name);
                 true

@@ -179,7 +179,7 @@ fn our_relay(profile: &Profile) -> OurRelay {
 }
 
 fn profile(app: &App, profile_id: &str) -> Result<Profile, String> {
-    app.settings.lock().unwrap().profile(profile_id).cloned().ok_or_else(|| "unknown connection".to_owned())
+    app.settings.lock().profile(profile_id).cloned().ok_or_else(|| "unknown connection".to_owned())
 }
 
 #[tauri::command]
@@ -211,14 +211,14 @@ pub(crate) async fn set_relay_password(app: State<'_, App>, profile_id: String, 
         let (id, pw) = (id.clone(), password.clone());
         tauri::async_runtime::spawn_blocking(move || secrets::replace(&id, Kind::Password, &pw)).await.map_err(|e| e.to_string())??
     } else {
-        app.session_password.lock().unwrap().insert(id.clone(), password.clone())
+        app.session_password.lock().insert(id.clone(), password.clone())
     };
     if let Err(e) = core.set_relay_password(&password).await {
         if keep {
             let _ = tauri::async_runtime::spawn_blocking(move || secrets::restore(&id, Kind::Password, old)).await;
         } else {
             // None before: none again, or the refused password would be used to reconnect.
-            let mut session = app.session_password.lock().unwrap();
+            let mut session = app.session_password.lock();
             match old {
                 Some(old) => session.insert(id, old),
                 None => session.remove(&id),
@@ -241,7 +241,7 @@ pub(crate) async fn set_relay_totp(app: State<'_, App>, profile_id: String, on: 
         let secret = crate::admin::new_totp_secret()?;
         let (key, s) = (id.clone(), secret.clone());
         let old = tauri::async_runtime::spawn_blocking(move || secrets::replace(&key, Kind::TotpSecret, &s)).await.map_err(|e| e.to_string())??;
-        let had = app.settings.lock().unwrap().profile(&id).is_some_and(|p| p.has_totp_secret);
+        let had = app.settings.lock().profile(&id).is_some_and(|p| p.has_totp_secret);
         app.shell.profile_flag(&id, |p| &mut p.has_totp_secret, true);
         if let Err(e) = core.set_relay_totp(Some(&secret)).await {
             let key = id.clone();

@@ -3,7 +3,8 @@
 //! WeeChat. Android has none of these (see `mobile.rs`).
 
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 
 use serde::Serialize;
 use tauri::image::Image;
@@ -36,13 +37,13 @@ impl Default for Tray {
 impl Tray {
     /// Whether there is a tray icon (to bring a hidden window back).
     pub(crate) fn exists(&self) -> bool {
-        self.icon.lock().unwrap().is_some()
+        self.icon.lock().is_some()
     }
 }
 
 /// Unread counts changed: the window title and the tray icon's tooltip and badge.
 pub(crate) fn unread_changed(shell: &TauriShell, total: Hotlist) {
-    let on = *shell.indicators.lock().unwrap();
+    let on = *shell.indicators.lock();
     let important = total.counts[1] + total.counts[2] + total.counts[3];
     let title = if on.title_count && important > 0 { format!("({important}) Blether") } else { "Blether".to_owned() };
     if let Some(w) = shell.app.get_webview_window("main") {
@@ -52,7 +53,7 @@ pub(crate) fn unread_changed(shell: &TauriShell, total: Hotlist) {
     // lock may be held across them: the main thread takes `tray` itself (close requests,
     // `save_prefs` → `refresh_unread`), and waiting on it while holding one deadlocks the
     // app. The update runs on the main thread instead, without waiting, in call order.
-    let Some(tray) = shell.tray.icon.lock().unwrap().clone() else { return };
+    let Some(tray) = shell.tray.icon.lock().clone() else { return };
     let tip = match (on.tray_badge, total.counts[3] + total.counts[2], important) {
         (false, ..) | (true, 0, 0) => "Blether".to_owned(),
         (true, 0, n) => format!("Blether — {n} unread"),
@@ -62,7 +63,7 @@ pub(crate) fn unread_changed(shell: &TauriShell, total: Hotlist) {
     let last = shell.tray.state.clone();
     let _ = shell.app.run_on_main_thread(move || {
         let _ = tray.set_tooltip(Some(&tip));
-        let mut last = last.lock().unwrap();
+        let mut last = last.lock();
         if *last != state {
             let icon = tray_image();
             let rgba = tray_badge::with_badge(icon.rgba(), icon.width(), icon.height(), state);
@@ -86,7 +87,7 @@ pub(crate) fn create_window(handle: &AppHandle, settings: &Settings) -> tauri::R
 pub(crate) fn tray(handle: &AppHandle, to_tray: bool) -> Tray {
     let tray = Tray::default();
     match build_tray(handle) {
-        Ok(icon) => *tray.icon.lock().unwrap() = Some(icon),
+        Ok(icon) => *tray.icon.lock() = Some(icon),
         Err(e) => {
             tracing::warn!("no system tray: {e}");
             // Never hidden with no tray icon to bring the window back.
@@ -125,14 +126,14 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
             return;
         }
         let (to_tray, asked) = {
-            let prefs = &app.settings.lock().unwrap().prefs;
+            let prefs = &app.settings.lock().prefs;
             (prefs.close_to_tray, prefs.close_to_tray_asked)
         };
         if to_tray {
             api.prevent_close();
             let _ = window.hide();
         } else if !asked
-            && app.shell.channel.lock().unwrap().is_some()
+            && app.shell.channel.lock().is_some()
             // Closing again while asked quits: a stuck UI never keeps the window open.
             && !app.asking_close.swap(true, Ordering::SeqCst)
         {
@@ -162,7 +163,7 @@ pub(crate) async fn set_autostart(enabled: bool, tray: bool) -> Result<autostart
 pub(crate) async fn close_choice(handle: AppHandle, keep: Option<bool>, remember: bool) -> Result<Prefs, String> {
     let prefs = crate::commands::blocking(&handle, move |app| {
         app.asking_close.store(false, Ordering::SeqCst);
-        let mut settings = app.settings.lock().unwrap();
+        let mut settings = app.settings.lock();
         if let (Some(keep), true) = (keep, remember) {
             settings.prefs.close_to_tray = keep;
             settings.prefs.close_to_tray_asked = true;
@@ -188,7 +189,7 @@ pub(crate) async fn close_choice(handle: AppHandle, keep: Option<bool>, remember
 /// lock is never held while an update is checked or installed.
 fn update_prefs(handle: &AppHandle) -> (bool, Option<String>) {
     let app = handle.state::<App>();
-    let settings = app.settings.lock().unwrap();
+    let settings = app.settings.lock();
     (settings.prefs.update_automatically, settings.prefs.update_channel.clone())
 }
 
@@ -292,7 +293,6 @@ pub(crate) async fn managed_service(app: State<'_, App>, action: String) -> Resu
             let managed: Vec<String> = app
                 .settings
                 .lock()
-                .unwrap()
                 .profiles
                 .iter()
                 .filter(|p| matches!(p.target, Target::Managed { .. }))
@@ -322,7 +322,7 @@ pub(crate) async fn managed_log() -> Result<String, String> {
 #[tauri::command]
 pub(crate) async fn managed_setup(handle: AppHandle, app: State<'_, App>, autostart: bool) -> Result<Profile, String> {
     let m = Managed::default_location();
-    let existing = app.settings.lock().unwrap().profiles.iter().find(|p| matches!(p.target, Target::Managed { .. })).cloned();
+    let existing = app.settings.lock().profiles.iter().find(|p| matches!(p.target, Target::Managed { .. })).cloned();
     let id = existing.as_ref().map_or_else(|| settings::random_token(9), |p| p.id.clone());
     // The keyring may wait for an unlock: not on an async worker.
     let key = id.clone();
@@ -355,7 +355,7 @@ pub(crate) async fn managed_setup(handle: AppHandle, app: State<'_, App>, autost
     };
     let saved = profile.clone();
     crate::commands::blocking(&handle, move |app| {
-        let mut settings = app.settings.lock().unwrap();
+        let mut settings = app.settings.lock();
         settings.upsert(saved);
         settings.save().map_err(|e| e.to_string())
     })
@@ -371,10 +371,10 @@ pub(crate) fn single_instance() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             && let Some(state) = app.try_state::<App>()
         {
             // Not attached yet (starting up): kept for the UI, as at a cold start.
-            if state.shell.channel.lock().unwrap().is_some() {
+            if state.shell.channel.lock().is_some() {
                 state.shell.emit(UiEvent::IrcLink { link });
             } else {
-                *state.pending_link.lock().unwrap() = Some(link);
+                *state.pending_link.lock() = Some(link);
             }
         }
         show_main(app)

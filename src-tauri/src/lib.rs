@@ -38,7 +38,8 @@ mod update_channel;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -138,7 +139,7 @@ impl Hub for TauriShell {
             }
             _ => {}
         }
-        if let Some(ch) = self.channel.lock().unwrap().as_ref() {
+        if let Some(ch) = self.channel.lock().as_ref() {
             let _ = ch.send(PageEvent { profile_id: profile_id.map(str::to_owned), event });
         }
     }
@@ -204,7 +205,7 @@ impl Hub for TauriShell {
                 }
             });
         } else if let Some(app) = self.handle().and_then(|h| h.try_state::<App>()) {
-            app.session_password.lock().unwrap().insert(profile_id.to_owned(), password);
+            app.session_password.lock().insert(profile_id.to_owned(), password);
         }
     }
 }
@@ -214,7 +215,7 @@ impl TauriShell {
     pub(crate) fn profile_flag(&self, profile_id: &str, flag: impl FnOnce(&mut Profile) -> &mut bool, saved: bool) {
         let Some(app) = self.handle().and_then(|h| h.try_state::<App>()) else { return };
         let profile = {
-            let mut settings = app.settings.lock().unwrap();
+            let mut settings = app.settings.lock();
             let Some(p) = settings.profiles.iter_mut().find(|p| p.id == profile_id) else { return };
             let f = flag(p);
             if *f == saved {
@@ -351,7 +352,7 @@ impl App {
         if self.save_pending.swap(false, Ordering::SeqCst) {
             // Under the lock, as every save: a newer save made meanwhile is never overwritten
             // by an older copy.
-            let settings = self.settings.lock().unwrap();
+            let settings = self.settings.lock();
             if let Err(e) = settings.save() {
                 tracing::warn!("saving settings failed: {e}");
             }
@@ -667,12 +668,12 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
                     let app = daily.state::<App>();
-                    let days = app.settings.lock().unwrap().prefs.history_days;
+                    let days = app.settings.lock().prefs.history_days;
                     app.history.purge(days);
                 }
             });
             let app_state = app.state::<App>();
-            let css_on = app_state.settings.lock().unwrap().prefs.custom_css;
+            let css_on = app_state.settings.lock().prefs.custom_css;
             sync_css_watcher(&handle, &app_state.css_watcher, css_on);
             #[cfg(desktop)]
             desktop::started(&handle);

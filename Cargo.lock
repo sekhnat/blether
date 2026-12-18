@@ -404,6 +404,7 @@ dependencies = [
  "notify",
  "notify-rust",
  "paranoid-android",
+ "parking_lot",
  "schemars 1.2.3",
  "semver",
  "serde",
@@ -433,6 +434,7 @@ dependencies = [
 name = "blether-net"
 version = "0.25.4"
 dependencies = [
+ "parking_lot",
  "reqwest",
  "rustls",
  "thiserror 2.0.21",
@@ -446,6 +448,7 @@ dependencies = [
 name = "blether-ssh"
 version = "0.25.4"
 dependencies = [
+ "parking_lot",
  "ring",
  "russh",
  "tempfile",
@@ -6908,6 +6911,7 @@ dependencies = [
  "hex",
  "hmac 0.12.1",
  "httparse",
+ "parking_lot",
  "pbkdf2 0.12.2",
  "rustls",
  "rustls-native-certs",

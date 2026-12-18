@@ -19,7 +19,7 @@
 //! `releases` or `main`); the signature is still checked against the built-in key.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use parking_lot::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -158,7 +158,7 @@ impl Updates {
             location,
             version: app.package_info().version.to_string(),
             channel: self.channel(pref),
-            installed: self.installed.lock().unwrap().clone(),
+            installed: self.installed.lock().clone(),
         }
     }
 
@@ -169,7 +169,7 @@ impl Updates {
             return Err("this Blether is updated by the package manager".into());
         }
         let _one = self.busy.lock().await;
-        if let Some(v) = self.installed.lock().unwrap().clone() {
+        if let Some(v) = self.installed.lock().clone() {
             return Ok(Some(v));
         }
         let url = match std::env::var("BLETHER_UPDATE_URL").ok().filter(|u| !u.is_empty()) {
@@ -202,7 +202,7 @@ impl Updates {
             Kind::Package | Kind::Dev => unreachable!("checked above"),
         }
         tracing::info!("update {} installed; it starts with the next launch", update.version);
-        *self.installed.lock().unwrap() = Some(update.version.clone());
+        *self.installed.lock() = Some(update.version.clone());
         let _ = app.emit(EVENT, update.version.clone());
         Ok(Some(update.version))
     }
@@ -230,7 +230,7 @@ pub fn start(app: AppHandle, prefs: fn(&AppHandle) -> (bool, Option<String>)) {
         tokio::time::sleep(FIRST_CHECK).await;
         loop {
             let (enabled, pref) = prefs(&app);
-            if enabled && updates.installed.lock().unwrap().is_none() {
+            if enabled && updates.installed.lock().is_none() {
                 match updates.check(&app, updates.channel(pref.as_deref())).await {
                     Ok(Some(_)) => {}
                     Ok(None) => tracing::debug!("no update"),

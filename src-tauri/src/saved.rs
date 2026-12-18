@@ -5,7 +5,7 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use parking_lot::Mutex;
 
 use crate::mentions::Mention;
 
@@ -32,7 +32,7 @@ impl Saved {
 
     /// A profile's saved lines, oldest first.
     pub fn load(&self, profile: &str) -> io::Result<Vec<Mention>> {
-        let _guard = self.lock.lock().unwrap();
+        let _guard = self.lock.lock();
         let mut lines: Vec<Mention> = self.read()?.into_iter().filter(|m| m.profile == profile).collect();
         lines.sort_by_key(|m| m.date);
         Ok(lines)
@@ -40,7 +40,7 @@ impl Saved {
 
     /// Save a line, unless it is saved already. Returns whether it was added.
     pub fn save(&self, line: &Mention) -> io::Result<bool> {
-        let _guard = self.lock.lock().unwrap();
+        let _guard = self.lock.lock();
         let mut all = self.read()?;
         if all.iter().any(|m| same(m, line)) {
             return Ok(false);
@@ -52,7 +52,7 @@ impl Saved {
 
     /// Unsave a line. Returns whether it was saved.
     pub fn unsave(&self, line: &Mention) -> io::Result<bool> {
-        let _guard = self.lock.lock().unwrap();
+        let _guard = self.lock.lock();
         let mut all = self.read()?;
         let before = all.len();
         all.retain(|m| !same(m, line));

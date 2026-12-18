@@ -9,7 +9,7 @@ use crate::util::percent_decode;
 
 /// Uploads are on (the commands refuse otherwise).
 pub(crate) fn uploads_on(app: &App) -> Result<Prefs, String> {
-    let prefs = app.settings.lock().unwrap().prefs.clone();
+    let prefs = app.settings.lock().prefs.clone();
     if prefs.upload_target == crate::settings::UploadTarget::Off {
         return Err("uploads are turned off".into());
     }

@@ -11,6 +11,7 @@ license.workspace = true
 fuzzing = []
 
 [dependencies]
+parking_lot.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
 tokio-rustls.workspace = true

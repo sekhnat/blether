@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+parking_lot.workspace = true
 russh = { version = "0.66", default-features = false, features = ["ring", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "cipher-aes-ctr", "cipher-aes-gcm"] }
 tokio.workspace = true
 thiserror.workspace = true

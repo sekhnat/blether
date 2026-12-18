@@ -2,7 +2,8 @@
 //! (previews, the upload sheet's thumbnail) are served from memory through the
 //! `blether-media://localhost/<key>` scheme, which the CSP allows for images and media.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 
 use blether_net::{Net, reqwest};
 use serde::Serialize;
@@ -44,7 +45,7 @@ impl MediaCache {
 
     /// Keep an entry; the least recently used ones go when over the limit.
     pub fn insert(&self, key: String, entry: Entry) {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock();
         let (cache, total) = &mut *guard;
         *total += entry.bytes.len();
         if let Some(old) = cache.put(key, entry) {
@@ -58,11 +59,11 @@ impl MediaCache {
     }
 
     pub fn get(&self, key: &str) -> Option<Entry> {
-        self.inner.lock().unwrap().0.get(key).cloned()
+        self.inner.lock().0.get(key).cloned()
     }
 
     pub fn remove(&self, key: &str) {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock();
         let (cache, total) = &mut *guard;
         if let Some(old) = cache.pop(key) {
             *total -= old.bytes.len();

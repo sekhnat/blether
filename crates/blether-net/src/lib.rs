@@ -16,7 +16,8 @@
 //! here.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs as _};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Arc;
+use parking_lot::{Mutex, RwLock};
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -51,7 +52,7 @@ static PROXY: RwLock<(Option<String>, u64)> = RwLock::new((None, 0));
 /// Send every request of every [`Net`] through `proxy` (`None`: directly). Requests already
 /// under way finish as they started.
 pub fn set_proxy(proxy: Option<String>) {
-    let mut p = PROXY.write().unwrap();
+    let mut p = PROXY.write();
     if p.0 != proxy {
         *p = (proxy, p.1 + 1);
     }
@@ -79,15 +80,15 @@ impl Net {
 
     pub fn new(policy: Policy) -> Net {
         let policy = Arc::new(policy);
-        let (proxy, generation) = PROXY.read().unwrap().clone();
+        let (proxy, generation) = PROXY.read().clone();
         let client = build(&policy, proxy.as_deref());
         Net { client: Arc::new(Mutex::new((client, generation))), policy }
     }
 
     /// The client, rebuilt if the proxy changed since.
     pub fn client(&self) -> reqwest::Client {
-        let (proxy, generation) = PROXY.read().unwrap().clone();
-        let mut c = self.client.lock().unwrap();
+        let (proxy, generation) = PROXY.read().clone();
+        let mut c = self.client.lock();
         if c.1 != generation {
             *c = (build(&self.policy, proxy.as_deref()), generation);
         }

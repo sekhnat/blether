@@ -11,7 +11,8 @@
 //!   prompt handler as ssh's askpass on the desktop.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
@@ -105,7 +106,7 @@ impl client::Handler for Client {
         };
         let fp = data.fingerprint(HashAlg::Sha256).to_string();
         let ok = self.expected.as_deref().is_some_and(|e| same_fingerprint(e, &fp));
-        *self.seen.lock().unwrap() = Some(fp);
+        *self.seen.lock() = Some(fp);
         Ok(ok)
     }
 
@@ -145,7 +146,7 @@ impl Tunnel {
         let mut handle = match connecting.await {
             Ok(Ok(h)) => h,
             Ok(Err(e)) => {
-                let seen = seen.lock().unwrap().clone();
+                let seen = seen.lock().clone();
                 return Err(match (seen, &cfg.host_key) {
                     (Some(got), None) => Error::UnknownHostKey(got),
                     (Some(got), Some(expected)) if !same_fingerprint(expected, &got) => {

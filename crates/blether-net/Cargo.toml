@@ -11,6 +11,7 @@ license.workspace = true
 test-hooks = []
 
 [dependencies]
+parking_lot.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "stream", "socks"] }
 rustls.workspace = true
 weechat-api.workspace = true

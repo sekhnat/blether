@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::io::{self, BufRead, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use parking_lot::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -56,13 +56,13 @@ impl Mentions {
             tracing::warn!("mention history unreadable: {e}");
             Vec::new()
         });
-        *m.seen.lock().unwrap() = kept.iter().map(key).collect();
+        *m.seen.lock() = kept.iter().map(key).collect();
         m
     }
 
     /// Add a mention unless it is already there. Returns whether it was added.
     pub fn append(&self, m: &Mention) -> io::Result<bool> {
-        let mut seen = self.seen.lock().unwrap();
+        let mut seen = self.seen.lock();
         if seen.contains(&key(m)) {
             return Ok(false);
         }
@@ -79,7 +79,7 @@ impl Mentions {
 
     /// The mentions of a profile, oldest first, after dropping those older than `days`.
     pub fn load(&self, profile: &str, days: u32, now_ms: i64) -> io::Result<Vec<Mention>> {
-        let _guard = self.seen.lock().unwrap();
+        let _guard = self.seen.lock();
         let mut all = self.read_unlocked(days, now_ms)?;
         all.retain(|m| m.profile == profile);
         all.sort_by_key(|m| m.date);
@@ -88,7 +88,7 @@ impl Mentions {
 
     /// Forget a profile's mentions; the file goes when nothing is left.
     pub fn clear(&self, profile: &str) -> io::Result<()> {
-        let mut seen = self.seen.lock().unwrap();
+        let mut seen = self.seen.lock();
         let mut all = self.read_all()?;
         all.retain(|m| m.profile != profile);
         self.rewrite(&all)?;
@@ -97,7 +97,7 @@ impl Mentions {
     }
 
     fn purge(&self, days: u32, now_ms: i64) -> io::Result<Vec<Mention>> {
-        let _guard = self.seen.lock().unwrap();
+        let _guard = self.seen.lock();
         self.read_unlocked(days, now_ms)
     }
 

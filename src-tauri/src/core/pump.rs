@@ -217,7 +217,7 @@ impl Core {
             s.weechat_version = Some(version.weechat_version.clone());
         });
         // The password typed for this connection worked: kept now.
-        let typed = self.typed_password.lock().unwrap().take();
+        let typed = self.typed_password.lock().take();
         if let Some(t) = typed {
             self.shell.keep_password(&t.profile_id, t.password, t.remember);
         }

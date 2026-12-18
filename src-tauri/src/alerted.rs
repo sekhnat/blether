@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use parking_lot::Mutex;
 
 /// `$XDG_DATA_HOME/blether/alerted.json`.
 pub fn path() -> PathBuf {
@@ -25,12 +25,12 @@ impl Alerted {
     }
 
     pub fn get(&self, profile_id: &str) -> Option<i64> {
-        self.all.lock().unwrap().get(profile_id).copied()
+        self.all.lock().get(profile_id).copied()
     }
 
     /// Set a profile's date, written at once when it changed.
     pub fn set(&self, profile_id: &str, date: i64) {
-        let mut all = self.all.lock().unwrap();
+        let mut all = self.all.lock();
         if all.get(profile_id) == Some(&date) {
             return;
         }

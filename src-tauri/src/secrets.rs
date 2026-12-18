@@ -92,10 +92,10 @@ fn write_fallback(map: &BTreeMap<String, String>) -> std::io::Result<()> {
 
 /// Held while the fallback file is read, changed and written back, so that two secrets saved
 /// at once are both kept.
-static FALLBACK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static FALLBACK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-fn fallback_lock() -> std::sync::MutexGuard<'static, ()> {
-    FALLBACK.lock().unwrap_or_else(|e| e.into_inner())
+fn fallback_lock() -> parking_lot::MutexGuard<'static, ()> {
+    FALLBACK.lock()
 }
 
 /// Where secrets end up; shown in the UI.

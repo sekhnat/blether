@@ -52,6 +52,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   applies at once and is saved when the slider stops (and before Blether quits).
 - A message or status change arriving at the moment the window (re)opened its page could be
   missed until the next change.
+- An internal error in one part of Blether no longer makes later actions that touch the
+  same state fail until a restart.
 
 ## [0.25.4] - 2026-12-18
 

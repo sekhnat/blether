@@ -2,7 +2,7 @@
 //! channels: see [`crate::admin`].
 
 use std::io::Read as _;
-use std::sync::Mutex;
+use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
 use tauri::State;
@@ -90,7 +90,7 @@ const REPOSITORY_DOWNLOAD_MAX: u64 = 8 << 20;
 #[tauri::command]
 pub(crate) async fn script_repository(app: State<'_, App>, profile_id: String) -> Result<Vec<RepoScript>, String> {
     let url = app.core(&profile_id)?.scripts_url().await?;
-    if let Some((u, at, scripts)) = REPOSITORY.lock().unwrap().as_ref()
+    if let Some((u, at, scripts)) = REPOSITORY.lock().as_ref()
         && *u == url
         && at.elapsed() < REPOSITORY_KEPT
     {
@@ -107,7 +107,7 @@ pub(crate) async fn script_repository(app: State<'_, App>, profile_id: String) -
     if scripts.is_empty() {
         return Err("the list of scripts is empty".into());
     }
-    *REPOSITORY.lock().unwrap() = Some((url, Instant::now(), scripts.clone()));
+    *REPOSITORY.lock() = Some((url, Instant::now(), scripts.clone()));
     Ok(scripts)
 }
 

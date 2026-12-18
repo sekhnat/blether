@@ -50,7 +50,7 @@ impl Core {
     /// Use `program` as ssh's askpass helper (it must call
     /// `weechat_local::ssh::askpass::helper_main` when asked to); `None` disables prompts.
     pub fn set_askpass_program(&self, program: Option<PathBuf>) {
-        *self.askpass_program.lock().unwrap() = program;
+        *self.askpass_program.lock() = program;
     }
 
     /// Show a prompt; the receiver gets the answer (`None`: cancelled by the user) or an
@@ -59,21 +59,21 @@ impl Core {
         let id = self.next_prompt.fetch_add(1, Ordering::Relaxed);
         let prompt = make(id);
         let (tx, rx) = oneshot::channel();
-        self.ssh_prompts.lock().unwrap().insert(id, (prompt.clone(), tx));
+        self.ssh_prompts.lock().insert(id, (prompt.clone(), tx));
         self.shell.emit(UiEvent::SshPrompt { prompt });
         (id, rx)
     }
 
     /// Prompts waiting for an answer, oldest first (for a UI that attaches late).
     pub fn ssh_prompts(&self) -> Vec<SshPrompt> {
-        let mut v: Vec<SshPrompt> = self.ssh_prompts.lock().unwrap().values().map(|(p, _)| p.clone()).collect();
+        let mut v: Vec<SshPrompt> = self.ssh_prompts.lock().values().map(|(p, _)| p.clone()).collect();
         v.sort_by_key(|p| p.id);
         v
     }
 
     /// The user's answer to a prompt; `None` cancels it (and the SSH connection attempt).
     pub fn answer_ssh_prompt(&self, id: u64, answer: Option<SshAnswer>) {
-        let entry = self.ssh_prompts.lock().unwrap().remove(&id);
+        let entry = self.ssh_prompts.lock().remove(&id);
         if let Some((_, tx)) = entry {
             let _ = tx.send(answer);
             self.shell.emit(UiEvent::SshPromptDone { id });
@@ -83,14 +83,14 @@ impl Core {
     /// Close prompts without an answer (ssh is no longer waiting for them).
     pub(crate) fn withdraw_ssh_prompts(&self, ids: &[u64]) {
         for id in ids {
-            if self.ssh_prompts.lock().unwrap().remove(id).is_some() {
+            if self.ssh_prompts.lock().remove(id).is_some() {
                 self.shell.emit(UiEvent::SshPromptDone { id: *id });
             }
         }
     }
 
     pub(super) fn cancel_ssh_prompts(&self) {
-        let ids: Vec<u64> = self.ssh_prompts.lock().unwrap().keys().copied().collect();
+        let ids: Vec<u64> = self.ssh_prompts.lock().keys().copied().collect();
         for id in ids {
             self.answer_ssh_prompt(id, None);
         }
@@ -190,7 +190,7 @@ impl Core {
     /// replaces a password that works.
     pub async fn connect_with(self: &Arc<Self>, profile: &Profile, credentials: Credentials, typed: Option<bool>) -> Result<(), String> {
         self.disconnect().await;
-        *self.typed_password.lock().unwrap() =
+        *self.typed_password.lock() =
             typed.map(|remember| super::TypedPassword { profile_id: profile.id.clone(), password: credentials.password.clone(), remember });
         self.reset_secure(Some(profile));
         let attempt = self.attempt.fetch_add(1, Ordering::SeqCst) + 1;
@@ -242,7 +242,7 @@ impl Core {
         let resolved_tunnel = resolved.tunnel.map(|TunnelPlan::Ssh(cfg)| cfg);
         if let Some(mut tcfg) = resolved_tunnel {
             let login = SshLogin::new(Arc::downgrade(self), profile);
-            let program = self.askpass_program.lock().unwrap().clone();
+            let program = self.askpass_program.lock().clone();
             // Without a helper (or its socket), ssh runs in batch mode as before.
             let server = program.and_then(|program| {
                 match AskpassServer::bind(&ssh::askpass_socket_for(&profile.id), login.handler()) {
@@ -295,7 +295,7 @@ impl Core {
         self.flush_pending_read(None).await;
         // An attempt still signing in is abandoned, and a password typed for it forgotten.
         self.attempt.fetch_add(1, Ordering::SeqCst);
-        self.typed_password.lock().unwrap().take();
+        self.typed_password.lock().take();
         let old = self.active.lock().await.take();
         if old.is_some() {
             drop(old);

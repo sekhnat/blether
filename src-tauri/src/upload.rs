@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
 use blether_net::Net;
@@ -111,19 +112,19 @@ impl Uploads {
         });
         let name = display_name(name);
         let prepared = Prepared { id: id.clone(), name: name.clone(), size: bytes.len(), mime: mime.clone(), preview };
-        self.pending.lock().unwrap().insert(id, Pending { name, mime, bytes });
+        self.pending.lock().insert(id, Pending { name, mime, bytes });
         Ok(prepared)
     }
 
     pub fn cancel(&self, cache: &MediaCache, id: &str) {
-        self.pending.lock().unwrap().remove(id);
+        self.pending.lock().remove(id);
         cache.remove(&format!("upload-{id}"));
     }
 
     /// Upload a pending file with the current preferences.
     pub async fn start(&self, cache: &MediaCache, id: &str, prefs: &Prefs) -> Result<Uploaded, String> {
         let (name, mime, bytes) = {
-            let pending = self.pending.lock().unwrap();
+            let pending = self.pending.lock();
             let p = pending.get(id).ok_or("this file is no longer waiting to be uploaded")?;
             (p.name.clone(), p.mime.clone(), p.bytes.clone())
         };
@@ -181,8 +182,8 @@ impl Uploads {
 
     /// Held while the history is read, changed and written back (by an upload, a delete or
     /// forgetting them all), so that none undoes another.
-    fn history_lock(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.history_lock.lock().unwrap_or_else(|e| e.into_inner())
+    fn history_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.history_lock.lock()
     }
 
     fn save_history(&self, all: &[Record]) -> std::io::Result<()> {

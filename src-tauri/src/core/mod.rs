@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -455,13 +456,13 @@ impl Core {
 
     /// The connection's state, locked. Not across an `.await`, and not while [`Core::mirrors`]
     /// is locked.
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap()
+    fn state(&self) -> parking_lot::MutexGuard<'_, State> {
+        self.state.lock()
     }
 
     /// The settings the core reads, locked (briefly: nothing else is locked under it).
-    fn mirrors(&self) -> std::sync::MutexGuard<'_, Mirrors> {
-        self.mirrors.lock().unwrap()
+    fn mirrors(&self) -> parking_lot::MutexGuard<'_, Mirrors> {
+        self.mirrors.lock()
     }
 
     pub fn set_prefs(&self, prefs: Prefs) {

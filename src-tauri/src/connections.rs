@@ -6,7 +6,8 @@
 //! window layer is the [`Hub`] they all report to.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 
 use futures_util::future::join_all;
 use weechat_api::BufferId;
@@ -101,7 +102,7 @@ struct Shared {
 impl Shared {
     fn total(&self) -> Hotlist {
         let mut sum = Hotlist::default();
-        for t in self.totals.lock().unwrap().values() {
+        for t in self.totals.lock().values() {
             for i in 0..4 {
                 sum.counts[i] += t.counts[i];
             }
@@ -119,14 +120,14 @@ struct ConnShell {
 
 impl ConnShell {
     fn global(&self, local: BufferId) -> BufferId {
-        self.shared.ids.lock().unwrap().global(&self.profile, local)
+        self.shared.ids.lock().global(&self.profile, local)
     }
 }
 
 impl Shell for ConnShell {
     fn emit(&self, mut event: UiEvent) {
         match &mut event {
-            UiEvent::Deltas { deltas } => self.shared.ids.lock().unwrap().map_deltas(&self.profile, deltas),
+            UiEvent::Deltas { deltas } => self.shared.ids.lock().map_deltas(&self.profile, deltas),
             UiEvent::OpenBuffer { buffer_id, .. } | UiEvent::MarkRead { buffer_id } => *buffer_id = self.global(*buffer_id),
             _ => {}
         }
@@ -139,7 +140,7 @@ impl Shell for ConnShell {
     }
 
     fn unread_changed(&self, total: Hotlist) {
-        self.shared.totals.lock().unwrap().insert(self.profile.clone(), total);
+        self.shared.totals.lock().insert(self.profile.clone(), total);
         self.hub.unread_changed(self.shared.total());
     }
 
@@ -196,17 +197,17 @@ impl Connections {
 
     /// The core of an open profile.
     pub fn get(&self, profile_id: &str) -> Option<Arc<Core>> {
-        self.cores.lock().unwrap().iter().find(|(p, _)| p == profile_id).map(|(_, c)| c.clone())
+        self.cores.lock().iter().find(|(p, _)| p == profile_id).map(|(_, c)| c.clone())
     }
 
     /// The core of a profile, made (with the current settings) if it is not open yet.
     pub fn open(&self, profile_id: &str) -> Arc<Core> {
-        let mut cores = self.cores.lock().unwrap();
+        let mut cores = self.cores.lock();
         if let Some((_, c)) = cores.iter().find(|(p, _)| p == profile_id) {
             return c.clone();
         }
         let shell = ConnShell { profile: profile_id.to_owned(), hub: self.hub.clone(), shared: self.shared.clone() };
-        let config = self.config.lock().unwrap();
+        let config = self.config.lock();
         let core = Core::new(Arc::new(shell), config.prefs.clone());
         core.set_watch(config.watch.clone());
         core.set_notify_overrides(config.notify_overrides.clone());
@@ -219,9 +220,9 @@ impl Connections {
     pub async fn close(&self, profile_id: &str) {
         let Some(core) = self.get(profile_id) else { return };
         core.disconnect().await;
-        self.cores.lock().unwrap().retain(|(p, _)| p != profile_id);
-        self.shared.ids.lock().unwrap().retain(profile_id, &HashSet::new());
-        let had = self.shared.totals.lock().unwrap().remove(profile_id).is_some();
+        self.cores.lock().retain(|(p, _)| p != profile_id);
+        self.shared.ids.lock().retain(profile_id, &HashSet::new());
+        let had = self.shared.totals.lock().remove(profile_id).is_some();
         if had {
             self.hub.unread_changed(self.shared.total());
         }
@@ -232,23 +233,23 @@ impl Connections {
 
     /// Every open connection: (profile id, core), in the order they were opened.
     pub fn all(&self) -> Vec<(String, Arc<Core>)> {
-        self.cores.lock().unwrap().clone()
+        self.cores.lock().clone()
     }
 
     /// Every open connection's core.
     pub fn cores(&self) -> Vec<Arc<Core>> {
-        self.cores.lock().unwrap().iter().map(|(_, c)| c.clone()).collect()
+        self.cores.lock().iter().map(|(_, c)| c.clone()).collect()
     }
 
     /// Profiles open.
     pub fn ids(&self) -> Vec<String> {
-        self.cores.lock().unwrap().iter().map(|(p, _)| p.clone()).collect()
+        self.cores.lock().iter().map(|(p, _)| p.clone()).collect()
     }
 
     /// The core and WeeChat id of a buffer, by the id the page knows it by.
     pub fn resolve(&self, buffer_id: BufferId) -> Result<(Arc<Core>, BufferId), String> {
         let (profile, local) = {
-            let ids = self.shared.ids.lock().unwrap();
+            let ids = self.shared.ids.lock();
             let (p, l) = ids.local(buffer_id).ok_or("unknown buffer")?;
             (p.to_owned(), l)
         };
@@ -258,37 +259,37 @@ impl Connections {
 
     /// The profile a buffer (app-wide id) belongs to.
     pub fn profile_of(&self, buffer_id: BufferId) -> Option<String> {
-        self.shared.ids.lock().unwrap().local(buffer_id).map(|(p, _)| p.to_owned())
+        self.shared.ids.lock().local(buffer_id).map(|(p, _)| p.to_owned())
     }
 
     /// The app-wide id of a connection's buffer.
     pub fn global(&self, profile_id: &str, local: BufferId) -> BufferId {
-        self.shared.ids.lock().unwrap().global(profile_id, local)
+        self.shared.ids.lock().global(profile_id, local)
     }
 
     /// A connection's buffers as the page shows them (for a page that attaches).
     pub fn snapshot(&self, profile_id: &str, core: &Core) -> Delta {
         let mut d = core.snapshot();
-        self.shared.ids.lock().unwrap().map_deltas(profile_id, std::slice::from_mut(&mut d));
+        self.shared.ids.lock().map_deltas(profile_id, std::slice::from_mut(&mut d));
         d
     }
 
     pub fn set_prefs(&self, prefs: Prefs) {
-        self.config.lock().unwrap().prefs = prefs.clone();
+        self.config.lock().prefs = prefs.clone();
         for core in self.cores() {
             core.set_prefs(prefs.clone());
         }
     }
 
     pub fn set_watch(&self, watch: HashMap<String, Vec<String>>) {
-        self.config.lock().unwrap().watch = watch.clone();
+        self.config.lock().watch = watch.clone();
         for core in self.cores() {
             core.set_watch(watch.clone());
         }
     }
 
     pub fn set_notify_overrides(&self, overrides: HashMap<String, HashMap<String, NotifyOverride>>) {
-        self.config.lock().unwrap().notify_overrides = overrides.clone();
+        self.config.lock().notify_overrides = overrides.clone();
         for core in self.cores() {
             core.set_notify_overrides(overrides.clone());
         }
@@ -301,13 +302,13 @@ impl Connections {
 
     /// Off screen or back (Android): every connection, and those opened later.
     pub async fn set_off_screen(&self, off: bool) {
-        self.config.lock().unwrap().off_screen = off;
+        self.config.lock().off_screen = off;
         join_all(self.cores().iter().map(|c| c.set_off_screen(off))).await;
     }
 
     /// Only the flag, for connections not made yet ([`Core::mark_off_screen`]).
     pub fn mark_off_screen(&self, off: bool) {
-        self.config.lock().unwrap().off_screen = off;
+        self.config.lock().off_screen = off;
         for core in self.cores() {
             core.mark_off_screen(off);
         }
@@ -317,7 +318,7 @@ impl Connections {
     /// buffers, and that nothing of it is shown otherwise.
     pub async fn set_view(&self, buffer: Option<BufferId>, beside: Option<BufferId>, focused: bool) {
         let (buffer, beside) = {
-            let ids = self.shared.ids.lock().unwrap();
+            let ids = self.shared.ids.lock();
             let at = |g: Option<BufferId>| g.and_then(|g| ids.local(g)).map(|(p, l)| (p.to_owned(), l));
             (at(buffer), at(beside))
         };
@@ -334,7 +335,7 @@ impl Connections {
         let several = buffer_ids.len() > 1;
         let mut by_profile: BTreeMap<String, Vec<BufferId>> = BTreeMap::new();
         {
-            let ids = self.shared.ids.lock().unwrap();
+            let ids = self.shared.ids.lock();
             for g in buffer_ids {
                 if let Some((p, l)) = ids.local(g) {
                     by_profile.entry(p.to_owned()).or_default().push(l);

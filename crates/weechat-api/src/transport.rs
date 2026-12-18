@@ -3,7 +3,8 @@
 use std::fmt;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use parking_lot::Mutex;
 use std::task::{Context, Poll};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -152,7 +153,7 @@ impl Endpoint {
                 match connector.connect(name, s).await {
                     Ok(tls) => Ok(Stream::Tls(Box::new(tls))),
                     Err(e) => {
-                        if let Some((fingerprint_sha256, reason)) = seen.lock().unwrap().take() {
+                        if let Some((fingerprint_sha256, reason)) = seen.lock().take() {
                             return Err(Error::UntrustedCertificate { fingerprint_sha256, pinned, reason });
                         }
                         Err(Error::Tls(e.to_string()))
@@ -273,7 +274,7 @@ impl ServerCertVerifier for PinningVerifier {
             None => Err(rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer)),
         };
         if let Err(e) = &res {
-            *self.rejected.lock().unwrap() = Some((fp, CertProblem::of(e)));
+            *self.rejected.lock() = Some((fp, CertProblem::of(e)));
         }
         res
     }
@@ -365,7 +366,7 @@ mod tests {
         let cert = CertificateDer::from(b"not a certificate".to_vec());
         let name = ServerName::try_from("relay.example").unwrap();
         assert!(v.verify_server_cert(&cert, &[], &name, &[], UnixTime::now()).is_err());
-        let (fp, _) = rejected.lock().unwrap().clone().expect("recorded");
+        let (fp, _) = rejected.lock().clone().expect("recorded");
         assert_eq!(fp, cert_fingerprint(&cert));
     }
 

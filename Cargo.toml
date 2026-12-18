@@ -49,6 +49,8 @@ data-encoding = "2"
 httparse = "1"
 thiserror = "2"
 tracing = "0.1"
+# Locks that do not poison: a panic under one does not fail every later use.
+parking_lot = "0.12"
 tempfile = "3"
 
 [profile.dev.package."*"]

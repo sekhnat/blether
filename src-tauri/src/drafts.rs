@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use parking_lot::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -54,13 +54,13 @@ impl Drafts {
     }
 
     pub fn get(&self, profile_id: &str) -> ProfileDrafts {
-        self.all.lock().unwrap().get(profile_id).cloned().unwrap_or_default()
+        self.all.lock().get(profile_id).cloned().unwrap_or_default()
     }
 
     /// Replace a profile's entries (empty ones are dropped, histories cut to [`HISTORY_MAX`])
     /// and write the file.
     pub fn set(&self, profile_id: &str, entries: ProfileDrafts) -> io::Result<()> {
-        let mut all = self.all.lock().unwrap();
+        let mut all = self.all.lock();
         let entries: ProfileDrafts = entries
             .into_iter()
             .map(|(name, mut e)| {
@@ -84,7 +84,7 @@ impl Drafts {
 
     /// Forget everything and remove the file.
     pub fn delete(&self) -> io::Result<()> {
-        self.all.lock().unwrap().clear();
+        self.all.lock().clear();
         match std::fs::remove_file(&self.path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),

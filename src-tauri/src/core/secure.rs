@@ -129,8 +129,8 @@ impl Core {
         Ok(())
     }
 
-    fn secure(&self) -> std::sync::MutexGuard<'_, SecureState> {
-        self.secure.lock().unwrap()
+    fn secure(&self) -> parking_lot::MutexGuard<'_, SecureState> {
+        self.secure.lock()
     }
 
     /// A new connection (`Some(profile)`), or none: forget what was known, and close the

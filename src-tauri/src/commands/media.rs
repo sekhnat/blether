@@ -21,7 +21,7 @@ pub(crate) async fn media_preview(
 ) -> Result<media::Preview, String> {
     let profile = profile_id;
     let (max, own) = {
-        let s = app.settings.lock().unwrap();
+        let s = app.settings.lock();
         if !previews_on(&s, profile.as_deref(), &buffer) {
             return Err("previews are off here".into());
         }
@@ -43,7 +43,7 @@ pub(crate) async fn media_bytes(media: State<'_, Arc<media::Media>>, src: String
 #[tauri::command]
 pub(crate) async fn set_media_override(handle: AppHandle, profile_id: String, buffer: String, on: Option<bool>) -> Result<(), String> {
     blocking(&handle, move |app| {
-        let mut settings = app.settings.lock().unwrap();
+        let mut settings = app.settings.lock();
         let map = settings.media_overrides.entry(profile_id.clone()).or_default();
         match on {
             Some(v) => {
