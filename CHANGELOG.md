@@ -18,6 +18,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   limited too.
 - Link previews no longer reach addresses that tunnel to any IPv4 address (6to4, Teredo) or
   other IPv6 addresses outside the global unicast range: only those count as public now.
+- Without `$XDG_RUNTIME_DIR`, the SSH tunnel's sockets went to `/tmp/blether-user`, the
+  same for every user, and the directory was not always made private. It is now
+  `/tmp/blether-<uid>`, kept to its owner (0700), and refused if another user made it first.
 
 ### Fixed
 

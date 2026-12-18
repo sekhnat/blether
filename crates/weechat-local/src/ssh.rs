@@ -59,7 +59,7 @@ impl Tunnel {
     pub async fn open(cfg: &TunnelConfig) -> Result<Tunnel> {
         let ssh = crate::headless::which("ssh").ok_or(Error::NotInstalled("ssh"))?;
         if let Some(parent) = cfg.local_socket.parent() {
-            std::fs::create_dir_all(parent)?;
+            crate::private_dir(parent)?;
         }
         let _ = std::fs::remove_file(&cfg.local_socket);
         let mut cmd = Command::new(ssh);

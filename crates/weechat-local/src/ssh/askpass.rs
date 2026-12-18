@@ -99,8 +99,7 @@ impl AskpassServer {
     pub fn bind(socket: &Path, handler: Handler) -> std::io::Result<AskpassServer> {
         use std::os::unix::fs::PermissionsExt;
         if let Some(parent) = socket.parent() {
-            std::fs::create_dir_all(parent)?;
-            std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+            crate::private_dir(parent)?;
         }
         let _ = std::fs::remove_file(socket);
         let listener = UnixListener::bind(socket)?;
