@@ -235,7 +235,9 @@ try {
     await until('connected after the upgrade', async () => (await statusText()).startsWith('Connected'), 30000);
     if (systemctl('show', '-p', 'MainPID', '--value', `${UNIT}.service`) !== pid) throw new Error('a new process: not /upgrade');
     await until('buffers kept', () => js(`return !!${sidebarItem('core.managed_e2e')} && !!${sidebarItem('irc.net127.#setup')}`), 15000);
-    // WeeChat says so in its core buffer.
+    // WeeChat says so in its core buffer, shown for it (behind Settings): the buffer reopened at
+    // the last start is the one last saved, which a quick close may have left behind.
+    await js(`${sidebarItem('core.weechat')}.click()`);
     await until('upgrade done', () => js(`return [...document.querySelectorAll('.timeline .message')].some((m) => /Upgrade done/.test(m.textContent))`), 15000);
   });
 
