@@ -1931,7 +1931,8 @@ try {
     await click('.dialog.settings [data-setting="frameless"] button[data-value="system"]');
     await closeSettings();
     await until('Dark: title bar back, no bar', async () => (await decorated()) === true && !(await js(`return !!document.querySelector('[data-topbar]')`)));
-    if (settings().prefs.theme_tuning?.dark) throw new Error(`Dark keeps tuning: ${JSON.stringify(settings().prefs.theme_tuning.dark)}`);
+    // Preferences are written once the changes stop: wait for the file.
+    await until('Dark keeps no tuning', () => !settings().prefs.theme_tuning?.dark);
 
     // A look's texture, out of the pointer's way; System, Light and Dark have none to offer.
     if (await js(`return !!document.querySelector('.dialog.settings [data-setting="texture"]')`)) throw new Error('Dark offers a texture');
@@ -2034,6 +2035,7 @@ try {
     await js(`[...document.querySelectorAll('[data-nicklist-overlay] li button')].find(b => b.textContent.replace(/\\s+/g, '') === '@alice').click()`);
     await until('query opened', async () => (await bufferTitle())?.includes('alice'));
     await until('overlay closed', () => js(`return !document.querySelector('[data-nicklist-overlay]')`));
+    await sleep(500); // past the wait before preferences are written
     if (settings().prefs.show_nicklist !== true) throw new Error('the overlay changed the saved preference');
     await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
     await until('#blether again', async () => (await bufferTitle())?.includes('blether'));

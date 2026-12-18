@@ -48,6 +48,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - A line that could not be sent no longer stays among the sent lines brought back with Up.
 - Opening a mention or search result and then switching buffers before it was found no
   longer loads older lines of the buffer switched to.
+- Moving a slider in Settings no longer writes the settings file at every step: the change
+  applies at once and is saved when the slider stops (and before Blether quits).
 
 ## [0.25.4] - 2026-12-18
 

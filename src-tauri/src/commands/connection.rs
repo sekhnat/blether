@@ -318,7 +318,7 @@ pub(crate) async fn set_view(
             }
         };
         if changed {
-            app.save_soon(handle);
+            app.save_soon(handle, Duration::from_secs(2));
         }
     }
     Ok(())

@@ -1021,6 +1021,9 @@ pub(crate) async fn app_visible(
     let generation = mobile.hidden_generation.fetch_add(1, Ordering::SeqCst) + 1;
     if !visible {
         *mobile.hidden.lock().unwrap() = Some(SystemTime::now());
+        // Android may end a process off screen without telling it.
+        let h = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || h.state::<App>().flush_settings());
         app.conns.set_off_screen(true).await;
         if mobile.background.load(Ordering::Relaxed) {
             return Ok(());

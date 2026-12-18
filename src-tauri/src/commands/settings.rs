@@ -354,7 +354,8 @@ pub(crate) fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Pref
     let indicators = Indicators::from(&prefs);
     let indicators_changed = std::mem::replace(&mut *app.shell.indicators.lock().unwrap(), indicators) != indicators;
     sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
-    if !prefs.upload_history {
+    // Turned off: what was kept goes (a file to remove: not on every change).
+    if !prefs.upload_history && app.settings.lock().unwrap().prefs.upload_history {
         app.uploads.forget_all();
     }
     app.shell.mentions_on.store(prefs.mentions_history, Ordering::Relaxed);
@@ -367,19 +368,20 @@ pub(crate) fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Pref
     if indicators_changed {
         app.conns.refresh_unread();
     }
-    let saved = {
-        let mut settings = app.settings.lock().unwrap();
-        settings.prefs = prefs;
-        settings.save().map_err(|e| e.to_string())
-    };
+    // In use at once; written once the changes stop (a slider sends one per step).
+    app.settings.lock().unwrap().prefs = prefs;
+    app.save_soon(handle.clone(), PREFS_SAVE_DELAY);
     #[cfg(desktop)]
     if update_changed {
         updates::nudge(&handle);
     }
     #[cfg(mobile)]
     let _ = update_changed;
-    saved
+    Ok(())
 }
+
+/// How long [`save_prefs`] waits for more changes before writing the settings.
+const PREFS_SAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 
 #[derive(Serialize)]
 pub(crate) struct CustomCss {

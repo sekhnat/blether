@@ -258,6 +258,8 @@ struct App {
     session_password: Mutex<HashMap<String, String>>,
     /// Generation of the pending debounced settings save (see [`App::save_soon`]).
     save_generation: Arc<AtomicU64>,
+    /// A change [`App::save_soon`] has not written yet ([`App::flush_settings`]).
+    save_pending: AtomicBool,
     /// Watches `custom.css` while custom CSS is on.
     css_watcher: Mutex<Option<custom_css::Watcher>>,
     uploads: upload::Uploads,
@@ -329,23 +331,31 @@ impl App {
         self.conns.get(profile_id).ok_or_else(|| "not connected".to_owned())
     }
 
-    /// Save settings after 2 s without further changes (for frequent updates like the
-    /// last viewed buffer).
-    fn save_soon(&self, handle: AppHandle) {
+    /// Save settings after `delay` without further changes (for frequent updates: the last
+    /// viewed buffer, preferences while a slider moves). Written at exit if still waiting
+    /// ([`App::flush_settings`]).
+    fn save_soon(&self, handle: AppHandle, delay: Duration) {
+        self.save_pending.store(true, Ordering::SeqCst);
         let generation = self.save_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let current = self.save_generation.clone();
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            tokio::time::sleep(delay).await;
             if current.load(Ordering::SeqCst) == generation {
-                let app = handle.state::<App>();
-                // Under the lock, as every save: a newer save made meanwhile is never
-                // overwritten by this older copy.
-                let settings = app.settings.lock().unwrap();
-                if let Err(e) = settings.save() {
-                    tracing::warn!("saving settings failed: {e}");
-                }
+                let _ = tauri::async_runtime::spawn_blocking(move || handle.state::<App>().flush_settings()).await;
             }
         });
+    }
+
+    /// Write the settings now if a change is waiting for [`App::save_soon`].
+    pub(crate) fn flush_settings(&self) {
+        if self.save_pending.swap(false, Ordering::SeqCst) {
+            // Under the lock, as every save: a newer save made meanwhile is never overwritten
+            // by an older copy.
+            let settings = self.settings.lock().unwrap();
+            if let Err(e) = settings.save() {
+                tracing::warn!("saving settings failed: {e}");
+            }
+        }
     }
 }
 
@@ -637,6 +647,7 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 session_password: Mutex::new(HashMap::new()),
                 save_generation: Arc::new(AtomicU64::new(0)),
+                save_pending: AtomicBool::new(false),
                 css_watcher: Mutex::new(None),
                 uploads: upload::Uploads::new(settings::dir().join("uploads.json")),
                 #[cfg(desktop)]
@@ -670,9 +681,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Blether")
         .run(|handle, event| {
+            // A change still waiting to be saved is written before Blether ends.
+            if let tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. } = &event
+                && let Some(app) = handle.try_state::<App>()
+            {
+                app.flush_settings();
+            }
             #[cfg(mobile)]
             mobile::run_event(handle, event);
-            #[cfg(desktop)]
-            let _ = (handle, event);
         });
 }
