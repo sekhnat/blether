@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.25.5" date="2026-12-18">
+      <description>
+        <p>Security hardening: links open only with the schemes of message links, the script list and link previews stay on public addresses, and imported SSH options that run commands must be accepted; a refused relay password or TOTP change is undone, settings are written off the main thread, and SSH reconnects, Android sharing and the phone header are fixed.</p>
+      </description>
+    </release>
     <release version="0.25.4" date="2026-12-18">
       <description>
         <p>Blether no longer fails to start the first time it opens after updating with a large local history.</p>

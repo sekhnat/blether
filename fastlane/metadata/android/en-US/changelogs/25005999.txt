@@ -1,0 +1,1 @@
+Security hardening: links open only with the schemes of message links, the script list and link previews stay on public addresses, and imported SSH options that run commands must be accepted; a refused relay password or TOTP change is undone, settings are written off the main thread, and SSH reconnects, Android sharing and the phone header are fixed.
