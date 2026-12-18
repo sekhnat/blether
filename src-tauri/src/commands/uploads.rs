@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use crate::*;
+use crate::commands::blocking;
 use crate::util::percent_decode;
 
 /// Uploads are on (the commands refuse otherwise).
@@ -135,8 +136,8 @@ pub(crate) async fn upload_start(
 }
 
 #[tauri::command]
-pub(crate) fn upload_history(app: State<'_, App>) -> Vec<upload::Share> {
-    app.uploads.shares()
+pub(crate) async fn upload_history(handle: AppHandle) -> Result<Vec<upload::Share>, String> {
+    blocking(&handle, |app| app.uploads.shares()).await
 }
 
 #[tauri::command]

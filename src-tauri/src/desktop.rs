@@ -159,17 +159,18 @@ pub(crate) async fn set_autostart(enabled: bool, tray: bool) -> Result<autostart
 /// saves it as the `close_to_tray` setting. `None` (Esc) keeps the window open. Returns the
 /// preferences as saved.
 #[tauri::command]
-pub(crate) fn close_choice(handle: AppHandle, app: State<'_, App>, keep: Option<bool>, remember: bool) -> Result<Prefs, String> {
-    app.asking_close.store(false, Ordering::SeqCst);
-    let prefs = {
+pub(crate) async fn close_choice(handle: AppHandle, keep: Option<bool>, remember: bool) -> Result<Prefs, String> {
+    let prefs = crate::commands::blocking(&handle, move |app| {
+        app.asking_close.store(false, Ordering::SeqCst);
         let mut settings = app.settings.lock().unwrap();
         if let (Some(keep), true) = (keep, remember) {
             settings.prefs.close_to_tray = keep;
             settings.prefs.close_to_tray_asked = true;
             settings.save().map_err(|e| e.to_string())?;
         }
-        settings.prefs.clone()
-    };
+        Ok::<_, String>(settings.prefs.clone())
+    })
+    .await??;
     match keep {
         Some(true) => {
             if let Some(w) = handle.get_webview_window("main") {
@@ -319,18 +320,21 @@ pub(crate) async fn managed_log() -> Result<String, String> {
 
 /// Create (or reuse) the managed local WeeChat and a profile for it.
 #[tauri::command]
-pub(crate) async fn managed_setup(app: State<'_, App>, autostart: bool) -> Result<Profile, String> {
+pub(crate) async fn managed_setup(handle: AppHandle, app: State<'_, App>, autostart: bool) -> Result<Profile, String> {
     let m = Managed::default_location();
     let existing = app.settings.lock().unwrap().profiles.iter().find(|p| matches!(p.target, Target::Managed { .. })).cloned();
     let id = existing.as_ref().map_or_else(|| settings::random_token(9), |p| p.id.clone());
-    let have_password = secrets::get(&id, Kind::Password).is_some();
+    // The keyring may wait for an unlock: not on an async worker.
+    let key = id.clone();
+    let have_password = tauri::async_runtime::spawn_blocking(move || secrets::get(&key, Kind::Password).is_some()).await.map_err(|e| e.to_string())?;
     if !m.is_provisioned() || !have_password {
         if m.is_active().await {
             m.stop().await.map_err(|e| e.to_string())?;
         }
         let password = settings::random_token(24);
         m.provision(&password).await.map_err(|e| e.to_string())?;
-        secrets::set(&id, Kind::Password, &password)?;
+        let key = id.clone();
+        tauri::async_runtime::spawn_blocking(move || secrets::set(&key, Kind::Password, &password)).await.map_err(|e| e.to_string())??;
     }
     m.install_unit().await.map_err(|e| e.to_string())?;
     if autostart {
@@ -349,9 +353,13 @@ pub(crate) async fn managed_setup(app: State<'_, App>, autostart: bool) -> Resul
         remember_password: true,
         has_ssh_secret: false,
     };
-    let mut settings = app.settings.lock().unwrap();
-    settings.upsert(profile.clone());
-    settings.save().map_err(|e| e.to_string())?;
+    let saved = profile.clone();
+    crate::commands::blocking(&handle, move |app| {
+        let mut settings = app.settings.lock().unwrap();
+        settings.upsert(saved);
+        settings.save().map_err(|e| e.to_string())
+    })
+    .await??;
     Ok(profile)
 }
 

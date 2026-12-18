@@ -1,6 +1,7 @@
 //! Commands about media previews.
 
 use crate::*;
+use crate::commands::blocking;
 
 /// Whether previews are on in a buffer (its override, else the global mode).
 pub(crate) fn previews_on(settings: &Settings, profile: Option<&str>, buffer: &str) -> bool {
@@ -40,19 +41,22 @@ pub(crate) async fn media_bytes(media: State<'_, Arc<media::Media>>, src: String
 
 /// Previews on, off or as the global setting (`None`) in one buffer.
 #[tauri::command]
-pub(crate) fn set_media_override(app: State<'_, App>, profile_id: String, buffer: String, on: Option<bool>) -> Result<(), String> {
-    let mut settings = app.settings.lock().unwrap();
-    let map = settings.media_overrides.entry(profile_id.clone()).or_default();
-    match on {
-        Some(v) => {
-            map.insert(buffer, v);
+pub(crate) async fn set_media_override(handle: AppHandle, profile_id: String, buffer: String, on: Option<bool>) -> Result<(), String> {
+    blocking(&handle, move |app| {
+        let mut settings = app.settings.lock().unwrap();
+        let map = settings.media_overrides.entry(profile_id.clone()).or_default();
+        match on {
+            Some(v) => {
+                map.insert(buffer, v);
+            }
+            None => {
+                map.remove(&buffer);
+            }
         }
-        None => {
-            map.remove(&buffer);
+        if map.is_empty() {
+            settings.media_overrides.remove(&profile_id);
         }
-    }
-    if map.is_empty() {
-        settings.media_overrides.remove(&profile_id);
-    }
-    settings.save().map_err(|e| e.to_string())
+        settings.save().map_err(|e| e.to_string())
+    })
+    .await?
 }
