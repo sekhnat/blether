@@ -153,6 +153,10 @@ const pidOrNone = () => {
 };
 const serviceRunning = () => /ServiceRecord[^\n]*ConnectionService/.test(a.adb('shell', 'dumpsys', 'activity', 'services', a.PACKAGE));
 
+// The line the composer step sends, and the find step finds: its own each run, as a relay kept
+// running between runs still has the last run's.
+const SENT = `sent from android ${Date.now()}`;
+
 let p;
 async function attach() {
   p?.close();
@@ -255,10 +259,10 @@ try {
       t.dispatchEvent(new Event('input', { bubbles: true })); t.setSelectionRange(3, 3); })()`);
     await click('[data-complete]');
     await p.until(`document.querySelector('.composer textarea').value === 'alice: '`, { what: 'completion to "alice: "' });
-    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = 'alice: sent from android';
+    await p.js(`(() => { const t = document.querySelector('.composer textarea'); t.value = 'alice: ' + ${JSON.stringify(SENT)};
       t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await click('.composer button.send');
-    await p.until(`[...document.querySelectorAll('.timeline .row.c .message')].some(e => e.innerText.includes('sent from android'))`, {
+    await p.until(`[...document.querySelectorAll('.timeline .row.c .message')].some(e => e.innerText.includes(${JSON.stringify(SENT)}))`, {
       what: 'the sent line',
     });
     // A /command is suggested as it is typed; a tap takes the suggestion.
@@ -536,7 +540,7 @@ try {
     if (await p.js(open)) await click('button[aria-label="Buffers"]');
     await p.until(`!${open}`, { what: 'the drawer closed' });
     await a.sleep(500); // its slide out
-    await p.js(`(() => { const i = document.querySelector('[data-find] input'); i.value = 'sent from android'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await p.js(`(() => { const i = document.querySelector('[data-find] input'); i.value = ${JSON.stringify(SENT)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await p.until(`/^1 of 1$/.test(document.querySelector('[data-find-count]')?.textContent.trim()) && CSS.highlights.get('find-current')?.size === 1`, { what: 'the match found and highlighted' });
     a.shot('find');
     // The first Back may only hide the keyboard (the bar's field has the focus), as anywhere.
