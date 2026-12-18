@@ -25,6 +25,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   commands on this computer or open it to the server (`ProxyCommand`, `LocalCommand`,
   `Match`, `Include`, `ForwardAgent`, forwardings and the like) is shown with those options
   and left out unless you tick to accept them.
+- Without a keyring, the connection form now says that a password or TOTP secret saved there
+  goes unencrypted to `~/.config/blether/secrets.json`, as the SSH and `/secure` pop-ups
+  already did.
 
 ### Fixed
 

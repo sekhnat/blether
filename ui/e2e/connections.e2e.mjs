@@ -239,6 +239,8 @@ try {
 
   await step('wrong password shows an authentication error', async () => {
     await until('connect form', () => js(`return !!document.querySelector('.kinds')`));
+    // BLETHER_SECRETS=file: the form says a saved password goes to a plain file.
+    await until('file storage told', () => js(`return !!document.querySelector('[data-file-storage]')`));
     await type('input[placeholder="https://chat.example.org:9001"]', P.url);
     await type(passwordInput, 'wrong-password');
     await click('.form button.primary');

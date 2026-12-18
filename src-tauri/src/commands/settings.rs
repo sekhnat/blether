@@ -277,6 +277,13 @@ pub(crate) async fn save_profile(
     Ok(p)
 }
 
+/// Where a password or secret saved now would go: the keyring, or `secrets.json` when no
+/// keyring can be reached (asked on a blocking thread: over D-Bus it may wait for an unlock).
+#[tauri::command]
+pub(crate) async fn secret_storage() -> secrets::Backend {
+    tauri::async_runtime::spawn_blocking(secrets::probe).await.unwrap_or(secrets::Backend::File)
+}
+
 /// Forget the `/secure` passphrase saved for a profile (WeeChat asks for it again).
 #[tauri::command]
 pub(crate) async fn forget_secure_passphrase(app: State<'_, App>, id: String) -> Result<Profile, String> {

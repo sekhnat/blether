@@ -442,6 +442,7 @@ macro_rules! commands {
             answer_ssh_prompt,
             answer_secure_prompt,
             forget_secure_passphrase,
+            secret_storage,
             trust_certificate,
             send_input,
             refresh_filters,

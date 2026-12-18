@@ -4,7 +4,7 @@
   import { chooseOpenPath } from '../lib/dialogs';
   import { formatFingerprint } from '../lib/format';
   import { ANDROID, platformText } from '../lib/platform';
-  import type { CertProblem, ManagedStatus, Problem, Profile, Target } from '../lib/types';
+  import type { Backend, CertProblem, ManagedStatus, Problem, Profile, Target } from '../lib/types';
   import Icon from './Icon.svelte';
 
   type Kind = 'remote' | 'ssh' | 'unix' | 'managed';
@@ -17,11 +17,21 @@
   /** What this platform can connect to: Android has no local WeeChat or relay socket (its SSH
    *  tunnel is Blether's own, blether-ssh), nor has a Flatpak's sandbox. */
   const kinds = KINDS.filter(([k]) => !(ANDROID || app.sandboxed) || k === 'remote' || k === 'ssh');
-  /** Where saved passwords and secrets go (Android: the app's Keystore-protected storage). */
-  const STORE = ANDROID ? 'on this device' : 'in your keyring';
+  /** Where saved passwords and secrets go: the keyring, else a file (asked once a form or
+   *  question needs it); Android: the app's Keystore-protected storage. */
+  let storage = $state<Backend | null>(null);
+  const STORE = $derived(ANDROID ? 'on this device' : storage === 'file' ? 'in a file' : 'in your keyring');
 
   let editing = $state<Profile | null>(null);
   let creating = $state(app.settings.profiles.length === 0);
+  $effect(() => {
+    if (creating && !ANDROID && storage === null) {
+      invoke<Backend>('secret_storage').then(
+        (b) => (storage = b),
+        () => {},
+      );
+    }
+  });
   let kind = $state<Kind>('remote');
   let name = $state('');
   let url = $state('');
@@ -617,7 +627,7 @@
                 class="input"
                 type="password"
                 bind:value={totpSecret}
-                placeholder={editing?.has_totp_secret ? (ANDROID ? 'Stored on this device' : 'Stored in keyring') : 'Base32, if 2FA is enabled'}
+                placeholder={editing?.has_totp_secret ? `Stored ${STORE}` : 'Base32, if 2FA is enabled'}
                 autocomplete="off"
               />
               <small>Without it you'll be asked for a code each time.</small>
@@ -627,6 +637,12 @@
             <input type="checkbox" bind:checked={rememberPassword} data-setting="remember_password" />
             <span>Remember password <small>({STORE}; otherwise asked for when connecting)</small></span>
           </label>
+          {#if storage === 'file' && !ANDROID}
+            <p class="hint" data-file-storage>
+              No keyring is available: a password or TOTP secret saved here is kept <em>unencrypted</em> in
+              <code>~/.config/blether/secrets.json</code> (readable only by your user).
+            </p>
+          {/if}
           <label class="field">
             <span>Name</span>
             <input class="input" placeholder={defaultName()} bind:value={name} />
