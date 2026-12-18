@@ -2,15 +2,17 @@
 // real WeeChats on a real IRC server (scripts/dev-relay.sh, reached as 10.0.2.2 from the
 // emulator). The page is driven over the WebView's DevTools, so it needs a debug build.
 //
-//   scripts/dev-relay.sh start
 //   cargo build -p weechat-testkit --example serve
 //   scripts/android.sh build --debug --apk --target x86_64      # or aarch64 for a phone
 //   node ui/e2e/android.e2e.mjs [screenshot-dir]
 //
+// It starts the relay afresh (scripts/dev-relay.sh start, which stops one already running): the
+// steps expect its first state, which an earlier run (of this suite or another) changes. It is
+// left running at the end.
 // BLETHER_APK names another APK. The app's data on the device is cleared first.
 // BLETHER_E2E_SLOW=1 also checks the disconnect after five minutes off screen (5 min more).
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -195,6 +197,21 @@ try {
   check(existsSync(APK), `no APK at ${APK}`);
   // A shade left open (by an earlier run) would take the touches.
   collapseShade();
+
+  // A fresh relay, once alice and bob are in both channels (as the main WeeChat sees them).
+  relay('start');
+  const joined = () =>
+    ['#blether', '#weechat'].every((c) => {
+      let log = '';
+      try {
+        log = readFileSync(join(process.env.XDG_RUNTIME_DIR ?? '/tmp', 'blether-dev/main/logs', `irc.ergo.${c}.weechatlog`), 'utf8');
+      } catch {}
+      return ['alice', 'bob'].every((n) => new RegExp(`\\t${n} \\(.*\\) has joined ${c}$`, 'm').test(log));
+    });
+  for (let i = 0; !joined(); i++) {
+    check(i < 100, 'the relay started, but alice and bob did not join #blether and #weechat');
+    await a.sleep(200);
+  }
 
   await step('installs and starts on the connect screen', async () => {
     // A fresh install: an update would keep the notifications of an earlier run, which Android

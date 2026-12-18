@@ -173,11 +173,11 @@ node ui/e2e/update.e2e.mjs        # install script, self-update (and a refused t
 
 The Android app is tested on an emulator (or a phone with USB debugging) through the WebView's
 DevTools, against the same relay, which the emulator reaches as `10.0.2.2`. It clears the app's
-data on the device first. The emulator can run without a window under Xvfb
-(`xvfb-run -a emulator -avd <name>`):
+data on the device first, and starts the relay afresh itself (`scripts/dev-relay.sh start`, which
+stops one already running), as its steps expect the relay's first state. The emulator can run
+without a window under Xvfb (`xvfb-run -a emulator -avd <name>`):
 
 ```sh
-scripts/dev-relay.sh start
 scripts/android.sh build --debug --apk --target x86_64
 node ui/e2e/android.e2e.mjs       # connect, composer, settings, Back, notifications, background, SSH
 ```
