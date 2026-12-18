@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "src-tauri"]
 
 [workspace.package]
-version = "0.25.3"
+version = "0.25.4"
 edition = "2024"
 # The oldest Rust that builds the workspace (its dependencies need 1.94); CI checks with it.
 rust-version = "1.94"

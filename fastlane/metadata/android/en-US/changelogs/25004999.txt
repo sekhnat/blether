@@ -1,0 +1,1 @@
+Blether no longer fails to start the first time it opens after updating with a large local history.

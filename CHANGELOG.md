@@ -6,6 +6,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.4] - 2026-12-18
+
+### Fixed
+
+- Android: Blether showed "Blether could not start" the first time it opened after updating
+  to 0.25.3 with a large local history (it started on the next try). The one-time clean-up of
+  the history no longer holds up starting, and the page waits until Blether is ready.
+
 ## [0.25.3] - 2026-12-18
 
 ### Security
@@ -358,7 +366,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.3...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.4...HEAD
+[0.25.4]: https://github.com/sekhnat/blether/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/sekhnat/blether/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/sekhnat/blether/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/sekhnat/blether/compare/v0.25.0...v0.25.1
