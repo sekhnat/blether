@@ -1065,14 +1065,27 @@ class AppState {
     if (this.current === null) return;
     const meta = this.store.buffers[this.current]?.meta;
     const key = meta && this.draftKey(meta);
+    // In the sent lines at once (Up brings it back while WeeChat answers), taken out again if
+    // it was not sent; the Composer then puts the text back in the box.
+    let added = false;
     if (meta && key) {
       const h = this.sent.get(key) ?? [];
-      if (h[h.length - 1] !== text) h.push(text);
+      added = h[h.length - 1] !== text;
+      if (added) h.push(text);
       this.sent.set(key, h.slice(-200));
       this.drafts.delete(key);
       this.persistDrafts(this.owner[meta.id]);
     }
-    await invoke('send_input', { bufferId: this.current, text });
+    try {
+      await invoke('send_input', { bufferId: this.current, text });
+    } catch (e) {
+      const h = key ? this.sent.get(key) : undefined;
+      if (added && meta && key && h?.[h.length - 1] === text) {
+        this.sent.set(key, h.slice(0, -1));
+        this.persistDrafts(this.owner[meta.id]);
+      }
+      throw e;
+    }
   }
 
   complete(text: string, position: number): Promise<Completion> {

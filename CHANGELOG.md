@@ -45,6 +45,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   worked. A typed password is now saved only once WeeChat accepts it.
 - Editing a connection no longer moves it to the end of the connection list until Blether
   restarts.
+- A line that could not be sent no longer stays among the sent lines brought back with Up.
 
 ## [0.25.4] - 2026-12-18
 
