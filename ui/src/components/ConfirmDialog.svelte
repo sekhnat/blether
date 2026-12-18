@@ -103,7 +103,7 @@
   .btn.danger {
     background: var(--danger);
     border-color: var(--danger);
-    color: #fff;
+    color: var(--danger-fg, #fff);
   }
   .actions {
     display: flex;

@@ -233,12 +233,25 @@ try {
     await audit('a buffer menu');
     await click('[role=menu] [data-menu-item=copy-name]');
     await until('the menu closed', () => js(`return !document.querySelector('[role=menu]')`));
+    // The mentions count and the Latest button show only at times (a mention came; the view is
+    // scrolled up): each run shows both, so that their colours are always checked. Once the
+    // scripted chatter (dev-relay.sh) has ended with bob's private message, and its mention of
+    // blether is counted; Latest in the core buffer, which is long enough to scroll.
+    await until("the chatter's last line (bob's query)", () => js(`return !!document.querySelector('.sidebar .item[data-buffer="irc.ergo.bob"]')`));
+    await until('the mentions count', () => js(`return !!document.querySelector('[data-mentions-count]')`));
+    await js(`${sidebarItem('core.weechat')}.click()`);
+    await until('the core buffer', async () => (await bufferTitle()) === 'weechat');
+    await sleep(400);
+    await js(`document.querySelector('.timeline').scrollTop = 0`);
+    await until('the Latest button', () => js(`return !!document.querySelector('.jump-latest')`));
+    await sleep(300); // its pop in
+    await audit('the core buffer scrolled up, with the mentions count');
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    await until('#blether again', async () => (await bufferTitle())?.includes('blether'));
     if (problems.length) throw new Error(`accessibility problems:\n${JSON.stringify(problems, null, 1)}`);
 
     // A mention elsewhere is told to screen readers (joins and parts never are: format.test.ts).
-    // After the scripted chatter (dev-relay.sh) has ended with bob's private message, which
-    // would be told after this one on a slow machine.
-    await until("the chatter's last line (bob's query)", () => js(`return !!document.querySelector('.sidebar .item[data-buffer="irc.ergo.bob"]')`));
+    // After bob's private message (above), which would be told after this one on a slow machine.
     await sleep(500);
     const said = `blether: for the screen reader ${Date.now()}`;
     dev('say', 'alice', '#weechat', said);

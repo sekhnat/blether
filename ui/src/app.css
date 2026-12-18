@@ -30,7 +30,8 @@
   --fg-muted: #a0a2b1;
   --fg-faint: #8a8d9e;
   --accent: #8b7cff;
-  --accent-fg: #ffffff;
+  /* Text on the accent: white on this light purple is too faint (3.3:1). */
+  --accent-fg: #14151b;
   --accent-soft: rgba(139, 124, 255, 0.16);
   --teal: #2dd4bf;
   --danger: #f87171;
@@ -58,6 +59,13 @@
   --c-white: #f5f5f8;
   --x-mix: 78%;
   --x-toward: #ffffff;
+}
+
+/* Text on a --danger fill (a mentions badge, a Delete button): white, except on the dark
+   theme's light red, where it is too faint (2.8:1). Other themes keep white (the fallback). */
+:root:not([data-theme]),
+:root[data-theme='dark'] {
+  --danger-fg: #14151b;
 }
 
 /* The light theme; also the base of the other light looks (data-scheme, lib/looks.ts), whose
@@ -122,9 +130,11 @@
     --fg-muted: #5c5f70;
     --fg-faint: #696c7a;
     --accent: #6450f0;
+    --accent-fg: #ffffff;
     --accent-soft: rgba(100, 80, 240, 0.1);
     --teal: #0d9488;
     --danger: #dc2626;
+    --danger-fg: #ffffff;
     --warn: #b45309;
     --ok: #16a34a;
     --highlight-bg: rgba(245, 158, 11, 0.1);

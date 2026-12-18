@@ -62,6 +62,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   and Cyber themes once the channel settings button came. On a phone's width the header now
   keeps Search and Members; Pin, Channel settings and the media previews choice are in its
   More (⋯) menu.
+- In the dark theme, text on the purple accent (Send, the Latest button, primary buttons) and
+  on red (the mentions count, highlight badges, Delete buttons) was too faint to read easily.
+  It is now dark.
 
 ## [0.25.4] - 2026-12-18
 

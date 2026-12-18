@@ -822,7 +822,7 @@
   }
   .badge.hl {
     background: var(--danger);
-    color: #fff;
+    color: var(--danger-fg, #fff);
   }
   /* Themes with every buffer numbered (Console, Concrete), heat bars (River), a table head
      (Concrete): plain defaults here, each theme's style sheet gives the look. */

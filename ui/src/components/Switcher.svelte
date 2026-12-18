@@ -273,7 +273,7 @@
   }
   .badge.hl {
     background: var(--danger);
-    color: #fff;
+    color: var(--danger-fg, #fff);
   }
   .empty {
     padding: calc(18px * var(--k-switcher-results, 1));
