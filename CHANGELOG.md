@@ -58,6 +58,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   "Permission denied" instead of asking for the password or key passphrase.
 - Android: a file shared into Blether from another app could not be uploaded ("This file
   was not chosen in Blether").
+- Android: a channel's name in the buffer header was cut short in the River, Abyss, Concrete
+  and Cyber themes once the channel settings button came. On a phone's width the header now
+  keeps Search and Members; Pin, Channel settings and the media previews choice are in its
+  More (⋯) menu.
 
 ## [0.25.4] - 2026-12-18
 

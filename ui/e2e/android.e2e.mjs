@@ -547,6 +547,22 @@ try {
     check(!(await p.js(`document.hidden`)), 'Back left Blether instead of closing the find bar');
   });
 
+  await step("a phone's header keeps search and members; pin, channel settings and previews are in its More menu", async () => {
+    check(await p.js(`!!document.querySelector('.main > header [data-search]') && !!document.querySelector('.main > header [data-members]')
+      && !document.querySelector('.main > header :is([data-pin], [data-channel-settings-open], [data-previews-menu])')`), 'the header still has every button');
+    const menu = async () => {
+      await click('.main > header [data-header-more]');
+      await p.until(`document.querySelector('[role=menu] [data-menu-item="channel-settings"]')`, { what: 'the More menu' });
+      return p.js(`[...document.querySelectorAll('[role=menu] [data-menu-item]')].map(b => b.dataset.menuItem)`);
+    };
+    const items = await menu();
+    check(['pin', 'channel-settings', 'previews-default', 'previews-on', 'previews-off'].every((i) => items.includes(i)), `More menu: ${items}`);
+    await click('[role=menu] [data-menu-item="pin"]');
+    check((await menu()).includes('unpin'), 'Pin from the More menu did not pin');
+    await click('[role=menu] [data-menu-item="unpin"]');
+    await p.until(`!document.querySelector('[role=menu]')`, { what: 'the menu closed' });
+  });
+
   await step('every theme, with the two-row message box, the buffer name in full and the system bars in its colours (A3)', async () => {
     // A pixel of a screenshot, as [r, g, b].
     const pixel = (file, x, y) => execFileSync('magick', [file, '-format', `%[fx:int(255*r)],%[fx:int(255*g)],%[fx:int(255*b)]`, '-crop', `1x1+${x}+${y}`, 'info:'], { encoding: 'utf8' }).split(',').map(Number);

@@ -135,8 +135,9 @@ words in the name or topic; a click joins. WeeChat's list buffer is closed with 
 
 ### Channel settings
 
-**Channel settings…** in a channel's menu in the buffer list (or the gear in its header) opens
-its settings, all through WeeChat's commands in the channel's buffer:
+**Channel settings…** in a channel's menu in the buffer list (or the gear in its header; on a
+phone, its header's More menu) opens its settings, all through WeeChat's commands in the
+channel's buffer:
 
 - the **topic**, changed or removed;
 - the **modes**: invite only, moderated, no messages from outside, only operators change the

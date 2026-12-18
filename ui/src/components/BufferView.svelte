@@ -7,7 +7,7 @@
   import { cssColor, nickHue } from '../lib/colors';
   import ActivityGauge from './ActivityGauge.svelte';
   import Composer from './Composer.svelte';
-  import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
+  import ContextMenu, { SEPARATOR, type MenuEntry, type MenuItem } from './ContextMenu.svelte';
   import FindBar from './FindBar.svelte';
   import Icon from './Icon.svelte';
   import Nicklist from './Nicklist.svelte';
@@ -61,6 +61,16 @@
       item('previews-off', 'Previews here: off', false),
     ];
   });
+  const isChannel = $derived(m.plugin === 'irc' && m.kind === 'channel');
+  // A phone's width: pin, channel settings and previews leave the header for this menu, so the
+  // buffer's name keeps its room.
+  let moreMenu = $state<{ x: number; y: number } | null>(null);
+  const moreItems = $derived.by((): MenuEntry[] => [
+    { id: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin to the top of the sidebar', icon: 'pin', onSelect: () => app.togglePin(m) },
+    ...(isChannel ? [{ id: 'channel-settings', label: 'Channel settings…', icon: 'settings', onSelect: () => app.openChannelSettings(m) }] : []),
+    SEPARATOR,
+    ...previewItems,
+  ]);
   /** The line above the title in themes that have one (lib/looks.ts `kindLine`), e.g. "Channel // libera". */
   const kindLabel = $derived(
     m.kind === 'channel'
@@ -197,34 +207,51 @@
         >
           <Icon name="search" size={16} />
         </button>
-        <button
-          class="icon-btn"
-          class:on={previewMenu !== null}
-          title="Media previews in this buffer"
-          aria-haspopup="menu"
-          data-previews-menu
-          onclick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            previewMenu = { x: r.right - 220, y: r.bottom + 4 };
-          }}
-        >
-          <Icon name="image" size={16} />
-        </button>
-        {#if m.plugin === 'irc' && m.kind === 'channel'}
-          <button class="icon-btn" onclick={() => app.openChannelSettings(m)} title="Channel settings" aria-label="Channel settings" data-channel-settings-open>
-            <Icon name="settings" size={16} />
+        {#if layout.headerFull}
+          <button
+            class="icon-btn"
+            class:on={previewMenu !== null}
+            title="Media previews in this buffer"
+            aria-haspopup="menu"
+            data-previews-menu
+            onclick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              previewMenu = { x: r.right - 220, y: r.bottom + 4 };
+            }}
+          >
+            <Icon name="image" size={16} />
+          </button>
+          {#if isChannel}
+            <button class="icon-btn" onclick={() => app.openChannelSettings(m)} title="Channel settings" aria-label="Channel settings" data-channel-settings-open>
+              <Icon name="settings" size={16} />
+            </button>
+          {/if}
+          <button
+            class="icon-btn"
+            class:on={pinned}
+            onclick={() => app.togglePin(m)}
+            title={pinned ? 'Unpin' : 'Pin to the top of the sidebar'}
+            aria-pressed={pinned}
+            data-pin
+          >
+            <Icon name="pin" size={16} />
+          </button>
+        {:else}
+          <button
+            class="icon-btn"
+            class:on={moreMenu !== null}
+            title="More"
+            aria-label="More"
+            aria-haspopup="menu"
+            data-header-more
+            onclick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              moreMenu = { x: r.right - 240, y: r.bottom + 4 };
+            }}
+          >
+            <Icon name="more" size={16} />
           </button>
         {/if}
-        <button
-          class="icon-btn"
-          class:on={pinned}
-          onclick={() => app.togglePin(m)}
-          title={pinned ? 'Unpin' : 'Pin to the top of the sidebar'}
-          aria-pressed={pinned}
-          data-pin
-        >
-          <Icon name="pin" size={16} />
-        </button>
         {#if m.has_nicklist}
           <button
             class="icon-btn"
@@ -254,6 +281,9 @@
     {/if}
     {#if previewMenu}
       <ContextMenu items={previewItems} x={previewMenu.x} y={previewMenu.y} label="Previews" onClose={() => (previewMenu = null)} />
+    {/if}
+    {#if moreMenu}
+      <ContextMenu items={moreItems} x={moreMenu.x} y={moreMenu.y} label="Buffer" onClose={() => (moreMenu = null)} />
     {/if}
     {#if app.find && !beside}<FindBar />{/if}
     {#if app.look.gauge}
