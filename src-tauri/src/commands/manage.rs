@@ -209,27 +209,20 @@ pub(crate) async fn set_relay_password(app: State<'_, App>, profile_id: String, 
     let keep = remembers_password(&p);
     let old = if keep {
         let (id, pw) = (id.clone(), password.clone());
-        tauri::async_runtime::spawn_blocking(move || {
-            let old = secrets::get(&id, Kind::Password);
-            secrets::set(&id, Kind::Password, &pw).map(|_| old)
-        })
-        .await
-        .map_err(|e| e.to_string())??
+        tauri::async_runtime::spawn_blocking(move || secrets::replace(&id, Kind::Password, &pw)).await.map_err(|e| e.to_string())??
     } else {
         app.session_password.lock().unwrap().insert(id.clone(), password.clone())
     };
     if let Err(e) = core.set_relay_password(&password).await {
         if keep {
-            let _ = tauri::async_runtime::spawn_blocking(move || match old {
-                Some(old) => secrets::set(&id, Kind::Password, &old).map(|_| ()),
-                None => {
-                    secrets::delete_kind(&id, Kind::Password);
-                    Ok(())
-                }
-            })
-            .await;
-        } else if let Some(old) = old {
-            app.session_password.lock().unwrap().insert(id, old);
+            let _ = tauri::async_runtime::spawn_blocking(move || secrets::restore(&id, Kind::Password, old)).await;
+        } else {
+            // None before: none again, or the refused password would be used to reconnect.
+            let mut session = app.session_password.lock().unwrap();
+            match old {
+                Some(old) => session.insert(id, old),
+                None => session.remove(&id),
+            };
         }
         return Err(e);
     }
@@ -243,11 +236,19 @@ pub(crate) async fn set_relay_totp(app: State<'_, App>, profile_id: String, on: 
     let core = app.core(&profile_id)?;
     let id = profile_id.clone();
     if on {
+        // Saved first, so a reconnect right after WeeChat's change has the codes; put back
+        // as it was if WeeChat refuses the change.
         let secret = crate::admin::new_totp_secret()?;
         let (key, s) = (id.clone(), secret.clone());
-        tauri::async_runtime::spawn_blocking(move || secrets::set(&key, Kind::TotpSecret, &s)).await.map_err(|e| e.to_string())??;
+        let old = tauri::async_runtime::spawn_blocking(move || secrets::replace(&key, Kind::TotpSecret, &s)).await.map_err(|e| e.to_string())??;
+        let had = app.settings.lock().unwrap().profile(&id).is_some_and(|p| p.has_totp_secret);
         app.shell.profile_flag(&id, |p| &mut p.has_totp_secret, true);
-        core.set_relay_totp(Some(&secret)).await?;
+        if let Err(e) = core.set_relay_totp(Some(&secret)).await {
+            let key = id.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || secrets::restore(&key, Kind::TotpSecret, old)).await;
+            app.shell.profile_flag(&id, |p| &mut p.has_totp_secret, had);
+            return Err(e);
+        }
         Ok(Some(secret))
     } else {
         core.set_relay_totp(None).await?;

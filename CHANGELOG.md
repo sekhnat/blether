@@ -33,6 +33,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - `irc://`, `ircs://`, `gemini://` and `ftp://` links in messages open again: the system
   refused them, and clicking did nothing.
+- A new relay password or TOTP set from Settings that WeeChat refused no longer stays in use:
+  the previous one is kept, and a TOTP that was not turned on is no longer shown as on.
 
 ## [0.25.4] - 2026-12-18
 

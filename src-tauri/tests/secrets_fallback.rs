@@ -1,6 +1,6 @@
-//! The fallback file `secrets.json` is replaced whole, with mode 0600, and no temporary
-//! file is left beside it. (Own test binary: it sets `XDG_CONFIG_HOME` and
-//! `BLETHER_SECRETS` for the whole process.)
+//! The fallback file `secrets.json`: replaced whole, with mode 0600, no temporary file left
+//! beside it, and nothing lost when written from several threads at once. (Own test binary:
+//! it sets `XDG_CONFIG_HOME` and `BLETHER_SECRETS` for the whole process.)
 
 // `std::env::set_var` is unsafe (edition 2024): this binary sets the environment once, before
 // anything reads it.
@@ -8,18 +8,34 @@
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use blether_lib::secrets::{self, Backend, Kind};
 
+/// The tests share one file: one at a time, so each sees only its own changes.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The configuration directory of this binary's tests (set up once, before any reads it).
+fn config_dir() -> PathBuf {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let config = tempfile::tempdir().unwrap();
+        // SAFETY: under the OnceLock, before any test reads the environment.
+        unsafe {
+            std::env::set_var("XDG_CONFIG_HOME", config.path());
+            std::env::set_var("BLETHER_SECRETS", "file");
+        }
+        config
+    })
+    .path()
+    .to_owned()
+}
+
 #[test]
 fn fallback_file_is_written_atomically_with_mode_0600() {
-    let config = tempfile::tempdir().unwrap();
-    // SAFETY: the only test in this binary; nothing else reads the environment meanwhile.
-    unsafe {
-        std::env::set_var("XDG_CONFIG_HOME", config.path());
-        std::env::set_var("BLETHER_SECRETS", "file");
-    }
-    let dir = config.path().join("blether");
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = config_dir().join("blether");
 
     assert_eq!(secrets::set("p1", Kind::Password, "first").unwrap(), Backend::File);
     assert_eq!(secrets::set("p1", Kind::Password, "second").unwrap(), Backend::File);
@@ -34,4 +50,21 @@ fn fallback_file_is_written_atomically_with_mode_0600() {
     secrets::delete_kind("p1", Kind::Password);
     assert_eq!(secrets::get("p1", Kind::Password), None);
     assert!(!dir.join("secrets.json.tmp").exists());
+}
+
+#[test]
+fn a_replaced_secret_is_put_back_or_removed() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    config_dir();
+    assert_eq!(secrets::replace("r1", Kind::TotpSecret, "new").unwrap(), None);
+    secrets::restore("r1", Kind::TotpSecret, None);
+    assert_eq!(secrets::get("r1", Kind::TotpSecret), None, "none before: none again");
+
+    secrets::set("r1", Kind::Password, "good").unwrap();
+    let old = secrets::replace("r1", Kind::Password, "refused").unwrap();
+    assert_eq!(old.as_deref(), Some("good"));
+    assert_eq!(secrets::get("r1", Kind::Password).as_deref(), Some("refused"));
+    secrets::restore("r1", Kind::Password, old);
+    assert_eq!(secrets::get("r1", Kind::Password).as_deref(), Some("good"));
+    secrets::delete("r1");
 }

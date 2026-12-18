@@ -140,6 +140,26 @@ pub fn probe() -> Backend {
     if store::available() { Backend::Keyring } else { Backend::File }
 }
 
+/// Save `value`, returning the secret it replaces, to give to [`restore`] if what it was for
+/// fails.
+pub fn replace(profile_id: &str, kind: Kind, value: &str) -> Result<Option<String>, String> {
+    let old = get(profile_id, kind);
+    set(profile_id, kind, value)?;
+    Ok(old)
+}
+
+/// Put back what [`replace`] returned: the old secret, or none.
+pub fn restore(profile_id: &str, kind: Kind, old: Option<String>) {
+    match old {
+        Some(old) => {
+            if let Err(e) = set(profile_id, kind, &old) {
+                tracing::warn!("cannot put the previous secret back: {e}");
+            }
+        }
+        None => delete_kind(profile_id, kind),
+    }
+}
+
 pub fn delete(profile_id: &str) {
     for kind in [Kind::Password, Kind::TotpSecret, Kind::SshPassword, Kind::SshPassphrase, Kind::SshKey, Kind::WeechatPassphrase] {
         delete_kind(profile_id, kind);
