@@ -43,6 +43,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   A failed upload now also waits the 5 seconds between uploads before the next try.
 - A mistyped relay password, typed when Blether asked for it, replaced the saved one that
   worked. A typed password is now saved only once WeeChat accepts it.
+- Editing a connection no longer moves it to the end of the connection list until Blether
+  restarts.
 
 ## [0.25.4] - 2026-12-18
 

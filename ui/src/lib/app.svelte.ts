@@ -1572,8 +1572,12 @@ class AppState {
     forgetSshSecret = false,
   ): Promise<Profile> {
     const saved = await invoke<Profile>('save_profile', { profile, password, totpSecret, forgetSshSecret });
-    const profiles = this.settings.profiles.filter((p) => p.id !== saved.id);
-    this.settings = { ...this.settings, profiles: [...profiles, saved] };
+    // In its place, as the settings keep it; a new one last.
+    const profiles = this.settings.profiles;
+    this.settings = {
+      ...this.settings,
+      profiles: profiles.some((p) => p.id === saved.id) ? profiles.map((p) => (p.id === saved.id ? saved : p)) : [...profiles, saved],
+    };
     return saved;
   }
 
@@ -1584,10 +1588,11 @@ class AppState {
 
   /** Pin the certificate the relay just presented; `replace` a different one pinned before. */
   async trustCertificate(profileId: string, fingerprint: string, replace = false) {
+    await invoke('trust_certificate', { profileId, fingerprint, replace });
+    // Pinned only once Blether kept it, in the profiles as they are now.
     const profiles = this.settings.profiles.map((p) =>
       p.id === profileId && p.target.type === 'remote' ? { ...p, target: { ...p.target, pinned_cert: fingerprint } } : p,
     );
-    await invoke('trust_certificate', { profileId, fingerprint, replace });
     this.settings = { ...this.settings, profiles };
   }
 
