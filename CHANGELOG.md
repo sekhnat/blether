@@ -46,6 +46,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Editing a connection no longer moves it to the end of the connection list until Blether
   restarts.
 - A line that could not be sent no longer stays among the sent lines brought back with Up.
+- Opening a mention or search result and then switching buffers before it was found no
+  longer loads older lines of the buffer switched to.
 
 ## [0.25.4] - 2026-12-18
 

@@ -107,30 +107,50 @@
     });
   });
 
+  // Ended when the component goes: waits and timers stop touching it.
+  let mounted = true;
+  let noteTimer: ReturnType<typeof setTimeout> | undefined;
+  let revealedTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => {
+    mounted = false;
+    clearTimeout(anchorTimer);
+    clearTimeout(noteTimer);
+    clearTimeout(revealedTimer);
+  });
+
   async function revealLine(r: Reveal) {
+    // Given up once another buffer is shown here (the component stays across a switch), or
+    // the component is gone.
+    const gone = () => !mounted || buffer.meta.id !== r.bufferId;
+    const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
     // After the buffer switch has placed the view.
     await tick();
     // A buffer synced without its lines gets them when shown (G24).
-    for (let t = 0; t < 200 && !buffer.loaded; t++) await new Promise((res) => setTimeout(res, 50));
+    for (let t = 0; t < 200 && !buffer.loaded && !gone(); t++) await wait(50);
+    if (gone()) return;
     let line = findLine(buffer.lines, r);
     for (let i = 0; !line && i < 10 && buffer.hasMore && (buffer.lines[0]?.date ?? 0) >= r.date - 1000; i++) {
       const before = buffer.lines.length;
       loading = true;
       await app.loadMore(buffer.meta.id).catch(() => false);
       // The lines come as a delta on the event channel, not with the reply.
-      for (let t = 0; t < 40 && buffer.lines.length === before; t++) await new Promise((res) => setTimeout(res, 50));
+      for (let t = 0; t < 40 && buffer.lines.length === before && !gone(); t++) await wait(50);
       loading = false;
+      if (gone()) return;
       line = findLine(buffer.lines, r);
     }
     const node = line ? await showLine(line) : null;
+    if (gone()) return;
     if (!line || !node) {
       revealNote = 'This message is no longer in WeeChat.';
-      setTimeout(() => (revealNote = null), 4000);
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => (revealNote = null), 4000);
       return;
     }
     revealed = line.id;
     const id = line.id;
-    setTimeout(() => revealed === id && (revealed = null), 2000);
+    clearTimeout(revealedTimer);
+    revealedTimer = setTimeout(() => revealed === id && (revealed = null), 2000);
   }
 
   // Find in the buffer (FindBar): the matches highlighted in place where they are shown
