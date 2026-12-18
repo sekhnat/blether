@@ -107,6 +107,10 @@ pub(crate) struct AttachInfo {
 #[tauri::command]
 pub(crate) fn attach(app: State<'_, App>, channel: Channel<PageEvent>) -> AttachInfo {
     let mut statuses = Vec::new();
+    // Held while each connection's state is sent and until the channel is in place: an event
+    // emitted meanwhile waits for it, and comes after the state it changes, never lost
+    // between the two. (The core emits under none of the locks a snapshot takes.)
+    let mut slot = app.shell.channel.lock().unwrap();
     for (profile, core) in app.conns.all() {
         let send = |event| channel.send(PageEvent { profile_id: Some(profile.clone()), event });
         let status = core.status();
@@ -120,7 +124,8 @@ pub(crate) fn attach(app: State<'_, App>, channel: Channel<PageEvent>) -> Attach
         }
         statuses.push(status);
     }
-    *app.shell.channel.lock().unwrap() = Some(channel);
+    *slot = Some(channel);
+    drop(slot);
     let irc_link = app.pending_link.lock().unwrap().take();
     let sandboxed = std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists();
     AttachInfo { statuses, settings: app.settings.lock().unwrap().clone(), irc_link, sandboxed }

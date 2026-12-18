@@ -50,6 +50,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   longer loads older lines of the buffer switched to.
 - Moving a slider in Settings no longer writes the settings file at every step: the change
   applies at once and is saved when the slider stops (and before Blether quits).
+- A message or status change arriving at the moment the window (re)opened its page could be
+  missed until the next change.
 
 ## [0.25.4] - 2026-12-18
 
