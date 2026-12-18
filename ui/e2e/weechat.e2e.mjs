@@ -96,7 +96,7 @@ function serveScripts() {
   return new Promise((r) =>
     server.listen(0, '127.0.0.1', () => {
       port = server.address().port;
-      r({ url: `http://127.0.0.1:${port}/plugins.xml.gz`, close: () => server.close() });
+      r({ url: `http://127.0.0.1:${port}/plugins.xml.gz`, allow: `127.0.0.1:${port}`, close: () => server.close() });
     }),
   );
 }
@@ -110,7 +110,9 @@ try {
   if (!ERGO) throw new Error('no IRC server (podman and the ergo image are needed)');
   P = await serveWeechat(['--script', 'lines.py']);
   REPO = await serveScripts();
-  await startApp({ XDG_CONFIG_HOME: config, BLETHER_SECRETS: 'file' });
+  // The list's address comes from WeeChat, so Blether fetches it only from public addresses
+  // (or this test's server, in a test-hooks build).
+  await startApp({ XDG_CONFIG_HOME: config, BLETHER_SECRETS: 'file', BLETHER_MEDIA_ALLOW: REPO.allow });
 
   await step('connects to the relay', async () => {
     await until('connect form', () => exists('.kinds'));

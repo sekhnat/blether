@@ -1336,7 +1336,9 @@ pub(crate) async fn android_update(handle: AppHandle, app: State<'_, App>, check
     let net = blether_net::Net::trusted();
     let response = net.get(channel.url()).map_err(|e| e.to_string())?.send().await.map_err(|e| e.to_string())?;
     let response = response.error_for_status().map_err(|e| e.to_string())?;
-    let latest: Latest = serde_json::from_slice(&response.bytes().await.map_err(|e| e.to_string())?).map_err(|e| format!("latest.json: {e}"))?;
+    // latest.json is a few KB.
+    let body = blether_net::read_capped(response, 1 << 20).await.map_err(|e| format!("latest.json: {e}"))?;
+    let latest: Latest = serde_json::from_slice(&body).map_err(|e| format!("latest.json: {e}"))?;
     let newer = semver::Version::parse(latest.version.trim_start_matches('v')).map_err(|e| format!("version {}: {e}", latest.version))?;
     if newer > current
         && let Some(p) = latest.platforms.get(&android_target())

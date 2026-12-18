@@ -79,12 +79,14 @@ pub(crate) async fn enable_script_downloads(app: State<'_, App>, profile_id: Str
 /// The repository's scripts, kept for an hour per address.
 static REPOSITORY: Mutex<Option<(String, Instant, Vec<RepoScript>)>> = Mutex::new(None);
 const REPOSITORY_KEPT: Duration = Duration::from_secs(3600);
-/// The list is about 0.5 MB once unpacked.
+/// The list is about 0.5 MB once unpacked (and about 150 KB as downloaded).
 const REPOSITORY_MAX: u64 = 32 << 20;
+const REPOSITORY_DOWNLOAD_MAX: u64 = 8 << 20;
 
 /// The scripts WeeChat can install: Blether downloads the list from WeeChat's own repository
 /// address (`script.scripts.url`, weechat.org unless changed), through the connection's proxy
-/// as link previews do.
+/// as link previews do. The address comes from the relay, so as for link previews only public
+/// addresses are fetched, and the list is refused past a size, never cut short.
 #[tauri::command]
 pub(crate) async fn script_repository(app: State<'_, App>, profile_id: String) -> Result<Vec<RepoScript>, String> {
     let url = app.core(&profile_id)?.scripts_url().await?;
@@ -94,27 +96,53 @@ pub(crate) async fn script_repository(app: State<'_, App>, profile_id: String) -
     {
         return Ok(scripts.clone());
     }
-    let net = blether_net::Net::trusted();
-    let response = net.get(&url).map_err(|e| e.to_string())?.send().await.map_err(|e| format!("cannot download the list of scripts: {e}"))?;
+    let net = blether_net::Net::guarded();
+    let response = net.get(&url).map_err(|e| format!("cannot download the list of scripts: {e}"))?.send().await.map_err(|e| format!("cannot download the list of scripts: {e}"))?;
     if !response.status().is_success() {
         return Err(format!("cannot download the list of scripts: {} answered {}", url, response.status()));
     }
-    let bytes = response.bytes().await.map_err(|e| format!("cannot download the list of scripts: {e}"))?;
-    let xml = tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let mut text = String::new();
-        if bytes.starts_with(&[0x1f, 0x8b]) {
-            flate2::read::GzDecoder::new(&bytes[..]).take(REPOSITORY_MAX).read_to_string(&mut text).map_err(|e| format!("the list of scripts is damaged: {e}"))?;
-        } else {
-            text = String::from_utf8_lossy(&bytes).into_owned();
-        }
-        Ok(text)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let bytes = blether_net::read_capped(response, REPOSITORY_DOWNLOAD_MAX).await.map_err(|e| format!("cannot download the list of scripts: {e}"))?;
+    let xml = tokio::task::spawn_blocking(move || unpack_repository(&bytes)).await.map_err(|e| e.to_string())??;
     let scripts = crate::admin::parse_plugins_xml(&xml);
     if scripts.is_empty() {
         return Err("the list of scripts is empty".into());
     }
     *REPOSITORY.lock().unwrap() = Some((url, Instant::now(), scripts.clone()));
     Ok(scripts)
+}
+
+/// The repository's XML, gzipped or not; refused past [`REPOSITORY_MAX`] once unpacked.
+fn unpack_repository(bytes: &[u8]) -> Result<String, String> {
+    if !bytes.starts_with(&[0x1f, 0x8b]) {
+        return Ok(String::from_utf8_lossy(bytes).into_owned());
+    }
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(bytes).take(REPOSITORY_MAX + 1).read_to_string(&mut text).map_err(|e| format!("the list of scripts is damaged: {e}"))?;
+    if text.len() as u64 > REPOSITORY_MAX {
+        return Err(format!("the list of scripts is larger than {} MB", REPOSITORY_MAX >> 20));
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write as _;
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(bytes).unwrap();
+        e.finish().unwrap()
+    }
+
+    #[test]
+    fn repository_lists_are_unpacked_whole_or_refused() {
+        assert_eq!(unpack_repository(b"<plugins/>").unwrap(), "<plugins/>");
+        assert_eq!(unpack_repository(&gzip(b"<plugins/>")).unwrap(), "<plugins/>");
+        let at_limit = vec![b' '; REPOSITORY_MAX as usize];
+        assert_eq!(unpack_repository(&gzip(&at_limit)).unwrap().len(), at_limit.len());
+        // One byte more is refused, not cut short and kept.
+        let over = vec![b' '; REPOSITORY_MAX as usize + 1];
+        assert!(unpack_repository(&gzip(&over)).unwrap_err().contains("larger than"));
+    }
 }

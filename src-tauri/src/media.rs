@@ -221,22 +221,15 @@ impl Media {
     /// GET a URL; fails when the body is larger than `max` (Content-Length or streamed).
     async fn fetch(&self, net: &Net, url: &str, max: u64) -> Result<Vec<u8>, String> {
         let too_big = || format!("larger than {} (the preview limit)", mb(max));
-        let mut resp = net.get(url).map_err(|e| e.to_string())?.send().await.map_err(|e| describe(&e))?;
+        let resp = net.get(url).map_err(|e| e.to_string())?.send().await.map_err(|e| describe(&e))?;
         let status = resp.status();
         if !status.is_success() {
             return Err(format!("{} answered {status}", host_of(url)));
         }
-        if resp.content_length().is_some_and(|len| len > max) {
-            return Err(too_big());
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = resp.chunk().await.map_err(|e| describe(&e))? {
-            body.extend_from_slice(&chunk);
-            if body.len() as u64 > max {
-                return Err(too_big());
-            }
-        }
-        Ok(body)
+        blether_net::read_capped(resp, max).await.map_err(|e| match e {
+            blether_net::BodyError::TooLarge(_) => too_big(),
+            blether_net::BodyError::Http(e) => describe(&e),
+        })
     }
 
     /// Fetch a preview: `kind` is the UI's guess (`image`, `audio`, `video`, `text`, `up1`)

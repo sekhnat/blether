@@ -250,7 +250,7 @@ impl Server {
             .part("file", part);
         let resp = client.post(format!("{}up", self.base)).multipart(form).send().await?;
         let status = resp.status();
-        let body = resp.text().await?;
+        let body = answer_text(resp).await?;
         let json = answer(&body).ok_or_else(|| Error::Protocol(format!("HTTP {status}: {}", snippet(&body))))?;
         if let Some(e) = server_error(&json) {
             return Err(e);
@@ -265,8 +265,8 @@ impl Server {
             return Err(Error::NotFound);
         }
         let resp = resp.error_for_status()?;
-        // Without a copy when the body is one buffer.
-        Ok(resp.bytes().await?.into())
+        // The encrypted file is a little larger than the file itself.
+        read_capped(resp, MAX_BYTES as u64 + 64 * 1024).await?.ok_or(Error::TooLarge)
     }
 
     /// The link that deletes an upload (what [`Server::delete`] opens; also works in a browser).
@@ -281,8 +281,12 @@ impl Server {
     /// Delete an upload before it expires.
     pub async fn delete(&self, client: &reqwest::Client, ident: &str, delkey: &str) -> Result<()> {
         let resp = client.get(self.delete_link(ident, delkey)?).send().await?;
-        let body = resp.text().await?;
         // Success redirects (to the web client); failures are a JSON error with HTTP 200.
+        // A page too large to read is no such error.
+        let body = match answer_text(resp).await {
+            Err(Error::Protocol(_)) => return Ok(()),
+            body => body?,
+        };
         match answer(&body) {
             Some(json) => Err(server_error(&json).unwrap_or_else(|| Error::Protocol(snippet(&body)))),
             None => Ok(()),
@@ -296,6 +300,33 @@ fn answer(body: &str) -> Option<serde_json::Value> {
     serde_json::from_str::<serde_json::Value>(body).ok().filter(|v| v.is_object())
 }
 
+
+/// The server's answer to an upload or a delete: a short JSON or a page, refused past
+/// [`ANSWER_MAX`] rather than read whole.
+async fn answer_text(resp: reqwest::Response) -> Result<String> {
+    match read_capped(resp, ANSWER_MAX).await? {
+        Some(body) => Ok(String::from_utf8_lossy(&body).into_owned()),
+        None => Err(Error::Protocol(format!("an answer larger than {} KB", ANSWER_MAX / 1024))),
+    }
+}
+
+/// A response's body, `None` once it is longer than `max` bytes (as `blether_net::read_capped`).
+async fn read_capped(mut resp: reqwest::Response, max: u64) -> Result<Option<Vec<u8>>> {
+    if resp.content_length().is_some_and(|len| len > max) {
+        return Ok(None);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        body.extend_from_slice(&chunk);
+        if body.len() as u64 > max {
+            return Ok(None);
+        }
+    }
+    Ok(Some(body))
+}
+
+/// The most read of an upload's or a delete's answer.
+const ANSWER_MAX: u64 = 256 * 1024;
 fn snippet(body: &str) -> String {
     body.chars().take(200).collect()
 }

@@ -140,6 +140,31 @@ fn build(policy: &Arc<Policy>, proxy: Option<&str>) -> reqwest::Client {
     }
 }
 
+/// Why [`read_capped`] gave no body.
+#[derive(Debug, thiserror::Error)]
+pub enum BodyError {
+    #[error("the answer is larger than {0} bytes")]
+    TooLarge(u64),
+    #[error(transparent)]
+    Http(#[from] reqwest::Error),
+}
+
+/// A response's body, refused once it is longer than `max` bytes: by its Content-Length,
+/// else as it arrives (never buffered whole first).
+pub async fn read_capped(mut resp: reqwest::Response, max: u64) -> Result<Vec<u8>, BodyError> {
+    if resp.content_length().is_some_and(|len| len > max) {
+        return Err(BodyError::TooLarge(max));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        body.extend_from_slice(&chunk);
+        if body.len() as u64 > max {
+            return Err(BodyError::TooLarge(max));
+        }
+    }
+    Ok(body)
+}
+
 /// Scheme and (for IP literals) address checks; host names are checked at resolution.
 fn check(url: &Url, policy: &Policy) -> Result<(), Error> {
     if !matches!(url.scheme(), "http" | "https") {
@@ -293,5 +318,35 @@ mod tests {
         // so this exercises the resolver.
         let err = net.get("http://localhost.:1/").unwrap().send().await.unwrap_err();
         assert!(format!("{err:?}").contains("Private(\"localhost.\")"), "{err:?}");
+    }
+
+    /// One HTTP answer from a local server: `length` is the Content-Length sent, if any.
+    async fn serve(body: usize, length: Option<usize>) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = [0; 4096];
+            let _ = s.read(&mut buf).await;
+            let header = match length {
+                Some(n) => format!("HTTP/1.1 200 OK\r\nContent-Length: {n}\r\nConnection: close\r\n\r\n"),
+                None => "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_owned(),
+            };
+            let _ = s.write_all(header.as_bytes()).await;
+            let _ = s.write_all(&vec![b'a'; body]).await;
+        });
+        format!("http://{addr}/")
+    }
+
+    #[tokio::test]
+    async fn bodies_past_the_cap_are_refused() {
+        let get = |url: String| async move { Net::trusted().get(&url).unwrap().send().await.unwrap() };
+        assert_eq!(read_capped(get(serve(100, Some(100)).await).await, 100).await.unwrap().len(), 100);
+        assert_eq!(read_capped(get(serve(100, None).await).await, 100).await.unwrap().len(), 100);
+        // By its Content-Length, before reading any of it.
+        assert!(matches!(read_capped(get(serve(0, Some(101)).await).await, 100).await, Err(BodyError::TooLarge(100))));
+        // Without one, as it arrives.
+        assert!(matches!(read_capped(get(serve(1 << 20, None).await).await, 100).await, Err(BodyError::TooLarge(100))));
     }
 }

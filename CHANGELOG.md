@@ -11,6 +11,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 - The page may now ask the system to open only links with the schemes a message link can
   have (`https`, `http`, `ftp`, `irc`, `ircs`, `gemini`, `mailto`). Before, only the page
   itself checked the scheme.
+- The list of WeeChat scripts is downloaded from the address WeeChat gives
+  (`script.scripts.url`) only when that address is public, as link previews are, and is
+  refused past 8 MB (32 MB unpacked) instead of being read whole. A list too large to unpack
+  is no longer kept cut short. Answers from an Up1 server and Android's update check are
+  limited too.
 
 ### Fixed
 
