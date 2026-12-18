@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::settings::{Prefs, Settings};
+use crate::settings::{Prefs, Profile, Settings, Target};
 
 /// What an exported file holds.
 pub fn exported(s: &Settings) -> Settings {
@@ -55,21 +55,88 @@ pub struct ImportProfile {
     pub id: String,
     pub name: String,
     pub exists: bool,
+    /// Where it connects, in a few words.
+    pub target: String,
+    /// Its `ssh -o` options that run commands or give the server access to this computer
+    /// ([`risky_options`]): the profile is imported only if the user accepts them.
+    pub risky_options: Vec<String>,
+}
+
+/// SSH options that run a command or load code on this computer, or open it to the server.
+/// A settings file from elsewhere may carry them; they are shown before it is imported.
+const RISKY_SSH_OPTIONS: &[&str] = &[
+    "proxycommand",
+    "localcommand",
+    "permitlocalcommand",
+    "knownhostscommand",
+    "match",
+    "include",
+    "pkcs11provider",
+    "securitykeyprovider",
+    "forwardagent",
+    "forwardx11",
+    "forwardx11trusted",
+    "remoteforward",
+    "localforward",
+    "dynamicforward",
+    "tunnel",
+];
+
+/// A profile's SSH options among [`RISKY_SSH_OPTIONS`] (`Key=value` or `Key value`, any case).
+pub fn risky_options(p: &Profile) -> Vec<String> {
+    let Target::Ssh { options, .. } = &p.target else { return Vec::new() };
+    options
+        .iter()
+        .filter(|o| {
+            let key = o.trim_start().split(|c: char| c == '=' || c.is_whitespace()).next().unwrap_or("");
+            RISKY_SSH_OPTIONS.contains(&key.to_ascii_lowercase().as_str())
+        })
+        .cloned()
+        .collect()
+}
+
+fn describe(target: &Target) -> String {
+    match target {
+        Target::Remote { url, .. } => url.clone(),
+        Target::Unix { path } => format!("UNIX socket {path}"),
+        Target::Ssh { destination, port, remote_socket, remote_port, .. } => {
+            let host = match port {
+                Some(p) => format!("{destination} (port {p})"),
+                None => destination.clone(),
+            };
+            match (remote_socket.as_deref().filter(|s| !s.is_empty()), remote_port) {
+                (Some(sock), _) => format!("SSH to {host}, socket {sock}"),
+                (None, Some(p)) => format!("SSH to {host}, relay port {p}"),
+                (None, None) => format!("SSH to {host}"),
+            }
+        }
+        Target::Managed { .. } => "WeeChat on this computer".to_owned(),
+    }
 }
 
 pub fn preview(here: &Settings, file: &Settings) -> Vec<ImportProfile> {
     file.profiles
         .iter()
-        .map(|p| ImportProfile { id: p.id.clone(), name: p.name.clone(), exists: here.profile(&p.id).is_some() })
+        .map(|p| ImportProfile {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            exists: here.profile(&p.id).is_some(),
+            target: describe(&p.target),
+            risky_options: risky_options(p),
+        })
         .collect()
 }
 
 /// Merge `file` into `here`: profiles not present are added, those present are replaced
 /// when their id is in `replace` (else kept); a profile added or replaced brings its pins,
-/// overrides and watched nicks. With `prefs`, the preferences are replaced too (the Up1
-/// API key stays). Secrets saved here for a replaced profile stay usable.
-pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], prefs: bool) {
+/// overrides and watched nicks. A profile with [`risky_options`] is skipped unless its id is
+/// in `accept_risky`. With `prefs`, the preferences are replaced too (the Up1 API key
+/// stays). Secrets saved here for a replaced profile stay usable.
+pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], accept_risky: &[String], prefs: bool) {
     for mut p in std::mem::take(&mut file.profiles) {
+        if !risky_options(&p).is_empty() && !accept_risky.contains(&p.id) {
+            continue;
+        }
         match here.profiles.iter().position(|x| x.id == p.id) {
             Some(i) if replace.contains(&p.id) => {
                 let old = &here.profiles[i];
@@ -181,7 +248,7 @@ mod tests {
 
         // Keep everything that exists, keep the preferences.
         let mut s = here();
-        merge(&mut s, file.clone(), &[], false);
+        merge(&mut s, file.clone(), &[], &[], false);
         assert_eq!(s.profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
         assert!(!s.profile("c").unwrap().has_totp_secret, "no secret came with it");
         assert_eq!(s.pins["c"], ["irc.oftc.#c"]);
@@ -191,7 +258,7 @@ mod tests {
 
         // Replace B and the preferences.
         let mut s = here();
-        merge(&mut s, file, &["b".into()], true);
+        merge(&mut s, file, &["b".into()], &[], true);
         let b = s.profile("b").unwrap();
         assert_eq!(b.name, "B from the file");
         assert!(b.has_totp_secret, "the secret saved here still works");
@@ -201,5 +268,48 @@ mod tests {
         assert_eq!(s.prefs.history_days, 30);
         assert_eq!(s.prefs.upload_up1_api_key, "my own key");
         assert_eq!(s.open_profiles, ["a"]);
+    }
+
+    fn ssh(id: &str, options: &[&str]) -> Profile {
+        Profile {
+            target: Target::Ssh {
+                destination: "irc@example.org".into(),
+                port: Some(2222),
+                remote_socket: None,
+                remote_port: Some(9001),
+                options: options.iter().map(|o| (*o).to_owned()).collect(),
+                host_key: None,
+                public_key: None,
+            },
+            ..profile(id, id)
+        }
+    }
+
+    #[test]
+    fn ssh_options_that_run_commands_are_shown_and_must_be_accepted() {
+        let risky = ssh("r", &["IdentityFile=~/.ssh/irc", "proxycommand=nc %h %p", "  LocalCommand touch /tmp/x", "Match exec true", "ForwardAgent yes"]);
+        assert_eq!(risky_options(&risky), ["proxycommand=nc %h %p", "  LocalCommand touch /tmp/x", "Match exec true", "ForwardAgent yes"]);
+        let plain = ssh("p", &["IdentityFile=~/.ssh/irc", "ProxyJump=bastion", "ProxyCommandish=1"]);
+        assert!(risky_options(&plain).is_empty());
+
+        let mut file = exported(&here());
+        file.profiles = vec![risky.clone(), plain, ssh("a", &["ProxyCommand=sh -c 'id'"])];
+        let shown = preview(&here(), &file);
+        assert_eq!(shown[0].target, "SSH to irc@example.org (port 2222), relay port 9001");
+        assert_eq!(shown[0].risky_options.len(), 4);
+        assert_eq!(shown[2].risky_options, ["ProxyCommand=sh -c 'id'"]);
+
+        // Not accepted: skipped, even when chosen to replace one here.
+        let mut s = here();
+        merge(&mut s, file.clone(), &["a".into()], &[], false);
+        assert_eq!(s.profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["a", "b", "p"]);
+        assert!(matches!(s.profile("a").unwrap().target, Target::Remote { .. }), "kept as it was");
+
+        // Accepted: imported with them.
+        let mut s = here();
+        merge(&mut s, file, &["a".into()], &["r".into(), "a".into()], false);
+        assert_eq!(s.profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["a", "b", "r", "p"]);
+        assert_eq!(s.profile("r").unwrap().target, risky.target);
+        assert!(matches!(s.profile("a").unwrap().target, Target::Ssh { .. }));
     }
 }

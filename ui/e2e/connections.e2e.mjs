@@ -655,7 +655,7 @@ try {
     await closeSettings();
   });
 
-  await step('settings export and import: no secrets; connections added, kept or replaced (G22)', async () => {
+  await step('settings export and import: no secrets; connections added, kept or replaced; risky SSH options accepted first (G22)', async () => {
     // The native file dialog is outside the web view: the path it would return is queued
     // for the UI's file chooser (lib/dialogs.ts). Export and import themselves run for real.
     const answer = (path) => js(`(window.__bletherDialogAnswers ??= []).push(arguments[0])`, path);
@@ -700,6 +700,31 @@ try {
     await runImport(EXPORT, [profileName]);
     await invoke('delete_profile', { id: 'imported-e2e' });
     await until('restored', () => !settings().profiles.some((p) => p.id === 'imported-e2e') && settings().profiles.find((p) => p.id === id).name === profileName);
+    // An SSH connection whose options run a command: shown with them, and left out unless
+    // they are accepted. Importing never runs them.
+    const SSH = `${config}-ssh.json`;
+    const ran = `${config}-proxycommand-ran`;
+    const option = `ProxyCommand=touch ${ran}`;
+    const target = { type: 'ssh', destination: 'nobody@127.0.0.1', port: 1, remote_socket: null, remote_port: 9001, options: ['IdentityFile=~/.ssh/none', option] };
+    writeFileSync(SSH, JSON.stringify({ ...file, profiles: [{ ...file.profiles[0], id: 'risky-e2e', name: 'Risky e2e', target }] }));
+    const importSsh = async (accept) => {
+      await answer(SSH);
+      await click('[data-import-settings]');
+      await until('its SSH options shown', () =>
+        js(`return [...document.querySelectorAll('[data-import-risky="Risky e2e"] code')].map(c => c.textContent).join('|') === arguments[0]`, option),
+      );
+      if (accept) await click('[data-import-risky="Risky e2e"] input');
+      await click('[data-import-run]');
+      await until('imported', () => js(`return !document.querySelector('[data-import]')`));
+      return (await text('[data-settings-transfer] small'))[0] ?? '';
+    };
+    const note = await importSsh(false);
+    if (!note.includes('left out')) throw new Error(`import note: ${note}`);
+    if (settings().profiles.some((p) => p.id === 'risky-e2e')) throw new Error('imported without accepting its SSH options');
+    await importSsh(true);
+    await until('imported once accepted', () => settings().profiles.find((p) => p.id === 'risky-e2e')?.target.options?.includes(option));
+    if (existsSync(ran)) throw new Error('the ProxyCommand ran on import');
+    await invoke('delete_profile', { id: 'risky-e2e' });
     await closeSettings();
   });
 

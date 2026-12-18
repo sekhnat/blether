@@ -72,13 +72,21 @@ pub(crate) async fn import_preview(handle: AppHandle, app: State<'_, App>, path:
 }
 
 /// Import a settings file (G22): new profiles are added, those in `replace` replaced, the
-/// others kept; the preferences are replaced when `prefs`. Returns the settings now in use.
+/// others kept; one with SSH options that run commands only if its id is in `accept_risky`.
+/// The preferences are replaced when `prefs`. Returns the settings now in use.
 #[tauri::command]
-pub(crate) async fn import_settings(handle: AppHandle, app: State<'_, App>, path: String, replace: Vec<String>, prefs: bool) -> Result<Settings, String> {
+pub(crate) async fn import_settings(
+    handle: AppHandle,
+    app: State<'_, App>,
+    path: String,
+    replace: Vec<String>,
+    accept_risky: Option<Vec<String>>,
+    prefs: bool,
+) -> Result<Settings, String> {
     let file = settings_io::parse(&read_chosen(&handle, &path).await?)?;
     let new_prefs = {
         let mut settings = app.settings.lock().unwrap();
-        settings_io::merge(&mut settings, file, &replace, prefs);
+        settings_io::merge(&mut settings, file, &replace, &accept_risky.unwrap_or_default(), prefs);
         settings.save().map_err(|e| e.to_string())?;
         app.conns.set_watch(settings.watch.clone());
         app.conns.set_notify_overrides(settings.notify_overrides.clone());

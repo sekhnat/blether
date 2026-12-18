@@ -75,7 +75,13 @@
 
   // Export and import of settings (G22).
   let transferNote = $state<string | null>(null);
-  let importing = $state<{ path: string; profiles: ImportProfile[]; replace: Record<string, boolean>; prefs: boolean } | null>(null);
+  let importing = $state<{
+    path: string;
+    profiles: ImportProfile[];
+    replace: Record<string, boolean>;
+    accept: Record<string, boolean>;
+    prefs: boolean;
+  } | null>(null);
   async function exportSettings() {
     transferNote = null;
     const path = await chooseSavePath('Export settings', 'blether-settings.json', [{ name: 'Settings', extensions: ['json'] }]);
@@ -94,24 +100,29 @@
     if (!path) return;
     try {
       const profiles = await app.importPreview(path);
-      importing = { path, profiles, replace: {}, prefs: false };
+      importing = { path, profiles, replace: {}, accept: {}, prefs: false };
     } catch (e) {
       transferNote = String(e);
     }
   }
   async function runImport() {
     if (!importing) return;
-    const { path, profiles, replace, prefs: withPrefs } = importing;
+    const { path, profiles, replace, accept, prefs: withPrefs } = importing;
+    const allowed = (p: ImportProfile) => p.risky_options.length === 0 || !!accept[p.id];
     try {
       await app.importSettings(
         path,
         profiles.filter((p) => p.exists && replace[p.id]).map((p) => p.id),
+        profiles.filter((p) => p.risky_options.length > 0 && accept[p.id]).map((p) => p.id),
         withPrefs,
       );
       // The preferences shown follow the imported ones (else the next save would undo them).
       prefs = { ...app.prefs };
-      const added = profiles.filter((p) => !p.exists).length;
-      transferNote = `Imported: ${added} ${added === 1 ? 'connection' : 'connections'} added.`;
+      const added = profiles.filter((p) => !p.exists && allowed(p)).length;
+      const skipped = profiles.filter((p) => !allowed(p)).length;
+      transferNote =
+        `Imported: ${added} ${added === 1 ? 'connection' : 'connections'} added.` +
+        (skipped ? ` ${skipped} with SSH options not accepted ${skipped === 1 ? 'was' : 'were'} left out.` : '');
     } catch (e) {
       transferNote = String(e);
     }
@@ -250,12 +261,25 @@
     {#each imp.profiles as p (p.id)}
       <label class="row" data-import-profile={p.name}>
         <span
-          >{p.name}<small>{p.exists ? 'Already here: tick to replace it with the one in the file.' : 'New: added.'}</small></span
+          >{p.name}<small class="target">{p.target}</small><small
+            >{p.exists ? 'Already here: tick to replace it with the one in the file.' : 'New: added.'}</small
+          ></span
         >
         {#if p.exists}
           <input type="checkbox" bind:checked={imp.replace[p.id]} />
         {/if}
       </label>
+      {#if p.risky_options.length}
+        <label class="row risky" data-import-risky={p.name}>
+          <span
+            >Use its SSH options<small
+              >These can run commands on this computer or give the server access to it. Only import them from a file you
+              trust; without them, this connection is left out.</small
+            >{#each p.risky_options as o (o)}<code>{o}</code>{/each}</span
+          >
+          <input type="checkbox" bind:checked={imp.accept[p.id]} />
+        </label>
+      {/if}
     {/each}
     <label class="row" data-import-prefs>
       <span>Replace my preferences<small>Appearance, notifications, messages and the rest, with those in the file.</small></span>

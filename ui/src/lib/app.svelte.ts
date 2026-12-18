@@ -1601,9 +1601,12 @@ class AppState {
     return invoke<ImportProfile[]>('import_preview', { path });
   }
 
-  /** Import a settings file: new profiles added, `replace` ones replaced, the preferences too when `prefs`. */
-  async importSettings(path: string, replace: string[], prefs: boolean) {
-    const settings = await invoke<Settings>('import_settings', { path, replace, prefs });
+  /**
+   * Import a settings file: new profiles added, `replace` ones replaced, the preferences too
+   * when `prefs`. A profile with risky SSH options is imported only if in `acceptRisky`.
+   */
+  async importSettings(path: string, replace: string[], acceptRisky: string[], prefs: boolean) {
+    const settings = await invoke<Settings>('import_settings', { path, replace, acceptRisky, prefs });
     this.settings = withDefaults(settings);
   }
 

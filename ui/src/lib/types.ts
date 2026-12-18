@@ -98,6 +98,10 @@ export interface ImportProfile {
   id: string;
   name: string;
   exists: boolean;
+  /** Where it connects, in a few words. */
+  target: string;
+  /** SSH options that run commands or open this computer to the server: imported only if accepted. */
+  risky_options: string[];
 }
 
 /** "Set up your IRC" (G18): the networks offered and the nick to suggest. */

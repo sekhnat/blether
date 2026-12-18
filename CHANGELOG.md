@@ -21,6 +21,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Without `$XDG_RUNTIME_DIR`, the SSH tunnel's sockets went to `/tmp/blether-user`, the
   same for every user, and the directory was not always made private. It is now
   `/tmp/blether-<uid>`, kept to its owner (0700), and refused if another user made it first.
+- Importing settings shows where each connection goes. An SSH connection whose options run
+  commands on this computer or open it to the server (`ProxyCommand`, `LocalCommand`,
+  `Match`, `Include`, `ForwardAgent`, forwardings and the like) is shown with those options
+  and left out unless you tick to accept them.
 
 ### Fixed
 

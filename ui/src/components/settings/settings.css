@@ -327,6 +327,19 @@
   border: 1px solid var(--border);
   border-radius: 10px;
 }
+.settings-scope .import .target {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.settings-scope .import .risky > span {
+  border-left: 3px solid var(--warn);
+  padding-left: 8px;
+}
+.settings-scope .import .risky code {
+  display: block;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
 .settings-scope .conn-info {
   margin: 0 0 14px;
   padding: 10px 12px;

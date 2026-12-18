@@ -93,7 +93,10 @@ Settings → Connection → **Export…** writes the connections, pinned buffers
 watched nicks and preferences to a file, to keep or to move to another computer; passwords,
 TOTP secrets, SSH passphrases, WeeChat's `/secure` passphrase and the Up1 API key are never in
 it. **Import…** adds the connections that are not here and asks, for each one that is, whether
-to replace it; the preferences are replaced only when asked.
+to replace it; the preferences are replaced only when asked. It shows where each connection
+goes. An SSH connection with options that run commands on this computer or open it to the
+server (`ProxyCommand`, `LocalCommand`, `Match`, `Include`, agent and port forwarding) is
+imported only if you accept those options.
 
 ## Managing WeeChat
 
