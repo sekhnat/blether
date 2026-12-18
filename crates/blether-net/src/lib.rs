@@ -213,15 +213,16 @@ pub fn is_public(ip: IpAddr) -> bool {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_public_v4(v4);
             }
+            // Only global unicast (2000::/3); everything else (loopback, unique and
+            // site-local, link-local, multicast, NAT64, IPv4-compatible) is outside it.
             let s = v6.segments();
-            !(v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // unique local
-                || (s[0] & 0xffc0) == 0xfe80 // link-local
-                || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
-                || (s[0] == 0x0064 && s[1] == 0xff9b) // NAT64 (could reach any IPv4)
-                || s[0] == 0) // other reserved/IPv4-compatible
+            (s[0] & 0xe000) == 0x2000
+                && !(s[0] == 0x2001 && s[1] == 0x0000 // Teredo (tunnels to any IPv4)
+                    || s[0] == 0x2001 && (s[1] & 0xffe0) == 0x0020 // ORCHIDv2 (non-routed)
+                    || s[0] == 0x2001 && (s[1] & 0xfff0) == 0x0010 // ORCHID (deprecated)
+                    || s[0] == 0x2001 && s[1] == 0x0db8 // documentation
+                    || s[0] == 0x2002 // 6to4 (tunnels to any IPv4)
+                    || s[0] == 0x3fff && s[1] < 0x1000) // documentation (3fff::/20)
         }
     }
 }
@@ -238,6 +239,7 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || o[0] == 0
         || (o[0] == 100 && (o[1] & 0xc0) == 64) // shared address space (CGNAT)
         || (o[0] == 192 && o[1] == 0 && o[2] == 0) // IETF protocol assignments
+        || (o[0] == 192 && o[1] == 88 && o[2] == 99) // 6to4 relay anycast (deprecated)
         || (o[0] == 198 && (o[1] & 0xfe) == 18) // benchmarking
         || o[0] >= 240) // reserved
 }
@@ -282,13 +284,14 @@ mod tests {
 
     #[test]
     fn public_addresses() {
-        for ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "::ffff:1.1.1.1"] {
+        for ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "::ffff:1.1.1.1", "2a00:1450:4007:80e::200e", "2001:4860:4860::8888", "3fff:1000::1"] {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
         for ip in [
             "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "255.255.255.255",
             "224.0.0.1", "192.0.0.1", "198.18.0.1", "240.0.0.1", "::1", "::", "fd00::1", "fe80::1", "::ffff:127.0.0.1",
-            "64:ff9b::7f00:1", "2001:db8::1", "ff02::1",
+            "64:ff9b::7f00:1", "2001:db8::1", "ff02::1", "2002:7f00:1::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "fec0::1",
+            "2001:20::1", "2001:10::1", "3fff::1", "192.88.99.1", "::7f00:1", "4000::1", "100::1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }

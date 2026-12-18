@@ -16,6 +16,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   refused past 8 MB (32 MB unpacked) instead of being read whole. A list too large to unpack
   is no longer kept cut short. Answers from an Up1 server and Android's update check are
   limited too.
+- Link previews no longer reach addresses that tunnel to any IPv4 address (6to4, Teredo) or
+  other IPv6 addresses outside the global unicast range: only those count as public now.
 
 ### Fixed
 
