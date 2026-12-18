@@ -1615,9 +1615,13 @@ class AppState {
     this.settings = withDefaults(settings);
   }
 
+  /**
+   * Use these preferences now and keep them. Blether uses them even when they cannot be
+   * written to disk (said in the log): nothing for the caller to handle.
+   */
   async savePrefs(prefs: Prefs) {
     this.settings = { ...this.settings, prefs };
-    await invoke('save_prefs', { prefs });
+    await invoke('save_prefs', { prefs }).catch((e) => console.error('saving the preferences failed:', e));
   }
 
   managedStatus(): Promise<ManagedStatus> {
