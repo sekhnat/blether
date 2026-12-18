@@ -1112,6 +1112,11 @@ pub(crate) async fn take_requests(app: &App, webview: &tauri::Webview, native: &
     match native.call(webview, "takeShareRequest", serde_json::Value::Null).await.map(serde_json::from_value::<ShareRequest>) {
         Ok(Ok(ShareRequest { text, path })) if text.is_some() || path.is_some() => {
             tracing::info!("shared into Blether: {}", if path.is_some() { "a file" } else { "text" });
+            // The person picked the file in the share sheet: it may be read for an upload
+            // (crate::chosen), as one chosen in Blether's own dialog.
+            if let Some(p) = &path {
+                webview.app_handle().state::<crate::chosen::Chosen>().allow(p.clone());
+            }
             app.shell.emit(UiEvent::Share { text, path, unreadable: false });
         }
         Ok(Ok(_)) => {}

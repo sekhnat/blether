@@ -56,6 +56,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   same state fail until a restart.
 - Reconnecting an SSH connection (after saving it, for example) could fail with
   "Permission denied" instead of asking for the password or key passphrase.
+- Android: a file shared into Blether from another app could not be uploaded ("This file
+  was not chosen in Blether").
 
 ## [0.25.4] - 2026-12-18
 
