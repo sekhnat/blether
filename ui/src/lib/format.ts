@@ -593,8 +593,17 @@ const LINK_SCHEMES = ['https://', 'http://', 'ftp://', 'ircs://', 'irc://', 'gem
 
 /** Whether a link may be handed to the system to open: only the schemes `linkify` produces. */
 export function isOpenableUrl(href: string): boolean {
+  return openableUrl(href) !== null;
+}
+
+/**
+ * A link as handed to the system to open: its scheme lowercased, as the opener permission's
+ * scope (src-tauri/capabilities) matches it; `null` for a scheme `linkify` does not produce.
+ */
+export function openableUrl(href: string): string | null {
   const lower = href.toLowerCase();
-  return LINK_SCHEMES.some((s) => lower.startsWith(s));
+  const scheme = LINK_SCHEMES.find((s) => lower.startsWith(s));
+  return scheme ? scheme + href.slice(scheme.length) : null;
 }
 
 const KEY_NAMES: Record<string, string> = {

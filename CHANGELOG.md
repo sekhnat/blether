@@ -6,6 +6,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- The page may now ask the system to open only links with the schemes a message link can
+  have (`https`, `http`, `ftp`, `irc`, `ircs`, `gemini`, `mailto`). Before, only the page
+  itself checked the scheme.
+
+### Fixed
+
+- `irc://`, `ircs://`, `gemini://` and `ftp://` links in messages open again: the system
+  refused them, and clicking did nothing.
+
 ## [0.25.4] - 2026-12-18
 
 ### Fixed

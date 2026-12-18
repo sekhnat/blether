@@ -23,6 +23,7 @@ import {
   mathSegments,
   linkedChannel,
   isOpenableUrl,
+  openableUrl,
   RowCache,
   bufferMentions,
   lineMention,
@@ -716,6 +717,12 @@ describe('isOpenableUrl', () => {
   it('refuses any other scheme, and a string without one', () => {
     for (const url of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'example.org', ' https://example.org'])
       expect(isOpenableUrl(url), url).toBe(false);
+  });
+  it('lowercases only the scheme, as the opener scope matches it', () => {
+    expect(openableUrl('HTTPS://Example.org/A')).toBe('https://Example.org/A');
+    expect(openableUrl('IRC://irc.oftc.net/#B')).toBe('irc://irc.oftc.net/#B');
+    expect(openableUrl('MailTo:A@example.org')).toBe('mailto:A@example.org');
+    expect(openableUrl('file:///etc/passwd')).toBeNull();
   });
 });
 

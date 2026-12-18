@@ -2,7 +2,7 @@
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { app } from '../lib/app.svelte';
   import { spanStyle } from '../lib/colors';
-  import { isOpenableUrl, linkedChannel, mathSegments, swatchSegments } from '../lib/format';
+  import { linkedChannel, openableUrl, mathSegments, swatchSegments } from '../lib/format';
   import type { Span } from '../lib/types';
   import MathFormula from './Math.svelte';
 
@@ -18,8 +18,9 @@
 
   function open(e: MouseEvent, href: string) {
     e.preventDefault();
-    // The opener permission has no scope (see src-tauri/capabilities): the scheme is checked here.
-    if (isOpenableUrl(href)) openUrl(href).catch(() => {});
+    // The opener permission allows the same schemes (src-tauri/capabilities).
+    const url = openableUrl(href);
+    if (url) openUrl(url).catch(() => {});
   }
 
   function join(e: MouseEvent, channel: string) {

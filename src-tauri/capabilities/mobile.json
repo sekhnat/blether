@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "Main window permissions (Android). opener:allow-open-url has no scope because links in messages also use irc, ircs, gemini and ftp, which the scope of opener:default leaves out; the page opens a link only when isOpenableUrl (ui/src/lib/format.ts) accepts its scheme.",
+  "description": "Main window permissions (Android). Links open only with the schemes a message link may have (LINK_SCHEMES in ui/src/lib/format.ts, SCHEMES in crates/weechat-model/src/color.rs); the page lowercases the scheme before opening.",
   "windows": [
     "main"
   ],
@@ -11,7 +11,31 @@
   "permissions": [
     "core:default",
     "dialog:allow-open",
-    "opener:default",
-    "opener:allow-open-url"
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
+        },
+        {
+          "url": "ftp://*"
+        },
+        {
+          "url": "ircs://*"
+        },
+        {
+          "url": "irc://*"
+        },
+        {
+          "url": "gemini://*"
+        },
+        {
+          "url": "mailto:*"
+        }
+      ]
+    }
   ]
 }
