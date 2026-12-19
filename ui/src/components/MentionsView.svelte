@@ -43,7 +43,7 @@
 </script>
 
 <section class="mentions-view" data-mentions-view>
-  <header>
+  <header class:narrow={!layout.sidebarInline}>
     {#if !layout.sidebarInline}
       <button
         class="icon-btn buffers"
@@ -122,6 +122,29 @@
   .buffers {
     flex: none;
     margin-left: -6px;
+  }
+  /* A phone: what is listed and how long it is kept goes on a line of its own, under the
+     tabs, rather than squeezed into a column between them and Clear history. */
+  header.narrow {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding: 10px 12px;
+  }
+  /* The filler breaks the line after the tabs; the summary and Clear history share the next. */
+  header.narrow .fill {
+    flex-basis: 100%;
+    height: 0;
+  }
+  header.narrow .sub {
+    order: 1;
+    flex: 1;
+    min-width: 0;
+  }
+  header.narrow .btn {
+    order: 2;
+  }
+  header .btn {
+    white-space: nowrap;
   }
   h1 {
     margin: 0;
