@@ -30,6 +30,12 @@ versions follow [Semantic Versioning](https://semver.org/).
   older formats of the formula fonts are left out (every supported WebView reads WOFF2), and the
   themes other than the default, Settings and the command help are loaded when first used.
   Android now carries all eleven themes this way.
+- Big channels stay quick. Reading far back draws at most 600 messages at once (the newest go
+  while out of view, and come back on the way down), and a channel with more than 300 members
+  draws only those near the view of its list. Times are formatted, days found and saved messages
+  looked up without redoing the work for every message at each update, and the sidebar and the
+  Mentions view are no longer rebuilt for each message that arrives.
+- Drafts typed in the last second before Blether is closed (or put away by Android) are kept.
 
 ## [0.25.10] - 2026-12-19
 

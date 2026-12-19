@@ -237,8 +237,11 @@
     if (!publicKey) return;
     await navigator.clipboard.writeText(publicKey).catch(() => {});
     copied = true;
-    setTimeout(() => (copied = false), 2000);
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (copied = false), 2000);
   }
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(copiedTimer));
 
   async function trustHostKey(failedProfile: Profile, problem: Problem) {
     if (problem.type !== 'unknown_host_key') return;

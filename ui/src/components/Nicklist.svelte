@@ -46,6 +46,7 @@
 
   // A long press on a touch screen opens the menu (the tap itself opens the chat).
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(pressTimer));
   let pressed = false;
   function onPressStart(e: PointerEvent, nick: string) {
     pressed = false;
@@ -56,7 +57,90 @@
     }, 500);
   }
   const onPressEnd = () => clearTimeout(pressTimer);
+
+  // A big channel: each section draws only the members near the view, with space for the
+  // others above and below (members' rows are all as tall). Smaller ones draw everyone.
+  const WINDOWED_FROM = 300;
+  const OVERSCAN = 30;
+  const windowed = $derived(total > WINDOWED_FROM);
+  let scroller = $state<HTMLDivElement>();
+  const lists: Record<string, HTMLUListElement | undefined> = {};
+  /** The height of a member's row, measured once rows are drawn. */
+  let pitch = $state(24);
+  /** Per section, the members drawn: [from, to). */
+  let ranges = $state<Record<string, [number, number]>>({});
+  const keyOf = (s: { group?: { id: number } | null }) => String(s.group?.id ?? 0);
+
+  function place() {
+    const el = scroller;
+    if (!windowed || !el) return;
+    const rows = el.querySelectorAll<HTMLElement>('li[data-row]');
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i].parentElement !== rows[i - 1].parentElement) continue;
+      const d = rows[i].offsetTop - rows[i - 1].offsetTop;
+      if (d > 0 && d < 200) pitch = d;
+      break;
+    }
+    const top = el.scrollTop;
+    const bottom = top + el.clientHeight;
+    const next: Record<string, [number, number]> = {};
+    for (const sec of sections) {
+      const list = lists[keyOf(sec)];
+      if (!list) continue;
+      const n = sec.nicks.length;
+      const clamp = (v: number) => Math.max(0, Math.min(n, v));
+      next[keyOf(sec)] = [clamp(Math.floor((top - list.offsetTop) / pitch) - OVERSCAN), clamp(Math.ceil((bottom - list.offsetTop) / pitch) + OVERSCAN)];
+    }
+    if (JSON.stringify(next) !== JSON.stringify(ranges)) ranges = next;
+  }
+
+  let placing = 0;
+  const placeSoon = () => {
+    cancelAnimationFrame(placing);
+    placing = requestAnimationFrame(place);
+  };
+  $effect(() => () => cancelAnimationFrame(placing));
+  // Placed again when the members, the filter or the size change.
+  $effect(() => {
+    void sections;
+    void windowed;
+    placeSoon();
+  });
+  $effect(() => {
+    if (!scroller) return;
+    const observer = new ResizeObserver(placeSoon);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  });
+  const rangeOf = (key: string, n: number): [number, number] => (windowed ? (ranges[key] ?? [0, Math.min(n, 2 * OVERSCAN)]) : [0, n]);
 </script>
+
+{#snippet member(n: (typeof sections)[number]['nicks'][number])}
+  <li data-row>
+    <button
+      onclick={() => onClick(n.name)}
+      ondblclick={() => {
+        if (!clickQueries) query(n.name);
+      }}
+      oncontextmenu={(e) => nickMenu(e, n.name)}
+      onpointerdown={(e) => onPressStart(e, n.name)}
+      onpointerup={onPressEnd}
+      onpointercancel={onPressEnd}
+      onpointerleave={onPressEnd}
+      data-nick={n.name}
+      title={platformText(
+        clickQueries && !isMe(n.name)
+          ? 'Click to open a private chat · right-click to mention and more'
+          : 'Click to mention · double-click to open a private chat · right-click for more',
+      )}
+    >
+      <span class="prefix" style={n.prefix_color ? `color:${cssColor(n.prefix_color)}` : ''}>{app.cyber && !n.prefix.trim() ? '·' : n.prefix}</span>
+      {#if app.look.nickAvatars}<span class="ava" style:--nc={avaColor(n.name, n.color)} aria-hidden="true" data-nick-avatar>{initial(n.name)}</span>{/if}
+      <span class="name" style={n.color ? `color:${cssColor(n.color)}` : ''}>{n.name}</span>
+      {#if app.isWatched(n.name)}<span class="watched" title="Watched" data-watched>★</span>{/if}
+    </button>
+  </li>
+{/snippet}
 
 <aside class="nicklist">
   <header>
@@ -69,41 +153,17 @@
   {#if total > 12 || app.cyber}
     <input class="filter" placeholder="Filter" bind:value={filter} />
   {/if}
-  <div class="scroll">
-    {#each sections as s (s.group?.id ?? 0)}
+  <div class="scroll" bind:this={scroller} onscroll={windowed ? placeSoon : undefined}>
+    {#each sections as s (keyOf(s))}
       {#if s.nicks.length}
+        {@const [from, to] = rangeOf(keyOf(s), s.nicks.length)}
         <h4>{s.title} <span>{s.nicks.length}</span></h4>
-        <ul>
-          {#each s.nicks as n (n.id)}
-            <li>
-              <button
-                onclick={() => onClick(n.name)}
-                ondblclick={() => {
-                  if (!clickQueries) query(n.name);
-                }}
-                oncontextmenu={(e) => nickMenu(e, n.name)}
-                onpointerdown={(e) => onPressStart(e, n.name)}
-                onpointerup={onPressEnd}
-                onpointercancel={onPressEnd}
-                onpointerleave={onPressEnd}
-                data-nick={n.name}
-                title={platformText(
-                  clickQueries && !isMe(n.name)
-                    ? 'Click to open a private chat · right-click to mention and more'
-                    : 'Click to mention · double-click to open a private chat · right-click for more',
-                )}
-              >
-                <span class="prefix" style={n.prefix_color ? `color:${cssColor(n.prefix_color)}` : ''}
-                  >{app.cyber && !n.prefix.trim() ? '·' : n.prefix}</span
-                >
-                {#if app.look.nickAvatars}<span class="ava" style:--nc={avaColor(n.name, n.color)} aria-hidden="true" data-nick-avatar
-                    >{initial(n.name)}</span
-                  >{/if}
-                <span class="name" style={n.color ? `color:${cssColor(n.color)}` : ''}>{n.name}</span>
-                {#if app.isWatched(n.name)}<span class="watched" title="Watched" data-watched>★</span>{/if}
-              </button>
-            </li>
+        <ul bind:this={lists[keyOf(s)]}>
+          {#if from > 0}<li class="space" aria-hidden="true" style:height="{from * pitch}px"></li>{/if}
+          {#each from > 0 || to < s.nicks.length ? s.nicks.slice(from, to) : s.nicks as n (n.id)}
+            {@render member(n)}
           {/each}
+          {#if to < s.nicks.length}<li class="space" aria-hidden="true" style:height="{(s.nicks.length - to) * pitch}px"></li>{/if}
         </ul>
       {/if}
     {/each}
@@ -143,6 +203,7 @@
     border-color: var(--accent);
   }
   .scroll {
+    position: relative;
     overflow-y: auto;
     overscroll-behavior: contain;
     flex: 1;
@@ -165,6 +226,11 @@
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+  li.space {
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
   li button {
     width: 100%;

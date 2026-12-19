@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { spanStyle, cssColor } from './colors';
 import session from './fixtures/session.json';
 import {
+  RecentMap,
   announcement,
   applyCompletion,
   buildRows,
@@ -798,5 +799,18 @@ describe('mentions of several connections', () => {
     // As MentionsView keys them.
     const keys = mentionGroups(items).flatMap((g) => g.items.map((it) => `${it.date}:${it.lineId}:${it.text}`));
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe('RecentMap', () => {
+  it('keeps the latest entries set, a set again counting as the latest', () => {
+    const m = new RecentMap<string, number>(2);
+    m.set('a', 1).set('b', 2);
+    m.set('a', 3);
+    m.set('c', 4);
+    expect([...m]).toEqual([
+      ['a', 3],
+      ['c', 4],
+    ]);
   });
 });

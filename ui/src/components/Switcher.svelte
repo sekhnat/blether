@@ -14,8 +14,10 @@
   let sel = $state(0);
   let input: HTMLInputElement;
 
-  // People of the loaded buffers, built only while a name is being looked for.
-  const people = $derived(query.length >= 2 && !query.startsWith('/') ? nickIndex(Object.values(app.store.buffers)) : []);
+  // People of the loaded buffers, built only while a name is being looked for: once from the
+  // second letter, not again at each one typed.
+  const lookingForPeople = $derived(query.length >= 2 && !query.startsWith('/'));
+  const people = $derived(lookingForPeople ? nickIndex(Object.values(app.store.buffers)) : []);
 
   // WeeChat's completion of a /command on the current buffer, asked for after a short pause;
   // an answer to an older query is dropped.

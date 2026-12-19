@@ -40,10 +40,14 @@
   };
   const uploaded = (s: UploadRecord) => (now - s.time < 60_000 ? 'uploaded just now' : `uploaded ${span(now - s.time)} ago`);
 
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(copiedTimer));
+
   async function copy(text: string, what: string) {
     await navigator.clipboard.writeText(text).catch(() => {});
     copied = what;
-    setTimeout(() => {
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
       if (copied === what) copied = null;
     }, 1500);
   }

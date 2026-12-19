@@ -16,7 +16,7 @@
   const highlights = $derived(
     app.prefs.sidebar_highlights_on_top
       ? highlightGroup(app.allMetas, {
-          counts: (id) => app.store.buffers[id]?.hotlist.counts,
+          counts: (id) => app.hotlists[id]?.counts,
           shown: app.shownIds,
           held: app.held,
           filter: app.prefs.sidebar_filter_field ? filter : '',
@@ -40,7 +40,7 @@
         filter: app.prefs.sidebar_filter_field ? filter : '',
         includeHidden: app.prefs.show_hidden_buffers,
         current: app.current,
-        counts: (id) => app.store.buffers[id]?.hotlist.counts,
+        counts: (id) => app.hotlists[id]?.counts,
         lifted,
       });
       const prefix = app.several ? `${conn.profileId}:` : '';
@@ -173,6 +173,7 @@
     itemMenu = { x: e.clientX, y: e.clientY, meta };
   }
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(pressTimer));
   function onPressStart(e: PointerEvent, meta: BufferMeta) {
     if (e.pointerType !== 'touch') return;
     const { clientX: x, clientY: y } = e;

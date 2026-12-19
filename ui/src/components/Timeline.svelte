@@ -15,8 +15,14 @@
   let { buffer, beside = false }: { buffer: BufferState; beside?: boolean } = $props();
 
   const STEP = 200;
+  /** The most lines drawn at once: scrolled up further than that, the newest are no longer
+   *  drawn (again on the way back down), so a long read back keeps the page light. */
+  const MAX_ROWS = 3 * STEP;
   let el: HTMLDivElement;
+  /** Lines drawn, ending at `end`. */
   let windowSize = $state(STEP);
+  /** The newest line drawn, while those after it are not (scrolled up); `null`: the newest. */
+  let endId = $state<number | null>(null);
   let atBottom = $state(true);
   let loading = $state(false);
   let expanding = false;
@@ -26,7 +32,21 @@
   let lastCount = 0;
 
   const lines = $derived(buffer.lines);
-  const visible = $derived(windowSize >= lines.length ? lines : lines.slice(lines.length - windowSize));
+  const end = $derived.by(() => {
+    if (endId === null) return lines.length;
+    for (let i = lines.length - 1; i >= 0; i--) if (lines[i].id === endId) return i + 1;
+    return lines.length;
+  });
+  const start = $derived(Math.max(0, end - windowSize));
+  const visible = $derived(start === 0 && end === lines.length ? lines : lines.slice(start, end));
+
+  /** Past [`MAX_ROWS`], the newest lines drawn go (they are below the view). */
+  function dropNewest() {
+    if (end - start <= MAX_ROWS) return;
+    const keep = start + MAX_ROWS;
+    endId = lines[keep - 1].id;
+    windowSize = MAX_ROWS;
+  }
   // Rows keep their objects across updates: only new or changed ones are rendered again.
   const rowCache = new RowCache();
   const rows = $derived(
@@ -45,8 +65,13 @@
   const unreadLabel = $derived(app.look.unreadLabel);
   const unreadCount = $derived.by(() => {
     if (!unreadLabel) return 0;
-    const i = rows.findIndex((r) => r.kind === 'unread');
-    return i < 0 ? 0 : rows.slice(i + 1).filter((r) => r.kind === 'line').length;
+    let count = 0;
+    let after = false;
+    for (const r of rows) {
+      if (r.kind === 'unread') after = true;
+      else if (after && r.kind === 'line') count++;
+    }
+    return count;
   });
   const h24 = $derived(app.prefs.time_format_24h);
   /** Buffer context for message text: channel links (IRC), swatches, maths. */
@@ -59,6 +84,7 @@
     lastBufferId = id;
     untrack(() => {
       windowSize = STEP;
+      endId = null;
       expanded = {};
       newSinceScroll = 0;
       lastCount = buffer.lines.length;
@@ -83,11 +109,20 @@
       if (count > lastCount && last) {
         const ownLine = last.self_msg;
         if (atBottom || ownLine) {
-          windowSize = Math.max(windowSize, STEP);
+          if (endId !== null) {
+            endId = null;
+            windowSize = STEP;
+          } else {
+            windowSize = Math.max(windowSize, STEP);
+          }
           tick().then(() => el && (el.scrollTop = el.scrollHeight));
         } else {
           newSinceScroll += count - lastCount;
-          windowSize += count - lastCount;
+          // Drawn below the view when the newest are; not when scrolled up past them.
+          if (endId === null) {
+            windowSize += count - lastCount;
+            tick().then(dropNewest);
+          }
         }
       }
       lastCount = count;
@@ -204,7 +239,12 @@
 
   async function showLine(line: LineView): Promise<HTMLElement | null> {
     const index = buffer.lines.indexOf(line);
-    windowSize = Math.max(windowSize, buffer.lines.length - index + 20);
+    if (index >= 0 && (index < start || index >= end)) {
+      // Drawn from a little before it, up to a window after it.
+      const newEnd = Math.min(buffer.lines.length, index + STEP);
+      endId = newEnd >= buffer.lines.length ? null : buffer.lines[newEnd - 1].id;
+      windowSize = newEnd - index + 20;
+    }
     await tick();
     const node = el?.querySelector<HTMLElement>(`[data-line-id="${line.id}"]`);
     if (!node) return null;
@@ -286,14 +326,34 @@
   }
 
   async function onScroll() {
-    atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+    atBottom = endId === null && below < 48;
     if (atBottom) newSinceScroll = 0;
     // One expansion at a time: a second scroll event arriving before the first expansion
     // re-anchored would otherwise expand again from the stale position.
-    if (el.scrollTop > 400 || expanding) return;
+    if (expanding) return;
+    // Near the newest line drawn, with newer ones not drawn: they are drawn again below, and
+    // the oldest above go past [`MAX_ROWS`] (the view staying on the same line).
+    if (endId !== null && below < 400) {
+      expanding = true;
+      try {
+        const next = Math.min(lines.length, end + STEP);
+        windowSize += next - end;
+        endId = next >= lines.length ? null : lines[next - 1].id;
+        if (windowSize > MAX_ROWS) {
+          await anchored(() => {
+            windowSize = MAX_ROWS;
+          });
+        }
+      } finally {
+        expanding = false;
+      }
+      return;
+    }
+    if (el.scrollTop > 400) return;
     expanding = true;
     try {
-      if (windowSize < lines.length) {
+      if (start > 0) {
         await anchored(() => {
           windowSize += STEP;
         });
@@ -305,6 +365,7 @@
           windowSize += STEP * 2;
         });
       }
+      dropNewest();
     } finally {
       loading = false;
       expanding = false;
@@ -312,6 +373,7 @@
   }
 
   function toBottom() {
+    endId = null;
     windowSize = STEP;
     newSinceScroll = 0;
     tick().then(() => el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }));
@@ -357,7 +419,7 @@
   <div class="spacer"></div>
   {#if !buffer.loaded}
     <div class="history" data-loading>Loading…</div>
-  {:else if buffer.hasMore || windowSize < lines.length}
+  {:else if buffer.hasMore || start > 0}
     <div class="history">{loading ? 'Loading history…' : 'Scroll up for older messages'}</div>
   {:else if lines.length}
     <div class="history start">Beginning of {buffer.meta.label}</div>

@@ -172,6 +172,7 @@ node ui/e2e/manage.e2e.mjs        # Settings → Filters, Ignores, Aliases, Trig
                                   # Relay, Proxies, Logs; channel settings, network accounts
 node ui/e2e/managed.e2e.mjs       # the built-in WeeChat and its service, with the systemd user session
 node ui/e2e/update.e2e.mjs        # install script, self-update (and a refused tampered one), uninstall
+node ui/e2e/scale.e2e.mjs         # 4,000 lines and 2,000 members: rows drawn stay bounded
 ```
 
 The Android app is tested on an emulator (or a phone with USB debugging) through the WebView's

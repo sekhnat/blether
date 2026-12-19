@@ -3,7 +3,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { tick } from 'svelte';
 import type { MenuEntry } from '../components/ContextMenu.svelte';
-import { announcement, isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, nextHeld, plain, serverMatches, type PasteCheck } from './format';
+import { announcement, isPinned, isWeechatPinned, linkLabel, mentionItems, mentionsSince, nextHeld, plain, RecentMap, serverMatches, UTF8, type PasteCheck } from './format';
 import { ASKS, ignoreMask, ircCommand, NICK_LABELS, nickMenu, onlyLink, quoteText, type NickAction } from './menus';
 import { findHits } from './find';
 import { layout } from './layout.svelte';
@@ -11,7 +11,7 @@ import { closePane, focusPane, openBeside, type Panes } from './split';
 import { look, tuningOf, type Look, type Tuned } from './looks';
 import { ANDROID } from './platform';
 import { applyDeltas, emptyStore, mergeStores, type BufferState, type Store } from './store';
-import type { BufferMeta, Completion, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, Network, NotifyOverride, PageEvent, Prefs, SearchResults, Prepared, Profile, SecurePrompt, Settings, SshPrompt, Status, Target } from './types';
+import type { BufferMeta, Completion, Hotlist, ConnectionInfo, Delta, ImportProfile, IrcLink, LineView, IrcSetupForm, ManagedStatus, Mention, Network, NotifyOverride, PageEvent, Prefs, SearchResults, Prepared, Profile, SecurePrompt, Settings, SshPrompt, Status, Target } from './types';
 
 export const IDLE: Status = { state: 'idle', profile_id: null, message: null, retry_in_ms: null, problem: null, weechat_version: null, reason: null, latency_ms: null, offline_history: false };
 
@@ -125,16 +125,41 @@ class AppState {
   /** The time, to the minute: the Mentions view's window of recent private messages moves
    * with it, not only when the store changes. */
   private minute = $state(Date.now());
+  // What the lists below are made from, each the same object until it changes: a new line
+  // (most updates) changes none of them, so the lists are not made again for it.
+  private lastMetas: BufferMeta[] = [];
+  private lastHotlists: Record<number, Hotlist> = {};
+  /** Every buffer in WeeChat order, hidden ones included. */
+  allMetas = $derived.by(() => {
+    const next = this.store.order.map((id) => this.store.buffers[id]?.meta).filter((m): m is BufferMeta => !!m);
+    const prev = this.lastMetas;
+    if (next.length === prev.length && next.every((m, i) => m === prev[i])) return prev;
+    return (this.lastMetas = next);
+  });
+  /** Buffers in WeeChat order, without those hidden in WeeChat. */
+  metas = $derived(this.allMetas.filter((m) => !m.hidden));
+  /** Each buffer's hotlist, by id. */
+  hotlists = $derived.by(() => {
+    const prev = this.lastHotlists;
+    const ids = Object.keys(this.store.buffers);
+    let same = ids.length === Object.keys(prev).length;
+    const next: Record<number, Hotlist> = {};
+    for (const id of ids) {
+      const h = this.store.buffers[Number(id)].hotlist;
+      next[Number(id)] = h;
+      if (prev[Number(id)] !== h) same = false;
+    }
+    return same ? prev : (this.lastHotlists = next);
+  });
+  private storeMentions = $derived(this.store.mentions);
   /** Rows of the Mentions view: the history and what the loaded buffers hold. */
-  mentions = $derived(
-    mentionItems(this.mentionHistory, Object.values(this.store.mentions).flat(), Object.values(this.store.buffers).map((b) => b.meta), this.minute, this.owner),
-  );
+  mentions = $derived(mentionItems(this.mentionHistory, Object.values(this.storeMentions).flat(), this.allMetas, this.minute, this.owner));
   /** The Mentions view's list: mentions, or the saved messages. */
   mentionsTab = $state<'mentions' | 'saved'>('mentions');
   /** The saved messages of the open profiles (saved.jsonl), oldest first. */
   saved = $state<Mention[]>([]);
   /** Rows of the Saved list: the saved lines, with their buffers in this session. */
-  savedItems = $derived(mentionItems(this.saved, [], Object.values(this.store.buffers).map((b) => b.meta), this.minute, this.owner));
+  savedItems = $derived(mentionItems(this.saved, [], this.allMetas, this.minute, this.owner));
   /** Read marker (line id) shown in the current buffer. */
   marker = $state<number | null>(null);
   /** SSH password/passphrase questions waiting for the user, oldest first. */
@@ -231,16 +256,6 @@ class AppState {
 
   get prefs(): Prefs {
     return this.settings.prefs;
-  }
-
-  /** Buffers in WeeChat order, without those hidden in WeeChat. */
-  get metas(): BufferMeta[] {
-    return this.allMetas.filter((m) => !m.hidden);
-  }
-
-  /** Every buffer in WeeChat order, hidden ones included. */
-  get allMetas(): BufferMeta[] {
-    return this.store.order.map((id) => this.store.buffers[id]?.meta).filter((m): m is BufferMeta => !!m);
   }
 
   get buffer(): BufferState | null {
@@ -970,11 +985,24 @@ class AppState {
     }
   }
 
+  /** The saved messages by profile, buffer and text, for [`savedLine`] (asked of every row). */
+  private savedIndex = $derived.by(() => {
+    const index = new Map<string, Mention[]>();
+    for (const s of this.saved) {
+      const k = `${s.profile}\u0000${s.buffer}\u0000${s.text}`;
+      let all = index.get(k);
+      if (!all) index.set(k, (all = []));
+      all.push(s);
+    }
+    return index;
+  });
+
   /** The saved message that is this line, if it is saved (by profile, buffer, date and text). */
   savedLine(meta: BufferMeta, line: LineView): Mention | undefined {
-    const text = plain(line.message);
+    if (!this.saved.length) return undefined;
     const profile = this.profileOf(meta.id);
-    return this.saved.find((s) => s.profile === profile && s.buffer === meta.name && Math.abs(s.date - line.date) < 1000 && s.text === text);
+    const same = this.savedIndex.get(`${profile}\u0000${meta.name}\u0000${plain(line.message)}`);
+    return same?.find((s) => Math.abs(s.date - line.date) < 1000);
   }
 
   /** Save a line to come back to, or unsave it. */
@@ -1302,19 +1330,30 @@ class AppState {
     clearTimeout(this.draftsTimers.get(profileId));
     this.draftsTimers.set(
       profileId,
-      setTimeout(() => {
-        this.draftsTimers.delete(profileId);
-        const prefix = `${profileId}\n`;
-        const entries: Record<string, { draft?: string; history?: string[] }> = {};
-        for (const [key, draft] of this.drafts) if (key.startsWith(prefix)) entries[key.slice(prefix.length)] = { draft };
-        for (const [key, history] of this.sent) {
-          if (!key.startsWith(prefix)) continue;
-          const name = key.slice(prefix.length);
-          entries[name] = { ...entries[name], history };
-        }
-        invoke('save_drafts', { profileId, entries }).catch(() => {});
-      }, 1000),
+      setTimeout(() => this.writeDrafts(profileId), 1000),
     );
+  }
+
+  private writeDrafts(profileId: string) {
+    this.draftsTimers.delete(profileId);
+    const prefix = `${profileId}\n`;
+    const entries: Record<string, { draft?: string; history?: string[] }> = {};
+    for (const [key, draft] of this.drafts) if (key.startsWith(prefix)) entries[key.slice(prefix.length)] = { draft };
+    for (const [key, history] of this.sent) {
+      if (!key.startsWith(prefix)) continue;
+      const name = key.slice(prefix.length);
+      entries[name] = { ...entries[name], history };
+    }
+    invoke('save_drafts', { profileId, entries }).catch(() => {});
+  }
+
+  /** Write the drafts waiting for their second now: the page is going (closed, or put away
+   *  by Android, which may end it). */
+  flushDrafts() {
+    for (const [profileId, t] of [...this.draftsTimers]) {
+      clearTimeout(t);
+      this.writeDrafts(profileId);
+    }
   }
 
   /** Remove drafts.json (what is typed in this session stays). */
@@ -1357,7 +1396,7 @@ class AppState {
   /** Pasted text (G14), uploaded as paste.txt. `restore` runs if the upload is cancelled. */
   async uploadText(text: string, restore?: () => void) {
     if (!this.uploadsOn) return restore?.();
-    const bytes = new TextEncoder().encode(text);
+    const bytes = UTF8.encode(text);
     await this.offerUpload(
       () => invoke<Prepared>('upload_prepare', bytes, { headers: { 'x-name': 'paste.txt', 'x-mime': 'text/plain; charset=utf-8' } }),
       restore,
@@ -1493,8 +1532,9 @@ class AppState {
 
   // ---- media previews ----
 
-  /** Previews shown (true) or hidden by the user, per line and link, for the session. */
-  embedShown = new Map<string, boolean>();
+  /** Previews shown (true) or hidden by the user, per line and link, for the session (the
+   *  latest choices: older ones go back to the setting's). */
+  embedShown = new RecentMap<string, boolean>(2000);
 
   /** The buffer's override: previews on/off there, or `null` for the global setting. */
   mediaOverride(meta: BufferMeta): boolean | null {
@@ -1754,3 +1794,6 @@ function byDate(list: Mention[]): Mention[] {
 }
 
 export const app = new AppState();
+
+// Drafts typed in the last second are written before the page goes.
+if (typeof addEventListener === 'function') addEventListener('pagehide', () => app.flushDrafts());

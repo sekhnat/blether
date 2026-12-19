@@ -5,8 +5,42 @@ import { platformText } from './platform';
 
 export const plain = (spans: Span[]): string => spans.map((s) => s.text).join('');
 
+/** The time formats, 24-hour and 12-hour: made once (a format is slow to make, quick to use). */
+const TIME_FORMATS = new Map<boolean, Intl.DateTimeFormat>();
+
 export function formatTime(ms: number, h24 = true): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: !h24 });
+  let f = TIME_FORMATS.get(h24);
+  if (!f) TIME_FORMATS.set(h24, (f = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: !h24 })));
+  return f.format(ms);
+}
+
+/** Text as UTF-8 (its size in bytes). */
+export const UTF8 = new TextEncoder();
+
+/** A map that keeps its `max` latest entries (by when each was last set). */
+export class RecentMap<K, V> extends Map<K, V> {
+  constructor(private readonly max: number) {
+    super();
+  }
+
+  override set(key: K, value: V): this {
+    this.delete(key);
+    super.set(key, value);
+    if (this.size > this.max) this.delete(this.keys().next().value as K);
+    return this;
+  }
+}
+
+/** The local midnight starting a line's day, per line: rows are built again at every change. */
+const DAY_STARTS = new WeakMap<LineView, number>();
+
+function dayStartOf(line: LineView): number {
+  let start = DAY_STARTS.get(line);
+  if (start === undefined) {
+    start = line.date > 0 ? new Date(line.date).setHours(0, 0, 0, 0) : -Infinity;
+    DAY_STARTS.set(line, start);
+  }
+  return start;
 }
 
 /**
@@ -331,7 +365,7 @@ export function buildRows(
       awayPlaced = true;
       prev = null;
     }
-    const dayStart = line.date > 0 ? new Date(line.date).setHours(0, 0, 0, 0) : -Infinity;
+    const dayStart = dayStartOf(line);
     if (dayStart > lastDayStart) {
       flushEvents();
       push({ kind: 'day', key: `d${dayKey(line.date)}`, label: dayLabel(line.date, opts.now) });
@@ -699,7 +733,7 @@ export function pasteSheet(
   const lines = inputLines(text);
   const messages = o.multiline ? Math.min(lines, 1) : lines;
   const confirm = o.confirmLines > 0 && messages > o.confirmLines;
-  const bytes = new TextEncoder().encode(pasted).length;
+  const bytes = UTF8.encode(pasted).length;
   const uploadLines = o.uploadLines ?? 0;
   const offerUpload = !!o.uploadsOn && uploadLines > 0 && (inputLines(pasted) > uploadLines || bytes > PASTE_UPLOAD_BYTES);
   return confirm || offerUpload ? { lines, messages, bytes, offerUpload } : null;
@@ -880,7 +914,9 @@ export function mentionItems(history: Mention[], live: MentionItem[], metas: Buf
   const seen = new Map<string, number[]>();
   for (const it of items) {
     const k = `${conn(it.profile)}\u0000${it.buffer}\u0000${it.text}`;
-    seen.set(k, [...(seen.get(k) ?? []), it.date]);
+    let dates = seen.get(k);
+    if (!dates) seen.set(k, (dates = []));
+    dates.push(it.date);
   }
   for (const h of history) {
     const dates = seen.get(`${conn(h.profile)}\u0000${h.buffer}\u0000${h.text}`);

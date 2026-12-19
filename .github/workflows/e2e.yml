@@ -117,6 +117,10 @@ jobs:
         run: scripts/dev-relay.sh start
       - name: Run ${{ matrix.suite }}.e2e.mjs
         run: node ui/e2e/${{ matrix.suite }}.e2e.mjs "$RUNNER_TEMP/shots"
+      # A short suite, run beside WeeChat's rather than on a runner of its own.
+      - name: Run scale.e2e.mjs
+        if: matrix.suite == 'weechat'
+        run: node ui/e2e/scale.e2e.mjs "$RUNNER_TEMP/shots"
       - name: Stop the development relay
         if: always() && matrix.suite == 'app'
         run: scripts/dev-relay.sh stop || true
