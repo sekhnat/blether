@@ -237,9 +237,10 @@
     document.title = b ? `${b.meta.label} — Blether` : 'Blether';
   });
 
-  // A narrow window's drawer and member overlay close when another buffer is chosen.
+  // A narrow window's drawer and member overlay close when another buffer is chosen, or the
+  // Mentions view is opened (else it opens unseen behind the drawer).
   $effect(() => {
-    void app.current;
+    void [app.current, app.view];
     untrack(() => layout.closePanels());
   });
 

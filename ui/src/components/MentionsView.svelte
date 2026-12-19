@@ -5,6 +5,7 @@
   // by buffer with the newest last. A click opens the buffer at that line.
   import { tick } from 'svelte';
   import { app } from '../lib/app.svelte';
+  import { layout } from '../lib/layout.svelte';
   import { formatTime, mentionGroups, type MentionItem } from '../lib/format';
   import Icon from './Icon.svelte';
 
@@ -43,6 +44,19 @@
 
 <section class="mentions-view" data-mentions-view>
   <header>
+    {#if !layout.sidebarInline}
+      <button
+        class="icon-btn buffers"
+        class:on={layout.sidebarOpen}
+        onclick={() => (layout.sidebarOpen = !layout.sidebarOpen)}
+        title="Buffers"
+        aria-label="Buffers"
+        aria-expanded={layout.sidebarOpen}
+        data-open-sidebar
+      >
+        <Icon name="menu" size={18} />
+      </button>
+    {/if}
     <Icon name={saved ? 'bookmark' : 'at'} size={18} />
     <div class="tabs" role="tablist" aria-label="Lists">
       <button role="tab" aria-selected={!saved} class:on={!saved} data-mentions-tab="mentions" onclick={() => app.openMentions('mentions')}><h1>Mentions</h1></button>
@@ -104,6 +118,10 @@
     padding: 14px 18px;
     border-bottom: 1px solid var(--border);
     color: var(--fg-muted);
+  }
+  .buffers {
+    flex: none;
+    margin-left: -6px;
   }
   h1 {
     margin: 0;

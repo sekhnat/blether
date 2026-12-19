@@ -396,6 +396,22 @@ try {
     if (await p.js(open)) await click('button[aria-label="Buffers"]');
   });
 
+  await step('Mentions in the drawer opens the Mentions view and closes the drawer; its Buffers button and Back work there', async () => {
+    const open = `document.querySelector('.shell').classList.contains('open')`;
+    if (!(await p.js(open))) await click('button[aria-label="Buffers"]');
+    await p.until(open, { what: 'the drawer' });
+    await click('[data-mentions-entry]');
+    await p.until(`document.querySelector('[data-mentions-view]') && !${open}`, { what: 'the Mentions view, with the drawer closed' });
+    a.shot('mentions-view');
+    await click('[data-mentions-view] [data-open-sidebar]');
+    await p.until(open, { what: 'the drawer opened from the Mentions view' });
+    a.key(4);
+    await p.until(`!${open}`, { what: 'the drawer closed by Back' });
+    check(!!(await p.js(`!!document.querySelector('[data-mentions-view]')`)), 'Back closing the drawer also left the Mentions view');
+    a.key(4);
+    await p.until(`!document.querySelector('[data-mentions-view]') && document.querySelector('.timeline')`, { what: 'Back to the buffer' });
+  });
+
   await step('in every theme, the spaces after the time and before the message change, and nicks can sit beside the time', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     // From the time's text to the nick's, in the newest row with a nick.
