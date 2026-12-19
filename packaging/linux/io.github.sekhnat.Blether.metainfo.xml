@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.25.7" date="2026-12-19">
+      <description>
+        <p>Mentions open again when the history kept a mention twice, the Mentions view fits a phone, and ignores added or deleted one after the other stay in order.</p>
+      </description>
+    </release>
     <release version="0.25.6" date="2026-12-19">
       <description>
         <p>Mentions open again on Android phones, the message box no longer stays tall and empty after a time in the tray, and Set up your IRC and the WeeChat option switches no longer miss WeeChat's answer.</p>

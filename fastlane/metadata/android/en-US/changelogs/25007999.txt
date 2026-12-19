@@ -1,0 +1,1 @@
+Mentions open again when the history kept a mention twice, the Mentions view fits a phone, and ignores added or deleted one after the other stay in order.

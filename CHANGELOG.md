@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.7] - 2026-12-19
+
 ### Fixed
 
 - Mentions still did not open for some: a mention kept twice in the history gave two rows
@@ -460,7 +462,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.6...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.7...HEAD
+[0.25.7]: https://github.com/sekhnat/blether/compare/v0.25.6...v0.25.7
 [0.25.6]: https://github.com/sekhnat/blether/compare/v0.25.5...v0.25.6
 [0.25.5]: https://github.com/sekhnat/blether/compare/v0.25.4...v0.25.5
 [0.25.4]: https://github.com/sekhnat/blether/compare/v0.25.3...v0.25.4
