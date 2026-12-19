@@ -613,6 +613,10 @@ pub fn run() {
             let settings = Settings::load();
             #[cfg(desktop)]
             let to_tray = desktop::create_window(&handle, &settings)?;
+            // Until the state below exists: a core started with no window meanwhile (a push)
+            // is taken, and none starts with no window afterwards (mobile::STARTING).
+            #[cfg(mobile)]
+            let starting = mobile::STARTING.lock();
             #[cfg(mobile)]
             let Started { conns, shell, history } = {
                 mobile::init(&settings.prefs);
@@ -659,6 +663,8 @@ pub fn run() {
                 history,
                 saved: saved::Saved::new(saved::path()),
             });
+            #[cfg(mobile)]
+            drop(starting);
             // Android's page may call commands while setup still runs: it is made once the
             // state they use exists.
             #[cfg(mobile)]

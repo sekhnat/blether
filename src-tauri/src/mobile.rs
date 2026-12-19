@@ -668,6 +668,13 @@ pub(crate) fn take_booted() -> Option<crate::Started> {
     BOOTED.lock().take()
 }
 
+/// Held while Blether's core is started, by the window's setup ([`crate::run`]) or with no
+/// window ([`boot_connect`]): the window then takes a core started with no window, and none is
+/// started with no window once the window has its own. Without it, a push arriving as Blether
+/// was opened started a second core: both connected, and every mention was kept and notified
+/// twice.
+pub(crate) static STARTING: Mutex<()> = Mutex::new(());
+
 /// Start with no window and connect to the profiles open when Blether last ran, as on launch: when
 /// the phone started (Kotlin `BootReceiver` → `ConnectionService` → `Native.bootConnect`,
 /// with connect on boot on), or for Reconnect in a process that has no core (`force`, which
@@ -676,8 +683,14 @@ pub(crate) fn take_booted() -> Option<crate::Started> {
 pub(crate) fn boot_connect(dirs: weechat_local::Dirs, force: bool) -> bool {
     remember_dirs(&dirs);
     weechat_local::set_dirs(dirs);
+    let _starting = STARTING.lock();
     if BOOT_CONNS.get().is_some() {
         return true;
+    }
+    // The window started meanwhile: its connections are the ones (as on launch).
+    if let Some(app) = app_state() {
+        tracing::info!("started with no window: the window has the connections");
+        return !app.conns.ids().is_empty();
     }
     let mut settings = crate::Settings::load();
     if !force && !settings.prefs.boots() {
