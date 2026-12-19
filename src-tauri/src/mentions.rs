@@ -101,7 +101,8 @@ impl Mentions {
         self.read_unlocked(days, now_ms)
     }
 
-    /// Read everything, rewriting the file when entries are too old (or unreadable).
+    /// Read everything, rewriting the file when entries are too old, written twice (by two
+    /// logs open at once) or unreadable.
     fn read_unlocked(&self, days: u32, now_ms: i64) -> io::Result<Vec<Mention>> {
         let (mut all, bad) = self.read_counting()?;
         let before = all.len();
@@ -109,6 +110,8 @@ impl Mentions {
             let since = now_ms - i64::from(days) * DAY_MS;
             all.retain(|m| m.date >= since);
         }
+        let mut keys = HashSet::new();
+        all.retain(|m| keys.insert(key(m)));
         if all.len() != before || bad > 0 {
             self.rewrite(&all)?;
         }
@@ -204,6 +207,12 @@ mod tests {
         // A reopened log still knows what it has.
         let again = Mentions::open(path.clone(), 30, now);
         assert!(!again.append(&a).unwrap());
+        // Written twice (two logs open at once): read once, and the file is put right.
+        let twice = std::fs::read_to_string(&path).unwrap();
+        std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(twice.as_bytes()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 6);
+        assert_eq!(again.load("p", 30, now).unwrap(), vec![b.clone(), a.clone()]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 3);
 
         // A broken line is skipped (and dropped at the next purge).
         std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(b"{not json\n").unwrap();
