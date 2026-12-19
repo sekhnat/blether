@@ -1,0 +1,1 @@
+A link with many closing parentheses no longer freezes Blether, history lines and saved secrets are no longer lost, and notifications and upload links go to their own buffer.
