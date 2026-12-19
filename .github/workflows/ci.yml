@@ -1,7 +1,8 @@
 # Runs every check on each push to main and each pull request: clippy, the Rust tests (live
 # tests included, against real weechat-headless, sshd, podman containers and a systemd user
-# session) and the UI's type check and unit tests. BLETHER_TEST_REQUIRE_TOOLS=1 makes a test
-# that would skip itself for a missing tool fail instead, naming the tool.
+# session), the UI's type check and unit tests, and its build within a size budget.
+# BLETHER_TEST_REQUIRE_TOOLS=1 makes a test that would skip itself for a missing tool fail
+# instead, naming the tool.
 # The end-to-end suites are in e2e.yml.
 name: CI
 
@@ -91,6 +92,12 @@ jobs:
         run: pnpm -C ui check
       - name: UI tests
         run: pnpm -C ui test
+      - name: UI build, within its budget (desktop and Android)
+        run: |
+          pnpm -C ui build
+          node ui/scripts/bundle-budget.mjs
+          TAURI_ENV_PLATFORM=android pnpm -C ui build
+          node ui/scripts/bundle-budget.mjs
 
   msrv:
     name: Oldest Rust

@@ -153,6 +153,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets
 pnpm -C ui check
 pnpm -C ui test
+pnpm -C ui build && node ui/scripts/bundle-budget.mjs              # the page within its size budget
 ```
 
 End-to-end tests drive the built application through `tauri-driver` and WebKitWebDriver:

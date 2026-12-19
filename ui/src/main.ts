@@ -2,7 +2,6 @@ import { invoke } from '@tauri-apps/api/core';
 import { mount } from 'svelte';
 import './app.css';
 import './themes/cyber.css';
-import './themes/looks';
 import App from './App.svelte';
 
 // Marked for the styles that differ on Android (app.css: no text selection by long press).

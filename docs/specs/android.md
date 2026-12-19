@@ -6,7 +6,7 @@
 | Date | 2026-12-11 |
 | Baseline | Blether `119331f` (0.10.0) |
 | Predecessors | [`glowing-bear-parity.md`](glowing-bear-parity.md) and [`ergonomics-and-history.md`](ergonomics-and-history.md) listed a phone app as a non-goal. This spec lifts that for Android only (decision 2026-12-11); their other rules (§2 of each) apply here too |
-| Scope | An Android build of Blether (phones and tablets) with the **Cyber theme only**, remote relays and an SSH tunnel written in Rust |
+| Scope | An Android build of Blether (phones and tablets) with the **Cyber theme only** at first (every theme since; see §1), remote relays and an SSH tunnel written in Rust |
 
 ## 1. Goals and non-goals
 
@@ -15,7 +15,7 @@
 **Non-goals:**
 
 - **iOS.** The cfg gates use Tauri's `mobile`/`desktop` wherever that costs nothing, but nothing is built or tested for iOS.
-- **Themes other than Cyber.** The Android build ships only `cyber.css` and its fonts, and has no theme picker. A settings file imported from the desktop keeps its `theme`, which has no effect on Android.
+- ~~**Themes other than Cyber.**~~ *Changed since:* Android has every theme and the theme picker, as the desktop does. Cyber (and System, Light, Dark) are built in; each other theme's style sheet, and the themes' fonts, load the first time it is chosen (`ui/src/themes/looks.ts`), so a start in Cyber parses only Cyber's. Fonts are bundled as woff2 only.
 - **Managed local WeeChat and unix-socket profiles.** Android has no systemd and no `weechat-headless`. Such profiles (from an imported settings file) are shown but refuse to connect, with a message.
 - **Desktop-only extras:** tray, close to tray, autostart, window frame, custom CSS, font pickers, notification sound settings (Android's notification channels own the sound), the Keyboard section, drag and drop.
 - **Google Play.** The APK is distributed through GitHub releases only.

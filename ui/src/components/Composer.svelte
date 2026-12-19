@@ -5,7 +5,8 @@
   import { ANDROID, platformText } from '../lib/platform';
   import { layout } from '../lib/layout.svelte';
   import { applyCompletion, completedCommand, cpLen, pasteSheet } from '../lib/format';
-  import { acceptCommand, commandHelp, commandQuery, dangerousCommand, mayAsk, typedCommand } from '../lib/commands';
+  import { acceptCommand, commandQuery, dangerousCommand, mayAsk, typedCommand } from '../lib/commands';
+  import { commandHelp } from '../lib/command-help.svelte';
   import type { BufferMeta, Completion } from '../lib/types';
   import Icon from './Icon.svelte';
   import EmojiPicker from './EmojiPicker.svelte';

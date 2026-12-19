@@ -3,7 +3,7 @@
   // added, edited (renamed too), deleted, and WeeChat's defaults restored.
   import { invoke } from '@tauri-apps/api/core';
   import { app } from '../../lib/app.svelte';
-  import { commandHelp } from '../../lib/commands';
+  import { commandHelp } from '../../lib/command-help.svelte';
   import type { Alias } from '../../lib/types';
   import WeechatPicker from './WeechatPicker.svelte';
 

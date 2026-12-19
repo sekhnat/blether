@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import HELP from './command-help.json';
-import { acceptCommand, commandHelp, commandQuery, dangerousCommand, mayAsk, typedCommand } from './commands';
+import { commandHelp, loadCommandHelp } from './command-help.svelte';
+import { acceptCommand, commandQuery, dangerousCommand, mayAsk, typedCommand } from './commands';
 
 describe('commandQuery', () => {
   it('is the command word up to the caret', () => {
@@ -122,7 +123,9 @@ describe('dangerousCommand', () => {
 });
 
 describe('commandHelp', () => {
-  it("gives WeeChat's own help for its commands and its plugins'", () => {
+  it("gives WeeChat's own help for its commands and its plugins', once loaded", async () => {
+    expect(commandHelp('/join')).toBeNull();
+    await loadCommandHelp();
     const join = commandHelp('/join');
     expect(join?.description).toBe('join a channel');
     expect(join?.args[0]).toContain('<channel1>');

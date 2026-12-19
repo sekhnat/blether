@@ -14,7 +14,6 @@
   import ChannelDialog from './components/ChannelDialog.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import ConnectScreen from './components/ConnectScreen.svelte';
-  import SettingsDialog from './components/SettingsDialog.svelte';
   import SshPromptDialog from './components/SshPromptDialog.svelte';
   import SecurePromptDialog from './components/SecurePromptDialog.svelte';
   import CloseAskDialog from './components/CloseAskDialog.svelte';
@@ -27,6 +26,7 @@
   import { app } from './lib/app.svelte';
   import { factor, sizeVars } from './lib/sizes';
   import { accentOf } from './lib/looks';
+  import { loadLook } from './themes/looks';
   import { layout } from './lib/layout.svelte';
   import { ANDROID } from './lib/platform';
   import { classifySwipe, swipeBlocked } from './lib/swipe';
@@ -80,18 +80,34 @@
     // Animations off when asked here, or by the system unless asked for here (app.css).
     if (p.motion === 'reduce' || p.motion === 'full') root.dataset.motion = p.motion;
     else delete root.dataset.motion;
-    if (p.theme === 'system') delete root.dataset.theme;
-    else root.dataset.theme = p.theme;
-    // The accent: Cyber's own setting, or the look's chosen one (lib/looks.ts).
-    const accent = p.theme === 'cyber' ? p.cyber_accent : accentOf(p);
-    if (accent) root.dataset.accent = accent;
-    else delete root.dataset.accent;
-    // What the look is drawn on (absent for System, which follows the OS).
-    const scheme = app.look.scheme;
-    if (p.theme !== 'system' && scheme) root.dataset.scheme = scheme;
-    else delete root.dataset.scheme;
     root.style.setProperty('--scale', String(fontScale()));
     document.body.classList.toggle('mono', p.monospace);
+  });
+
+  // Bumped each time a look is put on (below): what reads its colours follows.
+  let lookApplied = $state(0);
+
+  // The look: put on once its style sheet has loaded (themes/looks.ts), so that it never shows
+  // half styled; the one before stays until then.
+  $effect(() => {
+    const p = app.prefs;
+    const theme = p.theme;
+    // The accent: Cyber's own setting, or the look's chosen one (lib/looks.ts).
+    const accent = theme === 'cyber' ? p.cyber_accent : accentOf(p);
+    // What the look is drawn on (absent for System, which follows the OS).
+    const scheme = theme === 'system' ? null : app.look.scheme;
+    const apply = () => {
+      if (app.prefs.theme !== theme) return;
+      const root = document.documentElement;
+      if (theme === 'system') delete root.dataset.theme;
+      else root.dataset.theme = theme;
+      if (accent) root.dataset.accent = accent;
+      else delete root.dataset.accent;
+      if (scheme) root.dataset.scheme = scheme;
+      else delete root.dataset.scheme;
+      lookApplied++;
+    };
+    loadLook(theme).then(apply, (e) => console.warn(`theme ${theme}:`, e));
   });
 
   // Android: the status and navigation bars take the theme's background (lib/bars.ts), once
@@ -106,7 +122,7 @@
   let barsSent = '';
   $effect(() => {
     if (!ANDROID) return;
-    void [app.prefs.theme, app.prefs.cyber_accent, accentOf(app.prefs), app.tuned.bar, showChat, systemDark];
+    void [lookApplied, app.tuned.bar, showChat, systemDark];
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const c = topColor();
@@ -438,7 +454,8 @@
 {/if}
 <!-- New messages and mentions, for screen readers (app.announce). -->
 <div class="sr-only" aria-live="polite" data-live-region>{app.announcement}</div>
-{#if app.settingsOpen}<SettingsDialog />{/if}
+<!-- Loaded the first time Settings opens: most starts never open it. -->
+{#if app.settingsOpen}{#await import('./components/SettingsDialog.svelte') then { default: SettingsDialog }}<SettingsDialog />{/await}{/if}
 {#if app.sharesOpen}
   {#await import('./components/SharesDialog.svelte') then shares}<shares.default />{/await}
 {/if}

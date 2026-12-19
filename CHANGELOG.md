@@ -26,6 +26,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Saving settings, drafts, saved messages and the upload list, and unlocking an SSH key with
   its passphrase, no longer run on the threads that carry connections and the window, so a slow
   disk or a passphrase-protected key no longer holds them up.
+- Blether's page is a quarter smaller (3.4 MB to 2.5 MB) and starts with less to read: the
+  older formats of the formula fonts are left out (every supported WebView reads WOFF2), and the
+  themes other than the default, Settings and the command help are loaded when first used.
+  Android now carries all eleven themes this way.
 
 ## [0.25.10] - 2026-12-19
 

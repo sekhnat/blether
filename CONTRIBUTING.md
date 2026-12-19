@@ -16,6 +16,7 @@ BLETHER_TEST_REQUIRE_TOOLS=1 BLETHER_SECRETS=file cargo test --workspace
 cargo run -q -p blether --example ui_contract | node ui/scripts/gen-types.mjs   # no change to ui/src/lib/generated.ts
 pnpm -C ui check
 pnpm -C ui test
+pnpm -C ui build && node ui/scripts/bundle-budget.mjs              # the page within its size budget
 ```
 
 CI also checks the workspace with the oldest Rust it supports (`rust-version` in
