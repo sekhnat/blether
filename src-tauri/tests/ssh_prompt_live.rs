@@ -164,7 +164,7 @@ async fn ssh_prompts_ask_retry_save_reuse_cancel() {
     connect(&core).await.unwrap().unwrap();
     rec.wait(|| (rec.connected() >= 3).then_some(())).await;
     assert_eq!(rec.prompts().len(), 2);
-    assert_eq!(sshd.log().matches("Accepted publickey").count(), 3, "{}", sshd.log());
+    assert_eq!(sshd.accepted(3), 3, "{}", sshd.log());
 
     // 5. Without a saved one it asks; Cancel fails the connection, and nothing retries.
     core.disconnect().await;

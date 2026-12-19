@@ -120,6 +120,19 @@ impl TestSshd {
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.dir.join("sshd.log")).unwrap_or_default()
     }
+
+    /// The sign-ins sshd has logged, once there are `expected` (or after 5 s). sshd's monitor
+    /// logs one after answering the session, so the client can be connected before it is.
+    pub fn accepted(&self, expected: usize) -> usize {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let n = self.log().matches("Accepted publickey").count();
+            if n >= expected || std::time::Instant::now() >= deadline {
+                return n;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
 }
 
 /// All descendants of `pid` (sshd-session processes call setsid, so process groups miss them).

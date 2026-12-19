@@ -770,7 +770,7 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
     }
     let resets = rec.events.lock().unwrap().iter().filter(|e| matches!(delta(e), Some(Delta::Reset { .. }))).count();
     assert!(resets >= 2, "expected a resync after reconnect");
-    assert_eq!(sshd.log().matches("Accepted publickey").count(), 2, "{}", sshd.log());
+    assert_eq!(sshd.accepted(2), 2, "{}", sshd.log());
     core.disconnect().await;
 }
 
