@@ -1076,9 +1076,10 @@ class AppState {
     if (best) this.select(best.id);
   }
 
-  async send(text: string) {
-    if (this.current === null) return;
-    const meta = this.store.buffers[this.current]?.meta;
+  /** Send a line to a buffer (by default the one shown). */
+  async send(text: string, bufferId: number | null = this.current) {
+    if (bufferId === null) return;
+    const meta = this.store.buffers[bufferId]?.meta;
     const key = meta && this.draftKey(meta);
     // In the sent lines at once (Up brings it back while WeeChat answers), taken out again if
     // it was not sent; the Composer then puts the text back in the box.
@@ -1092,7 +1093,7 @@ class AppState {
       this.persistDrafts(this.owner[meta.id]);
     }
     try {
-      await invoke('send_input', { bufferId: this.current, text });
+      await invoke('send_input', { bufferId, text });
     } catch (e) {
       const h = key ? this.sent.get(key) : undefined;
       if (added && meta && key && h?.[h.length - 1] === text) {
@@ -1383,12 +1384,26 @@ class AppState {
   async confirmUpload() {
     const u = this.upload;
     if (!u || u.busy || !u.file.id) return;
+    // The buffer it was made in (by profile and full name, which survive a reconnect): another
+    // may be shown by the time the upload is done, and the link must not go there.
+    const from = this.current === null ? undefined : this.store.buffers[this.current]?.meta;
+    const fromKey = from && this.draftKey(from);
     this.upload = { ...u, busy: true, error: null };
     try {
       const { link } = await invoke<{ link: string; ident: string }>('upload_start', { id: u.file.id });
       this.upload = null;
-      if (this.prefs.upload_auto_send && this.current !== null) await this.send(link);
-      else this.insert(link, true);
+      const meta = fromKey ? this.allMetas.find((m) => this.draftKey(m) === fromKey) : undefined;
+      if (!meta) {
+        // Its buffer is gone (or there was none): offered in the composer shown, not sent.
+        this.insert(link, true);
+      } else if (this.prefs.upload_auto_send) {
+        await this.send(link, meta.id);
+      } else if (meta.id === this.current || meta.id === this.split) {
+        this.insertRequest = { bufferId: meta.id, text: link, raw: true };
+      } else {
+        const draft = this.draft(meta)?.trimEnd();
+        this.setDraft(meta, draft ? `${draft} ${link} ` : `${link} `);
+      }
     } catch (e) {
       this.upload = { ...u, busy: false, error: String(e) };
     }
