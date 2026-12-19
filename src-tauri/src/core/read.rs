@@ -136,7 +136,7 @@ impl Core {
         if self.sync_read_state() {
             let conn = self.connection().await?;
             for cmd in ["/allbuf /buffer set unread", "/hotlist clear"] {
-                conn.input_by_name("core.weechat", cmd).await.map_err(|e| e.to_string())?;
+                conn.input_by_name(CORE, cmd).await.map_err(|e| e.to_string())?;
             }
         }
         Ok(())

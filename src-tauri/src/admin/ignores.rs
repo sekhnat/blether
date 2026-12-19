@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::one_word;
+
 /// An ignore of WeeChat, as `/ignore list` shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Ignore {
@@ -43,12 +45,6 @@ pub fn ignores_complete(lines: &[String]) -> bool {
     lines.iter().any(|l| !l.trim().is_empty())
 }
 
-fn word(what: &str, w: &str) -> Result<(), String> {
-    if w.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(format!("{what} cannot have spaces"));
-    }
-    Ok(())
-}
 
 /// The command that adds an ignore: `mask` a nick or `nick!user@host` with `*` wildcards, or
 /// `re:` and a regular expression; on a network (`server`) and a channel of it, or everywhere.
@@ -57,7 +53,7 @@ pub fn ignore_add_command(mask: &str, server: Option<&str>, channel: Option<&str
     if mask.is_empty() || mask == "re:" {
         return Err("what to ignore: a nick, a host or a mask".into());
     }
-    word("a mask", mask)?;
+    one_word("a mask", mask)?;
     let server = server.map(str::trim).filter(|s| !s.is_empty() && *s != "*");
     let channel = channel.map(str::trim).filter(|c| !c.is_empty() && *c != "*");
     let mut cmd = format!("/ignore addreplace {mask}");

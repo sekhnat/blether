@@ -48,6 +48,8 @@ impl Core {
             let model = &mut self.state().model;
             events.iter().flat_map(|ev| model.apply(ev)).collect()
         };
+        // After the model has them: a waiter reads the buffer or finds it by name.
+        self.replies.events(events);
         for ev in events {
             match ev {
                 Event::LineAdded { buffer_id, line } | Event::LineDataChanged { buffer_id, line } => {

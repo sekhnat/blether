@@ -131,6 +131,20 @@ pub fn check_option_name(name: &str) -> Result<(), String> {
 
 /// The command that gives an option a value: strings quoted (WeeChat unescapes `\"` and
 /// `\\`), other kinds as they are, without spaces or line breaks.
+/// A value given in a command, which must be one word: not empty, no spaces or line breaks.
+fn one_word(what: &str, w: &str) -> Result<(), String> {
+    if w.is_empty() || w.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!("{what} is one word, without spaces"));
+    }
+    Ok(())
+}
+
+/// [`set_command`] for an option known by name, kind and choices (one of an enum's).
+fn set_field(name: String, kind: OptionKind, choices: &[&str], value: &str) -> Result<String, String> {
+    let option = OptionValue { name, value: None, kind, choices: choices.iter().map(|c| c.to_string()).collect(), nullable: false };
+    set_command(&option, value)
+}
+
 pub fn set_command(option: &OptionValue, value: &str) -> Result<String, String> {
     check_option_name(&option.name)?;
     if value.chars().any(char::is_control) {

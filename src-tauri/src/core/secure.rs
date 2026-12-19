@@ -84,7 +84,6 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// After a line that tells nothing, how long a line that does may still come.
 const REPLY_SETTLE: Duration = Duration::from_millis(800);
 
-const CORE_BUFFER: &str = "core.weechat";
 
 /// The secured data, for the connection ([`Core::secure`]).
 #[derive(Default)]
@@ -152,7 +151,7 @@ impl Core {
 
     /// After a sync: what the core buffer's lines say, else (once) the probe.
     pub(super) fn secure_synced(self: &Arc<Self>, buffers: &[weechat_api::Buffer]) {
-        let scanned = buffers.iter().find(|b| b.name == CORE_BUFFER).and_then(|b| b.lines.as_deref()).and_then(|l| scan(l.iter()));
+        let scanned = buffers.iter().find(|b| b.name == CORE).and_then(|b| b.lines.as_deref()).and_then(|l| scan(l.iter()));
         tokio::spawn(self.clone().check_secure(scanned));
     }
 
@@ -210,7 +209,7 @@ impl Core {
     /// commands, which change nothing else.
     pub(super) fn secure_lines(self: &Arc<Self>, events: &[Event]) -> Vec<(BufferId, weechat_api::LineId)> {
         let mut answers = Vec::new();
-        let Some(core_id) = self.state().model.find_by_name(CORE_BUFFER) else { return answers };
+        let Some(core_id) = self.state().model.find_by_name(CORE) else { return answers };
         for ev in events {
             let Event::LineAdded { buffer_id, line } = ev else { continue };
             if *buffer_id != core_id {
@@ -359,7 +358,7 @@ impl Core {
     async fn ask_core(&self, command: &str) -> Result<Secured, String> {
         let (tx, mut rx) = mpsc::unbounded_channel();
         self.secure().waiters.push(tx);
-        let sent = self.run_commands(CORE_BUFFER, &[command.to_owned()]).await;
+        let sent = self.run_commands(CORE, &[command.to_owned()]).await;
         let answer = async {
             sent?;
             let deadline = tokio::time::Instant::now() + REPLY_TIMEOUT;

@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{OptionKind, OptionValue, set_command};
+use super::{OptionKind, set_field};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Trigger {
@@ -97,23 +97,17 @@ pub fn trigger_save_commands(t: &Trigger, old: Option<&str>, new: bool) -> Resul
         check_trigger_name(old)?;
         cmds.push(format!("/trigger rename {old} {}", t.name));
     }
-    let option = |field: &str, kind: OptionKind, choices: &[&str]| OptionValue {
-        name: format!("trigger.trigger.{}.{field}", t.name),
-        value: None,
-        kind,
-        choices: choices.iter().map(|c| c.to_string()).collect(),
-        nullable: false,
-    };
+    let set = |field: &str, kind: OptionKind, choices: &[&str], value: &str| set_field(format!("trigger.trigger.{}.{field}", t.name), kind, choices, value);
     if !new {
         // Off while its fields change, so it never runs half changed.
         cmds.push(format!("/trigger disable {}", t.name));
     }
     for (field, value) in TEXT_FIELDS.iter().zip([&t.arguments, &t.conditions, &t.regex, &t.command]) {
-        cmds.push(set_command(&option(field, OptionKind::String, &[]), value)?);
+        cmds.push(set(field, OptionKind::String, &[], value)?);
     }
-    cmds.push(set_command(&option("return_code", OptionKind::Enum, &RETURN_CODES), &return_code)?);
-    cmds.push(set_command(&option("post_action", OptionKind::Enum, &POST_ACTIONS), &post_action)?);
-    cmds.push(set_command(&option("hook", OptionKind::Enum, &HOOKS), &t.hook)?);
+    cmds.push(set("return_code", OptionKind::Enum, &RETURN_CODES, &return_code)?);
+    cmds.push(set("post_action", OptionKind::Enum, &POST_ACTIONS, &post_action)?);
+    cmds.push(set("hook", OptionKind::Enum, &HOOKS, &t.hook)?);
     if t.enabled {
         cmds.push(format!("/trigger enable {}", t.name));
     }

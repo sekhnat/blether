@@ -7,8 +7,6 @@ use weechat_api::connection::Request;
 use super::*;
 use crate::admin::{self, Channel, ChannelList, Network, OptionHelp, OptionValue, ScriptAction, Scripts};
 
-/// Where options are read and set.
-const CORE: &str = "core.weechat";
 /// Completions asked for in one frame.
 const BATCH: usize = 200;
 
@@ -79,19 +77,11 @@ impl Core {
     /// stays, as when typed), which is read back.
     pub async fn option_help(&self, name: &str) -> Result<OptionHelp, String> {
         admin::check_option_name(name)?;
-        let conn = self.connection().await?;
-        let core = self.state().model.find_by_name(CORE).ok_or("WeeChat's core buffer is not open")?;
-        let last = conn.lines(core, -1, Colors::Strip).await.map_err(|e| e.to_string())?.last().map_or(-1, |l| l.id);
-        conn.input(core, &format!("/help {name}")).await.map_err(|e| e.to_string())?;
-        for _ in 0..40 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            let lines = conn.lines(core, -40, Colors::Strip).await.map_err(|e| e.to_string())?;
-            let new: Vec<String> = lines.into_iter().filter(|l| l.id > last).map(|l| l.message).collect();
-            if admin::help_complete(name, &new) {
-                return admin::parse_help(name, &new).ok_or_else(|| format!("no help for {name}"));
-            }
-        }
-        Err(format!("WeeChat gave no help for {name}"))
+        let lines = self
+            .run_for_reply(CORE, &format!("/help {name}"), Duration::from_secs(2), |l| admin::help_complete(name, &reply::messages(l)))
+            .await
+            .map_err(|_| format!("WeeChat gave no help for {name}"))?;
+        admin::parse_help(name, &reply::messages(&lines)).ok_or_else(|| format!("no help for {name}"))
     }
 
     // ---- networks ----
@@ -195,14 +185,13 @@ impl Core {
                 if self.state().model.find_by_name(&server_buffer).is_none() {
                     return Err(format!("{server} is not connected"));
                 }
+                let mut events = self.buffer_events();
                 conn.input_by_name(&server_buffer, "/list").await.map_err(|e| e.to_string())?;
+                let deadline = Instant::now() + Duration::from_secs(3);
                 let mut found = None;
-                for _ in 0..60 {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                while found.is_none() && Instant::now() < deadline {
+                    events.wait(|_| true, deadline).await;
                     found = self.state().model.find_by_name(&list_name);
-                    if found.is_some() {
-                        break;
-                    }
                 }
                 let id = found.ok_or("WeeChat did not open the list of channels")?;
                 conn.input(id, "s:-users").await.map_err(|e| e.to_string())?;

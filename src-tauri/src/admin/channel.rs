@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{check_channel, check_network_name};
+use super::{check_channel, check_network_name, one_word};
 
 /// A channel as Blether shows it in its settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -120,12 +120,6 @@ pub enum ChannelChange {
     Autojoin { on: bool },
 }
 
-fn one_word(what: &str, w: &str) -> Result<(), String> {
-    if w.is_empty() || w.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(format!("{what} is one word, without spaces"));
-    }
-    Ok(())
-}
 
 /// The commands of a change, for the channel's buffer (`key`: the channel's key now, which some
 /// servers want to remove it).

@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{OptionKind, OptionValue, set_command};
+use super::{OptionKind, set_field};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct WeechatProxy {
@@ -102,32 +102,26 @@ pub fn proxy_save_commands(p: &ProxyForm, new: bool) -> Result<Vec<String>, Stri
         return Err("a port (1 to 65535)".into());
     }
     let ipv6 = if p.ipv6.is_empty() { "auto" } else { p.ipv6.as_str() };
-    let option = |field: &str, kind: OptionKind, choices: &[&str]| OptionValue {
-        name: format!("weechat.proxy.{}.{field}", p.name),
-        value: None,
-        kind,
-        choices: choices.iter().map(|c| c.to_string()).collect(),
-        nullable: false,
-    };
+    let set = |field: &str, kind: OptionKind, choices: &[&str], value: &str| set_field(format!("weechat.proxy.{}.{field}", p.name), kind, choices, value);
     let mut cmds = Vec::new();
     if new {
         cmds.push(format!("/proxy add {} {} {address} {}", p.name, p.kind, p.port));
     } else {
-        cmds.push(set_command(&option("type", OptionKind::Enum, &KINDS), &p.kind)?);
-        cmds.push(set_command(&option("address", OptionKind::String, &[]), address)?);
-        cmds.push(set_command(&option("port", OptionKind::Integer, &[]), &p.port.to_string())?);
+        cmds.push(set("type", OptionKind::Enum, &KINDS, &p.kind)?);
+        cmds.push(set("address", OptionKind::String, &[], address)?);
+        cmds.push(set("port", OptionKind::Integer, &[], &p.port.to_string())?);
     }
-    cmds.push(set_command(&option("ipv6", OptionKind::Enum, &IPV6), ipv6)?);
-    cmds.push(set_command(&option("username", OptionKind::String, &[]), p.username.trim())?);
+    cmds.push(set("ipv6", OptionKind::Enum, &IPV6, ipv6)?);
+    cmds.push(set("username", OptionKind::String, &[], p.username.trim())?);
     match p.password.as_deref() {
         None => {}
         Some("") => {
-            cmds.push(set_command(&option("password", OptionKind::String, &[]), "")?);
+            cmds.push(set("password", OptionKind::String, &[], "")?);
             cmds.push(format!("/secure del {}", proxy_secret(&p.name)));
         }
         Some(pw) => {
             cmds.push(super::secured_set_command(&proxy_secret(&p.name), pw)?);
-            cmds.push(set_command(&option("password", OptionKind::String, &[]), &format!("${{sec.data.{}}}", proxy_secret(&p.name)))?);
+            cmds.push(set("password", OptionKind::String, &[], &format!("${{sec.data.{}}}", proxy_secret(&p.name)))?);
         }
     }
     cmds.push("/save".into());

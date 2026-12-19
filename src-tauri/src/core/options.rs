@@ -2,11 +2,10 @@
 //! `/set` (the relay has no call that reads an option), written with `/set`.
 
 use super::*;
+use crate::admin::unquote;
 
 /// The words that mention the user, besides the nick (`weechat.look.highlight`).
 const HIGHLIGHT: &str = "weechat.look.highlight";
-/// Where the options are read and set.
-const CORE: &str = "core.weechat";
 
 impl Core {
     /// The value of a string option: `/set <option> ` completes to it first, quoted.
@@ -33,23 +32,6 @@ impl Core {
         }
         self.run_commands(CORE, &[format!("/set {HIGHLIGHT} \"{}\"", words.join(","))]).await
     }
-}
-
-/// A string option's value as `/set` completes it: `"value"`, with `\"` and `\\` escaped.
-fn unquote(value: &str) -> String {
-    let inner = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value);
-    let mut out = String::with_capacity(inner.len());
-    let mut chars = inner.chars();
-    while let Some(c) = chars.next() {
-        match (c, chars.clone().next()) {
-            ('\\', Some(next @ ('"' | '\\'))) => {
-                out.push(next);
-                chars.next();
-            }
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 /// The comma-separated words of an option.

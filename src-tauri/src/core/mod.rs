@@ -26,6 +26,9 @@ use crate::watch::{Step as WatchStep, WatchPrefs, WatchState, watch_kind};
 use crate::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
 
+/// WeeChat's core buffer: where most commands are run and print, and options are set.
+const CORE: &str = "core.weechat";
+
 mod admin;
 mod alerts;
 mod connect;
@@ -34,6 +37,7 @@ mod manage;
 mod options;
 mod pump;
 mod read;
+mod reply;
 mod search;
 mod secure;
 
@@ -421,6 +425,8 @@ pub struct Core {
     /// A relay password typed for the connection being made, kept ([`Shell::keep_password`])
     /// once its sync comes, which means WeeChat accepted it; dropped by a disconnect.
     typed_password: Mutex<Option<TypedPassword>>,
+    /// Commands whose answer is read back from a buffer ([`reply`]).
+    replies: reply::Replies,
 }
 
 /// See [`Core::connect`]'s `typed`.
@@ -451,6 +457,7 @@ impl Core {
             off_screen: AtomicBool::new(false),
             typed_password: Mutex::new(None),
             read_kick: Arc::new(Notify::new()),
+            replies: reply::Replies::new(),
         })
     }
 

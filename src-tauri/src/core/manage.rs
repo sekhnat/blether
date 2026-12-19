@@ -4,13 +4,17 @@
 
 use weechat_api::Line;
 
+use super::reply::messages;
+
 use super::*;
 use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Proxies, ProxyForm, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
 
-/// Where most commands are run and print.
-const CORE: &str = "core.weechat";
-/// The most lines of an answer read back.
-const ANSWER_MAX: i32 = 1000;
+/// How long NickServ is given to answer.
+const NICKSERV_WAIT: Duration = Duration::from_secs(6);
+/// How long WeeChat's `/secure` buffer is given to open, show its lines, and close.
+const SECURE_BUFFER_WAIT: Duration = Duration::from_secs(2);
+/// Once NickServ has answered, how long without another line ends its answer.
+const NICKSERV_QUIET: Duration = Duration::from_millis(500);
 
 impl Core {
     /// The names a command completes (`/filter del ` → the filters), empty when WeeChat
@@ -20,30 +24,9 @@ impl Core {
         Ok(if c.context.as_deref() == Some("command_arg") { c.list } else { Vec::new() })
     }
 
-    /// Run `cmd` in `buffer` and return the lines it adds there (colours stripped) once `done`
-    /// says WeeChat's answer is all there. The lines stay in the buffer, as when typed.
-    pub(super) async fn answer(&self, buffer: &str, cmd: &str, wait: Duration, done: impl Fn(&[Line]) -> bool) -> Result<Vec<Line>, String> {
-        let conn = self.connection().await?;
-        let id = self.state().model.find_by_name(buffer).ok_or_else(|| format!("WeeChat has no buffer {buffer}"))?;
-        let last = conn.lines(id, -1, Colors::Strip).await.map_err(|e| e.to_string())?.last().map_or(-1, |l| l.id);
-        conn.input(id, cmd).await.map_err(|e| e.to_string())?;
-        let deadline = Instant::now() + wait;
-        loop {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            let lines = conn.lines(id, -ANSWER_MAX, Colors::Strip).await.map_err(|e| e.to_string())?;
-            let new: Vec<Line> = lines.into_iter().filter(|l| l.id > last).collect();
-            if done(&new) {
-                return Ok(new);
-            }
-            if Instant::now() > deadline {
-                return Err(format!("WeeChat did not answer {cmd}"));
-            }
-        }
-    }
-
     /// The messages of the lines a command printed in the core buffer.
     async fn core_answer(&self, cmd: &str, done: impl Fn(&[String]) -> bool) -> Result<Vec<String>, String> {
-        let lines = self.answer(CORE, cmd, Duration::from_secs(3), |l| done(&messages(l))).await?;
+        let lines = self.run_for_reply(CORE, cmd, Duration::from_secs(3), |l| done(&messages(l))).await?;
         Ok(messages(&lines))
     }
 
@@ -137,7 +120,7 @@ impl Core {
         };
         let mut info = ChannelInfo { server: server.into(), channel: channel.into(), topic, modes, ..Default::default() };
         let has_324 = |l: &[Line]| l.iter().any(|l| l.tags.iter().any(|t| t == "irc_324"));
-        if let Ok(lines) = self.answer(&name, "/mode", Duration::from_secs(4), has_324).await
+        if let Ok(lines) = self.run_for_reply(&name, "/mode", Duration::from_secs(4), has_324).await
             && let Some((modes, key, limit)) = lines.iter().rev().find(|l| l.tags.iter().any(|t| t == "irc_324")).and_then(|l| admin::parse_mode_reply(&l.message))
         {
             (info.modes, info.key, info.limit) = (modes, key, limit);
@@ -153,7 +136,7 @@ impl Core {
         let (name, _) = self.channel_buffer(server, channel)?;
         let (entry, end) = mode.tags();
         let tagged = |l: &Line, tag: &str| l.tags.iter().any(|t| t == tag);
-        let lines = self.answer(&name, &format!("/mode +{}", mode.letter()), Duration::from_secs(20), |l| l.iter().any(|l| tagged(l, end))).await?;
+        let lines = self.run_for_reply(&name, &format!("/mode +{}", mode.letter()), Duration::from_secs(20), |l| l.iter().any(|l| tagged(l, end))).await?;
         Ok(lines.iter().filter(|l| tagged(l, entry)).filter_map(|l| admin::parse_list_entry(&l.message)).collect())
     }
 
@@ -202,27 +185,35 @@ impl Core {
         if !self.network_connected(server) {
             return Err(format!("{server} is not connected"));
         }
+        let server_buffer = format!("irc.server.{server}");
+        let _turn = self.reply_turn(&server_buffer).await;
+        let mut events = self.buffer_events();
         let mut since = self.newest_lines(&self.nickserv_buffers(server)).await?;
-        self.run_commands(&format!("irc.server.{server}"), &[cmd]).await?;
+        self.run_commands(&server_buffer, &[cmd]).await?;
         let from_nickserv = |tags: &Vec<String>| tags.iter().any(|t| t.eq_ignore_ascii_case("nick_nickserv"));
         let mut messages = Vec::new();
-        for i in 0..40 {
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            // A buffer opened since: all its lines are new.
-            for id in self.nickserv_buffers(server) {
-                if !since.iter().any(|(b, _)| *b == id) {
-                    since.push((id, -1));
+        let deadline = Instant::now() + NICKSERV_WAIT;
+        loop {
+            // NickServ often answers in several lines: once it has, until it is quiet a moment.
+            let quiet = if messages.is_empty() { deadline } else { deadline.min(Instant::now() + NICKSERV_QUIET) };
+            let count = messages.len();
+            loop {
+                events.wait(|id| self.nickserv_buffers(server).contains(&id), quiet).await;
+                // A buffer opened since: all its lines are new.
+                for id in self.nickserv_buffers(server) {
+                    if !since.iter().any(|(b, _)| *b == id) {
+                        since.push((id, -1));
+                    }
+                }
+                messages = self.lines_since(&since).await?.into_iter().filter(|(t, _)| from_nickserv(t)).map(|(_, m)| m).collect();
+                if messages.len() != count || Instant::now() >= quiet {
+                    break;
                 }
             }
-            let lines = self.lines_since(&since).await?;
-            let now: Vec<String> = lines.into_iter().filter(|(t, _)| from_nickserv(t)).map(|(_, m)| m).collect();
-            // NickServ often answers in several lines: wait a moment after the first.
-            if !now.is_empty() && now.len() == messages.len() && i > 3 {
-                break;
+            if Instant::now() >= deadline || (!messages.is_empty() && messages.len() == count) {
+                return Ok(SignInResult { ok: None, messages });
             }
-            messages = now;
         }
-        Ok(SignInResult { ok: None, messages })
     }
 
     /// Reconnect a network and tell how its sign-in went (SASL's answer), waiting up to 30 s.
@@ -230,12 +221,14 @@ impl Core {
         admin::check_network_name(server)?;
         let server_buffer = format!("irc.server.{server}");
         let id = self.state().model.find_by_name(&server_buffer).ok_or_else(|| format!("{server} has no buffer: connect it first"))?;
+        let _turn = self.reply_turn(&server_buffer).await;
+        let mut events = self.buffer_events();
         let since = self.newest_lines(&[id]).await?;
         let cmd = if self.network_connected(server) { format!("/reconnect {server}") } else { format!("/connect {server}") };
         self.run_commands(CORE, &[cmd]).await?;
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            events.wait(|b| b == id, deadline).await;
             let lines = self.lines_since(&since).await?;
             if admin::sign_in_over(&lines) || Instant::now() > deadline {
                 return Ok(admin::sasl_result(&lines));
@@ -326,12 +319,16 @@ impl Core {
         const BUFFER: &str = "core.secured_data";
         let names = self.completed("/secure del ").await?;
         let conn = self.connection().await?;
+        // Two at once would close the buffer under each other.
+        let _turn = self.reply_turn(BUFFER).await;
+        let mut events = self.buffer_events();
         let was_open = self.has_buffer(BUFFER);
         if !was_open {
             self.run_commands(CORE, &["/secure".into()]).await?;
         }
         let mut passphrase = None;
-        for _ in 0..40 {
+        let deadline = Instant::now() + SECURE_BUFFER_WAIT;
+        while Instant::now() < deadline {
             let found = self.state().model.find_by_name(BUFFER);
             // A buffer closed a moment ago (by the last call) may still be known: its lines are
             // then refused, and it is asked for again below.
@@ -345,16 +342,15 @@ impl Core {
             } else if found.is_some() {
                 self.run_commands(CORE, &["/secure".into()]).await?;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            // Its lines, or the buffer opening (whose id is not known yet): any buffer will do.
+            events.wait(|_| true, deadline).await;
         }
         if !was_open && self.has_buffer(BUFFER) {
             self.run_commands(CORE, &[format!("/buffer close {BUFFER}")]).await?;
             // Gone before the next call looks for it.
-            for _ in 0..40 {
-                if !self.has_buffer(BUFFER) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
+            let deadline = Instant::now() + SECURE_BUFFER_WAIT;
+            while self.has_buffer(BUFFER) && Instant::now() < deadline {
+                events.wait(|_| true, deadline).await;
             }
         }
         let passphrase_command = self.options(&["sec.crypt.passphrase_command".into()]).await?.pop().and_then(|o| o.value).unwrap_or_default();
@@ -511,8 +507,4 @@ impl Core {
         tokio::time::sleep(Duration::from_millis(150)).await;
         self.refresh_filters().await
     }
-}
-
-fn messages(lines: &[Line]) -> Vec<String> {
-    lines.iter().map(|l| l.message.clone()).collect()
 }

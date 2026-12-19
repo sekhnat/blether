@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings that read WeeChat's answer to a command (filters, ignores, an option's help, channel
+  keys and lists, NickServ, the sign-in test, secured data) could time out, or read another
+  command's output, when two were asked at once or other lines were printed meanwhile. They now
+  take turns, and are read as soon as WeeChat answers instead of on a timer.
+
 ### Changed
 
 - Saving settings, drafts, saved messages and the upload list, and unlocking an SSH key with

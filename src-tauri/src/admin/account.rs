@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::one_word;
+
 /// What to ask NickServ.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -15,40 +17,34 @@ pub enum AccountAction {
     Ghost { nick: String },
 }
 
-fn word(what: &str, w: &str) -> Result<(), String> {
-    if w.is_empty() || w.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(format!("{what} is one word, without spaces"));
-    }
-    Ok(())
-}
 
 /// The command for the network's server buffer. WeeChat hides the password where it shows the
 /// message (`irc.look.nicks_hide_password`, NickServ by default).
 pub fn account_command(action: &AccountAction) -> Result<String, String> {
     Ok(match action {
         AccountAction::Identify { account, password } => {
-            word("a password", password)?;
+            one_word("a password", password)?;
             match account.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
                 Some(a) => {
-                    word("an account", a)?;
+                    one_word("an account", a)?;
                     format!("/msg NickServ IDENTIFY {a} {password}")
                 }
                 None => format!("/msg NickServ IDENTIFY {password}"),
             }
         }
         AccountAction::Register { password, email } => {
-            word("a password", password)?;
+            one_word("a password", password)?;
             match email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
                 Some(e) if !e.contains('@') => return Err(format!("“{e}” is not an email address")),
                 Some(e) => {
-                    word("an email address", e)?;
+                    one_word("an email address", e)?;
                     format!("/msg NickServ REGISTER {password} {e}")
                 }
                 None => format!("/msg NickServ REGISTER {password}"),
             }
         }
         AccountAction::Ghost { nick } => {
-            word("a nick", nick.trim())?;
+            one_word("a nick", nick.trim())?;
             format!("/msg NickServ GHOST {}", nick.trim())
         }
     })

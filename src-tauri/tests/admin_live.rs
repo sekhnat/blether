@@ -93,6 +93,34 @@ async fn options_are_read_set_reset_and_explained() {
     assert!(core.option_help("weechat.look.x y").await.is_err());
 }
 
+/// Help asked for several options at once, while other commands print in the core buffer
+/// (`/help trigger`: about 85 lines), comes back for each: one answer is read at a time, and
+/// as far back as it started.
+#[tokio::test(flavor = "multi_thread")]
+async fn help_asked_at_once_beside_long_output_is_each_found() {
+    let Some(wc) = tk::start() else { return };
+    let core = connected(&wc).await;
+    let names = ["weechat.look.align_end_of_lines", "weechat.look.hotlist_sort", "weechat.look.buffer_time_format", "weechat.look.read_marker"];
+    let flood = vec!["/help trigger".to_owned(); 2];
+    let (helps, flooded, filters, ignores) = tokio::join!(
+        futures_util::future::join_all(names.iter().map(|n| core.option_help(n))),
+        // After the help is asked for, before it would have been read.
+        async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            core.run_commands("core.weechat", &flood).await
+        },
+        core.filters(),
+        core.ignores(),
+    );
+    flooded.unwrap();
+    for (name, help) in names.iter().zip(helps) {
+        let help = help.unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(!help.description.is_empty(), "{name}: {help:?}");
+    }
+    assert!(filters.unwrap().filters.is_empty());
+    assert!(ignores.unwrap().is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn networks_are_added_edited_listed_joined_and_removed() {
     let Some(ergo) = tk::TestErgo::start() else { return };
