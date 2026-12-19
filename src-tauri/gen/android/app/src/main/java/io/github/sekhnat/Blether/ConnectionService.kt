@@ -23,17 +23,18 @@ class ConnectionService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onDestroy() {
-    running = false
+    state.destroyed()
     Notifications.serviceStopped()
     super.onDestroy()
   }
 
-  /** Become a foreground service, with the connection notification showing `text`. */
-  private fun foreground(text: String, level: Int) {
+  /** Become a foreground service, with the connection notification showing `text`. True if a
+   *  stop was asked for meanwhile ([ServiceState.started]). */
+  private fun foreground(text: String, level: Int): Boolean {
     Notifications.channels(this)
     val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
     ServiceCompat.startForeground(this, Notifications.CONNECTION_ID, Notifications.connection(this, text, level), type)
-    running = true
+    return state.started()
   }
 
   /** Connect with no activity (Rust starts Blether's core if it is not running), with the
@@ -85,7 +86,14 @@ class ConnectionService : Service() {
           }
         }.start()
       }
-      else -> foreground(intent?.getStringExtra(EXTRA_TEXT) ?: "Connected to WeeChat", intent?.getIntExtra(EXTRA_LEVEL, Notifications.LEVEL_CONNECTED) ?: Notifications.LEVEL_CONNECTED)
+      else -> {
+        val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Connected to WeeChat"
+        if (foreground(text, intent?.getIntExtra(EXTRA_LEVEL, Notifications.LEVEL_CONNECTED) ?: Notifications.LEVEL_CONNECTED)) {
+          // Stopped before Android started it: in the foreground (as Android requires), then gone.
+          ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+          stopSelf()
+        }
+      }
     }
     // Not restarted if Android ends the process: the connection lived in it.
     return START_NOT_STICKY
@@ -98,14 +106,14 @@ class ConnectionService : Service() {
     private const val EXTRA_TEXT = "text"
     private const val EXTRA_LEVEL = "level"
 
-    @Volatile private var running = false
+    private val state = ServiceState()
 
     /**
      * Start the service, or update its notification while it runs (which also works from the
      * background, where Android refuses to start one). False if Android refused.
      */
     fun start(context: Context, text: String, level: Int): Boolean {
-      if (running) {
+      if (!state.start()) {
         try {
           NotificationManagerCompat.from(context).notify(Notifications.CONNECTION_ID, Notifications.connection(context, text, level))
         } catch (e: SecurityException) {
@@ -118,6 +126,7 @@ class ConnectionService : Service() {
         context.startForegroundService(intent)
         true
       } catch (e: Exception) {
+        state.startFailed()
         false
       }
     }
@@ -125,15 +134,18 @@ class ConnectionService : Service() {
     /** Start the service when the phone has started, to connect (see [BootReceiver]). */
     fun boot(context: Context) {
       val intent = Intent(context, ConnectionService::class.java).setAction(ACTION_BOOT)
+      state.starting()
       try {
         context.startForegroundService(intent)
       } catch (e: Exception) {
+        state.startFailed()
         // Android refused (it may on some versions): no connection until Blether is opened.
       }
     }
 
+    /** Stop the service; one still starting stops once in the foreground. */
     fun stop(context: Context) {
-      context.stopService(Intent(context, ConnectionService::class.java))
+      if (state.stop()) context.stopService(Intent(context, ConnectionService::class.java))
     }
 
     fun quitIntent(context: Context): PendingIntent =
