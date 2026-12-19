@@ -100,3 +100,51 @@ fn a_replaced_secret_is_put_back_or_removed() {
     assert_eq!(secrets::get("r1", Kind::Password).as_deref(), Some("good"));
     secrets::delete("r1");
 }
+
+/// A fallback file that cannot be parsed is moved aside, kept as it was, rather than read as
+/// empty and replaced: that lost every secret in it.
+#[test]
+fn a_corrupt_fallback_file_is_kept_aside() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = config_dir().join("blether");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("secrets.json");
+    let corrupt = b"{\"p1:password\": \"hunter2\", trailing";
+    std::fs::write(&file, corrupt).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    assert_eq!(secrets::set("p3", Kind::Password, "new").unwrap(), Backend::File);
+    assert_eq!(secrets::get("p3", Kind::Password).as_deref(), Some("new"));
+    let aside: Vec<String> = files(&dir).into_iter().filter(|n| n.starts_with("secrets.json.bad-")).collect();
+    assert_eq!(aside.len(), 1, "{:?}", files(&dir));
+    let aside = dir.join(&aside[0]);
+    assert_eq!(std::fs::read(&aside).unwrap(), corrupt, "kept as it was");
+    assert_eq!(std::fs::metadata(&aside).unwrap().permissions().mode() & 0o777, 0o600);
+
+    std::fs::remove_file(aside).unwrap();
+    secrets::delete_kind("p3", Kind::Password);
+}
+
+/// A fallback file that cannot be read now is left alone: saving a secret fails instead.
+#[test]
+fn an_unreadable_fallback_file_is_not_replaced() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = config_dir().join("blether");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("secrets.json");
+    std::fs::write(&file, b"{\"p1:password\": \"kept\"}").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&file).is_ok() {
+        // Running as root: the file can be read whatever its mode.
+        std::fs::remove_file(&file).unwrap();
+        return;
+    }
+
+    assert!(secrets::set("p4", Kind::Password, "new").is_err());
+    secrets::delete_kind("p1", Kind::Password);
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"{\"p1:password\": \"kept\"}");
+    assert_eq!(secrets::get("p1", Kind::Password).as_deref(), Some("kept"));
+
+    secrets::delete_kind("p1", Kind::Password);
+}

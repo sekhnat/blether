@@ -79,8 +79,26 @@ fn fallback_path() -> PathBuf {
     crate::settings::dir().join("secrets.json")
 }
 
-fn read_fallback() -> BTreeMap<String, String> {
-    std::fs::read(fallback_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+/// The secrets of the fallback file: none if there is no file. One that cannot be parsed is
+/// moved aside (`secrets.json.bad-<time>`, kept to recover its secrets from) and none are read;
+/// an error if it cannot be read, or moved aside, so that it is not written over.
+fn read_fallback() -> Result<BTreeMap<String, String>, String> {
+    let path = fallback_path();
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(map) => Ok(map),
+        Err(e) => {
+            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let aside = path.with_file_name(format!("secrets.json.bad-{secs}"));
+            std::fs::rename(&path, &aside).map_err(|r| format!("{} cannot be read ({e}), nor moved aside: {r}", path.display()))?;
+            tracing::error!("{} could not be read ({e}): moved to {}", path.display(), aside.display());
+            Ok(BTreeMap::new())
+        }
+    }
 }
 
 /// Written to a temporary file and renamed over the old one, so a crash leaves either
@@ -112,16 +130,20 @@ pub fn set(profile_id: &str, kind: Kind, value: &str) -> Result<Backend, String>
         Ok(()) => {
             // Remove any stale fallback copy.
             let _lock = fallback_lock();
-            let mut map = read_fallback();
-            if map.remove(&acct).is_some() {
-                let _ = write_fallback(&map);
+            match read_fallback() {
+                Ok(mut map) => {
+                    if map.remove(&acct).is_some() {
+                        let _ = write_fallback(&map);
+                    }
+                }
+                Err(e) => tracing::warn!("{e}"),
             }
             Ok(Backend::Keyring)
         }
         Err(e) => {
             tracing::warn!("secret store unavailable ({e}); storing secret in {}", fallback_path().display());
             let _lock = fallback_lock();
-            let mut map = read_fallback();
+            let mut map = read_fallback()?;
             map.insert(acct, value.to_owned());
             write_fallback(&map).map_err(|e| e.to_string())?;
             Ok(Backend::File)
@@ -134,7 +156,13 @@ pub fn get(profile_id: &str, kind: Kind) -> Option<String> {
     if let Some(v) = store::get(&acct) {
         return Some(v);
     }
-    read_fallback().get(&acct).cloned()
+    match read_fallback() {
+        Ok(map) => map.get(&acct).cloned(),
+        Err(e) => {
+            tracing::warn!("{e}");
+            None
+        }
+    }
 }
 
 /// Where [`set`] would store a secret now: the keyring if it can be reached.
@@ -172,9 +200,13 @@ pub fn delete_kind(profile_id: &str, kind: Kind) {
     let acct = account(profile_id, kind);
     store::delete(&acct);
     let _lock = fallback_lock();
-    let mut map = read_fallback();
-    if map.remove(&acct).is_some() {
-        let _ = write_fallback(&map);
+    match read_fallback() {
+        Ok(mut map) => {
+            if map.remove(&acct).is_some() {
+                let _ = write_fallback(&map);
+            }
+        }
+        Err(e) => tracing::warn!("{e}"),
     }
 }
 
@@ -182,7 +214,10 @@ pub fn delete_kind(profile_id: &str, kind: Kind) {
 #[cfg_attr(desktop, allow(dead_code))]
 pub fn move_fallback_to_store() {
     let _lock = fallback_lock();
-    let mut map = read_fallback();
+    let mut map = match read_fallback() {
+        Ok(map) => map,
+        Err(e) => return tracing::warn!("{e}"),
+    };
     if map.is_empty() || !store::available() {
         return;
     }
