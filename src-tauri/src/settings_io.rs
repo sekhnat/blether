@@ -131,7 +131,7 @@ pub fn preview(here: &Settings, file: &Settings) -> Vec<ImportProfile> {
 /// when their id is in `replace` (else kept); a profile added or replaced brings its pins,
 /// overrides and watched nicks. A profile with [`risky_options`] is skipped unless its id is
 /// in `accept_risky`. With `prefs`, the preferences are replaced too (the Up1 API key
-/// stays). Secrets saved here for a replaced profile stay usable. Returns the preferences
+/// stays, for the same Up1 server only). Secrets saved here for a replaced profile stay usable. Returns the preferences
 /// before, to act on what changed (`save_prefs`).
 pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], accept_risky: &[String], prefs: bool) -> Prefs {
     let before = here.prefs.clone();
@@ -161,9 +161,18 @@ pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], accept
         take(&mut here.watch, &mut file.watch, &p.id);
     }
     if prefs {
+        // The key saved here is for this server: sent with the next upload, it must not go
+        // to another a file names (share.riseup.net's is public).
         let key = std::mem::take(&mut here.prefs.upload_up1_api_key);
+        let same = up1::Server::new(&here.prefs.upload_up1_server, "").is(&file.prefs.upload_up1_server);
         here.prefs = file.prefs;
-        here.prefs.upload_up1_api_key = key;
+        here.prefs.upload_up1_api_key = if same {
+            key
+        } else if up1::Server::riseup().is(&here.prefs.upload_up1_server) {
+            up1::RISEUP_API_KEY.into()
+        } else {
+            String::new()
+        };
     }
     before
 }
@@ -273,6 +282,29 @@ mod tests {
         assert_eq!(s.prefs.history_days, 30);
         assert_eq!(s.prefs.upload_up1_api_key, "my own key");
         assert_eq!(s.open_profiles, ["a"]);
+    }
+
+    /// The Up1 API key saved here is for its server: a file naming another one does not get it
+    /// (it would be sent there with the next upload).
+    #[test]
+    fn importing_another_up1_server_does_not_give_it_the_key() {
+        let mut file = exported(&here());
+        file.prefs.upload_up1_server = "https://up.example.org/".into();
+        let mut s = here();
+        merge(&mut s, file.clone(), &[], &[], true);
+        assert_eq!(s.prefs.upload_up1_server, "https://up.example.org/");
+        assert_eq!(s.prefs.upload_up1_api_key, "", "to be entered for that server");
+
+        let mut s = here();
+        s.prefs.upload_up1_server = "https://up.example.org".into();
+        file.prefs.upload_up1_server = up1::RISEUP.into();
+        merge(&mut s, file.clone(), &[], &[], true);
+        assert_eq!(s.prefs.upload_up1_api_key, up1::RISEUP_API_KEY, "share.riseup.net's public key");
+
+        let mut s = here();
+        file.prefs.upload_up1_server = up1::RISEUP.to_uppercase();
+        merge(&mut s, file, &[], &[], true);
+        assert_eq!(s.prefs.upload_up1_api_key, "my own key", "the same server keeps it");
     }
 
     fn ssh(id: &str, options: &[&str]) -> Profile {

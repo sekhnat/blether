@@ -93,7 +93,8 @@ Settings → Connection → **Export…** writes the connections, pinned buffers
 watched nicks and preferences to a file, to keep or to move to another computer; passwords,
 TOTP secrets, SSH passphrases, WeeChat's `/secure` passphrase and the Up1 API key are never in
 it. **Import…** adds the connections that are not here and asks, for each one that is, whether
-to replace it; the preferences are replaced only when asked. It shows where each connection
+to replace it; the preferences are replaced only when asked (the Up1 API key saved here stays
+only if the file names the same Up1 server). It shows where each connection
 goes. An SSH connection with options that run commands on this computer or open it to the
 server (`ProxyCommand`, `LocalCommand`, `Match`, `Include`, agent and port forwarding) is
 imported only if you accept those options.
@@ -415,8 +416,9 @@ Both features are optional and can be turned off in Settings.
   YouTube links show the video's thumbnail and open in the browser. By default a preview is
   loaded only when clicked. Previews can be switched on or off per buffer, and each provider can
   be disabled.
-- **File uploads** to share.riseup.net or another [Up1](https://github.com/Upload/Up1) server.
-  Files are encrypted before they leave the computer, and uploads expire after 12 hours. Files
+- **File uploads** to share.riseup.net or another [Up1](https://github.com/Upload/Up1) server
+  (over `https://`, or `http://` on this computer only: the server's API key would go in the
+  clear). Files are encrypted before they leave the computer, and uploads expire after 12 hours. Files
   can be pasted, dropped onto the window or attached with the paperclip button. Image location
   and camera metadata are removed before upload. Pasted text longer than 15 lines or 10 KB can
   be uploaded the same way and sent as a link (Settings → Uploads; 0 never offers it).

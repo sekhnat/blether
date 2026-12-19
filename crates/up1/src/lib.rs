@@ -220,6 +220,27 @@ impl Server {
         Server::new(RISEUP, RISEUP_API_KEY)
     }
 
+    /// Whether this is the server at `base` (case and the final `/` aside).
+    pub fn is(&self, base: &str) -> bool {
+        Server::new(base, "").base.eq_ignore_ascii_case(&self.base)
+    }
+
+    /// Whether its API key may be sent to it: over https://, or over http:// to this computer
+    /// only (the key would go in the clear).
+    pub fn key_is_safe(&self) -> bool {
+        let lower = self.base.to_ascii_lowercase();
+        if lower.starts_with("https://") {
+            return true;
+        }
+        let Some(rest) = lower.strip_prefix("http://") else { return false };
+        let authority = rest.split('/').next().unwrap_or_default();
+        let host = match authority.strip_prefix('[') {
+            Some(v6) => v6.split(']').next().unwrap_or_default(),
+            None => authority.split(':').next().unwrap_or_default(),
+        };
+        host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    }
+
     /// The shareable link for an upload.
     pub fn link(&self, seed: &str) -> String {
         format!("{}#{seed}", self.base)
@@ -340,6 +361,23 @@ fn server_error(v: &serde_json::Value) -> Option<Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The API key goes in the clear over http://: only to this computer.
+    #[test]
+    fn its_key_is_sent_over_https_or_to_this_computer_only() {
+        for base in ["https://share.riseup.net/", "HTTPS://up.example.org", "http://localhost:8080/", "http://127.0.0.1/", "http://[::1]:9000"] {
+            assert!(Server::new(base, "k").key_is_safe(), "{base}");
+        }
+        for base in ["http://up.example.org/", "http://localhost.example.org/", "http://192.168.1.2/", "ftp://up.example.org/", "up.example.org"] {
+            assert!(!Server::new(base, "k").key_is_safe(), "{base}");
+        }
+    }
+
+    #[test]
+    fn a_server_is_the_same_whatever_the_case_or_final_slash() {
+        assert!(Server::new("https://share.riseup.net", "").is("HTTPS://share.riseup.net/ "));
+        assert!(!Server::new("https://share.riseup.net/", "").is("https://evil.example/"));
+    }
 
     #[test]
     fn roundtrip_across_length_fields() {

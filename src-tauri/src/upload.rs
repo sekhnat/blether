@@ -141,6 +141,9 @@ impl Uploads {
         .await
         .map_err(|e| e.to_string())??;
         let server = up1::Server::new(&prefs.upload_up1_server, &prefs.upload_up1_api_key);
+        if !server.key_is_safe() {
+            return Err(format!("{} does not use https://: its API key would be sent in the clear", server.base));
+        }
         let uploaded = server.upload(&self.net.client(), &enc).await;
         // A failed attempt counts too: trying again waits as long.
         *last = Some(Instant::now());
