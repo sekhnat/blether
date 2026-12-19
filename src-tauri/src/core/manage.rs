@@ -82,7 +82,18 @@ impl Core {
     }
 
     pub async fn add_ignore(&self, mask: &str, server: Option<&str>, channel: Option<&str>) -> Result<(), String> {
-        self.run_commands(CORE, &[admin::ignore_add_command(mask, server, channel)?, "/save irc".into()]).await
+        let add = admin::ignore_add_command(mask, server, channel)?;
+        let before = self.ignores().await?.len();
+        self.run_commands(CORE, &[add, "/save irc".into()]).await?;
+        // The relay runs input on WeeChat's next main-loop turn: back once it is in the list,
+        // so that an ignore added next comes after it, and the list asked for next has it.
+        for _ in 0..20 {
+            if self.ignores().await?.len() > before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(())
     }
 
     /// Delete an ignore: found again by its mask, network and channel (its number changes when
@@ -93,7 +104,15 @@ impl Core {
             .iter()
             .find(|i| i.mask == ignore.mask && i.server == ignore.server && i.channel == ignore.channel)
             .ok_or("WeeChat no longer has this ignore")?;
-        self.run_commands(CORE, &[format!("/ignore del {}", found.number), "/save irc".into()]).await
+        self.run_commands(CORE, &[format!("/ignore del {}", found.number), "/save irc".into()]).await?;
+        // Back once it is gone, so that the numbers read by the next deletion are WeeChat's.
+        for _ in 0..20 {
+            if self.ignores().await?.len() < now.len() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(())
     }
 
     // ---- channels ----
