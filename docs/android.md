@@ -119,7 +119,9 @@ show at all are set in Android's settings for Blether ("Highlights and private m
 There is one per buffer. Expanded it shows the buffer's last lines, with **Reply** (sent at
 once; if Blether is not connected, tapping the notification puts the reply in the message box)
 and **Mark read**. It goes once the buffer is read, in Blether, in another client or in WeeChat
-(Blether checks WeeChat's unread list every minute, and soon after new lines).
+(Blether checks WeeChat's unread list every minute, and soon after new lines). A notification
+stays tied to its buffer when Android ends Blether in the background: tapping it, Reply and
+Mark read still reach that buffer once Blether is running again.
 
 ## Screen and input
 

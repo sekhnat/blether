@@ -381,7 +381,7 @@
           <div class="actions"><button class="btn" onclick={() => edit(failedProfile)}>Edit connection</button></div>
         {:else if problem.type === 'unsupported_version'}
           <div class="ptitle danger"><Icon name="info" /> WeeChat is too old</div>
-          <p>The relay speaks API {problem.version}. Blether needs WeeChat 4.4 or newer with the <code>api</code> relay.</p>
+          <p>The relay speaks API {problem.version}. Blether needs WeeChat 4.10 or newer with the <code>api</code> relay.</p>
         {:else if problem.type === 'no_common_hash_algo'}
           <div class="ptitle danger"><Icon name="info" /> No common password algorithm</div>
           <p>

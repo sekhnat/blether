@@ -17,6 +17,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   Notifications now name their connection and WeeChat's own buffer, and open their buffer
   however Blether was started. A connection's sync clears only its own notifications, those of
   an earlier run too. Notifications left by 0.25.9 are cleared by the first sync.
+- A WeeChat too old for Blether was said to need 4.4 or newer; Blether needs 4.10 or newer
+  (relay api 0.6), and now says so, as do the README and the F-Droid description.
 
 ## [0.25.9] - 2026-12-19
 

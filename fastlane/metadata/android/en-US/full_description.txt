@@ -25,4 +25,4 @@
 <li>Twelve themes, the system bars in each theme's colours, and a layout for tablets.</li>
 </ul>
 
-<p>Blether needs WeeChat 4.4 or later with its relay api enabled. It is free software under the GNU General Public License, version 3 or later.</p>
+<p>Blether needs WeeChat 4.10 or later with its relay api enabled. It is free software under the GNU General Public License, version 3 or later.</p>

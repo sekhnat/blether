@@ -10,7 +10,7 @@
 [![CI](https://github.com/sekhnat/blether/actions/workflows/ci.yml/badge.svg)](https://github.com/sekhnat/blether/actions/workflows/ci.yml)
 [![End-to-end](https://github.com/sekhnat/blether/actions/workflows/e2e.yml/badge.svg)](https://github.com/sekhnat/blether/actions/workflows/e2e.yml)
 ![Platforms: Linux and Android](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Android-02d7f2?labelColor=07080b)
-![Needs WeeChat 4.4 or later](https://img.shields.io/badge/WeeChat-4.4%2B-3dffa2?labelColor=07080b)
+![Needs WeeChat 4.10 or later](https://img.shields.io/badge/WeeChat-4.10%2B-3dffa2?labelColor=07080b)
 [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-ff2a6d?labelColor=07080b)](LICENSE)
 
 [Install](#installing) · [Screenshots](#screenshots) · [Features](#features) · [Android](#android) · [Relay setup](#setting-up-the-relay) · [Docs](#documentation)
@@ -32,10 +32,12 @@ place that holds everything. It is built with Tauri 2 and Svelte 5.
   history WeeChat holds, plus an optional history kept on this computer.
 - **WeeChat underneath:** its own Tab completion, `/commands` suggested as you type (dangerous
   ones ask first), its filters, colours, tool buffers and read state.
+- **WeeChat managed without commands:** networks, channel settings, options, scripts, triggers,
+  aliases, ignores, proxies, relay ports and logs, from Settings.
 - **Notifications that respect you:** per-buffer muting, a watch list for nicks, do-not-disturb,
   and a tray badge.
 - **Media and uploads:** previews for images, video and players that load only when you ask;
-  end-to-end encrypted uploads to share.riseup.net or any Up1 server.
+  end-to-end encrypted uploads to share.riseup.net or your own Up1 server.
 - **Eleven themes**, each with its own fonts, textures and sizes.
 - **Android** too: notifications with Reply, a background connection, built-in SSH.
 - **Private by default:** Blether talks only to your relays unless you turn on previews,
@@ -151,11 +153,16 @@ The full list is in [docs/features.md](docs/features.md).
   offered on the first connection.
 - Several connections at once (relays, SSH and the built-in WeeChat), each in its own section of
   the buffer list.
-- Manage any connected WeeChat without commands: its IRC networks (add, edit, connect, remove),
-  joining channels from the network's list, every WeeChat option with its help, and scripts
-  from WeeChat's repository.
 - Passwords in the keyring, TOTP codes, and WeeChat's `/secure` data unlocked from a pop-up.
 - An optional history on this computer: offline reading, older scrollback and "While you were away".
+
+**Managing WeeChat** ([more](docs/features.md#managing-weechat)), for any connected WeeChat
+- Its IRC networks (add, edit, connect, remove), with NickServ sign-in, registration and
+  `GHOST`, and joining channels from the network's list.
+- Channel settings: topic, modes, key, limit, autojoin, invites, and the ban and exception lists.
+- Every WeeChat option with its help, saved or reloaded, and scripts from WeeChat's repository.
+- Its filters, ignores, aliases, triggers, plugins, proxies, relay ports and sockets, logs and the
+  names of its secured data.
 
 **Chat and search** ([more](docs/features.md#chat))
 - Buffer list grouped by server, pinned buffers, split view and a Ctrl+K quick switcher.
@@ -173,8 +180,8 @@ The full list is in [docs/features.md](docs/features.md).
 **Media and uploads** ([more](docs/features.md#media-and-uploads))
 - Previews for images, audio, video, Gists, Pastebin and players (Spotify, SoundCloud…), loaded
   when clicked.
-- Encrypted uploads to share.riseup.net or any Up1 server, with location data removed, and a
-  Shares list to delete them.
+- Encrypted uploads to share.riseup.net or another Up1 server (over `https://`), with location
+  data removed, and a Shares list to delete them.
 
 **Themes** ([more](docs/features.md#themes))
 - System, Light, Dark, Cyber, River, Constellation, Console, Threads, Riso, Abyss, Concrete and
@@ -203,7 +210,7 @@ Blether runs on Android phones and tablets (Android 8 or later), with all of its
 It connects to remote relays and over SSH, which is built in (keys made on the phone, imported or
 a password). Notifications come with Reply and Mark read, from a background connection or from
 [UnifiedPush](https://unifiedpush.org) push without one. It also has a tablet layout, an app
-lock and Share → Blether.
+lock and Share → Blether (text into a message box, or a file to upload).
 
 Everything that differs from the desktop is in [docs/android.md](docs/android.md).
 
@@ -213,7 +220,7 @@ Runtime, on Linux:
 
 - webkit2gtk-4.1, GTK 3 and libayatana-appindicator
 - libsecret and D-Bus
-- WeeChat 4.4 or later, on a server or locally
+- WeeChat 4.10 or later (its relay `api` 0.6), on a server or locally
 
 Optional:
 

@@ -40,7 +40,7 @@ itself. With `BLETHER_TEST_REQUIRE_TOOLS=1` (as on CI) it fails instead, naming 
 
 | Tool | Without it |
 |---|---|
-| `weechat-headless`, 4.4 or later | The live tests of the relay client, the model and the core skip: most of `cargo test`. |
+| `weechat-headless`, 4.10 or later | The live tests of the relay client, the model and the core skip: most of `cargo test`. |
 | A systemd user session (D-Bus) | The tests of "This computer" (a managed WeeChat) skip. |
 | OpenSSH (`ssh`, `ssh-keygen`, `sshd`) | The SSH tunnel and SSH prompt tests skip. |
 | podman | The tests with an IRC server (ergo), nginx, proxies or an Up1 server skip. The first run builds or pulls their images. |
