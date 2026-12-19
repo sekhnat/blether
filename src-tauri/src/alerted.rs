@@ -15,27 +15,39 @@ pub struct Alerted {
     path: PathBuf,
     /// Profile id → milliseconds since the Unix epoch (WeeChat's clock).
     all: Mutex<HashMap<String, i64>>,
+    /// Held while the file is written, so that writes land in order without holding `all`.
+    writing: Mutex<()>,
 }
 
 impl Alerted {
     /// Read the file; a missing or unreadable one is empty.
     pub fn open(path: PathBuf) -> Alerted {
         let all = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Alerted { path, all: Mutex::new(all) }
+        Alerted { path, all: Mutex::new(all), writing: Mutex::new(()) }
     }
 
     pub fn get(&self, profile_id: &str) -> Option<i64> {
         self.all.lock().get(profile_id).copied()
     }
 
-    /// Set a profile's date, written at once when it changed.
+    /// Set a profile's date and write the file when it changed.
+    #[cfg(test)]
     pub fn set(&self, profile_id: &str, date: i64) {
-        let mut all = self.all.lock();
-        if all.get(profile_id) == Some(&date) {
-            return;
+        if self.remember(profile_id, date) {
+            self.write();
         }
-        all.insert(profile_id.to_owned(), date);
-        let bytes = serde_json::to_vec(&*all).unwrap_or_default();
+    }
+
+    /// Set a profile's date in memory. Returns whether it changed (and needs a [`Alerted::write`]).
+    pub fn remember(&self, profile_id: &str, date: i64) -> bool {
+        self.all.lock().insert(profile_id.to_owned(), date) != Some(date)
+    }
+
+    /// Write the dates as they are now; a blocking call (it syncs the file). Two writes at
+    /// once land in order: each copies the dates once it is the one writing.
+    pub fn write(&self) {
+        let _writing = self.writing.lock();
+        let bytes = serde_json::to_vec(&*self.all.lock()).unwrap_or_default();
         if let Err(e) = crate::drafts::write_private(&self.path, &bytes) {
             tracing::warn!("could not write {}: {e}", self.path.display());
         }

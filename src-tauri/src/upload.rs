@@ -82,16 +82,71 @@ impl Share {
 pub struct Uploads {
     pending: Mutex<HashMap<String, Pending>>,
     last: tokio::sync::Mutex<Option<Instant>>,
-    /// Held from reading `history_path` to writing it back.
-    history_lock: Mutex<()>,
-    history_path: PathBuf,
+    history: Arc<History>,
     net: Net,
+}
+
+/// `uploads.json`. Its methods read and write the file: call them on a blocking thread.
+struct History {
+    path: PathBuf,
+    /// Held while the history is read, changed and written back (by an upload, a delete or
+    /// forgetting them all), so that none undoes another.
+    lock: Mutex<()>,
+}
+
+impl History {
+    /// Remembered uploads that have not expired yet, newest first.
+    fn all(&self) -> Vec<Record> {
+        let mut all: Vec<Record> = std::fs::read(&self.path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let cutoff = (crate::util::now_ms() as u64).saturating_sub(KEEP.as_millis() as u64);
+        all.retain(|r| r.time > cutoff);
+        all.sort_by_key(|r| std::cmp::Reverse(r.time));
+        all
+    }
+
+    fn add(&self, record: Record) -> std::io::Result<()> {
+        let _held = self.lock.lock();
+        let mut all = self.all();
+        all.push(record);
+        self.write(&all)
+    }
+
+    fn remove(&self, ident: &str) -> std::io::Result<()> {
+        let _held = self.lock.lock();
+        let rest: Vec<Record> = self.all().into_iter().filter(|r| r.ident != ident).collect();
+        self.write(&rest)
+    }
+
+    fn clear(&self) {
+        let _held = self.lock.lock();
+        let _ = self.write(&[]);
+    }
+
+    fn write(&self, all: &[Record]) -> std::io::Result<()> {
+        if all.is_empty() {
+            return match std::fs::remove_file(&self.path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+        }
+        crate::drafts::write_private(&self.path, &serde_json::to_vec_pretty(all)?)
+    }
+}
+
+/// Run `f` on a blocking thread (the history's file work), off the async runtime.
+async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
 impl Uploads {
     pub fn new(history_path: PathBuf) -> Uploads {
         // The Up1 server is the user's choice, so it may be on the LAN: no address block.
-        Uploads { pending: Mutex::default(), last: tokio::sync::Mutex::new(None), history_lock: Mutex::new(()), history_path, net: Net::trusted() }
+        Uploads {
+            pending: Mutex::default(),
+            last: tokio::sync::Mutex::new(None),
+            history: Arc::new(History { path: history_path, lock: Mutex::new(()) }),
+            net: Net::trusted(),
+        }
     }
 
     /// Hold a file for the confirmation sheet. Its type is sniffed from the bytes.
@@ -147,27 +202,24 @@ impl Uploads {
         let uploaded = server.upload(&self.net.client(), &enc).await;
         // A failed attempt counts too: trying again waits as long.
         *last = Some(Instant::now());
+        // The next upload need not wait for the history to be written.
+        drop(last);
         let delkey = uploaded.map_err(|e| e.to_string())?;
         let link = server.link(&enc.seed);
         if prefs.upload_history {
             let record = Record { ident: enc.ident.clone(), delkey, server: server.base.clone(), name, link: link.clone(), time: crate::util::now_ms() as u64 };
-            if let Err(e) = self.remember(record) {
-                tracing::warn!("cannot save {}: {e}", self.history_path.display());
+            let history = self.history.clone();
+            if let Err(e) = off_runtime(move || history.add(record)).await.and_then(|r| r.map_err(|e| e.to_string())) {
+                tracing::warn!("cannot save {}: {e}", self.history.path.display());
             }
         }
-        drop(last);
         self.cancel(cache, id);
         Ok(Uploaded { link, ident: enc.ident })
     }
 
-    /// Remembered uploads that have not expired yet, newest first.
+    /// Remembered uploads that have not expired yet, newest first. Reads the file.
     pub fn history(&self) -> Vec<Record> {
-        let mut all: Vec<Record> =
-            std::fs::read(&self.history_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let cutoff = (crate::util::now_ms() as u64).saturating_sub(KEEP.as_millis() as u64);
-        all.retain(|r| r.time > cutoff);
-        all.sort_by_key(|r| std::cmp::Reverse(r.time));
-        all
+        self.history.all()
     }
 
     /// [`Uploads::history`] with each upload's delete link and expiry, for the shares list.
@@ -175,48 +227,23 @@ impl Uploads {
         self.history().into_iter().map(Share::of).collect()
     }
 
-    /// Add an upload to the history.
-    fn remember(&self, record: Record) -> std::io::Result<()> {
-        let _history = self.history_lock();
-        let mut all = self.history();
-        all.push(record);
-        self.save_history(&all)
-    }
-
-    /// Held while the history is read, changed and written back (by an upload, a delete or
-    /// forgetting them all), so that none undoes another.
-    fn history_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
-        self.history_lock.lock()
-    }
-
-    fn save_history(&self, all: &[Record]) -> std::io::Result<()> {
-        if all.is_empty() {
-            return match std::fs::remove_file(&self.history_path) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            };
-        }
-        crate::drafts::write_private(&self.history_path, &serde_json::to_vec_pretty(all)?)
-    }
-
     /// Delete an upload from its server now, and forget it.
     pub async fn delete(&self, ident: &str) -> Result<(), String> {
-        let record = self.history().into_iter().find(|r| r.ident == ident).ok_or("unknown upload")?;
+        let history = self.history.clone();
+        let record = off_runtime(move || history.all()).await?.into_iter().find(|r| r.ident == ident).ok_or("unknown upload")?;
         let server = up1::Server::new(&record.server, "");
         match server.delete(&self.net.client(), &record.ident, &record.delkey).await {
             // Already gone (expired or deleted elsewhere) counts as deleted.
             Ok(()) | Err(up1::Error::Server { code: 9, .. }) => {}
             Err(e) => return Err(e.to_string()),
         }
-        let _history = self.history_lock();
-        let rest: Vec<Record> = self.history().into_iter().filter(|r| r.ident != ident).collect();
-        self.save_history(&rest).map_err(|e| e.to_string())
+        let (history, ident) = (self.history.clone(), ident.to_owned());
+        off_runtime(move || history.remove(&ident)).await?.map_err(|e| e.to_string())
     }
 
-    /// Forget all remembered uploads (when the setting is turned off).
+    /// Forget all remembered uploads (when the setting is turned off). Removes the file.
     pub fn forget_all(&self) {
-        let _history = self.history_lock();
-        let _ = self.save_history(&[]);
+        self.history.clear();
     }
 }
 
@@ -395,7 +422,7 @@ mod tests {
             time,
         };
         let old = crate::util::now_ms() as u64 - KEEP.as_millis() as u64 - 1000;
-        u.save_history(&[rec("old", old), rec("new", crate::util::now_ms() as u64)]).unwrap();
+        u.history.write(&[rec("old", old), rec("new", crate::util::now_ms() as u64)]).unwrap();
         use std::os::unix::fs::PermissionsExt as _;
         let mode = std::fs::metadata(dir.path().join("uploads.json")).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
@@ -426,7 +453,7 @@ mod tests {
                         link: "https://x/#s".into(),
                         time: now + i,
                     };
-                    u.remember(record).unwrap();
+                    u.history.add(record).unwrap();
                 })
             })
             .collect();

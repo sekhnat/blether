@@ -106,8 +106,15 @@ pub(crate) async fn upload_prepare_path(
     uploads_on(&app)?;
     let too_big = || format!("the file is larger than {} MB", up1::MAX_BYTES / 1_000_000);
     #[cfg(desktop)]
-    if std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?.len() > up1::MAX_BYTES as u64 {
-        return Err(too_big());
+    {
+        let p = path.clone();
+        let size = tauri::async_runtime::spawn_blocking(move || std::fs::metadata(&p).map(|m| m.len()))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{path}: {e}"))?;
+        if size > up1::MAX_BYTES as u64 {
+            return Err(too_big());
+        }
     }
     let bytes = read_chosen(&handle, &path).await?;
     if bytes.len() > up1::MAX_BYTES {

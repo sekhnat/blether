@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Saving settings, drafts, saved messages and the upload list, and unlocking an SSH key with
+  its passphrase, no longer run on the threads that carry connections and the window, so a slow
+  disk or a passphrase-protected key no longer holds them up.
+
 ## [0.25.10] - 2026-12-19
 
 ### Fixed

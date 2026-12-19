@@ -280,7 +280,7 @@ async fn ask(cfg: &Config, prompt: Prompt) -> Option<String> {
 
 /// A passphrase-protected key, decrypted with an answer from the user.
 async fn unlock_key(cfg: &Config, text: &str) -> Result<PrivateKey, Error> {
-    match russh::keys::decode_secret_key(text, None) {
+    match decode(text, None).await {
         Ok(key) => return Ok(key),
         Err(russh::keys::Error::KeyIsEncrypted) => {}
         Err(e) => return Err(Error::Key(e.to_string())),
@@ -288,12 +288,21 @@ async fn unlock_key(cfg: &Config, text: &str) -> Result<PrivateKey, Error> {
     for _ in 0..3 {
         let prompt = Prompt { text: "Enter passphrase for the SSH key saved in Blether:".into(), kind: PromptKind::Passphrase { key: "Blether".into() } };
         let Some(passphrase) = ask(cfg, prompt).await else { return Err(Error::Cancelled) };
-        match russh::keys::decode_secret_key(text, Some(&passphrase)) {
+        match decode(text, Some(passphrase)).await {
             Ok(key) => return Ok(key),
             Err(e) => tracing::info!("SSH key passphrase not accepted: {e}"),
         }
     }
     Err(Error::Key("wrong passphrase".into()))
+}
+
+/// Decode a private key on a blocking thread: decrypting one runs a key derivation (bcrypt),
+/// which would hold up the async runtime.
+async fn decode(text: &str, passphrase: Option<String>) -> Result<PrivateKey, russh::keys::Error> {
+    let text = text.to_owned();
+    tokio::task::spawn_blocking(move || russh::keys::decode_secret_key(&text, passphrase.as_deref()))
+        .await
+        .unwrap_or_else(|e| Err(russh::keys::Error::IO(std::io::Error::other(e))))
 }
 
 fn ssh(e: russh::Error) -> Error {

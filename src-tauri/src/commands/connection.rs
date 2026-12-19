@@ -149,18 +149,21 @@ pub(crate) async fn connect_saved(app: &App, profile_id: &str, totp_code: Option
         return Err("unknown profile".into());
     }
     let core = app.conns.open(&profile_id);
-    let profile = {
+    let (profile, opened) = {
         let mut settings = app.settings.lock();
         let p = settings.profile(&profile_id).cloned().ok_or("unknown profile")?;
-        if !settings.open_profiles.contains(&profile_id) {
+        let opened = !settings.open_profiles.contains(&profile_id);
+        if opened {
             settings.set_open(&profile_id, true);
-            let _ = settings.save();
         }
         set_media_proxy(&settings, &app.conns.ids());
         core.set_eager_names(eager_names(&settings, &profile_id));
         core.set_history(history_for(&app.history, &p, settings.prefs.history_days));
-        p
+        (p, opened)
     };
+    if opened {
+        let _ = app.save_settings().await;
+    }
     let typed = password.as_deref().is_some_and(|p| !p.is_empty());
     let password = resolve_password(&profile, password, &app.session_password).await;
     connect_profile(&core, &profile, password, totp_code, typed).await
@@ -199,10 +202,12 @@ pub(crate) async fn disconnect(app: State<'_, App>, profile_id: String, keep_ope
 pub(crate) async fn disconnect_profile(app: &App, profile_id: &str) {
     app.session_password.lock().remove(profile_id);
     app.conns.close(profile_id).await;
-    let mut settings = app.settings.lock();
-    settings.set_open(profile_id, false);
-    let _ = settings.save();
-    set_media_proxy(&settings, &app.conns.ids());
+    {
+        let mut settings = app.settings.lock();
+        settings.set_open(profile_id, false);
+        set_media_proxy(&settings, &app.conns.ids());
+    }
+    let _ = app.save_settings().await;
 }
 
 /// Versions and scripts of a connected WeeChat (Settings → Connection).
@@ -255,8 +260,8 @@ pub(crate) async fn trust_certificate(app: State<'_, App>, profile_id: String, f
             }
             _ => return Err("not a TLS profile".into()),
         }
-        settings.save().map_err(|e| e.to_string())?;
     }
+    app.save_settings().await?;
     connect(app, profile_id, None, None).await
 }
 

@@ -92,11 +92,11 @@ pub(crate) async fn import_settings(
     let (old_prefs, new_prefs) = {
         let mut settings = app.settings.lock();
         let old = settings_io::merge(&mut settings, file, &replace, &accept_risky.unwrap_or_default(), prefs);
-        settings.save().map_err(|e| e.to_string())?;
         app.conns.set_watch(settings.watch.clone());
         app.conns.set_notify_overrides(settings.notify_overrides.clone());
         (old, settings.prefs.clone())
     };
+    app.save_settings().await?;
     if prefs {
         // As if chosen in Settings: the tray, sounds, CSS and the rest follow, and what was
         // kept goes if the file keeps less (the settings hold the new preferences already).
@@ -306,15 +306,17 @@ pub(crate) async fn secret_storage() -> secrets::Backend {
 
 /// Forget the `/secure` passphrase saved for a profile (WeeChat asks for it again).
 #[tauri::command]
-pub(crate) async fn forget_secure_passphrase(app: State<'_, App>, id: String) -> Result<Profile, String> {
-    let key = id.clone();
-    tauri::async_runtime::spawn_blocking(move || secrets::delete_kind(&key, Kind::WeechatPassphrase)).await.map_err(|e| e.to_string())?;
-    let mut settings = app.settings.lock();
-    let p = settings.profiles.iter_mut().find(|p| p.id == id).ok_or("unknown profile")?;
-    p.has_secure_passphrase = false;
-    let p = p.clone();
-    settings.save().map_err(|e| e.to_string())?;
-    Ok(p)
+pub(crate) async fn forget_secure_passphrase(handle: AppHandle, id: String) -> Result<Profile, String> {
+    blocking(&handle, move |app| {
+        secrets::delete_kind(&id, Kind::WeechatPassphrase);
+        let mut settings = app.settings.lock();
+        let p = settings.profiles.iter_mut().find(|p| p.id == id).ok_or("unknown profile")?;
+        p.has_secure_passphrase = false;
+        let p = p.clone();
+        settings.save().map_err(|e| e.to_string())?;
+        Ok(p)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -380,7 +382,8 @@ fn apply_prefs(handle: AppHandle, app: State<'_, App>, old: &Prefs, mut prefs: P
     sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
     // Turned off: what was kept goes (a file to remove: not on every change).
     if effects.forget_uploads {
-        app.uploads.forget_all();
+        let h = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || h.state::<App>().uploads.forget_all());
     }
     app.shell.mentions_on.store(prefs.mentions_history, Ordering::Relaxed);
     if effects.purge_history {
@@ -470,18 +473,18 @@ pub(crate) async fn set_pins(handle: AppHandle, profile_id: String, names: Vec<S
 
 /// The saved messages of a connection, oldest first.
 #[tauri::command]
-pub(crate) async fn saved_lines(app: State<'_, App>, profile_id: String) -> Result<Vec<core::Mention>, String> {
-    app.saved.load(&profile_id).map_err(|e| e.to_string())
+pub(crate) async fn saved_lines(handle: AppHandle, profile_id: String) -> Result<Vec<core::Mention>, String> {
+    blocking(&handle, move |app| app.saved.load(&profile_id).map_err(|e| e.to_string())).await?
 }
 
 #[tauri::command]
-pub(crate) async fn save_line(app: State<'_, App>, line: core::Mention) -> Result<(), String> {
-    app.saved.save(&line).map(|_| ()).map_err(|e| e.to_string())
+pub(crate) async fn save_line(handle: AppHandle, line: core::Mention) -> Result<(), String> {
+    blocking(&handle, move |app| app.saved.save(&line).map(|_| ()).map_err(|e| e.to_string())).await?
 }
 
 #[tauri::command]
-pub(crate) async fn unsave_line(app: State<'_, App>, line: core::Mention) -> Result<(), String> {
-    app.saved.unsave(&line).map(|_| ()).map_err(|e| e.to_string())
+pub(crate) async fn unsave_line(handle: AppHandle, line: core::Mention) -> Result<(), String> {
+    blocking(&handle, move |app| app.saved.unsave(&line).map(|_| ()).map_err(|e| e.to_string())).await?
 }
 
 

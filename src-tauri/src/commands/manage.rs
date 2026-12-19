@@ -314,7 +314,8 @@ pub(crate) async fn open_log_folder(handle: tauri::AppHandle, app: State<'_, App
     };
     let path = app.core(&profile_id)?.options(&["logger.file.path".into()]).await?.pop().and_then(|o| o.value).unwrap_or_default();
     let folder = crate::admin::log_folder(&path, &home).ok_or_else(|| format!("Blether cannot tell where {path} is"))?;
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let made = folder.clone();
+    tauri::async_runtime::spawn_blocking(move || std::fs::create_dir_all(&made)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{}: {e}", folder.display()))?;
     let shown = folder.display().to_string();
     handle.opener().open_path(shown.clone(), None::<&str>).map_err(|e| e.to_string())?;
     Ok(shown)

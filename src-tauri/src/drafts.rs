@@ -44,13 +44,15 @@ pub fn path() -> PathBuf {
 pub struct Drafts {
     path: PathBuf,
     all: Mutex<BTreeMap<String, ProfileDrafts>>,
+    /// Held while the file is written, so that a reader never waits for the disk.
+    writing: Mutex<()>,
 }
 
 impl Drafts {
     /// Read the file (a missing or unreadable one counts as empty).
     pub fn load(path: PathBuf) -> Drafts {
         let all = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Drafts { path, all: Mutex::new(all) }
+        Drafts { path, all: Mutex::new(all), writing: Mutex::new(()) }
     }
 
     pub fn get(&self, profile_id: &str) -> ProfileDrafts {
@@ -60,7 +62,9 @@ impl Drafts {
     /// Replace a profile's entries (empty ones are dropped, histories cut to [`HISTORY_MAX`])
     /// and write the file.
     pub fn set(&self, profile_id: &str, entries: ProfileDrafts) -> io::Result<()> {
-        let mut all = self.all.lock();
+        // Taken first and held to the end: two changes at once land in the order they were
+        // made, while `all` is held only to change and copy it.
+        let _writing = self.writing.lock();
         let entries: ProfileDrafts = entries
             .into_iter()
             .map(|(name, mut e)| {
@@ -73,17 +77,21 @@ impl Drafts {
             })
             .filter(|(_, e)| !e.is_empty())
             .collect();
-        if entries.is_empty() {
-            all.remove(profile_id);
-        } else {
-            all.insert(profile_id.to_owned(), entries);
-        }
-        // Written under the lock: two changes at once land in the order they were made.
-        write_private(&self.path, &serde_json::to_vec_pretty(&*all)?)
+        let bytes = {
+            let mut all = self.all.lock();
+            if entries.is_empty() {
+                all.remove(profile_id);
+            } else {
+                all.insert(profile_id.to_owned(), entries);
+            }
+            serde_json::to_vec_pretty(&*all)?
+        };
+        write_private(&self.path, &bytes)
     }
 
     /// Forget everything and remove the file.
     pub fn delete(&self) -> io::Result<()> {
+        let _writing = self.writing.lock();
         self.all.lock().clear();
         match std::fs::remove_file(&self.path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),

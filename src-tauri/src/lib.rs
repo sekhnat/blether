@@ -77,7 +77,7 @@ struct TauriShell {
     /// The newest line seen per profile (`alerted.json`): Android notifies what arrived after
     /// it while disconnected (A1).
     #[cfg(mobile)]
-    alerted: alerted::Alerted,
+    alerted: Arc<alerted::Alerted>,
 }
 
 /// Which unread indicators are on (preferences `tray_badge`, `title_unread_count`).
@@ -104,7 +104,7 @@ impl TauriShell {
             indicators: Mutex::new(Indicators::from(&settings.prefs)),
             mentions: Arc::new(mentions::Mentions::open(mentions::path(), settings.prefs.mentions_history_days, now_ms())),
             mentions_on: AtomicBool::new(settings.prefs.mentions_history),
-            alerted: alerted::Alerted::open(alerted::path()),
+            alerted: Arc::new(alerted::Alerted::open(alerted::path())),
         }
     }
 
@@ -184,7 +184,11 @@ impl Hub for TauriShell {
 
     #[cfg(mobile)]
     fn set_alerted_until(&self, profile_id: &str, date: i64) {
-        self.alerted.set(profile_id, date);
+        // Kept in memory now; the file is written on a blocking thread (called from a core's task).
+        if self.alerted.remember(profile_id, date) {
+            let alerted = self.alerted.clone();
+            tauri::async_runtime::spawn_blocking(move || alerted.write());
+        }
     }
 
     fn ssh_secret_saved(&self, profile_id: &str, saved: bool) {
@@ -222,12 +226,12 @@ impl TauriShell {
                 return;
             }
             *f = saved;
-            let p = p.clone();
-            if let Err(e) = settings.save() {
-                tracing::warn!("saving settings failed: {e}");
-            }
-            p
+            p.clone()
         };
+        // Written on a blocking thread: this is called from the cores' tasks and commands.
+        if let Some(handle) = self.handle() {
+            app.save_soon(handle.clone(), Duration::ZERO);
+        }
         self.emit(UiEvent::Profile { profile });
     }
 }
@@ -345,6 +349,20 @@ impl App {
                 let _ = tauri::async_runtime::spawn_blocking(move || handle.state::<App>().flush_settings()).await;
             }
         });
+    }
+
+    /// Write the settings as they are now, on a blocking thread (it syncs the file): for
+    /// async code, after changing them under the lock.
+    pub(crate) async fn save_settings(&self) -> Result<(), String> {
+        let Some(handle) = self.shell.handle().cloned() else {
+            return Err("Blether is not started".into());
+        };
+        // Under the lock, as every save: a newer save made meanwhile is never overwritten by
+        // an older copy.
+        tauri::async_runtime::spawn_blocking(move || handle.state::<App>().settings.lock().save())
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
     }
 
     /// Write the settings now if a change is waiting for [`App::save_soon`].

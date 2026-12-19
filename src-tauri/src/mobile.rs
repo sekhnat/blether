@@ -73,7 +73,7 @@ mod bridge {
     use std::sync::OnceLock;
 
     use jni::objects::{GlobalRef, JClass, JObject, JString, JValue, JValueOwned};
-    use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
+    use jni::sys::{jboolean, jfloat, jint, jstring};
     use jni::{JNIEnv, JavaVM, NativeMethod};
 
     static NATIVE: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
@@ -1272,7 +1272,11 @@ pub(crate) async fn ssh_import_key(handle: AppHandle, text: Option<String>, path
         (_, Some(p)) => String::from_utf8(crate::read_chosen(&handle, &p).await?).map_err(|_| "This is not a key file.".to_owned())?,
         _ => return Err("Paste a private key or choose its file.".into()),
     };
-    let (private, public) = blether_ssh::import_key(&text, passphrase.as_deref()).map_err(|e| e.to_string())?;
+    // Decrypting runs a key derivation: on a blocking thread.
+    let (private, public) = tauri::async_runtime::spawn_blocking(move || blether_ssh::import_key(&text, passphrase.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     state().pending_keys.lock().insert(public.clone(), private);
     Ok(public)
 }
@@ -1311,8 +1315,8 @@ pub(crate) async fn trust_host_key(app: State<'_, App>, profile_id: String, fing
             crate::settings::Target::Ssh { host_key, .. } => *host_key = Some(fingerprint),
             _ => return Err("not an SSH connection".into()),
         }
-        settings.save().map_err(|e| e.to_string())?;
     }
+    app.save_settings().await?;
     crate::connect_saved(&app, &profile_id, None, None).await
 }
 

@@ -214,6 +214,22 @@ fn first_lines(text: &str) -> (String, bool) {
     (shown.join("\n"), lines.next().is_some())
 }
 
+
+/// The first files of a gist, from GitHub's answer.
+fn gist_files(body: &[u8]) -> Result<Vec<TextFile>, String> {
+    let json: serde_json::Value = serde_json::from_slice(body).map_err(|_| "unexpected answer from GitHub")?;
+    Ok(json["files"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .take(TEXT_FILES)
+        .map(|(name, f)| {
+            let (text, cut) = first_lines(f["content"].as_str().unwrap_or(""));
+            TextFile { name: name.clone(), text, truncated: cut || f["truncated"].as_bool() == Some(true) }
+        })
+        .collect())
+}
+
 impl Media {
     pub fn new(cache: Arc<MediaCache>, net: Net) -> Media {
         Media { cache, net, trusted: Net::trusted() }
@@ -289,11 +305,8 @@ impl Media {
         let mut files = Vec::new();
         if let Some(id) = src.strip_prefix("gist:").filter(|id| id.chars().all(|c| c.is_ascii_hexdigit())) {
             let body = self.fetch(&self.net, &format!("https://api.github.com/gists/{id}"), TEXT_BYTES).await?;
-            let json: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "unexpected answer from GitHub")?;
-            for (name, f) in json["files"].as_object().into_iter().flatten().take(TEXT_FILES) {
-                let (text, cut) = first_lines(f["content"].as_str().unwrap_or(""));
-                files.push(TextFile { name: name.clone(), text, truncated: cut || f["truncated"].as_bool() == Some(true) });
-            }
+            // Up to 2 MB of JSON: read on a blocking thread.
+            files = tokio::task::spawn_blocking(move || gist_files(&body)).await.map_err(|e| e.to_string())??;
         } else if let Some(id) = src.strip_prefix("pastebin:").filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric())) {
             let body = self.fetch(&self.net, &format!("https://pastebin.com/raw/{id}"), TEXT_BYTES).await?;
             let (text, truncated) = first_lines(&String::from_utf8_lossy(&body));
