@@ -478,6 +478,7 @@ macro_rules! commands {
             set_highlight_words,
             load_more,
             set_view,
+            page_error,
             mark_all_read,
             option_names,
             option_values,

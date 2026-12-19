@@ -300,6 +300,14 @@ pub(crate) async fn search(app: State<'_, App>, buffer_ids: Vec<BufferId>, query
     app.conns.search(buffer_ids, query).await
 }
 
+/// An error the page did not catch, for the log (logcat on Android, where the release page
+/// cannot be inspected). Cut short: it comes from the page.
+#[tauri::command]
+pub(crate) fn page_error(message: String) {
+    let message: String = message.chars().take(4000).collect();
+    tracing::error!(target: "page", "{message}");
+}
+
 #[tauri::command]
 pub(crate) async fn set_view(
     handle: AppHandle,
