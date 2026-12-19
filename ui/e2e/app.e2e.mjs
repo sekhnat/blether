@@ -213,9 +213,15 @@ try {
     if (!(await js('return !!window.axe'))) await js(`${axeSource}; return true;`);
     const problems = [];
     const audit = async (where) => {
+      // Once what is opening has opened: a dialog popping in is see-through for a moment, and
+      // axe reads its text as faint (Settings is loaded when first opened, on a slow runner
+      // after the click). Endless animations (a spinner) are not waited for.
+      await until(`${where}: still`, () =>
+        js(`return document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity)`),
+      );
       const found = await js(`return axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations
         .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-        .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 4).map((n) => n.target.join(' ')) })))`);
+        .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 4).map((n) => n.target.join(' ') + ': ' + n.failureSummary) })))`);
       for (const f of found) problems.push({ where, ...f });
     };
     await audit('main screen');
