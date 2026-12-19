@@ -788,4 +788,15 @@ describe('mentions of several connections', () => {
       ['two', 1],
     ]);
   });
+  it('shows the same row once, so the rows of a group have keys of their own', () => {
+    const a = meta(1, 'irc.libera.#rust');
+    const owner = { 1: 'one' };
+    const kept: Mention = { profile: 'one', date: 5000, buffer: 'irc.libera.#rust', label: '#rust', line_id: 1, nick: 'x', text: 'old' };
+    const row = { buffer: 'irc.libera.#rust', label: '#rust', server: 'libera', bufferId: 1, date: 9000, lineId: 7, nick: 'x', text: 'new', private: false };
+    const items = mentionItems([kept, { ...kept }], [row, { ...row }], [a], 10_000, owner);
+    expect(items.map((it) => it.text)).toEqual(['old', 'new']);
+    // As MentionsView keys them.
+    const keys = mentionGroups(items).flatMap((g) => g.items.map((it) => `${it.date}:${it.lineId}:${it.text}`));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
 });

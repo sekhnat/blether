@@ -888,7 +888,16 @@ export function mentionItems(history: Mention[], live: MentionItem[], metas: Buf
     const m = byName.get(`${conn(h.profile)}\u0000${h.buffer}`);
     items.push({ ...(owner ? { profile: h.profile } : {}), buffer: h.buffer, label: m?.label ?? h.label, server: m?.server ?? null, bufferId: m?.id ?? null, date: h.date, lineId: null, nick: h.nick, text: h.text, private: false });
   }
-  return items.sort((a, b) => a.date - b.date);
+  // The same row twice is shown once: the Mentions view keys its rows by these, and a key
+  // seen twice stops it from opening at all.
+  const rows = new Set<string>();
+  const unique = items.filter((it) => {
+    const k = `${conn(it.profile)}\u0000${it.buffer}\u0000${it.date}\u0000${it.lineId}\u0000${it.text}`;
+    if (rows.has(k)) return false;
+    rows.add(k);
+    return true;
+  });
+  return unique.sort((a, b) => a.date - b.date);
 }
 
 /** Mentions (not private messages) after `seen` (ms), for the sidebar entry. */
