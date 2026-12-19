@@ -6,6 +6,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: a push notification arriving just as Blether was opened (or Blether opened just as
+  a push woke it) could start a second connection to WeeChat beside the window's. Both
+  stayed connected until Blether ended, so every mention was kept twice in the history and
+  could be notified twice. The window now always takes the connection a push started, and a
+  push no longer starts one once the window has its own.
+
 ## [0.25.7] - 2026-12-19
 
 ### Fixed
