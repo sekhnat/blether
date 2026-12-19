@@ -998,23 +998,19 @@ static NOTIFIED: Mutex<BTreeMap<i64, String>> = Mutex::new(BTreeMap::new());
 
 /// Buffers of a connection (`profile_id`) were read, or it synced: their notifications go.
 /// With one connection open, a sync clears every notification of a buffer with nothing
-/// unread, those of an earlier run too; with several, only those of its own buffers.
+/// unread, those of an earlier run too, but not those of a connection closed meanwhile; with
+/// several, only those of its own buffers ([`crate::read_notices::for_connection`]).
 pub(crate) fn read_notices(profile_id: Option<&str>, read: ReadNotices) {
     let several = connections().is_some_and(|c| c.ids().len() > 1);
-    let read = match read {
-        ReadNotices::KeepOnly(keep) if several => {
-            let notified = NOTIFIED.lock();
-            ReadNotices::Cancel(notified.iter().filter(|(b, p)| Some(p.as_str()) == profile_id && !keep.contains(b)).map(|(b, _)| *b).collect())
-        }
-        read => read,
-    };
-    {
+    let read = {
         let mut notified = NOTIFIED.lock();
+        let read = crate::read_notices::for_connection(read, profile_id, several, &notified);
         match &read {
             ReadNotices::Cancel(ids) => ids.iter().for_each(|b| drop(notified.remove(b))),
             ReadNotices::KeepOnly(keep) => notified.retain(|b, _| keep.contains(b)),
         }
-    }
+        read
+    };
     in_background("clearing notifications", move || match read {
         ReadNotices::Cancel(ids) => bridge::cancel_messages(&ids),
         ReadNotices::KeepOnly(ids) => bridge::keep_messages(&ids),

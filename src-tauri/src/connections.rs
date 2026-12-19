@@ -39,10 +39,18 @@ pub trait Hub: Send + Sync + 'static {
 /// A buffer keeps WeeChat's id unless another connection's buffer has it already; then it gets
 /// a small one of Blether's own. With one connection, the page sees WeeChat's ids, as before
 /// (Android's notifications keep them across a restart of the process).
+///
+/// An id is never given to another buffer while Blether runs, closed or not: a notification of
+/// a closed connection's buffer must not reach (or Reply to) the buffer of another that took
+/// its id. A buffer that comes back (a reconnect) gets the id it had.
 #[derive(Default)]
 pub struct Ids {
     to_local: HashMap<BufferId, (String, BufferId)>,
     to_global: HashMap<(String, BufferId), BufferId>,
+    /// Every id given out in this run, and to which buffer; never forgotten.
+    issued: HashMap<BufferId, (String, BufferId)>,
+    /// The same, by buffer.
+    issued_to: HashMap<(String, BufferId), BufferId>,
     spare: BufferId,
 }
 
@@ -53,18 +61,22 @@ impl Ids {
         if let Some(g) = self.to_global.get(&key) {
             return *g;
         }
-        let g = if local > 0 && !self.to_local.contains_key(&local) {
+        let g = if let Some(g) = self.issued_to.get(&key) {
+            *g
+        } else if local > 0 && !self.issued.contains_key(&local) {
             local
         } else {
             loop {
                 self.spare += 1;
-                if !self.to_local.contains_key(&self.spare) {
+                if !self.issued.contains_key(&self.spare) {
                     break self.spare;
                 }
             }
         };
         self.to_local.insert(g, key.clone());
-        self.to_global.insert(key, g);
+        self.to_global.insert(key.clone(), g);
+        self.issued.insert(g, key.clone());
+        self.issued_to.insert(key, g);
         g
     }
 
@@ -401,6 +413,28 @@ mod tests {
         ids.global("c", other + 1);
         let next = ids.global("c", 1_700_000_000_000_001);
         assert!(next != other + 1 && next != other && next > 0, "{next}");
+    }
+
+    /// A notification of a closed connection's buffer must not reach the buffer of another that
+    /// took its id: ids are never given to another buffer while Blether runs.
+    #[test]
+    fn a_closed_connections_ids_are_not_given_to_another() {
+        let mut ids = Ids::default();
+        assert_eq!(ids.global("b", 10), 10);
+        ids.retain("b", &HashSet::new());
+        assert_eq!(ids.local(10), None, "b's buffer is gone");
+        let a = ids.global("a", 10);
+        assert_ne!(a, 10, "a's buffer gets an id of its own");
+        assert_eq!(ids.local(10), None, "b's old notification reaches nothing");
+        assert_eq!(ids.local(a), Some(("a", 10)));
+        // Its own id again when the same buffer comes back (a reconnect).
+        ids.retain("a", &HashSet::new());
+        assert_eq!(ids.global("a", 10), a);
+        ids.retain("a", &HashSet::new());
+        let mut fresh = Ids::default();
+        fresh.global("b", 10);
+        fresh.retain("b", &HashSet::new());
+        assert_eq!(fresh.global("b", 10), 10, "b reconnected keeps WeeChat's id");
     }
 
     #[test]
