@@ -55,16 +55,24 @@
     }, 150);
   });
 
+  // The latest change of each option: an answer to an earlier one (a switch, then Reset at
+  // once) is not shown over it.
+  const changes: Record<string, number> = {};
   async function set(name: string, value: string | null) {
+    const change = (changes[name] = (changes[name] ?? 0) + 1);
     errors = { ...errors, [name]: '' };
+    // What the control shows now (it changed before asking), so that WeeChat's answer always
+    // sets it, even an answer that is the value from before.
+    const prev = values[name];
+    if (prev && value !== null) values = { ...values, [name]: { ...prev, value } };
     try {
       const v = await invoke<OptionValue>('set_option', { profileId, name, value });
-      values = { ...values, [name]: v };
+      if (changes[name] === change) values = { ...values, [name]: v };
     } catch (e) {
+      if (changes[name] !== change) return;
       errors = { ...errors, [name]: String(e) };
       // Back to what WeeChat has.
-      const prev = values[name];
-      values = { ...values, [name]: { ...prev } };
+      if (prev) values = { ...values, [name]: prev };
     }
   }
 
