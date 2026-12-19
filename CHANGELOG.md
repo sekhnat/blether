@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.10] - 2026-12-19
+
 ### Fixed
 
 - Android: tapping Reconnect in the "Disconnected" notification while Blether was stopping its
@@ -513,7 +515,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.9...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.10...HEAD
+[0.25.10]: https://github.com/sekhnat/blether/compare/v0.25.9...v0.25.10
 [0.25.9]: https://github.com/sekhnat/blether/compare/v0.25.8...v0.25.9
 [0.25.8]: https://github.com/sekhnat/blether/compare/v0.25.7...v0.25.8
 [0.25.7]: https://github.com/sekhnat/blether/compare/v0.25.6...v0.25.7

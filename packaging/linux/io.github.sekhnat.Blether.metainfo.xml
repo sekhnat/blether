@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.25.10" date="2026-12-19">
+      <description>
+        <p>Android notifications reach their own buffer after Blether restarts, Reconnect no longer risks a crash, and the WeeChat needed is said to be 4.10.</p>
+      </description>
+    </release>
     <release version="0.25.9" date="2026-12-19">
       <description>
         <p>A link with many closing parentheses no longer freezes Blether, history lines and saved secrets are no longer lost, and notifications and upload links go to their own buffer.</p>

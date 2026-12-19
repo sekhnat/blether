@@ -1,0 +1,1 @@
+Android notifications reach their own buffer after Blether restarts, Reconnect no longer risks a crash, and the WeeChat needed is said to be 4.10.
