@@ -6,6 +6,21 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Mentions still did not open for some: a mention kept twice in the history gave two rows
+  the same key, and the view stopped before it was shown. A row is now shown once, and the
+  history drops entries written twice (the file is put right when it is next read).
+- The Mentions view on a phone: the count and how long mentions are kept go on a line under
+  the tabs, beside Clear history, rather than squeezed into a narrow column.
+- Ignores added or deleted one after the other could be listed out of order, or the wrong
+  one deleted: Blether now waits until WeeChat has made each change.
+
+### Changed
+
+- Errors the page does not catch are written to Blether's log (`adb logcat -s blether` on
+  Android), so that a problem like the one above can be found without a debug build.
+
 ## [0.25.6] - 2026-12-19
 
 ### Fixed
