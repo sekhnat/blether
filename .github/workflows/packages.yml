@@ -19,6 +19,9 @@
 # `android-x86_64` entries (with an empty signature: Android checks the APK's own); the app
 # offers its own in Settings → About. Without the keystore the APKs are built unsigned and not
 # published.
+#
+# A tag's release waits for CI and End-to-end to pass on its commit (the `checks` job). Every
+# action is pinned to a commit, with its version beside it.
 name: Packages
 
 on:
@@ -48,7 +51,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-22.04-arm
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check that the tag matches the app version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -67,14 +70,14 @@ jobs:
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
             libsecret-1-dev libdbus-1-dev
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: packages-${{ matrix.arch }}
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -142,24 +145,24 @@ jobs:
       - name: Install and start the .deb
         run: |
           sudo apt-get install -y ./target/release/bundle/deb/*.deb
-          BLETHER_SECRETS=file dbus-run-session -- xvfb-run -a timeout 20 blether > deb.log 2>&1 && status=0 || status=$?
+          BLETHER_SECRETS=file BLETHER_NO_UPDATE=1 dbus-run-session -- xvfb-run -a timeout 20 blether > deb.log 2>&1 && status=0 || status=$?
           cat deb.log
           test "$status" -eq 124
           if grep -q panicked deb.log; then exit 1; fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deb-${{ matrix.arch }}
           path: target/release/bundle/deb/*.deb
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tarball-${{ matrix.arch }}
           path: |
             target/release/bundle/tarball/blether-${{ matrix.arch }}.tar.gz
             target/release/bundle/tarball/blether-${{ matrix.arch }}.tar.gz.sig
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appimage-${{ matrix.arch }}
           path: |
@@ -171,9 +174,9 @@ jobs:
     name: Android APK
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: 21
@@ -188,16 +191,16 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: android
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -235,22 +238,58 @@ jobs:
           done
           ls -l dist
 
-      - uses: actions/upload-artifact@v7
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/blether-release.jks"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apk
           path: dist/*.apk
           if-no-files-found: error
 
+  # A release is published only once CI and End-to-end have passed on the tagged commit (the
+  # version commit, pushed to main just before its tag: scripts/release.sh --push).
+  checks:
+    name: CI and End-to-end passed
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for CI and End-to-end on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for workflow in ci.yml e2e.yml; do
+            for i in $(seq 1 140); do
+              run=$(gh run list --workflow "$workflow" --commit "$GITHUB_SHA" --event push --limit 1 --json status,conclusion,url --jq '.[0] // empty')
+              if [ -z "$run" ] && [ "$i" -ge 15 ]; then
+                echo "::error::$workflow has not run on $GITHUB_SHA: push it to main before its tag"; exit 1
+              fi
+              if [ -n "$run" ] && [ "$(echo "$run" | jq -r .status)" = completed ]; then
+                conclusion=$(echo "$run" | jq -r .conclusion)
+                echo "$workflow: $conclusion ($(echo "$run" | jq -r .url))"
+                [ "$conclusion" = success ] || { echo "::error::$workflow did not pass on $GITHUB_SHA"; exit 1; }
+                continue 2
+              fi
+              sleep 60
+            done
+            echo "::error::$workflow did not finish on $GITHUB_SHA"; exit 1
+          done
+
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, android]
+    needs: [linux, android, checks]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
@@ -310,7 +349,7 @@ jobs:
       group: latest-main
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true

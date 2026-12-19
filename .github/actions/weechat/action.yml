@@ -18,7 +18,7 @@ runs:
           cmake pkg-config libcurl4-gnutls-dev libgnutls28-dev zlib1g-dev libzstd-dev \
           libgcrypt20-dev libcjson-dev python3-dev
     - id: cache
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/weechat
         key: weechat-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04

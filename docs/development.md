@@ -85,7 +85,9 @@ for x86_64 and for aarch64 (on GitHub's ARM runners), for every push and pull re
 archive with the scripts. Pull requests keep them as workflow artifacts. Every push to `main`
 also publishes them to the [`latest-main`](https://github.com/sekhnat/blether/releases/tag/latest-main)
 prerelease, which installs following Main update from. Pushing a tag `vX.Y.Z` that matches the
-version in `src-tauri/tauri.conf.json` publishes them as a GitHub release. Both carry the
+version in `src-tauri/tauri.conf.json` publishes them as a GitHub release, once CI and
+End-to-end have passed on the tagged commit (pushed to `main` first, as `scripts/release.sh
+--push` does). The workflows' actions are pinned to commits, with their versions beside them. Both carry the
 `latest.json` the updater reads (`linux-<arch>` is the AppImage, `linux-<arch>-tarball` the
 archive), signed in CI with the `TAURI_SIGNING_PRIVATE_KEY` secret.
 
