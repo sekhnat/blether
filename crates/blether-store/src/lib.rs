@@ -25,6 +25,14 @@ use weechat_api::{Buffer, Line};
 pub const BATCH_LINES: usize = 200;
 /// Longest time a queued line waits for its commit.
 pub const BATCH_DELAY: Duration = Duration::from_secs(2);
+/// How long a write waits for another writer (a second Blether, a backup tool) to let go of
+/// the file before its commit fails.
+const BUSY_TIMEOUT: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(5) };
+/// Commits tried for the same queued writes before they are dropped: they are kept through a
+/// busy file or a full disk, but not for ever.
+const COMMIT_TRIES: u32 = 5;
+/// Queued lines past which writes that cannot be committed are dropped, whatever the tries.
+const MAX_QUEUED_LINES: usize = 50_000;
 
 const SCHEMA_VERSION: i32 = 2;
 const SCHEMA: &str = "
@@ -104,8 +112,11 @@ impl Store {
         // Created private before SQLite opens it; SQLite then never widens it.
         OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)?;
         let mut conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // Deleted lines (a purge, a profile removed) are overwritten, not left in free pages.
+        conn.pragma_update(None, "secure_delete", true)?;
         let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version < 1 {
             let tx = conn.transaction()?;
@@ -301,7 +312,6 @@ impl Drop for Store {
 /// secrets in them) nor when tagged `no_log`. Remove those an older version wrote, overwriting
 /// the freed pages and compacting the file so that nothing of them stays on disk.
 fn forget_unkept_lines(conn: &mut Connection) -> rusqlite::Result<()> {
-    conn.pragma_update(None, "secure_delete", true)?;
     let tx = conn.transaction()?;
     tx.execute(
         "DELETE FROM lines WHERE buffer = 'core.secured_data'
@@ -335,8 +345,7 @@ fn line_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Line> {
 
 /// The writer thread: queue writes, commit them in batches, run reads after a commit.
 fn writer(mut conn: Connection, rx: mpsc::Receiver<Op>) {
-    let mut queued: Vec<Write> = Vec::new();
-    let mut queued_lines = 0;
+    let mut queue = Queue::default();
     let mut since: Option<Instant> = None;
     loop {
         let op = match since {
@@ -352,38 +361,63 @@ fn writer(mut conn: Connection, rx: mpsc::Receiver<Op>) {
         };
         match op {
             Some(Op::Write(w)) => {
-                queued_lines += match &w {
-                    Write::Lines { lines, .. } => lines.len(),
-                    Write::Buffer { .. } => 1,
-                };
-                queued.push(w);
+                queue.push(w);
                 since.get_or_insert_with(Instant::now);
-                if queued_lines < BATCH_LINES {
+                if queue.lines < BATCH_LINES {
                     continue;
                 }
             }
             Some(Op::Run(job)) => {
-                commit(&mut conn, &mut queued);
+                queue.commit(&mut conn);
                 job(&mut conn);
-                (queued_lines, since) = (0, None);
-                continue;
             }
             None => {}
         }
-        commit(&mut conn, &mut queued);
-        (queued_lines, since) = (0, None);
+        queue.commit(&mut conn);
+        // What could not be committed is tried again after the delay.
+        since = (!queue.writes.is_empty()).then(Instant::now);
     }
-    commit(&mut conn, &mut queued);
+    queue.commit(&mut conn);
 }
 
-fn commit(conn: &mut Connection, queued: &mut Vec<Write>) {
-    if queued.is_empty() {
-        return;
+/// Writes not committed yet.
+#[derive(Default)]
+struct Queue {
+    writes: Vec<Write>,
+    /// Lines (and buffers) in `writes`.
+    lines: usize,
+    /// Commits of `writes` that failed.
+    failed: u32,
+}
+
+impl Queue {
+    fn push(&mut self, w: Write) {
+        self.lines += match &w {
+            Write::Lines { lines, .. } => lines.len(),
+            Write::Buffer { .. } => 1,
+        };
+        self.writes.push(w);
     }
-    if let Err(e) = write_all(conn, queued) {
-        tracing::warn!("history: writing failed: {e}");
+
+    /// Commit what is queued. On failure it stays queued for the next commit, unless it was
+    /// tried [`COMMIT_TRIES`] times or grew past [`MAX_QUEUED_LINES`].
+    fn commit(&mut self, conn: &mut Connection) {
+        if self.writes.is_empty() {
+            return;
+        }
+        match write_all(conn, &self.writes) {
+            Ok(()) => {}
+            Err(e) => {
+                self.failed += 1;
+                if self.failed < COMMIT_TRIES && self.lines <= MAX_QUEUED_LINES {
+                    tracing::warn!("history: writing failed ({e}); trying again");
+                    return;
+                }
+                tracing::error!("history: writing failed {} times ({e}); {} lines not kept", self.failed, self.lines);
+            }
+        }
+        *self = Queue::default();
     }
-    queued.clear();
 }
 
 fn write_all(conn: &mut Connection, queued: &[Write]) -> rusqlite::Result<()> {
@@ -540,6 +574,24 @@ mod tests {
         let other = Connection::open(&path).unwrap();
         let n: i64 = other.query_row("SELECT COUNT(*) FROM lines", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+
+    /// Lines whose commit failed (another writer held the file past the busy timeout) are
+    /// kept and written by a later commit, not dropped.
+    #[test]
+    fn lines_are_kept_when_the_file_is_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        let store = Store::open(&path).unwrap();
+        store.flush().unwrap();
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        write(&store, "p", &buffer("b"), &[line(1, 100, "while busy")], 1);
+        // Commits (and fails: the file is busy), then reads what is committed.
+        assert_eq!(store.count("p").unwrap(), 0);
+        other.execute_batch("COMMIT").unwrap();
+        assert_eq!(store.count("p").unwrap(), 1, "written once the file is free");
+        assert_eq!(store.buffers("p").unwrap().len(), 1);
     }
 
     /// A history written before version 2 loses, once, the lines of free buffers (the /secure
