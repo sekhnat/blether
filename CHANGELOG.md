@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- In the light scheme, red text (Clear and Close in a buffer's menu, and other actions that
+  remove something) was a little too faint to read easily on menus and hovered rows.
+
 ## [0.26.0] - 2026-12-19
 
 ### Fixed

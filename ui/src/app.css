@@ -88,7 +88,7 @@
   --accent-fg: #ffffff;
   --accent-soft: rgba(100, 80, 240, 0.1);
   --teal: #0d9488;
-  --danger: #dc2626;
+  --danger: #b91c1c;
   --warn: #b45309;
   --ok: #16a34a;
   --highlight-bg: rgba(245, 158, 11, 0.1);
@@ -133,7 +133,7 @@
     --accent-fg: #ffffff;
     --accent-soft: rgba(100, 80, 240, 0.1);
     --teal: #0d9488;
-    --danger: #dc2626;
+    --danger: #b91c1c;
     --danger-fg: #ffffff;
     --warn: #b45309;
     --ok: #16a34a;
