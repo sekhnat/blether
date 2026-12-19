@@ -1,0 +1,1 @@
+On Android, a push arriving just as Blether was opened no longer starts a second connection that kept and notified every mention twice.

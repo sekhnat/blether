@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.8] - 2026-12-19
+
 ### Fixed
 
 - Android: a push notification arriving just as Blether was opened (or Blether opened just as
@@ -470,7 +472,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.7...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.8...HEAD
+[0.25.8]: https://github.com/sekhnat/blether/compare/v0.25.7...v0.25.8
 [0.25.7]: https://github.com/sekhnat/blether/compare/v0.25.6...v0.25.7
 [0.25.6]: https://github.com/sekhnat/blether/compare/v0.25.5...v0.25.6
 [0.25.5]: https://github.com/sekhnat/blether/compare/v0.25.4...v0.25.5
