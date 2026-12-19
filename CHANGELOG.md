@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.6] - 2026-12-19
+
 ### Fixed
 
 - Android: Mentions in the buffer list did nothing on a phone. The Mentions view opened
@@ -443,7 +445,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.5...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.25.6...HEAD
+[0.25.6]: https://github.com/sekhnat/blether/compare/v0.25.5...v0.25.6
 [0.25.5]: https://github.com/sekhnat/blether/compare/v0.25.4...v0.25.5
 [0.25.4]: https://github.com/sekhnat/blether/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/sekhnat/blether/compare/v0.25.2...v0.25.3

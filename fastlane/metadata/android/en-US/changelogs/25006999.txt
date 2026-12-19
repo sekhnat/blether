@@ -1,0 +1,1 @@
+Mentions open again on Android phones, the message box no longer stays tall and empty after a time in the tray, and Set up your IRC and the WeeChat option switches no longer miss WeeChat's answer.
