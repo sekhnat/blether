@@ -6,6 +6,31 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A link followed by many closing parentheses, which anyone in a channel can send, froze
+  Blether: a line of 64 KB took 38 seconds to show. It is now shown at once.
+- Local history: lines whose writing failed (the file held by another program for more than
+  5 seconds, or a full disk) were dropped. They are kept and written once the file is free.
+  Deleted lines (those past the days kept, or of a connection removed) are overwritten on disk.
+- With several connections, a notification of a connection that was closed could open, mark
+  read or Reply to the buffer of another connection that took its number. A buffer's number is
+  now never given to another while Blether runs, and the last connection left keeps the closed
+  one's notifications rather than clearing them.
+- An upload's link went to the buffer shown when the upload finished, not the one it was made
+  in: switching buffers while a file uploaded sent the link to (or put it in the message box
+  of) the wrong channel. It now goes to its own buffer, into its message box if it is not shown.
+- Without a keyring, a `secrets.json` that could not be read was taken as empty, and the next
+  secret saved replaced all the others. One that cannot be parsed is now moved aside, as
+  `secrets.json.bad-<time>`, and one that cannot be read is left alone.
+- Android: the "Stay connected" service ended Blether when it was stopped before Android had
+  started it (a connection that failed at once). It now starts, then stops.
+- Importing settings with their preferences did not purge the history when the file kept it
+  for fewer days, nor forget upload history when the file turned it off.
+- Importing preferences that name another Up1 server kept the API key saved here, which went
+  to that server with the next upload. The key now stays only for the same server, and an
+  upload with a key goes over `https://` (or `http://` to this computer) only.
+
 ## [0.25.8] - 2026-12-19
 
 ### Fixed
