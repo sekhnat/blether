@@ -6,6 +6,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: Mentions in the buffer list did nothing on a phone. The Mentions view opened
+  behind the buffer list, which stayed open; it now closes, and the Mentions view has the
+  Buffers button to open it again.
+- The message box could stay tall and empty after a time in the tray. Fitted to its text
+  while it was narrow, the placeholder wrapped into many lines, and nothing fitted it again
+  until the next key. It is now fitted again whenever its width changes or the window is shown.
+- "Set up your IRC" could keep waiting with the network already connected, when the server
+  answered before the setup had finished. The server buffer is now shown either way.
+- WeeChat options: a switch turned on and then reset at once could stay ticked with the
+  option off. It now always shows WeeChat's answer to the latest change.
+
 ## [0.25.5] - 2026-12-18
 
 ### Security
