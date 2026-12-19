@@ -131,8 +131,10 @@ pub fn preview(here: &Settings, file: &Settings) -> Vec<ImportProfile> {
 /// when their id is in `replace` (else kept); a profile added or replaced brings its pins,
 /// overrides and watched nicks. A profile with [`risky_options`] is skipped unless its id is
 /// in `accept_risky`. With `prefs`, the preferences are replaced too (the Up1 API key
-/// stays). Secrets saved here for a replaced profile stay usable.
-pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], accept_risky: &[String], prefs: bool) {
+/// stays). Secrets saved here for a replaced profile stay usable. Returns the preferences
+/// before, to act on what changed (`save_prefs`).
+pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], accept_risky: &[String], prefs: bool) -> Prefs {
+    let before = here.prefs.clone();
     for mut p in std::mem::take(&mut file.profiles) {
         if !risky_options(&p).is_empty() && !accept_risky.contains(&p.id) {
             continue;
@@ -163,6 +165,7 @@ pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], accept
         here.prefs = file.prefs;
         here.prefs.upload_up1_api_key = key;
     }
+    before
 }
 
 /// The file's entry for a profile replaces this computer's (none in the file: none here).
@@ -256,9 +259,11 @@ mod tests {
         assert_eq!(s.watch["b"], ["bob"]);
         assert_eq!(s.prefs.history_days, 7);
 
-        // Replace B and the preferences.
+        // Replace B and the preferences: the ones before are returned, as what changed
+        // (the history kept for fewer days, to purge) can no longer be seen in `s`.
         let mut s = here();
-        merge(&mut s, file, &["b".into()], &[], true);
+        let before = merge(&mut s, file, &["b".into()], &[], true);
+        assert_eq!(before.history_days, 7);
         let b = s.profile("b").unwrap();
         assert_eq!(b.name, "B from the file");
         assert!(b.has_totp_secret, "the secret saved here still works");

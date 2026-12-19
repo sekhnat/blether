@@ -89,17 +89,18 @@ pub(crate) async fn import_settings(
     prefs: bool,
 ) -> Result<Settings, String> {
     let file = settings_io::parse(&read_chosen(&handle, &path).await?)?;
-    let new_prefs = {
+    let (old_prefs, new_prefs) = {
         let mut settings = app.settings.lock();
-        settings_io::merge(&mut settings, file, &replace, &accept_risky.unwrap_or_default(), prefs);
+        let old = settings_io::merge(&mut settings, file, &replace, &accept_risky.unwrap_or_default(), prefs);
         settings.save().map_err(|e| e.to_string())?;
         app.conns.set_watch(settings.watch.clone());
         app.conns.set_notify_overrides(settings.notify_overrides.clone());
-        settings.prefs.clone()
+        (old, settings.prefs.clone())
     };
     if prefs {
-        // As if chosen in Settings: the tray, sounds, CSS and the rest follow.
-        save_prefs(handle, app.clone(), new_prefs)?;
+        // As if chosen in Settings: the tray, sounds, CSS and the rest follow, and what was
+        // kept goes if the file keeps less (the settings hold the new preferences already).
+        apply_prefs(handle, app.clone(), &old_prefs, new_prefs)?;
     }
     Ok(app.settings.lock().clone())
 }
@@ -339,27 +340,50 @@ pub(crate) async fn delete_profile(handle: AppHandle, app: State<'_, App>, id: S
 }
 
 #[tauri::command]
-pub(crate) fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Prefs) -> Result<(), String> {
-    {
-        let stored = &app.settings.lock().prefs;
-        // A choice made in Settings, or one made earlier, means no need to ask on close.
-        prefs.close_to_tray_asked |= stored.close_to_tray_asked || prefs.close_to_tray != stored.close_to_tray;
+pub(crate) fn save_prefs(handle: AppHandle, app: State<'_, App>, prefs: Prefs) -> Result<(), String> {
+    let old = app.settings.lock().prefs.clone();
+    apply_prefs(handle, app, &old, prefs)
+}
+
+/// What a change of preferences does besides being kept.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct PrefsEffects {
+    /// Upload history turned off: what was kept goes.
+    forget_uploads: bool,
+    /// History kept for another number of days: older lines go.
+    purge_history: bool,
+    /// How updates are looked for changed (the desktop's updates).
+    #[cfg_attr(mobile, allow(dead_code))]
+    update_changed: bool,
+}
+
+impl PrefsEffects {
+    fn of(old: &Prefs, new: &Prefs) -> Self {
+        PrefsEffects {
+            forget_uploads: old.upload_history && !new.upload_history,
+            purge_history: old.history_days != new.history_days,
+            update_changed: (old.update_automatically, &old.update_channel) != (new.update_automatically, &new.update_channel),
+        }
     }
+}
+
+/// Use `prefs`, which replace `old` (the ones in use until now, which the settings may no
+/// longer hold: an import).
+fn apply_prefs(handle: AppHandle, app: State<'_, App>, old: &Prefs, mut prefs: Prefs) -> Result<(), String> {
+    // A choice made in Settings, or one made earlier, means no need to ask on close.
+    prefs.close_to_tray_asked |= old.close_to_tray_asked || prefs.close_to_tray != old.close_to_tray;
     // Settings save on every change (each step of a slider): only touch the tray and the
     // title when what they show changed.
-    let update_changed = {
-        let stored = &app.settings.lock().prefs;
-        (stored.update_automatically, &stored.update_channel) != (prefs.update_automatically, &prefs.update_channel)
-    };
+    let effects = PrefsEffects::of(old, &prefs);
     let indicators = Indicators::from(&prefs);
     let indicators_changed = std::mem::replace(&mut *app.shell.indicators.lock(), indicators) != indicators;
     sync_css_watcher(&handle, &app.css_watcher, prefs.custom_css);
     // Turned off: what was kept goes (a file to remove: not on every change).
-    if !prefs.upload_history && app.settings.lock().prefs.upload_history {
+    if effects.forget_uploads {
         app.uploads.forget_all();
     }
     app.shell.mentions_on.store(prefs.mentions_history, Ordering::Relaxed);
-    if app.settings.lock().prefs.history_days != prefs.history_days {
+    if effects.purge_history {
         app.history.purge(prefs.history_days);
     }
     #[cfg(mobile)]
@@ -372,11 +396,9 @@ pub(crate) fn save_prefs(handle: AppHandle, app: State<'_, App>, mut prefs: Pref
     app.settings.lock().prefs = prefs;
     app.save_soon(handle.clone(), PREFS_SAVE_DELAY);
     #[cfg(desktop)]
-    if update_changed {
+    if effects.update_changed {
         updates::nudge(&handle);
     }
-    #[cfg(mobile)]
-    let _ = update_changed;
     Ok(())
 }
 
@@ -462,3 +484,16 @@ pub(crate) async fn unsave_line(app: State<'_, App>, line: core::Mention) -> Res
     app.saved.unsave(&line).map(|_| ()).map_err(|e| e.to_string())
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_change_of_preferences_does() {
+        let old = Prefs { history_days: 30, upload_history: true, ..Prefs::default() };
+        assert_eq!(PrefsEffects::of(&old, &old), PrefsEffects::default());
+        let new = Prefs { history_days: 7, upload_history: false, update_automatically: !old.update_automatically, ..old.clone() };
+        assert_eq!(PrefsEffects::of(&old, &new), PrefsEffects { forget_uploads: true, purge_history: true, update_changed: true });
+    }
+}
