@@ -63,9 +63,9 @@ impl Core {
         }
     }
 
-    /// While connecting, show the buffers kept in the local history with their last lines
-    /// (G19); the sync replaces them.
-    pub(super) async fn show_history(&self) {
+    /// While connecting (`attempt`), show the buffers kept in the local history with their
+    /// last lines (G19); the sync replaces them.
+    pub(super) async fn show_history(&self, attempt: u64) {
         let Some((store, profile)) = self.history() else { return };
         if !self.state().model.buffer_ids().is_empty() {
             return;
@@ -88,8 +88,8 @@ impl Core {
         };
         let delta = {
             let model = &mut self.state().model;
-            // Synced meanwhile: WeeChat's buffers stay.
-            if !model.buffer_ids().is_empty() {
+            // Synced meanwhile: WeeChat's buffers stay. Disconnected meanwhile: nothing to show.
+            if !model.buffer_ids().is_empty() || self.attempt.load(Ordering::SeqCst) != attempt {
                 return;
             }
             model.reset(None, &buffers, &[], INITIAL_LINES)

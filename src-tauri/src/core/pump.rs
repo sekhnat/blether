@@ -112,12 +112,13 @@ impl Core {
             return;
         }
         let weak = Arc::downgrade(self);
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             tokio::time::sleep(REFRESH_SETTLE).await;
             let Some(core) = weak.upgrade() else { return };
             core.state().free_refresh.remove(&buffer_id);
             core.refresh_free(buffer_id).await;
         });
+        self.state().keep_task(task.abort_handle());
     }
 
     /// Fetch a free buffer's lines again (as many as are held, at least a sync's), for those
@@ -148,7 +149,7 @@ impl Core {
             return;
         }
         let weak = Arc::downgrade(self);
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             tokio::time::sleep(REFRESH_SETTLE).await;
             let Some(core) = weak.upgrade() else { return };
             core.state().numbers_refresh = false;
@@ -161,6 +162,7 @@ impl Core {
                 Err(e) => tracing::warn!("fetching the buffer numbers: {e}"),
             }
         });
+        self.state().keep_task(task.abort_handle());
     }
 
     /// [`Core::handle_events`] and send the result, if there are events; empties `events`.
@@ -234,12 +236,18 @@ impl Core {
         if self.history().is_some() {
             let ids: Vec<BufferId> = buffers.iter().filter(|b| b.lines.is_some()).map(|b| b.id).collect();
             let weak = Arc::downgrade(self);
-            tokio::spawn(async move {
+            let task = tokio::spawn(async move {
                 for id in ids {
                     let Some(core) = weak.upgrade() else { return };
                     core.fill_from_history(id).await;
                 }
             });
+            // One at a time: a sync after a reconnection starts over, ending the last one's.
+            let mut state = self.state();
+            if let Some(old) = state.history_fill.replace(task.abort_handle()) {
+                old.abort();
+            }
+            state.keep_task(task.abort_handle());
         }
     }
 

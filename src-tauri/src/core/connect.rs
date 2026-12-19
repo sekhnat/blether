@@ -190,11 +190,15 @@ impl Core {
     /// replaces a password that works.
     pub async fn connect_with(self: &Arc<Self>, profile: &Profile, credentials: Credentials, typed: Option<bool>) -> Result<(), String> {
         self.disconnect().await;
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(CONNECT_ABANDONED.to_owned());
+        }
         *self.typed_password.lock() =
             typed.map(|remember| super::TypedPassword { profile_id: profile.id.clone(), password: credentials.password.clone(), remember });
         self.reset_secure(Some(profile));
-        let attempt = self.attempt.fetch_add(1, Ordering::SeqCst) + 1;
+        let attempt = self.next_attempt();
         let current = || self.attempt.load(Ordering::SeqCst) == attempt;
+        let abandoned = || Err(CONNECT_ABANDONED.to_owned());
         // A failure is told only by the attempt still wanted.
         let failed = |problem: Problem, message: &str| {
             if current() {
@@ -208,11 +212,14 @@ impl Core {
         self.set_status(|s| {
             *s = Status { state: ConnState::Connecting, profile_id: Some(profile.id.clone()), ..Status::default() }
         });
-        self.show_history().await;
+        if self.for_attempt(attempt, self.show_history(attempt)).await.is_none() {
+            return abandoned();
+        }
 
-        let resolved = match Self::resolve(profile).await {
-            Ok(r) => r,
-            Err(message) => {
+        let resolved = match self.for_attempt(attempt, Self::resolve(profile)).await {
+            None => return abandoned(),
+            Some(Ok(r)) => r,
+            Some(Err(message)) => {
                 failed(Problem::Setup { message: message.clone() }, &message);
                 return Err(message);
             }
@@ -223,8 +230,9 @@ impl Core {
         if let Some(TunnelPlan::Rust(mut rcfg)) = resolved.tunnel {
             let login = SshLogin::new(Arc::downgrade(self), profile);
             rcfg.prompts = Some(login.handler());
-            let opened = blether_ssh::Tunnel::open(&rcfg).await;
-            login.end_run(opened.is_ok()).await;
+            let opened = self.for_attempt(attempt, blether_ssh::Tunnel::open(&rcfg)).await;
+            login.end_run(opened.as_ref().is_some_and(Result::is_ok)).await;
+            let Some(opened) = opened else { return abandoned() };
             let tunnel = opened.map_err(|e| {
                 let problem = rust_tunnel_problem(&login, &e);
                 let message = match &problem {
@@ -234,7 +242,7 @@ impl Core {
                 failed(problem, &message);
                 message
             })?;
-            tasks.push(tokio::spawn(supervise_rust_tunnel(Arc::downgrade(self), tunnel, rcfg, login)));
+            tasks.push(tokio::spawn(supervise_rust_tunnel(Arc::downgrade(self), attempt, tunnel, rcfg, login)));
         }
         #[cfg(mobile)]
         let resolved_tunnel: Option<TunnelConfig> = None;
@@ -256,19 +264,21 @@ impl Core {
                     }
                 }
             });
-            let opened = Tunnel::open(&tcfg).await;
-            login.end_run(opened.is_ok()).await;
+            // Dropped when the attempt is replaced: ssh is ended with it.
+            let opened = self.for_attempt(attempt, Tunnel::open(&tcfg)).await;
+            login.end_run(opened.as_ref().is_some_and(Result::is_ok)).await;
+            let Some(opened) = opened else { return abandoned() };
             let tunnel = opened.map_err(|e| {
                 let message = ssh_error(&login, e);
                 failed(Problem::Setup { message: message.clone() }, &message);
                 message
             })?;
-            tasks.push(tokio::spawn(supervise_tunnel(Arc::downgrade(self), tunnel, tcfg, login, server)));
+            tasks.push(tokio::spawn(supervise_tunnel(Arc::downgrade(self), attempt, tunnel, tcfg, login, server)));
         }
 
         // Installed under the lock, unless a disconnect or a newer connect came meanwhile.
         let mut active = self.active.lock().await;
-        if !current() {
+        if !current() || self.closed.load(Ordering::SeqCst) {
             for t in &tasks {
                 t.abort();
             }
@@ -287,19 +297,94 @@ impl Core {
         Ok(())
     }
 
+    /// Disconnect: the attempt in progress, if any, is abandoned at once, wherever it is.
     pub async fn disconnect(&self) {
+        self.end(None).await;
+    }
+
+    /// Disconnect for good: this core never connects again ([`crate::connections::Connections::close`]),
+    /// even when a connect asked for before is still on its way.
+    pub async fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.disconnect().await;
+    }
+
+    /// End an attempt that cannot go on (its SSH sign-in given up), telling why; nothing when
+    /// another attempt replaced it meanwhile.
+    #[doc(hidden)]
+    pub async fn give_up(&self, attempt: u64, profile_id: &str, problem: Problem) {
+        if self.end(Some(attempt)).await && self.attempt.load(Ordering::SeqCst) == attempt + 1 {
+            self.fail(profile_id, problem);
+        }
+    }
+
+    /// The current connection attempt's number (for tests).
+    #[doc(hidden)]
+    pub fn attempt(&self) -> u64 {
+        self.attempt.load(Ordering::SeqCst)
+    }
+
+    /// A new attempt: those before it are abandoned.
+    fn next_attempt(&self) -> u64 {
+        let attempt = self.attempt.fetch_add(1, Ordering::SeqCst) + 1;
+        self.attempt_kick.notify_waiters();
+        attempt
+    }
+
+    /// Resolves once `attempt` is no longer the current one.
+    async fn superseded(&self, attempt: u64) {
+        loop {
+            let kicked = self.attempt_kick.notified();
+            tokio::pin!(kicked);
+            kicked.as_mut().enable();
+            if self.attempt.load(Ordering::SeqCst) != attempt {
+                return;
+            }
+            kicked.await;
+        }
+    }
+
+    /// `step` of `attempt`, dropped (`None`) as soon as another attempt or a disconnect
+    /// replaces it.
+    pub(super) async fn for_attempt<T>(&self, attempt: u64, step: impl std::future::Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            out = step => Some(out),
+            () = self.superseded(attempt) => None,
+        }
+    }
+
+    /// Disconnect (`only`: if that attempt is still the current one; returns whether it was).
+    async fn end(&self, only: Option<u64>) -> bool {
+        // An attempt still signing in is abandoned, and a password typed for it forgotten.
+        match only {
+            Some(a) => {
+                if self.attempt.compare_exchange(a, a + 1, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+                    return false;
+                }
+                self.attempt_kick.notify_waiters();
+            }
+            None => {
+                self.next_attempt();
+            }
+        }
         // An attempt waiting for an SSH password ends now, without an answer.
         self.cancel_ssh_prompts();
         self.reset_secure(None);
         // Lines read meanwhile: tell WeeChat while there is a connection.
         self.flush_pending_read(None).await;
-        // An attempt still signing in is abandoned, and a password typed for it forgotten.
-        self.attempt.fetch_add(1, Ordering::SeqCst);
         self.typed_password.lock().take();
         let old = self.active.lock().await.take();
-        if old.is_some() {
-            drop(old);
+        let was_connected = old.is_some();
+        drop(old);
+        if was_connected {
             self.save_alerted();
+        }
+        // Also when it never connected: the history shown meanwhile, a status of connecting.
+        let kept = {
+            let state = self.state();
+            was_connected || state.status != Status::default() || !state.model.buffer_ids().is_empty()
+        };
+        if kept {
             let model = self.fresh_model();
             let status = {
                 let mut state = self.state();
@@ -309,6 +394,7 @@ impl Core {
             self.shell.emit(UiEvent::Status { status });
             self.emit_deltas(vec![Delta::Reset { buffers: vec![], version: None }]);
         }
+        true
     }
 
     pub(super) async fn connection(&self) -> Result<weechat_api::Connection, String> {
@@ -367,6 +453,7 @@ pub(super) fn ssh_error(login: &SshLogin, e: weechat_local::Error) -> String {
 /// `login` and `_askpass` answer ssh's prompts for as long as the connection lives.
 pub(super) async fn supervise_tunnel(
     core: std::sync::Weak<Core>,
+    attempt: u64,
     mut tunnel: Tunnel,
     cfg: TunnelConfig,
     login: Arc<SshLogin>,
@@ -395,12 +482,10 @@ pub(super) async fn supervise_tunnel(
                     backoff = (backoff * 2).min(Duration::from_secs(60));
                     let Some(c) = core.upgrade() else { return };
                     if login.cancelled() {
-                        // Asking again every few seconds would be worse: give up.
+                        // Asking again every few seconds would be worse: give up. On a task of
+                        // its own (the disconnect ends this one), for this attempt only.
                         let id = login.profile_id.clone();
-                        tokio::spawn(async move {
-                            c.disconnect().await;
-                            c.fail(&id, Problem::Setup { message: SSH_CANCELLED.to_owned() });
-                        });
+                        tokio::spawn(async move { c.give_up(attempt, &id, Problem::Setup { message: SSH_CANCELLED.to_owned() }).await });
                         return;
                     }
                     c.set_status(|s| s.message = Some(format!("SSH: {}", ssh_error(&login, e))));
@@ -428,7 +513,7 @@ pub(super) fn rust_tunnel_problem(login: &SshLogin, e: &blether_ssh::Error) -> P
 /// Reopen Blether's own SSH tunnel when it drops (Android), as [`supervise_tunnel`] does for
 /// the desktop's; a refused host key or a cancelled sign-in ends the connection.
 #[cfg(mobile)]
-pub(super) async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, mut tunnel: blether_ssh::Tunnel, cfg: blether_ssh::Config, login: Arc<SshLogin>) {
+pub(super) async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, attempt: u64, mut tunnel: blether_ssh::Tunnel, cfg: blether_ssh::Config, login: Arc<SshLogin>) {
     let Some(mut network) = core.upgrade().map(|c| c.network.subscribe()) else { return };
     let mut backoff = Duration::from_secs(1);
     // Reopen without waiting: the network changed, so the old session is gone for sure.
@@ -454,7 +539,15 @@ pub(super) async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, mut tunne
                     _ = network.changed() => backoff = Duration::from_secs(1),
                 }
             }
-            let opened = blether_ssh::Tunnel::open(&cfg).await;
+            // A network that changes meanwhile (the old one gone) starts over at once.
+            let opened = tokio::select! {
+                opened = blether_ssh::Tunnel::open(&cfg) => opened,
+                _ = network.changed() => {
+                    login.end_run(false).await;
+                    now = true;
+                    continue;
+                }
+            };
             login.end_run(opened.is_ok()).await;
             match opened {
                 Ok(t) => {
@@ -476,10 +569,7 @@ pub(super) async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, mut tunne
                     if fatal {
                         let problem = rust_tunnel_problem(&login, &e);
                         let id = login.profile_id.clone();
-                        tokio::spawn(async move {
-                            c.disconnect().await;
-                            c.fail(&id, problem);
-                        });
+                        tokio::spawn(async move { c.give_up(attempt, &id, problem).await });
                         return;
                     }
                     c.set_status(|s| s.message = Some(format!("SSH: {e}")));

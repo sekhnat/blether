@@ -237,7 +237,8 @@ impl Connections {
     /// Disconnect a profile and close its connection: the page drops its buffers.
     pub async fn close(&self, profile_id: &str) {
         let Some(core) = self.get(profile_id) else { return };
-        core.disconnect().await;
+        // For good: a connect of it still on its way (reading a password) never connects.
+        core.close().await;
         self.cores.lock().retain(|(p, _)| p != profile_id);
         self.shared.ids.lock().retain(profile_id, &HashSet::new());
         let had = self.shared.totals.lock().remove(profile_id).is_some();

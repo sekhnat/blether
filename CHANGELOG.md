@@ -12,6 +12,14 @@ versions follow [Semantic Versioning](https://semver.org/).
   keys and lists, NickServ, the sign-in test, secured data) could time out, or read another
   command's output, when two were asked at once or other lines were printed meanwhile. They now
   take turns, and are read as soon as WeeChat answers instead of on a timer.
+- A connection closed while it was still starting (its password being read from the keyring)
+  could go on connecting out of sight. Disconnecting while an SSH tunnel was opening waited
+  for ssh to give up and could leave "Connecting" shown; it now stops at once. A sign-in given
+  up by an earlier attempt could end the connection that replaced it.
+- Switching to a buffer that was still loading and straight back could mark it read in
+  WeeChat, or move the read marker of the buffer shown, after the switch.
+- Android: when the network changed while Blether's own SSH tunnel was being reopened, the
+  attempt on the old network ran to its end before trying again.
 
 ### Changed
 

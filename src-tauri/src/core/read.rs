@@ -28,15 +28,28 @@ impl Core {
 
     /// The UI reports which buffer is shown (and, in a split view, the other pane's: `beside`)
     /// and whether the window has focus.
+    ///
+    /// Views come quickly one after the other (a buffer still loading when another is
+    /// chosen): only the latest tells WeeChat what was read and which buffers were left, once
+    /// those before it are done telling it, so that WeeChat ends up as the last view says.
     pub async fn set_view(&self, buffer: Option<BufferId>, beside: Option<BufferId>, focused: bool) {
         let view = View { focused, buffer, beside };
         let read = view.read();
-        let (previous, was_read) = {
+        let shown = |id: BufferId| buffer == Some(id) || beside == Some(id);
+        let (epoch, was_read) = {
             let mut state = self.state();
             let v = state.view;
             state.view = view;
             state.model.set_focused(&read);
-            (v, v.read())
+            // Leaving a buffer: WeeChat's read marker moves to its end (like switching in the
+            // TUI), told below by the latest view.
+            for prev in v.buffer.into_iter().chain(v.beside) {
+                if !state.left.contains(&prev) {
+                    state.left.push(prev);
+                }
+            }
+            state.left.retain(|b| !shown(*b));
+            (self.view_epoch.fetch_add(1, Ordering::SeqCst) + 1, v.read())
         };
         // A buffer read until now no longer is (another one shown, or the window left): what
         // it got meanwhile was read.
@@ -53,9 +66,13 @@ impl Core {
                 self.refresh_free(id).await;
             }
         }
-        // Leaving a buffer: move WeeChat's read marker to its end (like switching in the TUI).
-        let shown = |id: BufferId| buffer == Some(id) || beside == Some(id);
-        for prev in previous.buffer.into_iter().chain(previous.beside).filter(|p| !shown(*p)) {
+        let _sends = self.view_sends.lock().await;
+        if self.view_epoch.load(Ordering::SeqCst) != epoch {
+            // Another view came meanwhile: it tells WeeChat.
+            return;
+        }
+        let left = std::mem::take(&mut self.state().left);
+        for prev in left {
             if self.sync_read_state()
                 && let Ok(conn) = self.connection().await
             {

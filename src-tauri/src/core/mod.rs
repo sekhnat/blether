@@ -360,6 +360,14 @@ struct State {
     free_refresh: HashSet<BufferId>,
     /// The buffer numbers are to be fetched again shortly ([`Core::refresh_numbers_soon`]).
     numbers_refresh: bool,
+    /// Work started for the connection in the background (refreshes, filling buffers from the
+    /// history): ended with it.
+    background: Vec<tokio::task::AbortHandle>,
+    /// The latest sync's filling of buffers from the history ([`Core::fill_from_history`]).
+    history_fill: Option<tokio::task::AbortHandle>,
+    /// The buffers left (no longer shown) that WeeChat was not told about yet: the last of
+    /// views switched quickly tells it ([`Core::set_view`]).
+    left: Vec<BufferId>,
 }
 
 impl State {
@@ -378,6 +386,17 @@ impl State {
         self.pages.clear();
         self.free_refresh.clear();
         self.numbers_refresh = false;
+        for task in self.background.drain(..) {
+            task.abort();
+        }
+        self.left.clear();
+        self.history_fill = None;
+    }
+
+    /// Keep a background task of the connection, to end with it.
+    fn keep_task(&mut self, task: tokio::task::AbortHandle) {
+        self.background.retain(|t| !t.is_finished());
+        self.background.push(task);
     }
 }
 
@@ -402,6 +421,14 @@ pub struct Core {
     /// Connection attempts, counted: bumped by each connect and disconnect, so an attempt
     /// still signing in knows it was replaced ([`Core::connect`]).
     attempt: AtomicU64,
+    /// Woken at each bump of `attempt`: what an attempt waits for ends when it is replaced.
+    attempt_kick: Notify,
+    /// Closed for good ([`Core::close`]): it never connects again.
+    closed: AtomicBool,
+    /// Bumped by each [`Core::set_view`]: only the latest tells WeeChat what was read or left.
+    view_epoch: AtomicU64,
+    /// Held while a view tells WeeChat what was read or left, so that views do it in order.
+    view_sends: AsyncMutex<()>,
     hotlist_kick: Arc<Notify>,
     /// Bumped when Blether clears counts as read, before and once WeeChat was told: a hotlist
     /// fetched across a bump may predate the read, and is not applied ([`hotlist_reconciler`]).
@@ -446,6 +473,10 @@ impl Core {
             mirrors: Mutex::new(Mirrors { prefs, watch: HashMap::new(), notify_overrides: HashMap::new(), eager_names: Vec::new() }),
             active: AsyncMutex::new(None),
             attempt: AtomicU64::new(0),
+            attempt_kick: Notify::new(),
+            closed: AtomicBool::new(false),
+            view_epoch: AtomicU64::new(0),
+            view_sends: AsyncMutex::new(()),
             hotlist_kick: Arc::new(Notify::new()),
             read_epoch: AtomicU64::new(0),
             reads_in_flight: AtomicUsize::new(0),
@@ -489,6 +520,9 @@ impl Core {
 
     /// Report a problem that stops connecting before any attempt (e.g. no password).
     pub fn fail(&self, profile_id: &str, problem: Problem) {
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
         self.set_status(|s| {
             *s = Status { state: ConnState::Failed, profile_id: Some(profile_id.to_owned()), problem: Some(problem), ..Status::default() }
         });
