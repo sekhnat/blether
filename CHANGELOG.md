@@ -11,6 +11,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: tapping Reconnect in the "Disconnected" notification while Blether was stopping its
   background connection could crash Blether. If Android does not let Blether reconnect from the
   background, the notification now says to open Blether instead of nothing happening.
+- Android: a notification shown before Blether's process ended (as Android does in the
+  background) could open, Reply to or mark read another buffer once Blether started again with
+  several connections, and tapping it opened Blether where it was rather than at its buffer.
+  Notifications now name their connection and WeeChat's own buffer, and open their buffer
+  however Blether was started. A connection's sync clears only its own notifications, those of
+  an earlier run too. Notifications left by 0.25.9 are cleared by the first sync.
 
 ## [0.25.9] - 2026-12-19
 

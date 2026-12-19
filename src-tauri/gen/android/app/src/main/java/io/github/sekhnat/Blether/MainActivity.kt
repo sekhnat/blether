@@ -1,5 +1,6 @@
 package io.github.sekhnat.Blether
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -198,6 +199,15 @@ class MainActivity : TauriActivity() {
     webView.settings.setSupportZoom(false)
     webView.settings.builtInZoomControls = false
     webView.settings.displayZoomControls = false
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    // Kept as the activity's intent: when Android restarts Blether's process into the task it
+    // had, the activity is created with its first intent and the one tapped (a notification)
+    // comes here, before the plugin that takes it has loaded; it reads this one then
+    // (BletherPlugin.takeOpenRequest).
+    setIntent(intent)
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {

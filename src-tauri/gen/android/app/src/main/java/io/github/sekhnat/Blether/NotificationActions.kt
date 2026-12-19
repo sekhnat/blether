@@ -18,7 +18,8 @@ class NotificationActions : BroadcastReceiver() {
       ConnectionService.reconnect(context.applicationContext)
       return
     }
-    val buffer = intent.getLongExtra(Notifications.EXTRA_BUFFER, 0)
+    // Null for a notification of an earlier version (a number): its buffer is not known.
+    val buffer = intent.getStringExtra(Notifications.EXTRA_BUFFER) ?: return
     val app = context.applicationContext
     // Sending waits for the relay: off the main thread, which Android allows about 10 s.
     val pending = goAsync()
@@ -43,7 +44,7 @@ class NotificationActions : BroadcastReceiver() {
           }
           ACTION_MARK_READ -> {
             Native.markRead(buffer)
-            Notifications.cancel(app, longArrayOf(buffer))
+            Notifications.cancel(app, arrayOf(buffer))
           }
         }
       } catch (e: Exception) {

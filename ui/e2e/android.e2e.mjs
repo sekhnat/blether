@@ -1251,6 +1251,40 @@ try {
     }
   });
 
+  await step('notifications from before Blether restarted open and mark read their own buffers', async () => {
+    a.key(3);
+    await a.sleep(800);
+    say('bob', 'blether', 'before the restart');
+    const q = await notified('before the restart');
+    say('alice', '#weechat', 'blether: also before the restart');
+    const h = await notified('blether: also before the restart');
+    // Known by connection and WeeChat's id, which outlast the process (not an app-wide id).
+    check(q.id.includes('@') && h.id.includes('@'), `keys without a connection: ${q.id}, ${h.id}`);
+    // Android ends the process, as it may in the background (the service may run: am kill
+    // would not end it): the notifications stay.
+    a.adb('shell', 'run-as', a.PACKAGE, 'kill', '-9', String(a.pid()));
+    await until('the process to end', () => !pidOrNone());
+    check(notifications().some((n) => n.id === q.id), 'the notification went with the process');
+    tapNode(await inShade((n) => n.includes('text="before the restart"')));
+    await a.sleep(1500);
+    await attach();
+    await p.until(`document.querySelector('.sidebar .item.active')?.dataset.buffer === 'irc.ergo.bob'`, { what: "bob's query shown after the restart" });
+    await until("bob's notification to go", () => !notifications().some((n) => n.id === q.id));
+    // The new run's sync keeps what is still unread, from before it too.
+    a.key(3);
+    await a.sleep(1500);
+    check(notifications().some((n) => n.id === h.id), `the sync cleared one still unread: ${JSON.stringify(notifications())}`);
+    tapNode(await inShade(button('Mark read')));
+    await until('the notification to go after Mark read', () => !notifications().some((n) => n.id === h.id));
+    collapseShade();
+    const weechat = await relayApi('buffers/irc.ergo.%23weechat');
+    const hot = (await relayApi('hotlist')).filter((x) => x.buffer_id === weechat.id);
+    check(hot.length === 0, `#weechat is still in WeeChat's hotlist: ${JSON.stringify(hot)}`);
+    a.adb('shell', 'am', 'start', '-W', '-n', `${a.PACKAGE}/.MainActivity`);
+    await a.sleep(1500);
+    await attach();
+  });
+
   if (process.env.BLETHER_E2E_SLOW) {
     await step('disconnects after five minutes off screen and reconnects on return', async () => {
       a.key(3);

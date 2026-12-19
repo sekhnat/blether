@@ -23,7 +23,7 @@ use tokio::sync::watch;
 
 use crate::connections::Connections;
 use crate::core::{Alert, AlertKind, ConnState, Problem, Status, UiEvent};
-use crate::read_notices::ReadNotices;
+use crate::read_notices::{NoticeChange, ReadNotices};
 use crate::settings::Prefs;
 use crate::App;
 
@@ -84,9 +84,9 @@ mod bridge {
     /// A static method of `Native` that Rust calls: its name and JNI signature.
     type Method = (&'static str, &'static str);
     const SERVICE_HIGHLIGHTS: Method = ("serviceHighlights", "(Z)V");
-    const NOTIFY_MESSAGE: Method = ("notifyMessage", "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V");
-    const CANCEL_MESSAGES: Method = ("cancelMessages", "([J)V");
-    const KEEP_MESSAGES: Method = ("keepMessages", "([J)V");
+    const NOTIFY_MESSAGE: Method = ("notifyMessage", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V");
+    const CANCEL_MESSAGES: Method = ("cancelMessages", "([Ljava/lang/String;)V");
+    const KEEP_MESSAGES: Method = ("keepMessages", "(Ljava/lang/String;[Ljava/lang/String;)V");
     const SERVICE_START: Method = ("serviceStart", "(Ljava/lang/String;I)Z");
     const SERVICE_STOP: Method = ("serviceStop", "()V");
     const PROBLEM: Method = ("problem", "(Ljava/lang/String;Ljava/lang/String;)V");
@@ -133,8 +133,8 @@ mod bridge {
             native("bootConnect", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", boot_connect as *mut c_void),
             native("reconnect", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", reconnect as *mut c_void),
             native("quit", "()V", quit as *mut c_void),
-            native("reply", "(JLjava/lang/String;)Ljava/lang/String;", reply as *mut c_void),
-            native("markRead", "(J)V", mark_read as *mut c_void),
+            native("reply", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", reply as *mut c_void),
+            native("markRead", "(Ljava/lang/String;)V", mark_read as *mut c_void),
             native("fontScaleChanged", "(F)V", font_scale_changed as *mut c_void),
             native("unlocked", "()V", unlocked as *mut c_void),
             native("wake", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I", wake as *mut c_void),
@@ -223,12 +223,13 @@ mod bridge {
         super::quit();
     }
 
-    /// `Native.reply(buffer, text)`: a reply typed into a notification. Null if it was sent,
-    /// else why not.
-    extern "system" fn reply<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, buffer: jlong, text: JString<'a>) -> jstring {
-        let result = match env.get_string(&text) {
-            Ok(text) => super::reply(buffer, String::from(text)),
-            Err(e) => Err(e.to_string()),
+    /// `Native.reply(key, text)`: a reply typed into a notification (`key`: its buffer, see
+    /// [`crate::read_notices::notice_key`]). Null if it was sent, else why not.
+    extern "system" fn reply<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, key: JString<'a>, text: JString<'a>) -> jstring {
+        let key = env.get_string(&key).map(String::from);
+        let result = match (key, env.get_string(&text)) {
+            (Ok(key), Ok(text)) => super::reply(&key, String::from(text)),
+            (Err(e), _) | (_, Err(e)) => Err(e.to_string()),
         };
         match result {
             Ok(()) => std::ptr::null_mut(),
@@ -236,9 +237,11 @@ mod bridge {
         }
     }
 
-    /// `Native.markRead(buffer)`: a notification's Mark read.
-    extern "system" fn mark_read(_env: JNIEnv, _class: JClass, buffer: jlong) {
-        super::mark_read(buffer);
+    /// `Native.markRead(key)`: a notification's Mark read.
+    extern "system" fn mark_read<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, key: JString<'a>) {
+        if let Ok(key) = env.get_string(&key) {
+            super::mark_read(&String::from(key));
+        }
     }
 
     /// `Native.fontScaleChanged(scale)`: Android's font size changed.
@@ -274,9 +277,13 @@ mod bridge {
         env.new_string(s).map(JObject::from)
     }
 
-    fn longs<'a>(env: &mut JNIEnv<'a>, values: &[i64]) -> jni::errors::Result<JObject<'a>> {
-        let array = env.new_long_array(values.len() as i32)?;
-        env.set_long_array_region(&array, 0, values)?;
+    fn strings<'a>(env: &mut JNIEnv<'a>, values: &[String]) -> jni::errors::Result<JObject<'a>> {
+        let array = env.new_object_array(values.len() as i32, "java/lang/String", JObject::null())?;
+        for (i, v) in values.iter().enumerate() {
+            let s = env.new_string(v)?;
+            env.set_object_array_element(&array, i as i32, &s)?;
+            env.delete_local_ref(s)?;
+        }
         Ok(JObject::from(array))
     }
 
@@ -304,29 +311,30 @@ mod bridge {
         with(|env, class| call(env, class, SERVICE_HIGHLIGHTS, &[JValue::Bool(u8::from(on))]).map(drop))
     }
 
-    pub fn notify_message(buffer: i64, title: &str, body: &str, nick: Option<&str>, reply: bool) -> Result<(), String> {
+    pub fn notify_message(key: &str, title: &str, body: &str, nick: Option<&str>, reply: bool) -> Result<(), String> {
         with(|env, class| {
-            let (title, body) = (string(env, title)?, string(env, body)?);
+            let (key, title, body) = (string(env, key)?, string(env, title)?, string(env, body)?);
             let nick = match nick {
                 Some(n) => string(env, n)?,
                 None => JObject::null(),
             };
-            let args = [JValue::Long(buffer), JValue::Object(&title), JValue::Object(&body), JValue::Object(&nick), JValue::Bool(u8::from(reply))];
+            let args = [JValue::Object(&key), JValue::Object(&title), JValue::Object(&body), JValue::Object(&nick), JValue::Bool(u8::from(reply))];
             call(env, class, NOTIFY_MESSAGE, &args).map(drop)
         })
     }
 
-    pub fn cancel_messages(buffers: &[i64]) -> Result<(), String> {
+    pub fn cancel_messages(keys: &[String]) -> Result<(), String> {
         with(|env, class| {
-            let ids = longs(env, buffers)?;
-            call(env, class, CANCEL_MESSAGES, &[JValue::Object(&ids)]).map(drop)
+            let keys = strings(env, keys)?;
+            call(env, class, CANCEL_MESSAGES, &[JValue::Object(&keys)]).map(drop)
         })
     }
 
-    pub fn keep_messages(buffers: &[i64]) -> Result<(), String> {
+    pub fn keep_messages(profile_id: &str, keys: &[String]) -> Result<(), String> {
         with(|env, class| {
-            let ids = longs(env, buffers)?;
-            call(env, class, KEEP_MESSAGES, &[JValue::Object(&ids)]).map(drop)
+            let profile = string(env, profile_id)?;
+            let keys = strings(env, keys)?;
+            call(env, class, KEEP_MESSAGES, &[JValue::Object(&profile), JValue::Object(&keys)]).map(drop)
         })
     }
 
@@ -901,10 +909,12 @@ fn quit() {
     });
 }
 
-/// A reply typed into a notification: sent to its buffer, which is then read (its
-/// notification goes with that).
-fn reply(buffer_id: i64, text: String) -> Result<(), String> {
+/// A reply typed into a notification (`key`: its buffer): sent to its buffer, which is then
+/// read (its notification goes with that). Not sent unless its connection is up and knows the
+/// buffer.
+fn reply(key: &str, text: String) -> Result<(), String> {
     let conns = connections().ok_or(NOT_CONNECTED)?;
+    let buffer_id = conns.notice_buffer(key).ok_or(NOT_CONNECTED)?;
     tauri::async_runtime::block_on(async move {
         match tokio::time::timeout(REPLY_TIMEOUT, conns.send_input(buffer_id, &text)).await {
             Err(_) => return Err("it took too long".to_owned()),
@@ -918,9 +928,10 @@ fn reply(buffer_id: i64, text: String) -> Result<(), String> {
     })
 }
 
-/// A notification's Mark read.
-fn mark_read(buffer_id: i64) {
+/// A notification's Mark read (`key`: its buffer).
+fn mark_read(key: &str) {
     let Some(conns) = connections() else { return };
+    let Some(buffer_id) = conns.notice_buffer(key) else { return };
     tauri::async_runtime::block_on(async move { conns.mark_read_from_notification(buffer_id).await });
 }
 
@@ -985,35 +996,20 @@ pub(crate) fn alert(alert: Alert) {
     if !alert.notify {
         return;
     }
-    if let Some(profile) = connections().and_then(|c| c.profile_of(alert.buffer_id)) {
-        NOTIFIED.lock().insert(alert.buffer_id, profile);
-    }
+    let Some(key) = connections().and_then(|c| c.notice_key(alert.buffer_id)) else { return };
     let reply = alert.kind == AlertKind::Line;
-    in_background("notification", move || bridge::notify_message(alert.buffer_id, &alert.title, &alert.body, alert.nick.as_deref(), reply));
+    in_background("notification", move || bridge::notify_message(&key, &alert.title, &alert.body, alert.nick.as_deref(), reply));
 }
 
-/// The buffers (app-wide ids) notified in this run, and their connection: with several
-/// connections open, one's sync clears its own notifications only ([`read_notices`]).
-static NOTIFIED: Mutex<BTreeMap<i64, String>> = Mutex::new(BTreeMap::new());
-
-/// Buffers of a connection (`profile_id`) were read, or it synced: their notifications go.
-/// With one connection open, a sync clears every notification of a buffer with nothing
-/// unread, those of an earlier run too, but not those of a connection closed meanwhile; with
-/// several, only those of its own buffers ([`crate::read_notices::for_connection`]).
+/// Buffers of a connection (`profile_id`) were read, or it synced: their notifications go. A
+/// sync clears only that connection's notifications (those of an earlier run of it too): each
+/// notification names its connection ([`crate::read_notices::notice_key`]).
 pub(crate) fn read_notices(profile_id: Option<&str>, read: ReadNotices) {
-    let several = connections().is_some_and(|c| c.ids().len() > 1);
-    let read = {
-        let mut notified = NOTIFIED.lock();
-        let read = crate::read_notices::for_connection(read, profile_id, several, &notified);
-        match &read {
-            ReadNotices::Cancel(ids) => ids.iter().for_each(|b| drop(notified.remove(b))),
-            ReadNotices::KeepOnly(keep) => notified.retain(|b, _| keep.contains(b)),
-        }
-        read
-    };
-    in_background("clearing notifications", move || match read {
-        ReadNotices::Cancel(ids) => bridge::cancel_messages(&ids),
-        ReadNotices::KeepOnly(ids) => bridge::keep_messages(&ids),
+    let Some(conns) = connections() else { return };
+    let Some(change) = crate::read_notices::keyed(read, profile_id, |b| conns.local(b)) else { return };
+    in_background("clearing notifications", move || match change {
+        NoticeChange::Cancel(keys) => bridge::cancel_messages(&keys),
+        NoticeChange::KeepOnly { profile, keep } => bridge::keep_messages(&profile, &keep),
     });
 }
 
@@ -1100,14 +1096,19 @@ pub(crate) async fn app_visible(
 pub(crate) async fn take_requests(app: &App, webview: &tauri::Webview, native: &Native) {
     #[derive(Deserialize)]
     struct OpenRequest {
-        buffer: Option<i64>,
+        /// The notification's buffer ([`crate::read_notices::notice_key`]).
+        buffer: Option<String>,
         text: Option<String>,
     }
     match native.call(webview, "takeOpenRequest", serde_json::Value::Null).await.map(serde_json::from_value::<OpenRequest>) {
-        Ok(Ok(OpenRequest { buffer: Some(buffer_id), text })) => {
-            tracing::info!("opening buffer {buffer_id} from a notification");
-            app.shell.emit(UiEvent::OpenBuffer { buffer_id, text });
-        }
+        Ok(Ok(OpenRequest { buffer: Some(key), text })) => match app.conns.notice_buffer_to_open(&key) {
+            Some(buffer_id) => {
+                tracing::info!("opening buffer {buffer_id} from a notification");
+                app.shell.emit(UiEvent::OpenBuffer { buffer_id, text });
+            }
+            // Of an earlier version (an app-wide id, which names no connection now).
+            None => tracing::info!("a notification of an earlier version tapped: its buffer is not known"),
+        },
         Ok(Ok(_)) => {}
         Ok(Err(e)) => tracing::warn!("takeOpenRequest: {e}"),
         Err(e) => tracing::warn!("{e}"),

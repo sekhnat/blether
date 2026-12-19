@@ -58,7 +58,7 @@ private const val SHARE_LIMIT = 50_000_000L
 class BletherPlugin(private val first: Activity) : Plugin(first) {
   /** The buffer of a notification the user tapped, and text for its message box (a reply
    *  that was not sent), until Rust takes them ([takeOpenRequest]). */
-  @Volatile private var openRequest: Pair<Long, String?>? = null
+  @Volatile private var openRequest: Pair<String, String?>? = null
 
   /** Text or a file shared into Blether from another app (Share → Blether), until Rust takes
    *  it ([takeShareRequest]). */
@@ -94,8 +94,9 @@ class BletherPlugin(private val first: Activity) : Plugin(first) {
       return
     }
     if (intent?.hasExtra(Notifications.EXTRA_BUFFER) != true) return
-    val buffer = intent.getLongExtra(Notifications.EXTRA_BUFFER, 0)
-    openRequest = buffer to intent.getStringExtra(Notifications.EXTRA_TEXT)
+    // A notification of an earlier version (a number) opens Blether where it was.
+    val buffer = intent.getStringExtra(Notifications.EXTRA_BUFFER)
+    if (buffer != null) openRequest = buffer to intent.getStringExtra(Notifications.EXTRA_TEXT)
     intent.removeExtra(Notifications.EXTRA_BUFFER)
     intent.removeExtra(Notifications.EXTRA_TEXT)
     Log.i("blether", "notification tapped: buffer $buffer")

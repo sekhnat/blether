@@ -1,8 +1,6 @@
 //! Android: a highlight's notification goes once its buffer is read, in Blether, in another
 //! WeeChat client or in WeeChat itself. Reading shows as the buffer's hotlist emptying.
 
-use std::collections::BTreeMap;
-
 use weechat_api::BufferId;
 use weechat_model::Delta;
 
@@ -28,19 +26,38 @@ pub fn read_notices(delta: &Delta) -> Option<ReadNotices> {
     }
 }
 
-/// What a connection's (`profile_id`) change does to the notifications shown, given the buffers
-/// notified in this run and their connection (`notified`). A sync's [`ReadNotices::KeepOnly`]
-/// clears only that connection's notifications when others have some: with `several`
-/// connections open, those it notified and do not stay unread; with one open (another was
-/// closed), every one but those it keeps and those of other connections, so that an earlier
-/// run's still go.
-pub fn for_connection(read: ReadNotices, profile_id: Option<&str>, several: bool, notified: &BTreeMap<BufferId, String>) -> ReadNotices {
-    let ReadNotices::KeepOnly(keep) = read else { return read };
-    if several {
-        return ReadNotices::Cancel(notified.iter().filter(|(b, p)| Some(p.as_str()) == profile_id && !keep.contains(b)).map(|(b, _)| *b).collect());
+/// What a notification is known by, in Android and in its intents: its connection and
+/// WeeChat's id of the buffer (`<id>@<profile>`). Unlike the app-wide id, it outlasts Blether's
+/// process: another run may give that id to another buffer
+/// ([`Ids`](crate::connections::Ids)).
+pub fn notice_key(profile_id: &str, local: BufferId) -> String {
+    format!("{local}@{profile_id}")
+}
+
+/// The connection and WeeChat id a [`notice_key`] names.
+pub fn parse_notice_key(key: &str) -> Option<(&str, BufferId)> {
+    let (local, profile) = key.split_once('@')?;
+    Some((profile, local.parse().ok()?)).filter(|(p, _)| !p.is_empty())
+}
+
+/// What a change does to the notifications shown, by their keys ([`notice_key`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum NoticeChange {
+    /// These buffers were read (or closed).
+    Cancel(Vec<String>),
+    /// A connection synced: of its notifications (those of an earlier run too), only these
+    /// stay. Those of other connections stay too.
+    KeepOnly { profile: String, keep: Vec<String> },
+}
+
+/// A connection's (`profile_id`) [`ReadNotices`], by keys: `local` gives the connection and
+/// WeeChat id of an app-wide id. None if it changes nothing.
+pub fn keyed(read: ReadNotices, profile_id: Option<&str>, local: impl Fn(BufferId) -> Option<(String, BufferId)>) -> Option<NoticeChange> {
+    let keys = |ids: Vec<BufferId>| ids.into_iter().filter_map(&local).map(|(p, l)| notice_key(&p, l)).collect::<Vec<_>>();
+    match read {
+        ReadNotices::Cancel(ids) => Some(keys(ids)).filter(|k| !k.is_empty()).map(NoticeChange::Cancel),
+        ReadNotices::KeepOnly(ids) => Some(NoticeChange::KeepOnly { profile: profile_id?.to_owned(), keep: keys(ids) }),
     }
-    let others: Vec<BufferId> = notified.iter().filter(|(b, p)| Some(p.as_str()) != profile_id && !keep.contains(b)).map(|(b, _)| *b).collect();
-    ReadNotices::KeepOnly([keep, others].concat())
 }
 
 #[cfg(test)]
@@ -67,28 +84,33 @@ mod tests {
         assert_eq!(read_notices(&Delta::Reset { buffers: vec![], version: None }), None);
     }
 
-    fn notified() -> BTreeMap<BufferId, String> {
-        BTreeMap::from([(1, "a".to_owned()), (2, "a".to_owned()), (3, "b".to_owned())])
+    fn local(g: BufferId) -> Option<(String, BufferId)> {
+        (g == 1).then(|| ("b".to_owned(), 5))
     }
 
     #[test]
-    fn with_several_connections_a_sync_cancels_its_own_notifications_only() {
-        let read = for_connection(ReadNotices::KeepOnly(vec![2]), Some("a"), true, &notified());
-        assert_eq!(read, ReadNotices::Cancel(vec![1]));
-    }
-
-    /// One connection left after another closed: its sync keeps the closed one's
-    /// notifications (and still clears those of an earlier run, not listed).
-    #[test]
-    fn with_one_connection_left_a_sync_keeps_the_closed_ones_notifications() {
-        let read = for_connection(ReadNotices::KeepOnly(vec![2]), Some("a"), false, &notified());
-        assert_eq!(read, ReadNotices::KeepOnly(vec![2, 3]));
-        let only_a = BTreeMap::from([(1, "a".to_owned())]);
-        assert_eq!(for_connection(ReadNotices::KeepOnly(vec![2]), Some("a"), false, &only_a), ReadNotices::KeepOnly(vec![2]));
+    fn a_notice_key_names_its_connection_and_weechats_buffer() {
+        assert_eq!(notice_key("b", 5), "5@b");
+        assert_eq!(parse_notice_key("5@b"), Some(("b", 5)));
+        assert_eq!(parse_notice_key(&notice_key("we@ird/id", 7)), Some(("we@ird/id", 7)));
+        // 0.25.9's keys were app-wide ids, which name no connection.
+        assert_eq!(parse_notice_key("5"), None);
+        assert_eq!(parse_notice_key("x@b"), None);
+        assert_eq!(parse_notice_key("5@"), None);
     }
 
     #[test]
-    fn a_read_buffer_is_cancelled_whatever_the_connections() {
-        assert_eq!(for_connection(ReadNotices::Cancel(vec![3]), Some("a"), false, &notified()), ReadNotices::Cancel(vec![3]));
+    fn a_read_buffer_is_cancelled_by_its_key() {
+        assert_eq!(keyed(ReadNotices::Cancel(vec![1, 9]), Some("b"), local), Some(NoticeChange::Cancel(vec!["5@b".to_owned()])));
+        assert_eq!(keyed(ReadNotices::Cancel(vec![9]), Some("b"), local), None);
+    }
+
+    /// The notifications shown say whose they are: a sync clears only its own connection's
+    /// (and those of an earlier run of it), whatever Blether ran before.
+    #[test]
+    fn a_sync_keeps_only_its_own_connections_unread() {
+        let read = keyed(ReadNotices::KeepOnly(vec![1, 9]), Some("b"), local);
+        assert_eq!(read, Some(NoticeChange::KeepOnly { profile: "b".to_owned(), keep: vec!["5@b".to_owned()] }));
+        assert_eq!(keyed(ReadNotices::KeepOnly(vec![]), None, local), None);
     }
 }

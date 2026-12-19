@@ -44,7 +44,7 @@ object Notifications {
   private const val PROBLEM_ID = 2
   private const val OPEN_TO_SEE_ID = 3
   const val CHECKING_ID = 4
-  /** Extra of the intents a message notification sends: its buffer. */
+  /** Extra of the intents a message notification sends: its buffer's key ([NoticeKeys]). */
   const val EXTRA_BUFFER = "io.github.sekhnat.Blether.BUFFER"
   /** Extra of the intent a notification opens: text for the buffer's message box (a reply
    *  that was not sent). */
@@ -78,12 +78,12 @@ object Notifications {
   }
 
   /** Each buffer's intents are told apart by this (extras do not count). */
-  private fun bufferUri(buffer: Long): Uri = Uri.parse("blether://buffer/$buffer")
+  private fun bufferUri(key: String): Uri = Uri.Builder().scheme("blether").authority("buffer").appendPath(key).build()
 
-  private fun tag(buffer: Long) = "buffer:$buffer"
+  private fun tag(key: String) = "buffer:$key"
 
   /** Opens Blether, at `buffer` if given, with `text` in its message box if given. */
-  fun openApp(context: Context, buffer: Long?, text: String? = null): PendingIntent {
+  fun openApp(context: Context, buffer: String?, text: String? = null): PendingIntent {
     val intent = Intent(context, MainActivity::class.java)
       .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     if (buffer != null) intent.putExtra(EXTRA_BUFFER, buffer).setData(bufferUri(buffer))
@@ -100,7 +100,7 @@ object Notifications {
   }
 
   /** The buffers with a notification (empty again when the process restarts). */
-  private val chats = HashMap<Long, Chat>()
+  private val chats = HashMap<String, Chat>()
   private const val LINES = 5
   /** About what the expanded panel's 8 lines hold: older lines are left out past it. */
   private const val LINES_CHARS = 360
@@ -116,7 +116,7 @@ object Notifications {
   }
 
   /** A highlight or private message: its buffer's notification, with the new line. */
-  @Synchronized fun message(context: Context, buffer: Long, title: String, body: String, nick: String?, reply: Boolean) {
+  @Synchronized fun message(context: Context, buffer: String, title: String, body: String, nick: String?, reply: Boolean) {
     if (!enabled(context)) return
     remember(context, buffer, title, body)
     val chat = chats.getOrPut(buffer) { Chat(title, reply) }
@@ -136,7 +136,7 @@ object Notifications {
    * so it is posted once more, quietly, with the reply, and then cancelled. Returns the posted
    * notification's `when`, which tells it from a later one ([cancelReplied]).
    */
-  @Synchronized fun replied(context: Context, buffer: Long, text: String): Long? {
+  @Synchronized fun replied(context: Context, buffer: String, text: String): Long? {
     val chat = chats[buffer]
     val posted = if (chat != null) {
       chat.lines.addLast(Line("you", text))
@@ -145,12 +145,12 @@ object Notifications {
       // Its lines went already (Rust saw the buffer read): what is shown, once more.
       repost(context, buffer)
     }
-    cancel(context, longArrayOf(buffer))
+    cancel(context, arrayOf(buffer))
     return posted
   }
 
   /** Posts a buffer's notification again as it is shown, quietly; returns its `when`. */
-  private fun repost(context: Context, buffer: Long): Long? {
+  private fun repost(context: Context, buffer: String): Long? {
     val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == tag(buffer) } ?: return null
     val n = shown.notification
     n.flags = n.flags or android.app.Notification.FLAG_ONLY_ALERT_ONCE
@@ -166,7 +166,7 @@ object Notifications {
    * a while; on the main thread, nothing if Blether's process ends). A notification of a newer
    * message for the buffer is from later, and stays.
    */
-  fun cancelReplied(context: Context, buffer: Long, posted: Long?) {
+  fun cancelReplied(context: Context, buffer: String, posted: Long?) {
     if (posted == null) return
     val handler = Handler(Looper.getMainLooper())
     for (delay in longArrayOf(1000, 2000, 4000, 8000, 15000)) {
@@ -177,7 +177,7 @@ object Notifications {
           if (at != null && at <= posted) {
             Log.i("blether", "replied-to notification still shown: posting and cancelling it again")
             repost(context, buffer)
-            cancel(context, longArrayOf(buffer))
+            cancel(context, arrayOf(buffer))
           }
         }
       }, delay)
@@ -186,13 +186,13 @@ object Notifications {
 
   /** A reply from the notification could not be sent: said in it, and tapping it opens the
    *  buffer with the text in its message box. */
-  @Synchronized fun notSent(context: Context, buffer: Long, text: String, why: String) {
+  @Synchronized fun notSent(context: Context, buffer: String, text: String, why: String) {
     val chat = chats.getOrPut(buffer) { Chat("Blether", true) }
     show(context, buffer, chat, "Not sent: $why", text)
   }
 
   /** Posts a buffer's notification; returns it. */
-  private fun show(context: Context, buffer: Long, chat: Chat, note: String?, unsent: String?, quiet: Boolean = note != null): android.app.Notification {
+  private fun show(context: Context, buffer: String, chat: Chat, note: String?, unsent: String?, quiet: Boolean = note != null): android.app.Notification {
     val newest = note ?: chat.lines.lastOrNull()?.text ?: ""
     val pink = ContextCompat.getColor(context, R.color.cy_pink)
     val builder = NotificationCompat.Builder(context, MESSAGES)
@@ -254,7 +254,7 @@ object Notifications {
   }
 
   /** An intent for [NotificationActions], for `buffer`. */
-  private fun action(context: Context, action: String, buffer: Long, request: Int, mutability: Int): PendingIntent {
+  private fun action(context: Context, action: String, buffer: String, request: Int, mutability: Int): PendingIntent {
     val intent = Intent(context, NotificationActions::class.java)
       .setAction(action)
       .setData(bufferUri(buffer))
@@ -262,7 +262,7 @@ object Notifications {
     return PendingIntent.getBroadcast(context, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutability)
   }
 
-  private fun replyAction(context: Context, buffer: Long): NotificationCompat.Action {
+  private fun replyAction(context: Context, buffer: String): NotificationCompat.Action {
     val input = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()
     // The reply is added to the intent, so it must be mutable (Android 12 and later ask).
     val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
@@ -274,8 +274,8 @@ object Notifications {
       .build()
   }
 
-  /** These buffers were read (or closed): their notifications go. */
-  @Synchronized fun cancel(context: Context, buffers: LongArray) {
+  /** These buffers (keys) were read (or closed): their notifications go. */
+  @Synchronized fun cancel(context: Context, buffers: Array<String>) {
     val manager = NotificationManagerCompat.from(context)
     for (b in buffers) {
       manager.cancel(tag(b), 0)
@@ -284,13 +284,15 @@ object Notifications {
     if (recent.removeAll { it.buffer in buffers }) refresh(context)
   }
 
-  /** WeeChat synced and only these buffers have anything unread: the others' notifications go. */
-  @Synchronized fun keepOnly(context: Context, buffers: LongArray) {
+  /** A connection (`profile`) synced and only these of its buffers have anything unread: its
+   *  others' notifications go (those of an earlier run too), and those of an earlier version;
+   *  other connections' stay ([NoticeKeys.clearedBySync]). */
+  @Synchronized fun keepOnly(context: Context, profile: String, buffers: Array<String>) {
     val keep = buffers.toHashSet()
     val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
-      .mapNotNull { it.tag?.removePrefix("buffer:")?.takeIf { t -> t != it.tag }?.toLongOrNull() }
-    cancel(context, (shown + chats.keys).filter { it !in keep }.distinct().toLongArray())
-    if (recent.removeAll { it.buffer !in keep }) refresh(context)
+      .mapNotNull { it.tag?.removePrefix("buffer:")?.takeIf { t -> t != it.tag } }
+    cancel(context, (shown + chats.keys).filter { NoticeKeys.clearedBySync(it, profile, keep) }.distinct().toTypedArray())
+    if (recent.removeAll { NoticeKeys.clearedBySync(it.buffer, profile, keep) }) refresh(context)
   }
 
   /** The connection notification's status (the service's text and light), while the service
@@ -298,7 +300,7 @@ object Notifications {
   private var status: Pair<String, Int>? = null
 
   /** A highlight shown in the connection notification. */
-  private class Recent(val buffer: Long, val title: String, val body: String)
+  private class Recent(val buffer: String, val title: String, val body: String)
 
   /** The latest highlights, newest first, at most [RECENT]. */
   private val recent = ArrayDeque<Recent>()
@@ -316,7 +318,7 @@ object Notifications {
   }
 
   /** A highlight, for the connection notification if it lists them and is showing. */
-  @Synchronized private fun remember(context: Context, buffer: Long, title: String, body: String) {
+  @Synchronized private fun remember(context: Context, buffer: String, title: String, body: String) {
     if (status == null || !prefs(context).getBoolean("in_service", false)) return
     recent.removeAll { it.buffer == buffer }
     recent.addFirst(Recent(buffer, title, body))

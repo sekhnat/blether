@@ -78,10 +78,10 @@ object Native {
   @JvmStatic external fun quit()
 
   /** A reply typed into a notification: null if it was sent, else why not. */
-  @JvmStatic external fun reply(buffer: Long, text: String): String?
+  @JvmStatic external fun reply(buffer: String, text: String): String?
 
   /** A notification's Mark read. */
-  @JvmStatic external fun markRead(buffer: Long)
+  @JvmStatic external fun markRead(buffer: String)
 
   /** Android's font size changed (MainActivity). */
   @JvmStatic external fun fontScaleChanged(scale: Float)
@@ -91,14 +91,14 @@ object Native {
   /** "Show highlights in the connection notification", from Rust (`android_config`). */
   @JvmStatic fun serviceHighlights(on: Boolean) = Notifications.highlightsInService(context, on)
 
-  @JvmStatic fun notifyMessage(buffer: Long, title: String, body: String, nick: String?, reply: Boolean) =
+  @JvmStatic fun notifyMessage(buffer: String, title: String, body: String, nick: String?, reply: Boolean) =
     Notifications.message(context, buffer, title, body, nick, reply)
 
   /** These buffers were read: their notifications go. */
-  @JvmStatic fun cancelMessages(buffers: LongArray) = Notifications.cancel(context, buffers)
+  @JvmStatic fun cancelMessages(buffers: Array<String>) = Notifications.cancel(context, buffers)
 
-  /** WeeChat synced: only these buffers have anything unread. */
-  @JvmStatic fun keepMessages(buffers: LongArray) = Notifications.keepOnly(context, buffers)
+  /** A connection's WeeChat synced: only these of its buffers have anything unread. */
+  @JvmStatic fun keepMessages(profile: String, buffers: Array<String>) = Notifications.keepOnly(context, profile, buffers)
 
   /** Start the background service, or update its notification (`level`: its status light);
    *  false if Android refused. */

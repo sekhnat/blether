@@ -80,6 +80,12 @@ impl Ids {
         g
     }
 
+    #[cfg(any(mobile, test))]
+    /// The app-wide id of a connection's buffer known now; none is given out.
+    pub fn find(&self, profile: &str, local: BufferId) -> Option<BufferId> {
+        self.to_global.get(&(profile.to_owned(), local)).copied()
+    }
+
     /// The connection and WeeChat id of an app-wide id.
     pub fn local(&self, global: BufferId) -> Option<(&str, BufferId)> {
         self.to_local.get(&global).map(|(p, l)| (p.as_str(), *l))
@@ -269,6 +275,33 @@ impl Connections {
         Ok((core, local))
     }
 
+    #[cfg(mobile)]
+    /// The key a buffer's notification is known by ([`crate::read_notices::notice_key`]).
+    pub fn notice_key(&self, buffer_id: BufferId) -> Option<String> {
+        self.shared.ids.lock().local(buffer_id).map(|(p, l)| crate::read_notices::notice_key(p, l))
+    }
+
+    #[cfg(mobile)]
+    /// The buffer (app-wide id) of a notification's key, if its connection knows it now.
+    pub fn notice_buffer(&self, key: &str) -> Option<BufferId> {
+        let (profile, local) = crate::read_notices::parse_notice_key(key)?;
+        self.shared.ids.lock().find(profile, local)
+    }
+
+    #[cfg(mobile)]
+    /// The buffer of a notification tapped: its id, given now if its connection is not up
+    /// yet, so that it opens once it is.
+    pub fn notice_buffer_to_open(&self, key: &str) -> Option<BufferId> {
+        let (profile, local) = crate::read_notices::parse_notice_key(key)?;
+        Some(self.global(profile, local))
+    }
+
+    #[cfg(mobile)]
+    /// The connection and WeeChat id of a buffer (app-wide id).
+    pub fn local(&self, buffer_id: BufferId) -> Option<(String, BufferId)> {
+        self.shared.ids.lock().local(buffer_id).map(|(p, l)| (p.to_owned(), l))
+    }
+
     /// The profile a buffer (app-wide id) belongs to.
     pub fn profile_of(&self, buffer_id: BufferId) -> Option<String> {
         self.shared.ids.lock().local(buffer_id).map(|(p, _)| p.to_owned())
@@ -435,6 +468,23 @@ mod tests {
         fresh.global("b", 10);
         fresh.retain("b", &HashSet::new());
         assert_eq!(fresh.global("b", 10), 10, "b reconnected keeps WeeChat's id");
+    }
+
+    /// A notification names its buffer by connection and WeeChat's id, which outlast Blether's
+    /// process; its app-wide id does not: two connections to one WeeChat get each other's ids
+    /// when they connect in the other order.
+    #[test]
+    fn a_notification_reaches_its_buffer_after_a_restart() {
+        let mut before = Ids::default();
+        before.global("a", 5);
+        let b_then = before.global("b", 5);
+        let mut after = Ids::default();
+        let b_now = after.global("b", 5);
+        let a_now = after.global("a", 5);
+        assert_eq!(a_now, b_then, "the app-wide id names another buffer now");
+        assert_eq!(after.find("b", 5), Some(b_now));
+        assert_eq!(after.find("c", 5), None, "an unknown buffer is not given an id");
+        assert!(!after.issued_to.contains_key(&("c".to_owned(), 5)));
     }
 
     #[test]
