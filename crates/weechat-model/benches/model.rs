@@ -59,6 +59,9 @@ fn colours(c: &mut Criterion) {
     // 200 characters of text with 20 colour codes.
     let text: String = (0..20).map(|i| format!("\u{19}F{:02}word{i:02} {}", i % 16, "x".repeat(4))).collect();
     c.bench_function("parse a line of 200 characters with 20 colour codes", |b| b.iter(|| color::parse(black_box(&text))));
+    // A URL followed by closing parentheses (anyone in a channel can send one).
+    let parens = format!("see http://x.org/a_(b){}", ")".repeat(2000));
+    c.bench_function("find the URL of a line ending in 2000 closing parentheses", |b| b.iter(|| color::find_urls(black_box(&parens))));
 }
 
 criterion_group!(benches, apply, colours);

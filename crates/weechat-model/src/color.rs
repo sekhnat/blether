@@ -410,16 +410,22 @@ pub fn find_urls(text: &str) -> Vec<(usize, usize)> {
             .find(|(_, ch)| ch.is_whitespace() || ch.is_control() || matches!(ch, '<' | '>' | '"' | '`'))
             .map_or(text.len(), |(off, _)| rest + off);
         let mut end = end_of;
-        // Trim trailing punctuation; keep balanced closing parentheses.
+        // Trim trailing punctuation; keep balanced closing parentheses. Counted once: a URL
+        // followed by thousands of `)` must not be counted again for each.
+        let opens = text[start..end].bytes().filter(|&b| b == b'(').count();
+        let mut closes = text[start..end].bytes().filter(|&b| b == b')').count();
         while end > start + scheme_len {
             let last = text[..end].chars().next_back().unwrap();
             let trim = match last {
                 '.' | ',' | ';' | ':' | '!' | '?' | '\'' | ']' | '}' => true,
-                ')' => text[start..end].matches('(').count() < text[start..end].matches(')').count(),
+                ')' => opens < closes,
                 _ => false,
             };
             if !trim {
                 break;
+            }
+            if last == ')' {
+                closes -= 1;
             }
             end -= last.len_utf8();
         }
@@ -511,6 +517,21 @@ mod tests {
     }
     fn fg(text: &str, c: &str) -> Span {
         Span { text: text.into(), fg: Some(c.into()), ..Default::default() }
+    }
+
+    /// Anyone in a channel can send a URL followed by thousands of `)`: trimming them must
+    /// not count the parentheses again for each one (it took seconds and froze the page).
+    #[test]
+    fn a_url_with_many_closing_parentheses_is_trimmed_at_once() {
+        let text = format!("see http://x.org/a_(b) {}", ")".repeat(64 * 1024));
+        let glued = format!("see http://x.org/a_(b){}", ")".repeat(64 * 1024));
+        let started = std::time::Instant::now();
+        assert_eq!(find_urls(&text), vec![(4, 22)]);
+        assert_eq!(find_urls(&glued), vec![(4, 22)], "the balanced one kept, the rest trimmed");
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_millis(if cfg!(debug_assertions) { 50 } else { 10 }), "took {took:?}");
+        assert_eq!(find_urls("(http://x.org/wiki/A_(b))."), vec![(1, 24)]);
+        assert_eq!(find_urls("http://x.org/((a)"), vec![(0, 17)]);
     }
 
     // Strings below were recorded from a live WeeChat 4.10.5 relay (colors=weechat).
