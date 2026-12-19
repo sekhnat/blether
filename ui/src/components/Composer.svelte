@@ -218,6 +218,25 @@
     fonts?.addEventListener('loadingdone', autosize);
     return () => fonts?.removeEventListener('loadingdone', autosize);
   });
+  // A width change fits the box again: measured while it was narrow (the window being laid out
+  // again, hidden in the tray or restored), the text or placeholder wrapped into many lines and
+  // the box stayed that tall, empty, until the next keystroke.
+  $effect(() => {
+    if (!ta || typeof ResizeObserver === 'undefined') return;
+    let width = ta.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (ta.clientWidth === width) return;
+      width = ta.clientWidth;
+      autosize();
+    });
+    observer.observe(ta);
+    const shown = () => !document.hidden && autosize();
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', shown);
+    };
+  });
 
   // Mentions requested from the timeline / nicklist (and upload links), for this buffer only;
   // the request is consumed so that no other composer repeats it.
@@ -331,7 +350,8 @@
   }
 
   function autosize() {
-    if (!ta) return;
+    // Not laid out (no width): any height measured now would be wrong.
+    if (!ta || ta.clientWidth === 0) return;
     ta.style.height = 'auto';
     const max = parseFloat(getComputedStyle(ta).maxHeight) || 220;
     ta.style.height = `${Math.min(ta.scrollHeight, max)}px`;

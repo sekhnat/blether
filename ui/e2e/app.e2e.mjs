@@ -369,6 +369,18 @@ try {
     await clearComposer();
   });
 
+  await step('the empty message box fits one line again after being fitted while narrow (as after a time in the tray)', async () => {
+    const height = () => js(`return document.querySelector('.composer textarea').offsetHeight`);
+    const one = await height();
+    // Fitted while narrow (a font loading fits it), the placeholder wraps into many lines.
+    await js(`document.querySelector('.composer textarea').style.maxWidth = '30px'`);
+    await sleep(200);
+    await js(`document.fonts.dispatchEvent(new Event('loadingdone'))`);
+    await until('the narrow box taller', async () => (await height()) > one * 2);
+    await js(`document.querySelector('.composer textarea').style.maxWidth = ''`);
+    await until('one line again with its width back', async () => (await height()) === one);
+  });
+
   await step('the switcher finds commands and people: a /command goes to the message box unsent, a nick to its buffer with a mention (G13)', async () => {
     const openSwitcher = async () => {
       await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
