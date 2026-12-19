@@ -541,13 +541,12 @@ class AppState {
     } else if (d.type === 'buffer_opened' && this.pendingJoin && d.buffer.meta.name.toLowerCase() === this.pendingJoin.name) {
       if (Date.now() < this.pendingJoin.until) this.select(d.buffer.meta.id);
       this.pendingJoin = null;
-    } else if (d.type === 'line_added' && this.ircSetup?.waiting && d.line.tags.includes('irc_001')) {
+    } else if (d.type === 'line_added' && this.ircSetup && d.line.tags.includes('irc_001')) {
       const meta = this.store.buffers[d.buffer_id]?.meta;
-      if (meta?.name === this.ircSetup.waiting && this.ircSetup.profileId === profileId) {
-        // From Settings → Networks, Settings stays open: the buffer is shown behind it.
-        this.ircSetup = null;
-        this.select(d.buffer_id);
-        this.markOnboarded(profileId);
+      if (meta && this.ircSetup.profileId === profileId) {
+        // A fast server welcomes before setup_irc has answered: kept for runIrcSetup.
+        if (meta.name === this.ircSetup.waiting) this.ircSetupDone(profileId, d.buffer_id);
+        else this.ircWelcomed.set(meta.name, d.buffer_id);
       }
     } else if (d.type === 'buffer_closed' && d.buffer_id === this.current) {
       const next = this.metas[0];
@@ -699,6 +698,19 @@ class AppState {
     await invoke('join_channel', { profileId, server, channel, key });
   }
 
+  /** The server buffers (by name) that WeeChat welcomed while the setup ran, and their ids. */
+  private ircWelcomed = new Map<string, number>();
+
+  /** The network set up is connected: its buffer is shown (from Settings → Networks,
+   *  Settings stays open: behind it). */
+  private ircSetupDone(profileId: string, bufferId: number) {
+    clearTimeout(this.ircSetupTimer);
+    this.ircSetup = null;
+    this.ircWelcomed.clear();
+    this.select(bufferId);
+    this.markOnboarded(profileId);
+  }
+
   /** Close (and with `skip`, don't offer again). */
   closeIrcSetup(skip: boolean) {
     clearTimeout(this.ircSetupTimer);
@@ -711,9 +723,12 @@ class AppState {
     if (!this.ircSetup) return;
     const { profileId, edit } = this.ircSetup;
     this.ircSetup = { profileId, waiting: null, error: null, slow: false, edit };
+    this.ircWelcomed.clear();
     try {
       const server = await invoke<string>('setup_irc', { profileId, form });
       if (!this.ircSetup) return;
+      const welcomed = this.ircWelcomed.get(server);
+      if (welcomed !== undefined) return this.ircSetupDone(profileId, welcomed);
       this.ircSetup = { profileId, waiting: server, error: null, slow: false, edit };
       clearTimeout(this.ircSetupTimer);
       // WeeChat's own errors (nick in use, sign-in refused) are printed in the server buffer.
