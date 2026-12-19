@@ -394,9 +394,9 @@ object Notifications {
   }
 
   /** The background connection failed, or Android would not keep it ("Stay connected in the
-   *  background" is on): `title`, why, and Reconnect. Gone when Blether connects or is
+   *  background" is on): `title`, why, and Reconnect (unless `reconnect` is false). Gone when Blether connects or is
    *  opened ([clearProblem]). */
-  fun problem(context: Context, title: String, text: String) {
+  fun problem(context: Context, title: String, text: String, reconnect: Boolean = true) {
     if (!enabled(context)) return
     val n = NotificationCompat.Builder(context, PROBLEMS)
       .setSmallIcon(R.drawable.ic_stat_blether)
@@ -409,7 +409,7 @@ object Notifications {
       .setCategory(NotificationCompat.CATEGORY_ERROR)
       .setAutoCancel(true)
       .setContentIntent(openApp(context, null))
-      .addAction(0, "Reconnect", ConnectionService.reconnectIntent(context))
+      .apply { if (reconnect) addAction(0, "Reconnect", ConnectionService.reconnectIntent(context)) }
       .build()
     post(context, PROBLEM_ID, null, n)
   }

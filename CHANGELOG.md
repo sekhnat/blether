@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: tapping Reconnect in the "Disconnected" notification while Blether was stopping its
+  background connection could crash Blether. If Android does not let Blether reconnect from the
+  background, the notification now says to open Blether instead of nothing happening.
+
 ## [0.25.9] - 2026-12-19
 
 ### Fixed

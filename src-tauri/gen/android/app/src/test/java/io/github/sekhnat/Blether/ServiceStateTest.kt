@@ -49,4 +49,13 @@ class ServiceStateTest {
     assertFalse(s.stop())
     assertTrue(s.started())
   }
+
+  /** Reconnect (or the phone starting) asks for a start whatever the service does: a stop that
+   *  comes before Android has started it waits for the foreground too. */
+  @Test fun aStopDuringAReconnectStopsOnceStarted() {
+    val s = ServiceState()
+    s.starting()
+    assertFalse("not stopped while starting", s.stop())
+    assertTrue("stops once in the foreground", s.started())
+  }
 }

@@ -62,8 +62,8 @@ class ConnectionService : Service() {
         foreground("Connecting to WeeChat…", Notifications.LEVEL_ON_THE_WAY)
         connectInBackground(Native::bootConnect)
       }
-      // The "Disconnected" notification's Reconnect (which may start a foreground service
-      // from the background, unlike Blether itself).
+      // The "Disconnected" notification's Reconnect, through [reconnect] (a notification's
+      // action may start a foreground service from the background, unlike Blether itself).
       ACTION_RECONNECT -> {
         Notifications.clearProblem(this)
         foreground("Reconnecting to WeeChat…", Notifications.LEVEL_ON_THE_WAY)
@@ -156,12 +156,28 @@ class ConnectionService : Service() {
         PendingIntent.FLAG_IMMUTABLE,
       )
 
+    /** The "Disconnected" notification's Reconnect: a broadcast to [NotificationActions], which
+     *  calls [reconnect], so that the start is known to [state] (a stop asked before Android has
+     *  started the service then waits, see [ServiceState]). */
     fun reconnectIntent(context: Context): PendingIntent =
-      PendingIntent.getForegroundService(
+      PendingIntent.getBroadcast(
         context,
         2,
-        Intent(context, ConnectionService::class.java).setAction(ACTION_RECONNECT),
+        Intent(context, NotificationActions::class.java).setAction(NotificationActions.ACTION_RECONNECT),
         PendingIntent.FLAG_IMMUTABLE,
       )
+
+    /** Start the service to connect again (Reconnect, which Android lets start one from the
+     *  background). If Android refuses, the notification says to open Blether. */
+    fun reconnect(context: Context) {
+      val intent = Intent(context, ConnectionService::class.java).setAction(ACTION_RECONNECT)
+      state.starting()
+      try {
+        context.startForegroundService(intent)
+      } catch (e: Exception) {
+        state.startFailed()
+        Notifications.problem(context, "Could not reconnect", "Android did not let Blether reconnect in the background: open Blether to connect.", reconnect = false)
+      }
+    }
   }
 }
