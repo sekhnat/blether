@@ -1,7 +1,9 @@
 //! Frames received on the WebSocket: request responses and pushed events.
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::types::{Buffer, BufferId, Line, Nick, NickGroup};
 
@@ -21,13 +23,25 @@ pub struct RawFrame {
     pub buffer_id: Option<BufferId>,
     #[serde(default)]
     pub body_type: Option<String>,
+    /// The body as it came, read only into what it is for (see [`RawFrame::body`]): a sync's
+    /// answer of megabytes is parsed once, not into a JSON tree first.
     #[serde(default)]
-    pub body: Value,
+    pub body: Option<Box<RawValue>>,
 }
 
 impl RawFrame {
     pub fn is_event(&self) -> bool {
         self.code == 0 && self.event_name.is_some()
+    }
+
+    /// The body read as `T` (an absent body reads as `null`).
+    pub fn body<T: DeserializeOwned>(&self) -> serde_json::Result<T> {
+        serde_json::from_str(self.body.as_deref().map_or("null", RawValue::get))
+    }
+
+    /// The body as a JSON value (`null` if absent or unreadable).
+    pub fn body_value(&self) -> Value {
+        self.body().unwrap_or(Value::Null)
     }
 }
 
@@ -77,63 +91,60 @@ pub enum Event {
 
 impl Event {
     /// Decode an event frame. Returns `Err` only if a known event has a malformed body.
-    pub fn from_frame(frame: RawFrame) -> Result<Event, serde_json::Error> {
-        let name = frame.event_name.unwrap_or_default();
+    pub fn from_frame(mut frame: RawFrame) -> Result<Event, serde_json::Error> {
+        let name = frame.event_name.take().unwrap_or_default();
         let buffer_id = frame.buffer_id.unwrap_or(-1);
-        let body = frame.body;
-        let buffer = |b: Value| serde_json::from_value::<Buffer>(b).map(Box::new);
-        let change = |c: BufferChange, b: Value| -> Result<Event, serde_json::Error> {
-            Ok(Event::BufferChanged { change: c, buffer: buffer(b)? })
-        };
+        let buffer = || frame.body::<Buffer>().map(Box::new);
+        let change = |c: BufferChange| -> Result<Event, serde_json::Error> { Ok(Event::BufferChanged { change: c, buffer: buffer()? }) };
         use BufferChange::*;
         Ok(match name.as_str() {
-            "buffer_opened" => Event::BufferOpened(buffer(body)?),
-            "buffer_type_changed" => change(TypeChanged, body)?,
-            "buffer_moved" => change(Moved, body)?,
-            "buffer_merged" => change(Merged, body)?,
-            "buffer_unmerged" => change(Unmerged, body)?,
-            "buffer_hidden" => change(Hidden, body)?,
-            "buffer_unhidden" => change(Unhidden, body)?,
-            "buffer_renamed" => change(Renamed, body)?,
-            "buffer_title_changed" => change(TitleChanged, body)?,
-            "buffer_modes_changed" => change(ModesChanged, body)?,
-            "buffer_time_for_each_line_changed" => change(TimeForEachLineChanged, body)?,
-            "buffer_localvar_added" => change(LocalvarAdded, body)?,
-            "buffer_localvar_changed" => change(LocalvarChanged, body)?,
-            "buffer_localvar_removed" => change(LocalvarRemoved, body)?,
-            "buffer_cleared" => change(Cleared, body)?,
-            "input_text_changed" => change(InputTextChanged, body)?,
-            "input_text_cursor_moved" => change(InputCursorMoved, body)?,
-            "buffer_closing" => Event::BufferClosing(buffer(body)?),
+            "buffer_opened" => Event::BufferOpened(buffer()?),
+            "buffer_type_changed" => change(TypeChanged)?,
+            "buffer_moved" => change(Moved)?,
+            "buffer_merged" => change(Merged)?,
+            "buffer_unmerged" => change(Unmerged)?,
+            "buffer_hidden" => change(Hidden)?,
+            "buffer_unhidden" => change(Unhidden)?,
+            "buffer_renamed" => change(Renamed)?,
+            "buffer_title_changed" => change(TitleChanged)?,
+            "buffer_modes_changed" => change(ModesChanged)?,
+            "buffer_time_for_each_line_changed" => change(TimeForEachLineChanged)?,
+            "buffer_localvar_added" => change(LocalvarAdded)?,
+            "buffer_localvar_changed" => change(LocalvarChanged)?,
+            "buffer_localvar_removed" => change(LocalvarRemoved)?,
+            "buffer_cleared" => change(Cleared)?,
+            "input_text_changed" => change(InputTextChanged)?,
+            "input_text_cursor_moved" => change(InputCursorMoved)?,
+            "buffer_closing" => Event::BufferClosing(buffer()?),
             "buffer_closed" => Event::BufferClosed { buffer_id },
             "buffer_line_added" => {
-                Event::LineAdded { buffer_id, line: Box::new(serde_json::from_value(body)?) }
+                Event::LineAdded { buffer_id, line: Box::new(frame.body()?) }
             }
             "buffer_line_data_changed" => {
-                Event::LineDataChanged { buffer_id, line: Box::new(serde_json::from_value(body)?) }
+                Event::LineDataChanged { buffer_id, line: Box::new(frame.body()?) }
             }
             "nicklist_group_added" => {
-                Event::NickGroupAdded { buffer_id, group: Box::new(serde_json::from_value(body)?) }
+                Event::NickGroupAdded { buffer_id, group: Box::new(frame.body()?) }
             }
             "nicklist_group_changed" => {
-                Event::NickGroupChanged { buffer_id, group: Box::new(serde_json::from_value(body)?) }
+                Event::NickGroupChanged { buffer_id, group: Box::new(frame.body()?) }
             }
             "nicklist_group_removing" => {
-                Event::NickGroupRemoving { buffer_id, group: Box::new(serde_json::from_value(body)?) }
+                Event::NickGroupRemoving { buffer_id, group: Box::new(frame.body()?) }
             }
             "nicklist_nick_added" => {
-                Event::NickAdded { buffer_id, nick: Box::new(serde_json::from_value(body)?) }
+                Event::NickAdded { buffer_id, nick: Box::new(frame.body()?) }
             }
             "nicklist_nick_changed" => {
-                Event::NickChanged { buffer_id, nick: Box::new(serde_json::from_value(body)?) }
+                Event::NickChanged { buffer_id, nick: Box::new(frame.body()?) }
             }
             "nicklist_nick_removing" => {
-                Event::NickRemoving { buffer_id, nick: Box::new(serde_json::from_value(body)?) }
+                Event::NickRemoving { buffer_id, nick: Box::new(frame.body()?) }
             }
             "upgrade" => Event::Upgrade,
             "upgrade_ended" => Event::UpgradeEnded,
             "quit" => Event::Quit,
-            _ => Event::Unknown { name, buffer_id, body },
+            _ => Event::Unknown { name, buffer_id, body: frame.body_value() },
         })
     }
 

@@ -21,7 +21,7 @@ impl Core {
                 .map(|text| Request::post("/api/completion", json!({ "buffer_name": CORE, "command": text, "position": text.chars().count() })))
                 .collect();
             for frame in conn.batch(&requests).await.map_err(|e| e.to_string())? {
-                out.push(serde_json::from_value(frame.body).unwrap_or_default());
+                out.push(frame.body().unwrap_or_default());
             }
         }
         Ok(out)

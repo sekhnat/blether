@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -146,8 +147,11 @@ impl Connection {
                 };
                 let text = match msg {
                     Message::Text(t) => t,
-                    Message::Binary(b) => match String::from_utf8(b.to_vec()) {
-                        Ok(s) => s.into(),
+                    Message::Binary(b) => match std::str::from_utf8(&b) {
+                        Ok(s) => {
+                            dispatch(s, &reader_pending, &in_tx);
+                            continue;
+                        }
                         Err(_) => continue,
                     },
                     Message::Ping(p) => {
@@ -231,7 +235,7 @@ impl Connection {
     }
 
     async fn request_json<T: DeserializeOwned>(&self, request: Request) -> Result<T> {
-        Ok(serde_json::from_value(self.request(request).await?.body)?)
+        Ok(self.request(request).await?.body()?)
     }
 
     pub async fn version(&self) -> Result<Version> {
@@ -339,8 +343,8 @@ impl Connection {
         let list = check(it.next().ok_or(Error::Closed)?)?;
         check(it.next().ok_or(Error::Closed)?)?;
         let hotlist = check(it.next().ok_or(Error::Closed)?)?;
-        let list: Vec<Buffer> = serde_json::from_value(list.body)?;
-        let hotlist: Vec<HotlistEntry> = serde_json::from_value(hotlist.body)?;
+        let list: Vec<Buffer> = list.body()?;
+        let hotlist: Vec<HotlistEntry> = hotlist.body()?;
 
         let wanted = match eager {
             None => vec![true; list.len()],
@@ -441,7 +445,7 @@ fn buffers_path(lines: i32, nicks: bool, colors: Colors) -> String {
 
 fn check(frame: RawFrame) -> Result<RawFrame> {
     if frame.code >= 400 {
-        let error = frame.body.get("error").and_then(Value::as_str).map(str::to_owned);
+        let error = frame.body_value().get("error").and_then(Value::as_str).map(str::to_owned);
         return Err(Error::Request {
             code: frame.code,
             message: frame.message,
@@ -452,26 +456,43 @@ fn check(frame: RawFrame) -> Result<RawFrame> {
     Ok(frame)
 }
 
-fn dispatch(text: &str, pending: &Pending, events: &mpsc::UnboundedSender<Incoming>) {
-    let value: Value = match serde_json::from_str(text) {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!("invalid JSON frame from relay: {e}");
-            return;
+/// The frames of a WebSocket message: one, or an array of them (the answer to a batch).
+/// Public for the benchmarks.
+#[doc(hidden)]
+pub fn decode(text: &str) -> Vec<RawFrame> {
+    // Each frame of an array read on its own: one of an unexpected shape leaves the others.
+    // Borrowed from the text, not copied or made into a JSON tree.
+    let frames: Vec<&RawValue> = if text.trim_start().starts_with('[') {
+        match serde_json::from_str(text) {
+            Ok(frames) => frames,
+            Err(e) => {
+                tracing::warn!("invalid JSON frame from relay: {e}");
+                return Vec::new();
+            }
+        }
+    } else {
+        match serde_json::from_str(text) {
+            Ok(frame) => vec![frame],
+            Err(e) => {
+                tracing::warn!("invalid JSON frame from relay: {e}");
+                return Vec::new();
+            }
         }
     };
-    let frames = match value {
-        Value::Array(items) => items,
-        other => vec![other],
-    };
-    for v in frames {
-        let frame: RawFrame = match serde_json::from_value(v) {
-            Ok(f) => f,
+    frames
+        .into_iter()
+        .filter_map(|raw| match serde_json::from_str(raw.get()) {
+            Ok(f) => Some(f),
             Err(e) => {
                 tracing::warn!("unexpected frame shape: {e}");
-                continue;
+                None
             }
-        };
+        })
+        .collect()
+}
+
+fn dispatch(text: &str, pending: &Pending, events: &mpsc::UnboundedSender<Incoming>) {
+    for frame in decode(text) {
         if frame.is_event() {
             match Event::from_frame(frame) {
                 Ok(ev) => {
@@ -492,6 +513,27 @@ fn dispatch(text: &str, pending: &Pending, events: &mpsc::UnboundedSender<Incomi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_are_read_one_by_one_their_bodies_when_asked() {
+        // One frame, with and without a body.
+        let one = decode(r#"{"code":200,"message":"OK","request_id":"1","body":{"weechat_version":"4.5"}}"#);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].body_value()["weechat_version"], "4.5");
+        let empty = decode(r#" {"code":204,"message":"No Content","request_id":"2"}"#);
+        assert_eq!(empty[0].body_value(), Value::Null);
+        assert_eq!(empty[0].body::<Option<i32>>().unwrap(), None);
+        // An array (a batch's answer): one of an unexpected shape leaves the others.
+        let batch = decode(r#" [{"code":200,"message":"OK","request_id":"3","body":[1,2]}, {"code":"x"}, {"code":200,"message":"OK","request_id":"4","body":null}]"#);
+        assert_eq!(batch.iter().map(|f| f.request_id.as_deref()).collect::<Vec<_>>(), [Some("3"), Some("4")]);
+        assert_eq!(batch[0].body::<Vec<i32>>().unwrap(), [1, 2]);
+        // Not JSON: nothing, and no panic.
+        assert!(decode("[{").is_empty());
+        assert!(decode("").is_empty());
+        // An error's message is read from its body.
+        let err = check(decode(r#"{"code":404,"message":"Not Found","request":"GET /api/x","body":{"error":"no such buffer"}}"#).pop().unwrap());
+        assert!(matches!(err, Err(Error::Request { code: 404, error: Some(e), .. }) if e == "no such buffer"));
+    }
 
     fn buffer(id: BufferId, number: i32, name: &str) -> Buffer {
         Buffer { id, number, name: name.into(), ..Default::default() }

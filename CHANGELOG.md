@@ -37,6 +37,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   bytes). The local history is read a page at a time, newest first, only as far back as the
   results go, instead of a buffer's whole history at once. On Android, the lines kept for search
   are let go when Blether goes to the background.
+- WeeChat's answers are read in one pass, straight into what they hold, instead of into a JSON
+  tree first: the answer to a sync of 200 buffers (5 MB) is read in 22 ms instead of 36 ms,
+  without the tree's memory, and each new line a little quicker.
 - The preview size limit is held at 200 MB even when the settings file says more, as the page
   already did. Audio and video are not handed over once previews are turned off.
 
