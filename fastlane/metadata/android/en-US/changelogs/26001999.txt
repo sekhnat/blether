@@ -1,0 +1,1 @@
+Big channels stay quick, the page is a quarter smaller, connections end cleanly, WeeChat's answers read on its events, disk work off the connection threads, clearer red text in the light scheme.

@@ -67,9 +67,9 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
-    <release version="0.26.0" date="2026-12-19">
+    <release version="0.26.1" date="2026-12-20">
       <description>
-        <p>Big channels stay quick, the page is a quarter smaller, connections end cleanly, WeeChat's answers read on its events, disk work off the connection threads.</p>
+        <p>Big channels stay quick, the page is a quarter smaller, connections end cleanly, WeeChat's answers read on its events, disk work off the connection threads, clearer red text in the light scheme.</p>
       </description>
     </release>
     <release version="0.25.10" date="2026-12-19">
