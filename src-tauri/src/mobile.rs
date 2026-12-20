@@ -24,6 +24,7 @@ use tokio::sync::watch;
 use crate::App;
 use crate::connections::Connections;
 use crate::core::{Alert, AlertKind, ConnState, Problem, Status, UiEvent};
+use crate::off_screen;
 use crate::read_notices::{NoticeChange, ReadNotices};
 use crate::runtime::{Runtime, Seen};
 use crate::settings::Prefs;
@@ -786,7 +787,8 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
     let staying = || get().is_some_and(|m| m.background.load(Ordering::Relaxed));
     tauri::async_runtime::block_on(async move {
         // Connections there already are only checked.
-        let live: Vec<_> = connections().map(|c| c.cores()).unwrap_or_default().into_iter().filter(|c| c.status().state != ConnState::Idle).collect();
+        let live: Vec<_> =
+            connections().map(|c| c.cores()).unwrap_or_default().into_iter().filter(|c| off_screen::is_live(c.status().state)).collect();
         if !live.is_empty() && !visible() {
             tracing::info!("wake: already connected: checking the connections");
             for core in &live {
@@ -802,7 +804,8 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
                 let settings = app.settings.lock();
                 let mut ids = get().map(|m| m.parked.lock().clone()).unwrap_or_default();
                 ids.extend(settings.open_profiles.iter().cloned());
-                ids.retain(|id| app.conns.get(id).is_none_or(|c| c.status().state == ConnState::Idle));
+                // Failed ones too: a push is a reason to try again.
+                ids.retain(|id| off_screen::wants_connecting(app.conns.get(id).map(|c| c.status().state)));
                 connectable(&settings, &app.session_password.lock(), &ids)
             };
             if profiles.is_empty() && live.is_empty() {
@@ -824,7 +827,7 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
             let (conns, history) = (&started.conns, &started.history);
             let mut settings = crate::Settings::load();
             let mut ids = settings.open_profiles.clone();
-            ids.retain(|id| conns.get(id).is_none_or(|c| c.status().state == ConnState::Idle));
+            ids.retain(|id| off_screen::wants_connecting(conns.get(id).map(|c| c.status().state)));
             settings.open_profiles = connectable(&settings, &Default::default(), &ids);
             if !settings.open_profiles.is_empty() {
                 tracing::info!("wake: connecting, with no window");
@@ -849,12 +852,14 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
             return WAKE_DONE;
         }
 
-        let all_connected = || conns.cores().iter().all(|c| c.status().state == ConnState::Connected);
+        // Only those this push connected are waited for: one failing, or one connected before,
+        // does not hold it.
+        let settled = || off_screen::settled(woken.iter().map(|p| conns.get(p).map(|c| c.status().state)));
         let start = tokio::time::Instant::now();
-        while !all_connected() && start.elapsed() < WAKE_CONNECT {
+        while !settled() && start.elapsed() < WAKE_CONNECT {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        if !all_connected() {
+        if !settled() {
             tracing::warn!("wake: not every connection is up after {} s", WAKE_CONNECT.as_secs());
         }
         tokio::time::sleep(WAKE_LINGER).await;
@@ -863,18 +868,23 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
             return WAKE_DONE;
         }
         tracing::info!("wake: disconnecting");
-        for profile in &woken {
-            conns.close(profile).await;
-        }
-        // Reconnected when Blether comes back on screen, as after five minutes off it.
-        if let Some(m) = get().filter(|_| app_state().is_some()) {
-            let mut parked = m.parked.lock();
-            for p in woken {
-                if !parked.contains(&p) {
-                    parked.push(p);
+        // Checked before each close: on screen or "Stay connected" meanwhile keeps the rest,
+        // and one closed by hand meanwhile is neither closed nor connected again on screen.
+        let parks = app_state().is_some();
+        off_screen::close_while(
+            &woken,
+            || !visible() && !staying(),
+            |p| conns.get(p).is_some_and(|c| c.status().state != ConnState::Idle),
+            |p: String| {
+                // Reconnected when Blether comes back on screen, as after five minutes off it.
+                if parks && let Some(m) = get() {
+                    off_screen::park(&mut m.parked.lock(), [p.clone()]);
                 }
-            }
-        }
+                let conns = conns.clone();
+                async move { conns.close(&p).await }
+            },
+        )
+        .await;
         WAKE_DONE
     })
 }
@@ -1037,17 +1047,29 @@ pub(crate) async fn app_visible(
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(BACKGROUND_GRACE).await;
             let mobile = state();
-            if mobile.hidden_generation.load(Ordering::SeqCst) != generation || mobile.background.load(Ordering::Relaxed) {
+            // Still off screen, as when this was planned, with "Stay connected" off: checked
+            // again before each close, which waits.
+            let still = || mobile.hidden_generation.load(Ordering::SeqCst) == generation && !mobile.background.load(Ordering::Relaxed);
+            if !still() {
                 return;
             }
             let app = h.state::<App>();
             let open = app.conns.ids();
             if !open.is_empty() {
                 tracing::info!("off screen for {} minutes: disconnecting until Blether is back", BACKGROUND_GRACE.as_secs() / 60);
-                *mobile.parked.lock() = open.clone();
-                for profile in open {
-                    app.conns.close(&profile).await;
-                }
+                off_screen::close_while(
+                    &open,
+                    still,
+                    |p| app.conns.get(p).is_some(),
+                    |p: String| {
+                        // Parked first (added to any parked by a push): coming back on screen
+                        // during the close connects it again.
+                        off_screen::park(&mut mobile.parked.lock(), [p.clone()]);
+                        let conns = app.conns.clone();
+                        async move { conns.close(&p).await }
+                    },
+                )
+                .await;
             }
         });
         return Ok(());

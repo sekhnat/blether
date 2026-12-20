@@ -14,6 +14,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: a buffer set to notify every message, below the first 25, was not notified of the
   messages it got while Blether was disconnected (a push, or back from the background). Such a
   buffer's lines now come with the sync whenever it has new messages.
+- Android: a push no longer leaves a failed connection as it was (it only pinged it, with no
+  connection to ping): it connects it again. A push waits only for the connections it makes,
+  and a connection closed by hand meanwhile is not connected again when Blether comes back.
+  Coming back on screen while Blether disconnects after five minutes away keeps the
+  connections not yet closed, and reconnects those that were.
 
 ## [0.26.3] - 2026-12-20
 

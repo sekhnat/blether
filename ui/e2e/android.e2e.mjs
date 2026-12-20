@@ -1134,6 +1134,38 @@ try {
     await setBackground(false);
   });
 
+  await step('a push connects again a connection that failed off screen, rather than only checking it (C3.5)', async () => {
+    const log = () => a.adb('logcat', '-d', '-s', 'blether:V');
+    const wake = () => a.adb('shell', 'am', 'broadcast', '-a', 'io.github.sekhnat.Blether.TEST_WAKE', '-p', a.PACKAGE);
+    const problems = () => notifications({ tag: null }).filter((n) => n.title === 'Disconnected');
+    await setBackground(true);
+    a.key(3);
+    await a.sleep(800);
+    relay('cmd', 'main', '/hotlist clear');
+    await until('the earlier notifications to go', () => notifications().length === 0);
+    try {
+      relay('cmd', 'main', '/set relay.network.password not-the-password');
+      a.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable');
+      await a.sleep(2000);
+      a.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable');
+      await until('the connection to fail', () => problems().length === 1, 30000);
+    } finally {
+      a.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable');
+      relay('cmd', 'main', `/set relay.network.password ${PASSWORD}`);
+    }
+    a.adb('logcat', '-c');
+    say('bob', 'blether', 'a push after a failure');
+    await a.sleep(1000);
+    // The push: the failed connection is made again (not pinged, with no session to ping).
+    wake();
+    await notified('a push after a failure', 40000);
+    check(log().includes('wake: connecting'), 'the push did not connect the failed connection');
+    await until('the Disconnected notification to go', () => problems().length === 0, 20000);
+    a.adb('shell', 'am', 'start', '-W', '-n', `${a.PACKAGE}/.MainActivity`);
+    await attach();
+    await setBackground(false);
+  });
+
   await step('Quit from the connection notification writes the local history first', async () => {
     const profileId = settingsFile().open_profiles[0];
     await command('set_history', { profileId, on: true });
