@@ -25,6 +25,7 @@ use crate::App;
 use crate::connections::Connections;
 use crate::core::{Alert, AlertKind, ConnState, Problem, Status, UiEvent};
 use crate::read_notices::{NoticeChange, ReadNotices};
+use crate::runtime::{Runtime, Seen};
 use crate::settings::Prefs;
 
 /// How long Blether stays connected off screen without "Stay connected in the background".
@@ -77,9 +78,6 @@ mod bridge {
     use jni::{JNIEnv, JavaVM, NativeMethod};
 
     static NATIVE: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
-
-    /// The app, for calls from Android that are not answers to Rust's (`backPressed`).
-    pub static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
     /// A static method of `Native` that Rust calls: its name and JNI signature.
     type Method = (&'static str, &'static str);
@@ -170,7 +168,7 @@ mod bridge {
     /// share while it was locked waited for this: taken now ([`super::take_requests`]).
     extern "system" fn unlocked(_env: JNIEnv, _class: JClass) {
         use tauri::Manager;
-        let Some(handle) = APP.get().cloned() else { return };
+        let Some(handle) = super::app_handle() else { return };
         tauri::async_runtime::spawn(async move {
             let Some(window) = handle.get_webview_window("main") else { return };
             let (app, native) = (handle.state::<crate::App>(), handle.state::<super::Native>());
@@ -182,7 +180,7 @@ mod bridge {
     /// enabled through `set_back_wanted`); the page closes it (App.svelte, `onBack`).
     extern "system" fn back_pressed(_env: JNIEnv, _class: JClass) {
         use tauri::Manager;
-        if let Some(window) = APP.get().and_then(|app| app.get_webview_window("main")) {
+        if let Some(window) = super::app_handle().and_then(|app| app.get_webview_window("main")) {
             let _ = window.eval("window.__bletherBack?.()");
         }
     }
@@ -258,8 +256,7 @@ mod bridge {
 
     /// `Native.fontScaleChanged(scale)`: Android's font size changed.
     extern "system" fn font_scale_changed(_env: JNIEnv, _class: JClass, scale: jfloat) {
-        use tauri::Manager;
-        if let Some(app) = APP.get().and_then(|a| a.try_state::<crate::App>()) {
+        if let Some(app) = super::app_state() {
             app.shell.emit(crate::core::UiEvent::SystemFontScale { scale });
         }
     }
@@ -440,7 +437,6 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
             #[cfg(target_os = "android")]
             {
                 app.manage(Native(api.register_android_plugin("io.github.sekhnat.Blether", "BletherPlugin")?));
-                let _ = bridge::APP.set(app.clone());
             }
             #[cfg(not(target_os = "android"))]
             let _ = (app, api);
@@ -682,22 +678,10 @@ pub(crate) fn android_config(prefs: &Prefs) {
     });
 }
 
-/// The connections started when the phone started, until Tauri's setup takes them.
-static BOOTED: Mutex<Option<crate::Started>> = Mutex::new(None);
-/// The connections started when the phone started, also after Tauri took them (for the
-/// network watcher, which runs either way).
-static BOOT_CONNS: OnceLock<Arc<Connections>> = OnceLock::new();
-
-pub(crate) fn take_booted() -> Option<crate::Started> {
-    BOOTED.lock().take()
-}
-
-/// Held while Blether's core is started, by the window's setup ([`crate::run`]) or with no
-/// window ([`boot_connect`]): the window then takes a core started with no window, and none is
-/// started with no window once the window has its own. Without it, a push arriving as Blether
-/// was opened started a second core: both connected, and every mention was kept and notified
-/// twice.
-pub(crate) static STARTING: Mutex<()> = Mutex::new(());
+/// What runs in this process ([`crate::runtime`]): nothing yet, connections started with no
+/// window (when the phone started, for a push or a notification's Reconnect), or the app,
+/// once its state exists (its window's setup takes over connections started with no window).
+pub(crate) static RUNTIME: Runtime<crate::Started, &'static AppHandle> = Runtime::new();
 
 /// Start with no window and connect to the profiles open when Blether last ran, as on launch: when
 /// the phone started (Kotlin `BootReceiver` → `ConnectionService` → `Native.bootConnect`,
@@ -707,15 +691,17 @@ pub(crate) static STARTING: Mutex<()> = Mutex::new(());
 pub(crate) fn boot_connect(dirs: weechat_local::Dirs, force: bool) -> bool {
     remember_dirs(&dirs);
     weechat_local::set_dirs(dirs);
-    let _starting = STARTING.lock();
-    if BOOT_CONNS.get().is_some() {
-        return true;
-    }
-    // The window started meanwhile: its connections are the ones (as on launch).
-    if let Some(app) = app_state() {
-        tracing::info!("started with no window: the window has the connections");
-        return !app.conns.ids().is_empty();
-    }
+    // Waits for a start under way (the window's, or another with no window).
+    let starting = match RUNTIME.start_headless() {
+        Ok(starting) => starting,
+        Err(Seen::Headless(_)) => return true,
+        // The window started meanwhile: its connections are the ones (as on launch).
+        Err(Seen::Full(handle)) => {
+            tracing::info!("started with no window: the window has the connections");
+            return !handle.state::<App>().conns.ids().is_empty();
+        }
+        Err(Seen::Empty) => return false,
+    };
     let mut settings = crate::Settings::load();
     if !force && !settings.prefs.boots() {
         tracing::info!("phone started: connect on boot is off");
@@ -734,8 +720,7 @@ pub(crate) fn boot_connect(dirs: weechat_local::Dirs, force: bool) -> bool {
     // No page shows what arrives: what was missed is notified (A1).
     started.conns.mark_off_screen(true);
     crate::connect_open(&started.conns, &settings, &started.history);
-    let _ = BOOT_CONNS.set(started.conns.clone());
-    *BOOTED.lock() = Some(started);
+    starting.headless(Some(started));
     true
 }
 
@@ -757,8 +742,7 @@ fn connectable(settings: &crate::Settings, session: &std::collections::HashMap<S
 /// connections, those started with no window, or new ones if the process has none. False if
 /// nothing connects.
 fn reconnect(dirs: weechat_local::Dirs) -> bool {
-    #[cfg(target_os = "android")]
-    if let Some(app) = bridge::APP.get().and_then(|a| a.try_state::<App>()) {
+    if let Some(app) = app_state() {
         let profiles = {
             let settings = app.settings.lock();
             let mut ids = app.conns.ids();
@@ -779,16 +763,14 @@ fn reconnect(dirs: weechat_local::Dirs) -> bool {
         }
         return any;
     }
-    if let Some(conns) = BOOT_CONNS.get() {
-        let history = BOOTED.lock().as_ref().map(|s| s.history.clone());
-        let Some(history) = history else { return false };
+    if let Seen::Headless(started) = RUNTIME.seen() {
         let mut settings = crate::Settings::load();
         settings.open_profiles = connectable(&settings, &Default::default(), &settings.open_profiles);
         if settings.open_profiles.is_empty() {
             return false;
         }
         tracing::info!("reconnecting from the notification, with no window");
-        tauri::async_runtime::block_on(async { crate::connect_open(conns, &settings, &history) });
+        tauri::async_runtime::block_on(async { crate::connect_open(&started.conns, &settings, &started.history) });
         return true;
     }
     tauri::async_runtime::block_on(async move { boot_connect(dirs, true) })
@@ -838,24 +820,20 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
             }
             woken = profiles;
             app.conns.clone()
-        } else if let Some(conns) = BOOT_CONNS.get() {
-            let history = BOOTED.lock().as_ref().map(|s| s.history.clone());
+        } else if let Seen::Headless(started) = RUNTIME.seen() {
+            let (conns, history) = (&started.conns, &started.history);
             let mut settings = crate::Settings::load();
             let mut ids = settings.open_profiles.clone();
             ids.retain(|id| conns.get(id).is_none_or(|c| c.status().state == ConnState::Idle));
             settings.open_profiles = connectable(&settings, &Default::default(), &ids);
-            match history {
-                Some(history) if !settings.open_profiles.is_empty() => {
-                    tracing::info!("wake: connecting, with no window");
-                    conns.mark_off_screen(true);
-                    crate::connect_open(conns, &settings, &history);
-                    woken = settings.open_profiles.clone();
-                }
-                _ if live.is_empty() => {
-                    tracing::info!("wake: no connection to make without a password prompt");
-                    return WAKE_NEEDS_PASSWORD;
-                }
-                _ => {}
+            if !settings.open_profiles.is_empty() {
+                tracing::info!("wake: connecting, with no window");
+                conns.mark_off_screen(true);
+                crate::connect_open(conns, &settings, history);
+                woken = settings.open_profiles.clone();
+            } else if live.is_empty() {
+                tracing::info!("wake: no connection to make without a password prompt");
+                return WAKE_NEEDS_PASSWORD;
             }
             conns.clone()
         } else {
@@ -863,9 +841,9 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
             if !boot_connect(dirs, true) {
                 return WAKE_NEEDS_PASSWORD;
             }
-            let Some(conns) = BOOT_CONNS.get() else { return WAKE_DONE };
+            let Some(conns) = connections() else { return WAKE_DONE };
             woken = conns.ids();
-            conns.clone()
+            conns
         };
         if visible() && woken.is_empty() {
             return WAKE_DONE;
@@ -903,10 +881,15 @@ fn wake(dirs: weechat_local::Dirs) -> i32 {
 
 /// The app's state, once Tauri runs (the activity was opened in this process).
 fn app_state() -> Option<tauri::State<'static, App>> {
-    #[cfg(target_os = "android")]
-    return bridge::APP.get().and_then(|a| a.try_state::<App>());
-    #[cfg(not(target_os = "android"))]
-    None
+    app_handle().map(|handle| handle.state::<App>())
+}
+
+/// The app, once its state exists (not while its window is set up).
+fn app_handle() -> Option<&'static AppHandle> {
+    match RUNTIME.seen() {
+        Seen::Full(handle) => Some(handle),
+        _ => None,
+    }
 }
 
 /// Quit from the connection notification: close the connection and write what is queued for
@@ -963,11 +946,11 @@ pub(crate) fn park(profile_id: &str) {
 
 /// The running connections: the app's, or those started with no window.
 pub(crate) fn connections() -> Option<Arc<Connections>> {
-    #[cfg(target_os = "android")]
-    if let Some(app) = bridge::APP.get().and_then(|a| a.try_state::<App>()) {
-        return Some(app.conns.clone());
+    match RUNTIME.seen() {
+        Seen::Full(handle) => Some(handle.state::<App>().conns.clone()),
+        Seen::Headless(started) => Some(started.conns),
+        Seen::Empty => None,
     }
-    BOOT_CONNS.get().cloned()
 }
 
 /// The app's events: Blether outlives its activity while it stays connected in the background

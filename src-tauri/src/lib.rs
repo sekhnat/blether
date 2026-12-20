@@ -23,6 +23,8 @@ mod ordered;
 pub mod push;
 #[cfg(any(mobile, test))]
 mod read_notices;
+#[cfg(any(mobile, test))]
+mod runtime;
 pub mod saved;
 pub mod upload;
 mod util;
@@ -284,6 +286,7 @@ struct App {
 }
 
 /// The connections and what they report to, before the window exists.
+#[derive(Clone)]
 struct Started {
     conns: Arc<Connections>,
     shell: Arc<TauriShell>,
@@ -633,16 +636,17 @@ pub fn run() {
             let settings = Settings::load();
             #[cfg(desktop)]
             let to_tray = desktop::create_window(&handle, &settings)?;
-            // Until the state below exists: a core started with no window meanwhile (a push)
-            // is taken, and none starts with no window afterwards (mobile::STARTING).
+            // Until the state below exists: a core started with no window (a push) is taken,
+            // after any start of one under way, and none starts with no window afterwards
+            // (mobile::RUNTIME).
             #[cfg(mobile)]
-            let starting = mobile::STARTING.lock();
+            let (starting, booted) = mobile::RUNTIME.start_full();
             #[cfg(mobile)]
             let Started { conns, shell, history } = {
                 mobile::init(&settings.prefs);
                 mobile::android_config(&settings.prefs);
                 // Started when the phone started (connect on boot): the page attaches to it.
-                match mobile::take_booted() {
+                match booted {
                     Some(started) => {
                         let _ = started.shell.app.set(handle.clone());
                         // Disconnected again after a push woke it (A1): connect as on launch.
@@ -684,7 +688,7 @@ pub fn run() {
                 saved: saved::Saved::new(saved::path()),
             });
             #[cfg(mobile)]
-            drop(starting);
+            starting.full(Box::leak(Box::new(handle.clone())));
             // Android's page may call commands while setup still runs: it is made once the
             // state they use exists.
             #[cfg(mobile)]
