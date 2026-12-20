@@ -14,6 +14,14 @@ export const DESKTOP_ONLY_PREFS: ReadonlySet<string> = new Set(['close_to_tray',
 /** Preferences only Android has. */
 export const ANDROID_ONLY_PREFS: ReadonlySet<string> = new Set(['background_connection', 'connect_on_boot', 'highlights_in_service', 'swipe_drawer', 'push_notifications']);
 
+/** The page's viewport. On the desktop it can be zoomed, like any page (WCAG 1.4.4). On
+ *  Android it cannot: a pinch would zoom the whole app like a web page; text there follows
+ *  Android's font size and the text size setting instead (MainActivity also turns the
+ *  WebView's zoom off). */
+export function viewport(android = ANDROID): string {
+  return android ? 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no' : 'width=device-width, initial-scale=1.0';
+}
+
 /** Settings sections Android leaves out (keyboard shortcuts need a keyboard). */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(['Keyboard']);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { platformText } from './platform';
+import { platformText, viewport } from './platform';
 
 describe('platformText', () => {
   it('leaves desktop wording alone on the desktop', () => {
@@ -17,5 +17,15 @@ describe('platformText', () => {
     expect(platformText('Newer (Shift+Enter)', true)).toBe('Newer');
     expect(platformText('#rust (Alt+3)', true)).toBe('#rust');
     expect(platformText('Send (Enter)', true)).toBe('Send');
+  });
+});
+
+describe('viewport', () => {
+  it('lets the page be zoomed on the desktop (WCAG 1.4.4)', () => {
+    expect(viewport(false)).not.toMatch(/user-scalable|maximum-scale/);
+  });
+  it('keeps the app from being pinch-zoomed on Android', () => {
+    expect(viewport(true)).toMatch(/user-scalable=no/);
+    expect(viewport(true)).toMatch(/maximum-scale=1/);
   });
 });

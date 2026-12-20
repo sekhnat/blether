@@ -165,6 +165,9 @@ try {
 
   await step('first run shows the connection form', async () => {
     await until('connect form', () => js(`return !!document.querySelector('.kinds .kind.on')`));
+    // The page may be zoomed on the desktop (WCAG 1.4.4; Android keeps pinches out).
+    const viewport = await js(`return document.querySelector('meta[name=viewport]').content`);
+    if (/user-scalable=no|maximum-scale/.test(viewport)) throw new Error(`zoom forbidden: ${viewport}`);
     await type('input[placeholder="https://chat.example.org:9001"]', 'http://127.0.0.1:9900');
     await type('input[type="password"]', 'dev-password');
     await type('.form input[placeholder="127.0.0.1:9900"]', 'Dev relay');

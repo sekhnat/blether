@@ -3,9 +3,12 @@ import { mount } from 'svelte';
 import './app.css';
 import './themes/cyber.css';
 import App from './App.svelte';
+import { viewport } from './lib/platform';
 
 // Marked for the styles that differ on Android (app.css: no text selection by long press).
 if (import.meta.env.TAURI_ENV_PLATFORM === 'android') document.documentElement.dataset.platform = 'android';
+// No pinch zoom on Android (lib/platform.ts `viewport`).
+document.querySelector('meta[name=viewport]')?.setAttribute('content', viewport());
 
 // Errors nothing caught go to Blether's log (logcat on Android, where the page of a release
 // cannot be inspected), with where they came from.

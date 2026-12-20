@@ -8,8 +8,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Accessibility: the page may be zoomed, as WCAG asks, where the system allows it. Shift+Tab
-  in the message box moves the focus back, out of it, instead of completing a nick.
+- Accessibility: the page may be zoomed on the desktop, as WCAG asks (on Android, where a pinch
+  would zoom the whole app, text follows Android's font size as before). Shift+Tab in the
+  message box moves the focus back, out of it, instead of completing a nick.
 - Accessibility: dialogs are announced as modal, Tab and Shift+Tab stay inside the one on top,
   and the focus goes back where it was when it closes.
 
