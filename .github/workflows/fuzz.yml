@@ -34,7 +34,7 @@ jobs:
           workspaces: fuzz
           key: fuzz
       - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --locked
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
       - name: Run ${{ matrix.target }} for 60 seconds
         working-directory: fuzz
         run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=60

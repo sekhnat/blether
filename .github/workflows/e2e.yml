@@ -88,7 +88,7 @@ jobs:
           cache-dependency-path: ui/pnpm-lock.yaml
 
       - name: Install the Tauri CLI and tauri-driver
-        run: cargo install tauri-cli --version '^2' --locked && cargo install tauri-driver --locked
+        run: cargo install tauri-cli --version 2.13.1 --locked && cargo install tauri-driver --version 2.2.0 --locked
       - name: Install UI dependencies
         run: pnpm -C ui install --frozen-lockfile
       - name: Build the app and the test servers

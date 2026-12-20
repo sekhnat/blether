@@ -44,7 +44,7 @@ Build requirements:
 
 - Rust (2024 edition)
 - Node.js and pnpm
-- Tauri CLI: `cargo install tauri-cli`
+- Tauri CLI: `cargo install tauri-cli --version 2.13.1 --locked` (the version CI uses; `tauri-driver` 2.2.0 and `cargo-fuzz` 0.13.2 are pinned the same way)
 - The runtime libraries listed in the README's [Requirements](../README.md#requirements), with
   their development headers
 
