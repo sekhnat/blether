@@ -448,12 +448,16 @@ pub struct Eager {
     pub first: usize,
     /// Buffers by full name (pinned ones, the buffer to reopen).
     pub names: Vec<String>,
+    /// Buffers by full name fetched when the hotlist has any message for them, not only
+    /// private ones or highlights (those that alert on every message).
+    pub on_message: Vec<String>,
 }
 
 impl Eager {
     /// For each listed buffer, whether to fetch its lines now: the first [`Eager::first`] by
-    /// number, those named, and those with private messages or highlights in the hotlist (so
-    /// mentions made while away are seen at once).
+    /// number, those named, those with private messages or highlights in the hotlist (so
+    /// mentions made while away are seen at once), and those of [`Eager::on_message`] with
+    /// messages in it.
     pub fn select(&self, list: &[Buffer], hotlist: &[HotlistEntry]) -> Vec<bool> {
         let mut by_number: Vec<usize> = (0..list.len()).collect();
         by_number.sort_by_key(|&i| list[i].number);
@@ -462,7 +466,9 @@ impl Eager {
             wanted[i] = true;
         }
         for (i, b) in list.iter().enumerate() {
-            if self.names.contains(&b.name) || hotlist.iter().any(|h| h.buffer_id == b.id && (h.count[2] > 0 || h.count[3] > 0)) {
+            let hot = hotlist.iter().find(|h| h.buffer_id == b.id).map_or([0; 4], |h| h.count);
+            let on_message = self.on_message.contains(&b.name) && hot[1] > 0;
+            if self.names.contains(&b.name) || hot[2] > 0 || hot[3] > 0 || on_message {
                 wanted[i] = true;
             }
         }
@@ -645,10 +651,15 @@ mod tests {
         let list = vec![buffer(1, 4, "d"), buffer(2, 1, "a"), buffer(3, 3, "c"), buffer(4, 2, "b"), buffer(5, 5, "e"), buffer(6, 6, "f")];
         let hot = |id, count| HotlistEntry { buffer_id: id, count, ..Default::default() };
         let hotlist = vec![hot(5, [3, 9, 0, 0]), hot(6, [0, 0, 1, 0]), hot(1, [0, 0, 0, 0])];
-        let eager = Eager { first: 2, names: vec!["c".into()] };
-        // a (1) and b (2) by number, c by name, f for its private message; e only has messages.
+        let eager = Eager { first: 2, names: vec!["c".into()], on_message: vec!["d".into()] };
+        // a (1) and b (2) by number, c by name, f for its private message; e only has messages,
+        // and d, which would alert on them, has none.
         assert_eq!(eager.select(&list, &hotlist), vec![false, true, true, true, false, true]);
         let hotlist = vec![hot(1, [0, 0, 0, 2])];
-        assert_eq!(Eager { first: 0, names: vec![] }.select(&list, &hotlist), vec![true, false, false, false, false, false]);
+        assert_eq!(Eager::default().select(&list, &hotlist), vec![true, false, false, false, false, false]);
+        // Messages in a buffer that alerts on each: fetched.
+        let hotlist = vec![hot(5, [3, 9, 0, 0])];
+        let eager = Eager { on_message: vec!["e".into()], ..Eager::default() };
+        assert_eq!(eager.select(&list, &hotlist), vec![false, false, false, false, true, false]);
     }
 }

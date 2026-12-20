@@ -11,6 +11,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Android: notifications and the background connection's messages could reach Android out of
   order, so a notification cancelled right after it was posted could stay, and a cleared
   "Disconnected" could come back. They are now sent one at a time, in order.
+- Android: a buffer set to notify every message, below the first 25, was not notified of the
+  messages it got while Blether was disconnected (a push, or back from the background). Such a
+  buffer's lines now come with the sync whenever it has new messages.
 
 ## [0.26.3] - 2026-12-20
 

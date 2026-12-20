@@ -288,7 +288,8 @@ impl Core {
         let mut cfg = SessionConfig::new(resolved.endpoint, credentials);
         cfg.initial_lines = INITIAL_LINES;
         cfg.colors = Colors::Weechat;
-        cfg.eager = Some(Eager { first: EAGER_FIRST, names: self.mirrors().eager_names.clone() });
+        let names = self.mirrors().eager_names.clone();
+        cfg.eager = Some(Eager { first: EAGER_FIRST, names, on_message: self.alerts_on_message(&profile.id) });
         cfg.ping_interval = self.ping_interval();
         let (session, rx) = Session::start(cfg);
         tasks.push(tokio::spawn(pump(Arc::downgrade(self), rx)));

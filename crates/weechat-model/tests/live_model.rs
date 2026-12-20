@@ -304,7 +304,7 @@ async fn buffers_synced_without_lines_load_later_like_a_full_sync() {
     }
 
     let (conn, mut rx) = connect(&wc).await;
-    let eager = Eager { first: 1, names: vec!["core.l2".into()] };
+    let eager = Eager { first: 1, names: vec!["core.l2".into()], ..Eager::default() };
     let (buffers, hotlist) = conn.sync(-50, Colors::Weechat, Some(&eager)).await.unwrap();
     let mut model = Model::new();
     let Delta::Reset { buffers: snaps, .. } = model.reset(None, &buffers, &hotlist, -50) else { panic!() };

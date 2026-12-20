@@ -54,7 +54,7 @@ async fn main() {
     let mut deltas = Vec::new();
     // Let the setup commands run before the initial sync.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let eager = Eager { first: 0, names: ["core.weechat", "core.#rust", "core.bob"].map(String::from).to_vec() };
+    let eager = Eager { first: 0, names: ["core.weechat", "core.#rust", "core.bob"].map(String::from).to_vec(), ..Eager::default() };
     let (buffers, hotlist) = conn.sync(LINES, Colors::Weechat, Some(&eager)).await.unwrap();
     let version = conn.version().await.ok();
     deltas.push(model.reset(version, &buffers, &hotlist, LINES));

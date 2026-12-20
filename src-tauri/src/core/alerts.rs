@@ -14,6 +14,15 @@ impl Core {
         self.mirrors().notify_overrides.get(&profile)?.get(buffer).copied()
     }
 
+    /// The buffers of a profile (by full name) set to alert on every message: their lines are
+    /// fetched with the sync when the hotlist has messages for them, as for highlights, so
+    /// what they missed is told ([`Core::notify_missed`]) past the first buffers.
+    pub(super) fn alerts_on_message(&self, profile_id: &str) -> Vec<String> {
+        let mirrors = self.mirrors();
+        let Some(overrides) = mirrors.notify_overrides.get(profile_id) else { return Vec::new() };
+        overrides.iter().filter(|(_, o)| **o == NotifyOverride::Always).map(|(name, _)| name.clone()).collect()
+    }
+
     /// Replace the watch lists (all profiles, as in the settings).
     pub fn set_watch(&self, watch: HashMap<String, Vec<String>>) {
         self.mirrors().watch = watch;

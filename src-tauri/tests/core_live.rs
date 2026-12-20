@@ -614,6 +614,36 @@ async fn a_sync_off_screen_notifies_what_was_missed() {
     assert_eq!(resync(&core).await, []);
 }
 
+/// A1 past the buffers synced with their lines (C3.4): a buffer set to alert on every message,
+/// beyond the first 25, has only plain messages in the hotlist; it is fetched with the sync all
+/// the same, so what it missed is told, and "alerted until" does not pass over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_buffer_that_alerts_on_every_message_past_the_first_25_is_told_what_it_missed() {
+    let mut builder = tk::Builder::default().script("lines.py");
+    for i in 1..=30 {
+        builder = builder.command(format!("/buffer add b{i:02}"));
+    }
+    let Some(wc) = builder.start() else { return };
+    let (core, rec) = connected(&wc).await;
+    let b28 = rec.buffer_id("core.b28").await;
+    core.set_notify_overrides(HashMap::from([("test".to_owned(), HashMap::from([("core.b28".to_owned(), NotifyOverride::Always)]))]));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    core.set_off_screen(true).await;
+    core.disconnect().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+
+    wc.command("/tk_print core.b28 notify_message,nick_c c talking in the 29th buffer");
+    let syncs = rec.events.lock().unwrap().len();
+    core.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
+    poll("the sync", || {
+        rec.events.lock().unwrap()[syncs..].iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let got: Vec<(String, BufferId)> = rec.notifications.lock().unwrap().iter().map(|n| (n.1.clone(), n.2)).collect();
+    assert_eq!(got, [("talking in the 29th buffer".to_owned(), b28)]);
+}
+
 /// A split view (W3): lines in either pane are read, in Blether and in WeeChat; a buffer in
 /// neither counts.
 #[tokio::test(flavor = "multi_thread")]
