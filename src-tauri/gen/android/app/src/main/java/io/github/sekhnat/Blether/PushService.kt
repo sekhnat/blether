@@ -30,7 +30,9 @@ class PushService : UnifiedPushService() {
     val configured = p.getString("configured", null)
     Log.i(TAG, "new push address")
     if (id == null || configured == null || configured == url) return
-    // WeeChat still pings the old one: set it up again if connected.
+    // WeeChat still pings the old one: set it up again in every WeeChat connected. Kept as
+    // configured only once every connection open has it; the others get it as they connect
+    // ([Native.pushPending]).
     val app = applicationContext
     Thread {
       Native.init(app)

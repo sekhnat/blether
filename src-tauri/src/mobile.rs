@@ -94,6 +94,8 @@ mod bridge {
     const BOOT_CONFIG: Method = ("bootConfig", "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     const APP_LOCK: Method = ("appLock", "(I)V");
     const PUSH_ENABLED: Method = ("pushEnabled", "(Z)V");
+    const PUSH_PENDING: Method = ("pushPending", "()Ljava/lang/String;");
+    const PUSH_CONFIGURED: Method = ("pushConfigured", "(Ljava/lang/String;)V");
     const FONT_SCALE: Method = ("fontScale", "()F");
     const SECRET_GET: Method = ("secretGet", "(Ljava/lang/String;)Ljava/lang/String;");
     const SECRET_SET: Method = ("secretSet", "(Ljava/lang/String;Ljava/lang/String;)Z");
@@ -110,6 +112,8 @@ mod bridge {
         BOOT_CONFIG,
         APP_LOCK,
         PUSH_ENABLED,
+        PUSH_PENDING,
+        PUSH_CONFIGURED,
         FONT_SCALE,
         SECRET_GET,
         SECRET_SET,
@@ -375,6 +379,27 @@ mod bridge {
         with(|env, class| call(env, class, FONT_SCALE, &[])?.f())
     }
 
+    /// The push address a connection's WeeChat has not been given yet, and this device's id:
+    /// `(id, endpoint)`.
+    pub fn push_pending() -> Result<Option<(String, String)>, String> {
+        with(|env, class| {
+            let value = call(env, class, PUSH_PENDING, &[])?.l()?;
+            if value.is_null() {
+                return Ok(None);
+            }
+            let text: String = env.get_string(&JString::from(value))?.into();
+            Ok(text.split_once(' ').map(|(id, endpoint)| (id.to_owned(), endpoint.to_owned())))
+        })
+    }
+
+    /// Every connection's WeeChat pings `endpoint`.
+    pub fn push_configured(endpoint: &str) -> Result<(), String> {
+        with(|env, class| {
+            let endpoint = string(env, endpoint)?;
+            call(env, class, PUSH_CONFIGURED, &[JValue::Object(&endpoint)]).map(drop)
+        })
+    }
+
     pub fn secret_get(account: &str) -> Result<Option<String>, String> {
         with(|env, class| {
             let account = string(env, account)?;
@@ -575,6 +600,9 @@ impl Mobile {
         self.update_service();
         if previous == status.state {
             return;
+        }
+        if status.state == ConnState::Connected {
+            push_catch_up();
         }
         match status.state {
             ConnState::Failed if self.background.load(Ordering::Relaxed) && !self.visible.load(Ordering::Relaxed) => {
@@ -1255,13 +1283,42 @@ pub(crate) async fn push_remove(webview: tauri::Webview, app: State<'_, App>, na
 }
 
 /// The distributor gave a new endpoint (`PushService`): WeeChat's trigger is set up with it
-/// now if Blether is connected. False if not (the page offers to set it up again).
+/// now in every WeeChat connected. True if that is every connection open: Kotlin then keeps it
+/// as the address WeeChat pings. Otherwise the others get it as they connect
+/// ([`push_catch_up`]).
 fn push_endpoint_changed(id: String, endpoint: String) -> bool {
     let Some(conns) = connections() else { return false };
-    let Ok(commands) = crate::push::setup_commands(&id, &endpoint) else { return false };
-    let done = tauri::async_runtime::block_on(async move { in_every_weechat(&conns, &commands).await });
-    tracing::info!("push: new address: {}", if done.is_ok() { "WeeChat's trigger updated" } else { "not connected" });
-    done.is_ok()
+    let done = tauri::async_runtime::block_on(async move { push_set_up(&conns, &id, &endpoint).await });
+    tracing::info!("push: new address: {}", if done { "every WeeChat's trigger updated" } else { "set up as each connects" });
+    done
+}
+
+/// Set the trigger up with `endpoint` in every connected WeeChat: true if every connection
+/// open is connected and took it.
+async fn push_set_up(conns: &Connections, id: &str, endpoint: &str) -> bool {
+    let Ok(commands) = crate::push::setup_commands(id, endpoint) else { return false };
+    if let Err(e) = in_every_weechat(conns, &commands).await {
+        tracing::info!("push: the new address not set up: {e}");
+        return false;
+    }
+    let open = match app_state() {
+        Some(app) => app.settings.lock().open_profiles.clone(),
+        None => crate::Settings::load().open_profiles,
+    };
+    off_screen::all_connected(&open, |p| conns.get(p).map(|c| c.status().state))
+}
+
+/// A connection came up: if the push address changed while some were not connected, the
+/// connected WeeChats get it, and Kotlin keeps it once every connection open has it.
+fn push_catch_up() {
+    tauri::async_runtime::spawn(async {
+        let Ok(Ok(Some((id, endpoint)))) = tauri::async_runtime::spawn_blocking(bridge::push_pending).await else { return };
+        let Some(conns) = connections() else { return };
+        if push_set_up(&conns, &id, &endpoint).await {
+            tracing::info!("push: every WeeChat's trigger has the new address");
+            in_background("push address", move || bridge::push_configured(&endpoint));
+        }
+    });
 }
 
 /// The theme's background behind Android's status and navigation bars (`#rrggbb`), and

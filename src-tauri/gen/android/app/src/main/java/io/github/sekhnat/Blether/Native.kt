@@ -137,6 +137,23 @@ object Native {
     PushService.prefs(context).edit().putBoolean("enabled", on).apply()
   }
 
+  /** "id endpoint" when the distributor's address has not reached every connection's WeeChat
+   *  yet (it changed while some were not connected: [PushService.onNewEndpoint]), else null.
+   *  Rust sets the trigger up as each connects, then calls [pushConfigured]. */
+  @JvmStatic fun pushPending(): String? {
+    val p = PushService.prefs(context)
+    val id = p.getString("id", null)
+    val endpoint = p.getString("endpoint", null)
+    val configured = p.getString("configured", null)
+    val pending = p.getBoolean("enabled", false) && id != null && endpoint != null && configured != null && configured != endpoint
+    return if (pending) "$id $endpoint" else null
+  }
+
+  /** Every connection's WeeChat pings [endpoint]. */
+  @JvmStatic fun pushConfigured(endpoint: String) {
+    PushService.prefs(context).edit().putString("configured", endpoint).apply()
+  }
+
   @JvmStatic fun secretGet(account: String): String? = Secrets.get(context, account)
 
   @JvmStatic fun secretSet(account: String, value: String): Boolean =

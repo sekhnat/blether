@@ -38,17 +38,22 @@ pub fn ping_command(url: &str) -> Result<String, String> {
 
 /// What WeeChat runs to set the trigger up (again: an older one of this device is replaced).
 /// It fires for displayed lines that highlight or are private messages, not one's own, those
-/// WeeChat does not notify (a query's backlog), or joins, parts, quits and nick changes.
+/// WeeChat does not notify (a query's backlog), or joins, parts, quits and nick changes. Saved
+/// at once: a WeeChat that ends without saving its configuration (killed) keeps it.
 pub fn setup_commands(id: &str, url: &str) -> Result<Vec<String>, String> {
     let name = trigger_name(id)?;
     let ping = ping_command(url)?;
     let conditions = "${tg_displayed} && ${tg_tags} !~ ,self_msg, && ${tg_tags} !~ ,notify_none, && ${tg_tags} !~ ,irc_(join|part|quit|nick|nick_back|chghost|account|setname), && (${tg_highlight} || ${tg_msg_pv})";
-    Ok(vec![format!("/mute /trigger del {name}"), format!(r#"/trigger add {name} print "" "{conditions}" "" "{ping}""#)])
+    Ok(vec![format!("/mute /trigger del {name}"), format!(r#"/trigger add {name} print "" "{conditions}" "" "{ping}""#), SAVE.to_owned()])
 }
 
+/// What WeeChat runs to remove the trigger, saved at once too.
 pub fn remove_commands(id: &str) -> Result<Vec<String>, String> {
-    Ok(vec![format!("/mute /trigger del {}", trigger_name(id)?)])
+    Ok(vec![format!("/mute /trigger del {}", trigger_name(id)?), SAVE.to_owned()])
 }
+
+/// Write trigger.conf now.
+const SAVE: &str = "/mute /save trigger";
 
 #[cfg(test)]
 mod tests {
@@ -64,7 +69,9 @@ mod tests {
             c[1],
             r#"/trigger add blether_push_a1b2c3 print "" "${tg_displayed} && ${tg_tags} !~ ,self_msg, && ${tg_tags} !~ ,notify_none, && ${tg_tags} !~ ,irc_(join|part|quit|nick|nick_back|chghost|account|setname), && (${tg_highlight} || ${tg_msg_pv})" "" "/exec -norc -bg curl -s -m 10 -d wake https://ntfy.sh/upAbC123xyZ789?up=1""#
         );
-        assert_eq!(remove_commands("a1b2c3").unwrap(), ["/mute /trigger del blether_push_a1b2c3"]);
+        assert_eq!(c[2], "/mute /save trigger");
+        assert_eq!(c.len(), 3);
+        assert_eq!(remove_commands("a1b2c3").unwrap(), ["/mute /trigger del blether_push_a1b2c3", "/mute /save trigger"]);
     }
 
     #[test]

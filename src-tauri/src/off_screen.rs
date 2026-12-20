@@ -44,6 +44,11 @@ pub(crate) async fn close_while<F: Future<Output = ()>>(
     closed
 }
 
+/// Every profile of `open` is connected (`state` of each, `None` when not open here).
+pub(crate) fn all_connected(open: &[String], state: impl Fn(&str) -> Option<ConnState>) -> bool {
+    open.iter().all(|p| state(p) == Some(ConnState::Connected))
+}
+
 /// Add `profiles` to those to connect again on screen, keeping those already there.
 pub(crate) fn park(parked: &mut Vec<String>, profiles: impl IntoIterator<Item = String>) {
     for p in profiles {
@@ -100,6 +105,15 @@ mod tests {
         ));
         assert_eq!(closed, ["a", "c"]);
         assert_eq!(*closes.borrow(), ["a", "c"]);
+    }
+
+    #[test]
+    fn a_push_address_is_kept_once_every_connection_open_took_it() {
+        let open = ["a".to_owned(), "b".to_owned()];
+        assert!(all_connected(&open, |_| Some(ConnState::Connected)));
+        // "b" was parked, or failed: it gets the address when it connects.
+        assert!(!all_connected(&open, |p| (p == "a").then_some(ConnState::Connected)));
+        assert!(!all_connected(&open, |p| Some(if p == "a" { ConnState::Connected } else { ConnState::Failed })));
     }
 
     #[test]

@@ -644,6 +644,21 @@ async fn a_buffer_that_alerts_on_every_message_past_the_first_25_is_told_what_it
     assert_eq!(got, [("talking in the 29th buffer".to_owned(), b28)]);
 }
 
+/// Push (A1, C3.8): the trigger set up in WeeChat, and its removal, are saved at once, so a
+/// WeeChat that ends without saving (killed, a crash) keeps them.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_push_trigger_is_saved_in_weechat_as_it_is_set_up_and_removed() {
+    let Some(wc) = tk::Builder::default().start() else { return };
+    let (core, _rec) = connected(&wc).await;
+    let conf = wc.dir().join("trigger.conf");
+    let saved = || std::fs::read_to_string(&conf).unwrap_or_default().contains("blether_push_abc123");
+    let setup = blether_lib::push::setup_commands("abc123", "https://ntfy.example.org/upXyz?up=1").unwrap();
+    core.run_commands(blether_lib::push::CORE_BUFFER, &setup).await.unwrap();
+    poll("the trigger in trigger.conf", saved).await;
+    core.run_commands(blether_lib::push::CORE_BUFFER, &blether_lib::push::remove_commands("abc123").unwrap()).await.unwrap();
+    poll("the trigger gone from trigger.conf", || !saved()).await;
+}
+
 /// A split view (W3): lines in either pane are read, in Blether and in WeeChat; a buffer in
 /// neither counts.
 #[tokio::test(flavor = "multi_thread")]

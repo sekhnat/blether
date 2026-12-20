@@ -97,7 +97,9 @@ needed.
 
 Off, Blether ignores pushes. Setting up adds a trigger (`blether_push_<id>`, one per phone) that
 posts a fixed "wake" to the address the distributor gave, on each displayed highlight or private
-message that is not your own; the push carries no message text. It wakes Blether, which
+message that is not your own; the push carries no message text. WeeChat saves the trigger at
+once (`/save trigger`), and saves again when it is removed. If the distributor changes the
+address, each WeeChat gets the new one when it next connects. It wakes Blether, which
 connects for about ten seconds, notifies what arrived (unread lines, at most five per buffer,
 never twice) and disconnects again.
 

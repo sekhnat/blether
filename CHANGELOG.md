@@ -23,6 +23,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   WeeChat stops answering (the connections close side by side, for at most 3 s, then the
   history is written), and saves settings changed just before. A reply from a notification
   ends within its 8 s, including marking its buffer read.
+- Push notifications: WeeChat saves the push trigger as soon as it is set up or removed
+  (`/save trigger`), so a WeeChat that ends without saving its settings keeps it. When the
+  distributor changes the push address, a WeeChat not connected then gets the new address
+  when it next connects; before, it kept pinging the old one.
 
 ## [0.26.3] - 2026-12-20
 
