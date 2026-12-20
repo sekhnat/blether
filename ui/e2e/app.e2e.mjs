@@ -227,9 +227,11 @@ try {
       await until(`${where}: still`, () =>
         js(`return document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity)`),
       );
-      // Longer than any pop-in (160 ms), for one that starts after the check (a slow runner).
+      // And any pop-in still under way ended, as axe would read it half see-through: on a slow
+      // runner one can start after the check, or stay near its first frame well past its 160 ms.
       await sleep(250);
-      const found = await js(`return axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations
+      const found = await js(`for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+        return axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations
         .filter((v) => v.impact === 'serious' || v.impact === 'critical')
         .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 4).map((n) => n.target.join(' ') + ': ' + n.failureSummary) })))`);
       for (const f of found) problems.push({ where: `${where} (${scheme})`, ...f });
