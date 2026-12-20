@@ -56,7 +56,7 @@ fn main() {
             let until = Instant::now() + Duration::from_secs(120);
             while Instant::now() < until {
                 let t = Instant::now();
-                store.before("p", "irc.libera.#chan7", now, 100).unwrap();
+                store.before("p", "irc.libera.#chan7", blether_store::Before::End, 100).unwrap();
                 worst = worst.max(t.elapsed());
                 reads += 1;
                 if STOP.load(std::sync::atomic::Ordering::Relaxed) {

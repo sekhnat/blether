@@ -6,6 +6,21 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Scrolling back into the local history skipped lines written in the same millisecond as the
+  oldest one shown (a burst of joins, a paste). Each page now goes on from the exact date and
+  line of the one before it.
+- A history file left from before 0.25 whose clean-up failed (another program holding the
+  file) was read anyway, with the `/secure` values and `no_log` lines the clean-up removes. It
+  is not read until the clean-up has been done, which is tried again at the next start.
+- A history file written by a newer Blether is left alone instead of opened.
+- Turning the local history off while scrolled back into it made scrolling up fail with "not
+  connected" instead of asking WeeChat.
+- Removing a connection's history is all or nothing; a history folder or file made before
+  they were private is made private when opened; a retention of billions of days no longer
+  crashes the trim.
+
 ## [0.26.2] - 2026-12-20
 
 ### Fixed

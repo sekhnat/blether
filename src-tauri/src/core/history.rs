@@ -16,6 +16,11 @@ impl Core {
     /// Keep the local history of the connected profile in `store` (`None`: stop writing).
     /// Set before connecting, for the history to be shown while connecting.
     pub fn set_history(&self, store: Option<Arc<Store>>) {
+        if store.is_none() {
+            // Off: older lines come from WeeChat again, and nothing is known of the history.
+            self.state().from_store.clear();
+            self.state().stored.clear();
+        }
         self.state().history = store;
         // Turned on while connected: the buffers are known from now on.
         if let Some((store, profile)) = self.history() {
@@ -140,8 +145,21 @@ impl Core {
         };
         if older && !self.state().model.has_more(buffer_id) {
             let delta = self.state().model.set_has_more(buffer_id, true);
-            self.state().from_store.insert(buffer_id);
+            self.state().from_store.entry(buffer_id).or_insert(None);
             self.emit_deltas(delta.into_iter().collect());
+        }
+    }
+
+    /// Where the history's next page of older lines for a buffer ends: below the last page
+    /// read from it, or below the oldest line shown (WeeChat's), or anywhere if none is.
+    pub(super) fn history_cursor(&self, buffer_id: BufferId) -> Before {
+        let state = self.state();
+        if let Some(Some((date, id))) = state.from_store.get(&buffer_id) {
+            return Before::Line(*date, *id);
+        }
+        match state.model.oldest(buffer_id) {
+            Some((id, ms)) => Before::Shown { ms, id },
+            None => Before::End,
         }
     }
 
@@ -149,8 +167,8 @@ impl Core {
     pub(super) async fn load_from_history(&self, buffer_id: BufferId) -> Result<bool, String> {
         let (store, profile) = self.history().ok_or("not connected")?;
         let name = self.buffer_name(buffer_id).ok_or("unknown buffer")?;
-        let (oldest_id, oldest_ms) = self.state().model.oldest(buffer_id).unwrap_or((0, i64::MAX));
-        let before = DateTime::from_timestamp_millis(oldest_ms).unwrap_or(DateTime::<Utc>::MAX_UTC);
+        let oldest_id = self.state().model.oldest(buffer_id).map_or(0, |(id, _)| id);
+        let before = self.history_cursor(buffer_id);
         let (lines, more) = tokio::task::spawn_blocking(move || store.before(&profile, &name, before, PAGE_LINES))
             .await
             .map_err(|e| e.to_string())?
@@ -163,7 +181,10 @@ impl Core {
             .map(|(i, l)| LineView { id: base + i as i64 + 1, ..LineView::from_line(l) })
             .collect();
         let delta = self.state().model.prepend_views(buffer_id, views, more);
-        self.state().from_store.insert(buffer_id);
+        // The next page goes on below the oldest line read, by its exact date and id (the
+        // page knows it to the millisecond, under an id of its own).
+        let cursor = lines.first().map(|l| (l.date, l.id)).or_else(|| self.state().from_store.get(&buffer_id).copied().flatten());
+        self.state().from_store.insert(buffer_id, cursor);
         self.emit_deltas(delta.into_iter().collect());
         Ok(more)
     }
@@ -198,7 +219,7 @@ impl Core {
             return Ok(self.state().model.has_more(buffer_id));
         }
         let conn = self.connection().await;
-        let from_store = self.state().from_store.contains(&buffer_id);
+        let from_store = self.state().from_store.contains_key(&buffer_id);
         if from_store || (conn.is_err() && self.history().is_some()) {
             return self.load_from_history(buffer_id).await;
         }
@@ -210,20 +231,19 @@ impl Core {
         let mut delta = self.state().model.prepend_lines(buffer_id, &lines, want);
         let mut has_more = matches!(delta, Some(Delta::LinesPrepended { has_more: true, .. }));
         // WeeChat has nothing older: the local history may.
-        let oldest = self.state().model.oldest(buffer_id);
         if !has_more
             && let Some((store, profile)) = self.history()
             && let Some(name) = self.buffer_name(buffer_id)
         {
             // Nothing loaded (a cleared buffer): everything stored is older.
-            let before = oldest.and_then(|(_, d)| DateTime::from_timestamp_millis(d)).unwrap_or(DateTime::<Utc>::MAX_UTC);
+            let before = self.history_cursor(buffer_id);
             let older = tokio::task::spawn_blocking(move || store.before(&profile, &name, before, 0))
                 .await
                 .is_ok_and(|r| r.is_ok_and(|(_, more)| more));
             if older {
                 has_more = true;
                 self.state().model.set_has_more(buffer_id, true);
-                self.state().from_store.insert(buffer_id);
+                self.state().from_store.entry(buffer_id).or_insert(None);
                 if let Some(Delta::LinesPrepended { has_more: h, .. }) = &mut delta {
                     *h = true;
                 }

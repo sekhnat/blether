@@ -1,8 +1,6 @@
 //! Message search over the lines WeeChat holds and the local history.
 
 use super::*;
-use chrono::Utc;
-use weechat_api::LineId;
 use weechat_model::search::SearchLine;
 
 impl Core {
@@ -81,15 +79,17 @@ impl Core {
             if found.len() < q.limit
                 && let (Some((store, profile)), Some(name)) = (history.clone(), self.buffer_name(id))
             {
-                let first = fetched.first().map(|l| l.date).or_else(|| self.state().model.oldest(id).map(|(_, date)| date));
-                let mut before = (first.and_then(DateTime::from_timestamp_millis).unwrap_or(DateTime::<Utc>::MAX_UTC), LineId::MIN);
+                let mut before = match fetched.first() {
+                    Some(l) => Before::Shown { ms: l.date, id: l.id },
+                    None => self.history_cursor(id),
+                };
                 // Newest first, a page at a time: a buffer of years is read only as far back
                 // as its hits go.
                 while found.len() < q.limit {
                     let (store, profile, name) = (store.clone(), profile.clone(), name.clone());
-                    let Ok(Ok((page, more))) = tokio::task::spawn_blocking(move || store.page(&profile, &name, before, HISTORY_PAGE)).await else { break };
+                    let Ok(Ok((page, more))) = tokio::task::spawn_blocking(move || store.before(&profile, &name, before, HISTORY_PAGE)).await else { break };
                     let Some(oldest) = page.first() else { break };
-                    before = (oldest.date, oldest.id);
+                    before = Before::Line(oldest.date, oldest.id);
                     let page: Vec<SearchLine> = page.iter().map(SearchLine::from_line).collect();
                     found.extend(search(page.iter(), &SearchQuery { limit: q.limit - found.len(), ..q.clone() }));
                     if !more {

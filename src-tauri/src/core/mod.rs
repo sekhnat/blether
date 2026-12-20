@@ -16,7 +16,7 @@ use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
 use futures_util::StreamExt;
 pub use weechat_model::search::{Hit, SearchQuery};
 use weechat_model::search::search;
-use blether_store::Store;
+use blether_store::{Before, Store};
 use chrono::{DateTime, Utc};
 use weechat_model::{Away, Delta, Hotlist, LineView, Model};
 
@@ -342,8 +342,9 @@ struct State {
     /// Per buffer (full name), the dates (ms) of its oldest and newest stored lines before the
     /// last sync: what the history held from earlier visits.
     stored: HashMap<String, (i64, i64)>,
-    /// Buffers whose oldest lines now come from the local history: older ones too.
-    from_store: HashSet<BufferId>,
+    /// Buffers whose oldest lines now come from the local history: older ones too, below the
+    /// date and id of the oldest line read from it (`None`: below the oldest line shown).
+    from_store: HashMap<BufferId, Option<(DateTime<Utc>, i64)>>,
     /// Each buffer as WeeChat last described it (without lines), for the history to show it
     /// offline even when turned on after the sync.
     descriptions: HashMap<BufferId, weechat_api::Buffer>,

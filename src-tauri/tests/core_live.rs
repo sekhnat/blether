@@ -1287,7 +1287,7 @@ async fn history_keeps_lines_for_older_scrollback_search_and_offline_reading() {
     wc.command("/tk_print core.h notify_message,nick_bob bob new 0");
     poll("new line", || texts(&core, h).len() == 1).await;
     store.flush().unwrap();
-    assert_eq!(store.all("test", "core.h", None).unwrap().len(), 6);
+    assert_eq!(store.all("test", "core.h").unwrap().len(), 6);
 
     // Scrolling up: WeeChat has nothing older, the history has.
     assert!(core.load_more(h).await.unwrap(), "older lines in the history");
@@ -1322,6 +1322,38 @@ async fn history_keeps_lines_for_older_scrollback_search_and_offline_reading() {
     rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
         .await;
     assert!(!core.status().offline_history);
+}
+
+/// The page knows WeeChat's lines to the millisecond: stored lines older than the oldest
+/// one shown but within its millisecond are found too, and the pages after go on by the
+/// stored lines' own dates and ids. History turned off, older lines come from WeeChat again.
+#[tokio::test(flavor = "multi_thread")]
+async fn history_pages_keep_the_lines_sharing_a_millisecond() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add ms").start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(blether_store::Store::open(&dir.path().join("history.db")).unwrap());
+    let (core, rec) = connected_keeping(&wc, &store).await;
+    let b = rec.buffer_id("core.ms").await;
+    wc.command("/tk_print core.ms notify_message,nick_bob bob shown");
+    poll("shown", || texts(&core, b).len() == 1).await;
+    store.flush().unwrap();
+    let shown = store.all("test", "core.ms").unwrap().pop().unwrap();
+    // A burst WeeChat no longer holds: the same date, lower ids; and an older line.
+    let older = |id: i64, text: &str, date| weechat_api::Line { id, date, date_printed: date, message: text.into(), tags: vec!["notify_message".into()], displayed: true, ..Default::default() };
+    store.write_lines("test", "core.ms", &[
+        older(shown.id - 3, "before", shown.date - chrono::Duration::seconds(1)),
+        older(shown.id - 2, "burst 1", shown.date),
+        older(shown.id - 1, "burst 2", shown.date),
+    ]);
+    store.flush().unwrap();
+
+    assert!(core.load_more(b).await.unwrap(), "older lines in the history");
+    // One page of three: and none older.
+    assert!(!core.load_more(b).await.unwrap());
+    assert_eq!(texts(&core, b), ["before", "burst 1", "burst 2", "shown"]);
+
+    core.set_history(None);
+    assert_eq!(core.load_more(b).await, Ok(false), "WeeChat's, not the history's that is off");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1385,7 +1417,7 @@ async fn history_turned_on_after_the_sync_knows_every_buffer() {
     store.flush().unwrap();
     let names: Vec<String> = store.buffers("test").unwrap().into_iter().map(|b| b.meta.name).collect();
     assert!(names.contains(&"core.late".to_owned()) && names.contains(&"core.weechat".to_owned()), "{names:?}");
-    assert_eq!(store.all("test", "core.late", None).unwrap().len(), 1);
+    assert_eq!(store.all("test", "core.late").unwrap().len(), 1);
 }
 
 /// G23: a remote profile with a proxy connects through it; one that cannot be read is a
@@ -1463,7 +1495,7 @@ async fn secured_data_values_never_reach_the_history() {
     wc.input("core.secured_data", "/secure toggle_values");
     poll("values shown", || texts(&core, sec).iter().any(|t| t.contains("s3cr3t-value"))).await;
     store.flush().unwrap();
-    assert!(store.all("test", "core.secured_data", None).unwrap().is_empty(), "free buffers are not kept");
+    assert!(store.all("test", "core.secured_data").unwrap().is_empty(), "free buffers are not kept");
     let text = std::fs::read(dir.path().join("history.db")).unwrap();
     assert!(!text.windows(12).any(|w| w == b"s3cr3t-value"), "the secret is nowhere in the database");
 }
@@ -1480,7 +1512,7 @@ async fn no_log_lines_are_not_kept_in_the_history() {
     wc.command("/print -buffer core.nl kept");
     poll("both lines", || texts(&core, nl).len() == 2).await;
     store.flush().unwrap();
-    let stored: Vec<String> = store.all("test", "core.nl", None).unwrap().iter().map(|l| l.message.clone()).collect();
+    let stored: Vec<String> = store.all("test", "core.nl").unwrap().iter().map(|l| l.message.clone()).collect();
     assert_eq!(stored, ["kept"]);
 }
 
