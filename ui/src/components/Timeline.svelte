@@ -468,7 +468,12 @@
       {#if compact}
         <div class="row c" class:filtered={!l.displayed} class:hl={l.highlight} class:self={l.self_msg} class:act={action} data-anchor={row.key} data-line-id={l.id} class:reveal={revealed === l.id} oncontextmenu={(e) => lineMenu(e, l)} role="article">
           <span class="time">{formatTime(l.date, h24)}</span>
-          <button class="prefix" onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)} title={l.nick ?? ''}><Spans spans={l.prefix} /></button>
+          {#if l.nick === null}
+            <!-- No one to mention (a join, a server's notice): not a control. -->
+            <span class="prefix"><Spans spans={l.prefix} /></span>
+          {:else}
+            <button class="prefix" onclick={() => mention(l.nick)} oncontextmenu={(e) => nickMenu(e, l)} title={l.nick}><Spans spans={l.prefix} /></button>
+          {/if}
           <span class="message"><Spans spans={l.message} context={ctx} /><Embeds line={l} meta={buffer.meta} /></span>
         </div>
       {:else if msg && !action}

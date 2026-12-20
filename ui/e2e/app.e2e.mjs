@@ -371,6 +371,51 @@ try {
     await until('badge cleared', () => js(`return !${sidebarItem('irc.ergo.#weechat')}.querySelector('.badge')`));
   });
 
+  await step('names and roles: the switcher a combobox with its options, the current buffer marked, the topic opened from the keyboard, the Mentions tabs and their panel (Q1)', async () => {
+    // The switcher: a field that names the option chosen with the arrows.
+    await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
+    await until('switcher', () => js(`return !!document.querySelector('.switcher input')`));
+    await type('.switcher input', 'b');
+    const chosen = () =>
+      js(`const i = document.querySelector('.switcher input'), l = document.getElementById(i.getAttribute('aria-controls'));
+          const o = document.getElementById(i.getAttribute('aria-activedescendant'));
+          return { role: i.getAttribute('role'), list: l?.getAttribute('role'), option: o?.getAttribute('role'), selected: o?.getAttribute('aria-selected'),
+                   inList: !!o && !!l?.contains(o), index: [...document.querySelectorAll('.switcher [role=option]')].indexOf(o),
+                   others: document.querySelectorAll('.switcher [role=option][aria-selected=true]').length }`);
+    let c = await chosen();
+    if (c.role !== 'combobox' || c.list !== 'listbox' || c.option !== 'option' || c.selected !== 'true' || !c.inList || c.index !== 0 || c.others !== 1)
+      throw new Error(`switcher: ${JSON.stringify(c)}`);
+    await type('.switcher input', KEY.down);
+    await until('the second option chosen', async () => (c = await chosen()).index === 1 && c.others === 1);
+    await type('.switcher input', KEY.escape);
+    await until('switcher closed', () => js(`return !document.querySelector('.switcher')`));
+    // The buffer shown is the sidebar's current page, and only it.
+    const current = () => js(`return [...document.querySelectorAll('.sidebar [aria-current=page]')].map((e) => e.getAttribute('title'))`);
+    await until('#weechat current', async () => JSON.stringify(await current()) === JSON.stringify(['irc.ergo.#weechat']));
+    // The topic (#blether's): shown in full from the keyboard as well as by a click.
+    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+    await until('#blether', async () => (await bufferTitle())?.includes('blether'));
+    await js(`document.querySelector('[data-topic-toggle]').focus()`);
+    await press(KEY.enter);
+    await until('topic open', () => js(`return !!document.querySelector('.main header .topic.open') && document.querySelector('[data-topic-toggle]').getAttribute('aria-expanded') === 'true'`));
+    await press(KEY.enter);
+    await until('topic shortened', () => js(`return !document.querySelector('.main header .topic.open')`));
+    // Mentions: the list is the panel of the tab selected, with no heading inside a tab.
+    await click('[data-mentions-entry]');
+    await until('Mentions view', () => js(`return !!document.querySelector('[data-mentions-view]')`));
+    await until('Mentions current', () =>
+      js(`const c = document.querySelectorAll('.sidebar [aria-current=page]'); return c.length === 1 && c[0].hasAttribute('data-mentions-entry')`),
+    );
+    const panel = () =>
+      js(`const p = document.querySelector('[data-mentions-view] [role=tabpanel]'), t = p && document.getElementById(p.getAttribute('aria-labelledby'));
+          return { tab: t?.dataset.mentionsTab, selected: t?.getAttribute('aria-selected'), controls: t?.getAttribute('aria-controls') === p?.id,
+                   headingInTab: !!document.querySelector('[role=tab] h1, [role=tab] h2') }`);
+    const m = await panel();
+    if (m.tab !== 'mentions' || m.selected !== 'true' || !m.controls || m.headingInTab) throw new Error(`mentions: ${JSON.stringify(m)}`);
+    await js(`${sidebarItem('irc.ergo.#weechat')}.click()`);
+    await until('#weechat again', async () => (await bufferTitle())?.includes('#weechat'));
+  });
+
   /** Open a buffer from the sidebar and wait until it is shown. */
   const openBuffer = async (name, title) => {
     await js(`${sidebarItem(name)}.click()`);
@@ -1751,6 +1796,11 @@ try {
     await clickText('[data-setting="theme"] .look', 'Dark');
     await js(`document.querySelector('.dialog.settings header .icon-btn').click()`);
     await until('compact', () => js(`return !!document.querySelector('.timeline.compact')`));
+    // A nick is a control (it mentions them); a line with no one behind it (a join, the
+    // server's notice) is not.
+    const prefixes = await js(`return { nickless: [...document.querySelectorAll('.timeline .row.c button.prefix')].filter((b) => !b.title).length,
+      plain: document.querySelectorAll('.timeline .row.c span.prefix').length, nicks: document.querySelectorAll('.timeline .row.c button.prefix').length }`);
+    if (prefixes.nickless || !prefixes.plain || !prefixes.nicks) throw new Error(`compact prefixes: ${JSON.stringify(prefixes)}`);
     await sleep(300);
     await shot('06-compact-dark');
     await click('.sidebar header [title^="Settings"]');

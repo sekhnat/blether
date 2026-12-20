@@ -68,7 +68,7 @@
     <Icon name="search" size={16} />
     <h2>Search</h2>
     <span class="fill"></span>
-    <button class="icon-btn" title="Close" onclick={() => (app.searchOpen = false)} data-search-close><Icon name="x" size={15} /></button>
+    <button class="icon-btn" title="Close" aria-label="Close search" onclick={() => (app.searchOpen = false)} data-search-close><Icon name="x" size={15} /></button>
   </header>
   <div class="form">
     <input
@@ -112,10 +112,10 @@
       {/if}
     {/if}
     <span class="fill"></span>
-    <button class="icon-btn" title={platformText('Newer (Shift+Enter)')} disabled={!here.length} onclick={() => step(-1)} data-search-newer
+    <button class="icon-btn" title={platformText('Newer (Shift+Enter)')} aria-label="Newer match" disabled={!here.length} onclick={() => step(-1)} data-search-newer
       ><Icon name="chevron" size={14} stroke={2.2} /></button
     >
-    <button class="icon-btn down" title={platformText('Older (Enter)')} disabled={!here.length} onclick={() => step(1)} data-search-older
+    <button class="icon-btn down" title={platformText('Older (Enter)')} aria-label="Older match" disabled={!here.length} onclick={() => step(1)} data-search-older
       ><Icon name="chevron" size={14} stroke={2.2} /></button
     >
   </div>

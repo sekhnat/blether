@@ -110,6 +110,12 @@
       app.switcherOpen = false;
     }
   }
+  // The options' ids, for the field's aria-activedescendant.
+  const uid = $props.id();
+  // The option chosen with the arrows stays in view.
+  $effect(() => {
+    document.getElementById(`${uid}-${sel}`)?.scrollIntoView({ block: 'nearest' });
+  });
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -125,6 +131,12 @@
         bind:this={input}
         bind:value={query}
         onkeydown={onKey}
+        role="combobox"
+        aria-label={sharing ? 'Share to a buffer or person' : 'Jump to a buffer, person or command'}
+        aria-expanded="true"
+        aria-controls="{uid}-list"
+        aria-autocomplete="list"
+        aria-activedescendant={results.length ? `${uid}-${sel}` : undefined}
         placeholder={sharing
           ? 'Share to a buffer or person…'
           : app.look.switcherChrome
@@ -133,10 +145,21 @@
       />
       {#if !app.look.switcherChrome}<kbd>Esc</kbd>{/if}
     </div>
-    <ul>
+    <ul role="listbox" id="{uid}-list" aria-label="Matches">
       {#each results as r, i (r.key)}
-        <li>
-          <button class:sel={i === sel} onclick={() => choose(i)} onmouseenter={() => (sel = i)} data-palette={r.kind}>
+        <li role="none">
+          <!-- An option of the list: chosen with the arrows in the field (aria-activedescendant), or
+               clicked; not a Tab stop of its own. -->
+          <button
+            role="option"
+            id="{uid}-{i}"
+            aria-selected={i === sel}
+            tabindex="-1"
+            class:sel={i === sel}
+            onclick={() => choose(i)}
+            onmouseenter={() => (sel = i)}
+            data-palette={r.kind}
+          >
             {#if r.kind === 'buffer'}
               <span class="glyph">{app.cyber ? kindGlyph(r.meta.kind) : r.meta.kind === 'channel' ? '#' : r.meta.kind === 'private' ? '@' : '•'}</span>
               <span class="label">{shortLabel(r.meta)}</span>
@@ -161,7 +184,7 @@
           </button>
         </li>
       {:else}
-        <li class="empty">{app.look.switcherChrome ? 'No match' : query.startsWith('/') ? 'No matching command' : 'Nothing matches'}</li>
+        <li class="empty" role="none">{app.look.switcherChrome ? 'No match' : query.startsWith('/') ? 'No matching command' : 'Nothing matches'}</li>
       {/each}
     </ul>
     {#if app.look.switcherChrome}

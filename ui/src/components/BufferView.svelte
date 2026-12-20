@@ -171,11 +171,14 @@
         </h1>
         {#if plain(m.title).trim()}
           <!-- Not a button: it holds links. Its whole text is read out even when cut short on screen;
-               a click (not on a link) shows it in full. -->
+               a click (not on a link) shows it in full, as the button after it does from the keyboard. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="topic" class:open={topicOpen} onclick={(e) => !(e.target as Element).closest('a') && (topicOpen = !topicOpen)} title="Show full topic">
             <Spans spans={m.title} context={m} />
           </div>
+          <button class="topic-toggle sr-only-focusable" aria-expanded={topicOpen} onclick={() => (topicOpen = !topicOpen)} data-topic-toggle
+            >{topicOpen ? 'Shorten the topic' : 'Show the full topic'}</button
+          >
         {/if}
       </div>
       {#if number}
@@ -202,6 +205,7 @@
           class:on={app.searchOpen}
           onclick={() => (app.searchOpen ? (app.searchOpen = false) : app.openSearch())}
           title="Search messages"
+          aria-label="Search messages"
           aria-pressed={app.searchOpen}
           data-search
         >
@@ -212,6 +216,7 @@
             class="icon-btn"
             class:on={previewMenu !== null}
             title="Media previews in this buffer"
+            aria-label="Media previews in this buffer"
             aria-haspopup="menu"
             data-previews-menu
             onclick={(e) => {
@@ -231,6 +236,7 @@
             class:on={pinned}
             onclick={() => app.togglePin(m)}
             title={pinned ? 'Unpin' : 'Pin to the top of the sidebar'}
+            aria-label="Pinned to the top of the sidebar"
             aria-pressed={pinned}
             data-pin
           >
@@ -262,6 +268,8 @@
             data-members
           >
             <Icon name="users" size={17} />
+            <!-- Named by what it shows: "Members 12" (the count is part of its name, WCAG 2.5.3). -->
+            <span class="sr-only">Members</span>
             {#if memberCount}<span class="count">{memberCount}</span>{/if}
           </button>
         {/if}
@@ -487,6 +495,16 @@
   }
   .topic.open {
     white-space: normal;
+  }
+  /* Shown only while focused from the keyboard (.sr-only-focusable). */
+  .topic-toggle {
+    align-self: flex-start;
+    padding: 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-input);
+    color: var(--fg);
+    font-size: 0.8em;
   }
   .actions {
     flex: none;

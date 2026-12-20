@@ -281,6 +281,7 @@
     <button
       class="item"
       class:active={app.view === 'buffer' && app.current === m.id}
+      aria-current={app.view === 'buffer' && app.current === m.id ? 'page' : undefined}
       class:beside={!!app.splitBuffer && app.split === m.id}
       class:unread={unread(m)}
       class:pinned={it.pinned}
@@ -366,6 +367,7 @@
         class="icon-btn"
         class:on={app.prefs.sidebar_unread_only}
         title={app.prefs.sidebar_unread_only ? 'Show all buffers' : 'Only show buffers with unread messages'}
+        aria-label="Only buffers with unread messages"
         aria-pressed={app.prefs.sidebar_unread_only}
         data-sidebar-unread
         onclick={toggleUnreadOnly}
@@ -374,11 +376,11 @@
       </button>
     {/if}
     {#if menuItems.length}
-      <button class="icon-btn" title="More" aria-haspopup="menu" aria-expanded={!!menu} data-sidebar-menu onclick={openMenu}>
+      <button class="icon-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={!!menu} data-sidebar-menu onclick={openMenu}>
         <Icon name="more" size={app.cyber ? 16 : 18} stroke={2.6} />
       </button>
     {/if}
-    <button class="icon-btn" title={platformText('Settings (Ctrl+,)')} onclick={() => (app.settingsOpen = true)}>
+    <button class="icon-btn" title={platformText('Settings (Ctrl+,)')} aria-label="Settings" onclick={() => (app.settingsOpen = true)}>
       <Icon name="settings" size={app.cyber ? 14 : 17} />
     </button>
   </header>
@@ -418,6 +420,7 @@
         <button
           class="item"
           class:active={app.view === 'mentions'}
+          aria-current={app.view === 'mentions' ? 'page' : undefined}
           class:unread={app.newMentions > 0}
           onclick={() => app.openMentions()}
           title="Lines that mentioned you, and private messages"
@@ -481,6 +484,7 @@
               <button
                 class="group-title"
                 class:active={app.view === 'buffer' && app.current === h.id}
+                aria-current={app.view === 'buffer' && app.current === h.id ? 'page' : undefined}
                 onclick={() => app.select(h.id)}
                 oncontextmenu={(e) => onItemMenu(e, h)}
                 title={h.name}

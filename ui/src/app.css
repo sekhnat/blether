@@ -695,6 +695,18 @@ svg.icon {
   white-space: nowrap;
   border: 0;
 }
+/* The same, but shown while it has the keyboard's focus (a control only the keyboard needs). */
+.sr-only-focusable:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 
 /* Find in the buffer (FindBar, Timeline): every match, and the one shown. */

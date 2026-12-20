@@ -45,6 +45,8 @@
       onConfirm: () => app.clearMentionHistory().catch(() => {}),
     };
   }
+  // Ties the tabs to the list they show.
+  const uid = $props.id();
 </script>
 
 <section class="mentions-view" data-mentions-view>
@@ -63,9 +65,14 @@
       </button>
     {/if}
     <Icon name={saved ? 'bookmark' : 'at'} size={18} />
+    <h1 class="sr-only">{saved ? 'Saved messages' : 'Mentions'}</h1>
     <div class="tabs" role="tablist" aria-label="Lists">
-      <button role="tab" aria-selected={!saved} class:on={!saved} data-mentions-tab="mentions" onclick={() => app.openMentions('mentions')}><h1>Mentions</h1></button>
-      <button role="tab" aria-selected={saved} class:on={saved} data-mentions-tab="saved" onclick={() => app.openMentions('saved')}><h1>Saved</h1></button>
+      <button role="tab" id="{uid}-mentions" aria-controls="{uid}-panel" aria-selected={!saved} class:on={!saved} data-mentions-tab="mentions" onclick={() => app.openMentions('mentions')}
+        ><span class="tab-name">Mentions</span></button
+      >
+      <button role="tab" id="{uid}-saved" aria-controls="{uid}-panel" aria-selected={saved} class:on={saved} data-mentions-tab="saved" onclick={() => app.openMentions('saved')}
+        ><span class="tab-name">Saved</span></button
+      >
     </div>
     <span class="sub">
       {count} · {saved
@@ -79,7 +86,7 @@
       <button class="btn" onclick={clear} data-mentions-clear disabled={!app.mentionHistory.length}>Clear history</button>
     {/if}
   </header>
-  <div class="list" bind:this={list}>
+  <div class="list" bind:this={list} role="tabpanel" id="{uid}-panel" aria-labelledby="{uid}-{saved ? 'saved' : 'mentions'}">
     {#each groups as g (`${g.profile ?? ''}\u0000${g.buffer}`)}
       {@const keys = uniqueKeys(g.items, rowKey)}
       <section class="group" data-mention-group={g.buffer}>
@@ -152,9 +159,10 @@
   header .btn {
     white-space: nowrap;
   }
-  h1 {
+  .tab-name {
     margin: 0;
     font-size: 1.15em;
+    font-weight: 700;
     color: inherit;
   }
   .tabs {

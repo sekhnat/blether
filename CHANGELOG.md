@@ -13,6 +13,11 @@ versions follow [Semantic Versioning](https://semver.org/).
   message box moves the focus back, out of it, instead of completing a nick.
 - Accessibility: dialogs are announced as modal, Tab and Shift+Tab stay inside the one on top,
   and the focus goes back where it was when it closes.
+- Accessibility, for screen readers and the keyboard: the quick switcher is read as a field with
+  a list of choices, the arrows naming the one chosen; the buffer shown is marked current in the
+  sidebar; the full topic opens from the keyboard too; the Mentions and Saved tabs show their
+  list as a tab panel; buttons shown as an icon only have a name; and in the Classic IRC layout,
+  a line with no nick (a join, a server's notice) is no longer a button.
 
 ### Fixed
 

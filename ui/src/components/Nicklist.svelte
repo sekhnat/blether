@@ -151,7 +151,7 @@
     {/if}
   </header>
   {#if total > 12 || app.cyber}
-    <input class="filter" placeholder="Filter" bind:value={filter} />
+    <input class="filter" placeholder="Filter" aria-label="Filter the members" bind:value={filter} />
   {/if}
   <div class="scroll" bind:this={scroller} onscroll={windowed ? placeSoon : undefined}>
     {#each sections as s (keyOf(s))}

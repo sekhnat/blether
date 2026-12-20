@@ -575,14 +575,14 @@
     </button>
   {/if}
   {#if app.uploadsOn}
-    <button class="attach" onclick={attach} title="Upload a file" data-attach>
+    <button class="attach" onclick={attach} title="Upload a file" aria-label="Upload a file" data-attach>
       <Icon name="paperclip" size={17} />
     </button>
   {/if}
 {/snippet}
 
 {#snippet sendButton()}
-  <button class="send" onclick={() => send()} disabled={!text.trim() || sending} title={platformText('Send (Enter)')}>
+  <button class="send" onclick={() => send()} disabled={!text.trim() || sending} title={platformText('Send (Enter)')} aria-label="Send">
     {#if app.cyber}<span class="send-label">Send</span><Icon name="arrowRight" size={15} stroke={2.2} />{:else}<Icon
         name="send"
         size={17}
