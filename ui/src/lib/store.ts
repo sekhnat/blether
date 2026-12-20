@@ -142,6 +142,7 @@ function trackMentions(prev: Store, next: Store, d: Delta): Store {
       return it ? withMentions(next, d.buffer_id, [...(next.mentions[d.buffer_id] ?? []), it]) : next;
     }
     case 'line_updated':
+    case 'line_inserted':
     case 'lines_prepended':
       return rebuildMentions(next, d.buffer_id);
     case 'lines_trimmed':
@@ -188,6 +189,14 @@ function applyToBuffers(store: Store, d: Delta): Store {
         ...b,
         lines: b.lines.map((l) => (l.id === d.line.id ? d.line : l)),
       }));
+    case 'line_inserted':
+      return update(store, d.buffer_id, (b) => {
+        // Before the first line of a higher id (ids are in order).
+        let i = b.lines.length;
+        while (i > 0 && b.lines[i - 1].id > d.line.id) i--;
+        if (i > 0 && b.lines[i - 1].id === d.line.id) return b;
+        return { ...b, lines: [...b.lines.slice(0, i), d.line, ...b.lines.slice(i)] };
+      });
     case 'lines_prepended':
       return update(store, d.buffer_id, (b) => {
         const oldest = b.lines[0]?.id ?? Infinity;

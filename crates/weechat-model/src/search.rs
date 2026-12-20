@@ -129,7 +129,8 @@ pub struct Hit {
     /// The message text, cut around the first match (at most [`SNIPPET_CHARS`] characters,
     /// with `…` where cut).
     pub snippet: String,
-    /// Matches in the snippet: start and end, in characters.
+    /// Matches in the snippet: start and end, in characters (Unicode scalar values, as
+    /// `Array.from` counts them in the page, not UTF-16 units).
     pub ranges: Vec<(usize, usize)>,
     pub highlight: bool,
 }
@@ -218,12 +219,17 @@ fn snippet_ascii(text: &str, found: &[(usize, usize)]) -> (String, Vec<(usize, u
     if end < text.len() {
         s.push('…');
     }
-    let ranges = found
+    (s, cut(found, start, end, lead))
+}
+
+/// Matches seen in the window `start..end` of a text, moved past `lead` characters: one
+/// longer than the window, or crossing its edge, is marked as far as it shows.
+fn cut(found: &[(usize, usize)], start: usize, end: usize, lead: usize) -> Vec<(usize, usize)> {
+    found
         .iter()
-        .filter(|r| r.0 >= start && r.1 <= end)
-        .map(|r| (r.0 - start + lead, r.1 - start + lead))
-        .collect();
-    (s, ranges)
+        .filter(|r| r.0 < end && r.1 > start)
+        .map(|r| (r.0.max(start) - start + lead, r.1.min(end) - start + lead))
+        .collect()
 }
 
 fn same(a: char, b: char, match_case: bool) -> bool {
@@ -262,18 +268,30 @@ fn snippet(text: &[char], found: &[(usize, usize)]) -> (String, Vec<(usize, usiz
     if end < text.len() {
         s.push('…');
     }
-    let ranges = found
-        .iter()
-        .filter(|r| r.0 >= start && r.1 <= end)
-        .map(|r| (r.0 - start + lead, r.1 - start + lead))
-        .collect();
-    (s, ranges)
+    (s, cut(found, start, end, lead))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::color::Span;
+
+    /// A search longer than the snippet (a pasted sentence) is still marked in it, as far
+    /// as it shows; so is a match crossing the snippet's end.
+    #[test]
+    fn a_match_longer_than_the_snippet_is_marked_as_far_as_it_shows() {
+        let long = "word ".repeat(60);
+        for text in [format!("start {long}end"), format!("stärt {long}end")] {
+            let lines = [line(1, 0, "a", &text, false)];
+            let hits = search(lines.iter(), &SearchQuery { text: long.trim().into(), limit: 10, ..SearchQuery::default() });
+            assert_eq!(hits.len(), 1);
+            let snippet: Vec<char> = hits[0].snippet.chars().collect();
+            assert_eq!(hits[0].ranges.len(), 1, "{text}");
+            let (a, b) = hits[0].ranges[0];
+            assert!(b - a > 100 && b <= snippet.len(), "{:?} of {}", hits[0].ranges, snippet.len());
+            assert!(snippet[a..b].iter().collect::<String>().starts_with("word word"));
+        }
+    }
 
     fn line(id: LineId, date: i64, nick: &str, text: &str, highlight: bool) -> SearchLine {
         SearchLine { id, date, nick: Some(nick.into()), displayed: true, highlight, text: text.into() }

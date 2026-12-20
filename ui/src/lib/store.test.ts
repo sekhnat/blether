@@ -93,6 +93,20 @@ describe('applyDelta on a recorded session', () => {
     const back = applyDelta(trimmed, { type: 'lines_prepended', buffer_id: rust.meta.id, lines: all, has_more: false });
     expect(back.buffers[rust.meta.id].lines).toEqual(all);
   });
+
+  it('puts a line inserted among the others by its id, once', () => {
+    const rust = final.buffers.find((b) => b.meta.name === 'core.#rust')!;
+    const s = deltas.reduce(applyDelta, emptyStore());
+    const all = rust.lines;
+    const without = applyDelta(s, { type: 'lines_trimmed', buffer_id: rust.meta.id, before_id: all[0].id });
+    // Take the third line out, then insert it again.
+    const gap = { ...without, buffers: { ...without.buffers, [rust.meta.id]: { ...without.buffers[rust.meta.id], lines: all.filter((_, i) => i !== 2) } } };
+    const ins = applyDelta(gap, { type: 'line_inserted', buffer_id: rust.meta.id, line: all[2] });
+    expect(ins.buffers[rust.meta.id].lines).toEqual(all);
+    expect(applyDelta(ins, { type: 'line_inserted', buffer_id: rust.meta.id, line: all[2] }).buffers[rust.meta.id].lines).toEqual(all);
+    const first = applyDelta(gap, { type: 'line_inserted', buffer_id: rust.meta.id, line: { ...all[0], id: all[0].id - 1 } });
+    expect(first.buffers[rust.meta.id].lines[0].id).toBe(all[0].id - 1);
+  });
 });
 
 describe('mentions kept by the reducer', () => {

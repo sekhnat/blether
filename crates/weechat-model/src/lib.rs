@@ -16,6 +16,9 @@ pub use color::Span;
 
 /// Lines kept in memory per buffer (older lines can be fetched again).
 pub const MAX_LINES: usize = 4000;
+/// Lines held at most of a buffer read back into, in [`MAX_LINES`] (or the model's own
+/// most): 20,000 lines, past which its oldest are not loaded.
+pub const SCROLLBACK_LINES: usize = 5;
 
 /// Buffer metadata for the UI (no lines, no nicks).
 #[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
@@ -275,6 +278,9 @@ pub enum Delta {
     BufferAway { buffer_id: BufferId, away: Away },
     /// Lines dropped from memory at the top (oldest) end.
     LinesTrimmed { buffer_id: BufferId, before_id: LineId },
+    /// A line put among those held, in the order of ids (a free buffer's row printed between
+    /// others).
+    LineInserted { buffer_id: BufferId, line: Box<LineView> },
     LinesCleared { buffer_id: BufferId },
     NickGroupUpsert { buffer_id: BufferId, group: NickGroupView },
     NickGroupRemoved { buffer_id: BufferId, group_id: NickId },
@@ -303,6 +309,7 @@ impl Delta {
             Delta::BufferClosed { buffer_id }
             | Delta::LineAdded { buffer_id, .. }
             | Delta::LineUpdated { buffer_id, .. }
+            | Delta::LineInserted { buffer_id, .. }
             | Delta::LinesPrepended { buffer_id, .. }
             | Delta::BufferAway { buffer_id, .. }
             | Delta::LinesTrimmed { buffer_id, .. }
@@ -354,13 +361,25 @@ impl Nicks {
         upsert(&mut self.list.groups, group, |g| g.id);
     }
 
-    fn remove_group(&mut self, id: NickId) {
-        self.list.groups.retain(|g| g.id != id);
-        if self.list.nicks.iter().any(|n| n.group_id == id) {
+    /// Remove a group, its subgroups (at any depth) and their nicks. Returns the groups
+    /// removed, subgroups first.
+    fn remove_group(&mut self, id: NickId) -> Vec<NickId> {
+        let mut gone = vec![id];
+        let mut i = 0;
+        while i < gone.len() {
+            let parent = gone[i];
+            let children: Vec<NickId> = self.list.groups.iter().filter(|g| g.parent_id == parent && !gone.contains(&g.id)).map(|g| g.id).collect();
+            gone.extend(children);
+            i += 1;
+        }
+        self.list.groups.retain(|g| !gone.contains(&g.id));
+        if self.list.nicks.iter().any(|n| gone.contains(&n.group_id)) {
             let mut list = std::mem::take(&mut self.list);
-            list.nicks.retain(|n| n.group_id != id);
+            list.nicks.retain(|n| !gone.contains(&n.group_id));
             *self = Nicks::new(list);
         }
+        gone.reverse();
+        gone
     }
 }
 
@@ -405,20 +424,37 @@ impl BufferState {
     /// A free buffer's line printed again at its `y` (its id): it replaces the line held with
     /// that id, or, if none is held (trimmed, or loaded only in part), takes its place among
     /// them, so that ids stay unique and in order. Not counted as unread: a redraw.
-    fn redraw(&mut self, buffer_id: BufferId, view: LineView) -> Option<Delta> {
+    fn redraw(&mut self, buffer_id: BufferId, view: LineView, max_lines: usize) -> Vec<Delta> {
         match self.lines.binary_search_by_key(&view.id, |l| l.id) {
-            Ok(i) if self.lines[i] == view => None,
+            Ok(i) if self.lines[i] == view => vec![],
             Ok(i) => {
                 self.lines[i] = view.clone();
-                Some(Delta::LineUpdated { buffer_id, line: Box::new(view) })
+                vec![Delta::LineUpdated { buffer_id, line: Box::new(view) }]
             }
             // Older than every line held: what was trimmed stays out.
-            Err(0) => None,
+            Err(0) => vec![],
             Err(i) => {
-                self.lines.insert(i, view);
-                Some(Delta::BufferLoaded { buffer: Box::new(self.snapshot()) })
+                self.lines.insert(i, view.clone());
+                let mut out = vec![Delta::LineInserted { buffer_id, line: Box::new(view) }];
+                out.extend(self.trim(buffer_id, max_lines));
+                out
             }
         }
+    }
+
+    /// Past `max_lines`, the oldest go (there is more to load again).
+    fn trim(&mut self, buffer_id: BufferId, max_lines: usize) -> Option<Delta> {
+        let excess = self.lines.len().checked_sub(max_lines).filter(|e| *e > 0)?;
+        self.lines.drain(..excess);
+        self.has_more = true;
+        let before_id = self.lines.front().map_or(0, |l| l.id);
+        Some(Delta::LinesTrimmed { buffer_id, before_id })
+    }
+
+    /// Room for `n` older lines before the held reach [`SCROLLBACK_LINES`] times the most kept
+    /// of new ones: scrolling back is bounded too.
+    fn room_back(&self, n: usize, max_lines: usize) -> usize {
+        n.min((max_lines * SCROLLBACK_LINES).saturating_sub(self.lines.len()))
     }
 
     /// Counts of lines after `line_id`, by the same rule as the optimistic update in
@@ -499,6 +535,7 @@ impl Model {
                 b.hotlist = Hotlist { counts: h.count };
             }
         }
+        self.focused.retain(|id| self.buffers.contains_key(id));
         if let Some(local) = &mut self.local_read {
             local.retain(|id, _| self.buffers.contains_key(id));
             for (id, line) in local.iter() {
@@ -636,12 +673,23 @@ impl Model {
                     state.has_more = false;
                     out.push(Delta::LinesCleared { buffer_id: buffer.id });
                 }
+                // Its line ids start again: a line read before says nothing of the new ones.
+                if matches!(change, BufferChange::TypeChanged)
+                    && let Some(local) = &mut self.local_read
+                    && local.remove(&buffer.id).is_some()
+                {
+                    state.meta.last_read_line_id = state.weechat_last_read;
+                }
                 if renumbered || matches!(change, BufferChange::Moved | BufferChange::Merged | BufferChange::Unmerged) {
                     out.push(Delta::BufferOrder { ids: self.buffer_ids() });
                 }
             }
             Event::BufferClosing(_) => {}
             Event::BufferClosed { buffer_id } => {
+                if let Some(local) = &mut self.local_read {
+                    local.remove(buffer_id);
+                }
+                self.focused.retain(|id| id != buffer_id);
                 if self.buffers.remove(buffer_id).is_some() {
                     out.push(Delta::BufferClosed { buffer_id: *buffer_id });
                 }
@@ -657,7 +705,7 @@ impl Model {
                     // replaces it (as /list, fset and /script redraw a row), and WeeChat sends it
                     // again with the same id.
                     if state.meta.free {
-                        out.extend(state.redraw(*buffer_id, LineView::from_line(line)));
+                        out.extend(state.redraw(*buffer_id, LineView::from_line(line), max_lines));
                     }
                     return out;
                 }
@@ -670,13 +718,7 @@ impl Model {
                 }
                 state.lines.push_back(view.clone());
                 out.push(Delta::LineAdded { buffer_id: *buffer_id, line: Box::new(view) });
-                if state.lines.len() > max_lines {
-                    let excess = state.lines.len() - max_lines;
-                    state.lines.drain(..excess);
-                    state.has_more = true;
-                    let before_id = state.lines.front().map_or(0, |l| l.id);
-                    out.push(Delta::LinesTrimmed { buffer_id: *buffer_id, before_id });
-                }
+                out.extend(state.trim(*buffer_id, max_lines));
             }
             Event::LineDataChanged { buffer_id, line } => {
                 let Some(state) = self.buffers.get_mut(buffer_id) else { return out };
@@ -695,8 +737,10 @@ impl Model {
             }
             Event::NickGroupRemoving { buffer_id, group } => {
                 let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
-                state.nicklist.remove_group(group.id);
-                out.push(Delta::NickGroupRemoved { buffer_id: *buffer_id, group_id: group.id });
+                // With its subgroups and all their nicks.
+                for group_id in state.nicklist.remove_group(group.id) {
+                    out.push(Delta::NickGroupRemoved { buffer_id: *buffer_id, group_id });
+                }
             }
             Event::NickAdded { buffer_id, nick } | Event::NickChanged { buffer_id, nick } => {
                 let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
@@ -855,7 +899,19 @@ impl Model {
         let mut lines: VecDeque<LineView> = full.lines.iter().flatten().map(LineView::from_line).collect();
         state.has_more = requested != 0 && lines.len() >= requested.unsigned_abs() as usize;
         let newest = lines.back().map(|l| l.id);
-        lines.extend(state.lines.drain(..).filter(|l| newest.is_none_or(|n| l.id > n)));
+        let held: Vec<LineView> = state.lines.drain(..).collect();
+        if state.meta.free {
+            // A free buffer's rows are redrawn in place: one held is newer than the row
+            // fetched at its `y`, wherever it is.
+            for l in held {
+                match lines.binary_search_by_key(&l.id, |f| f.id) {
+                    Ok(i) => lines[i] = l,
+                    Err(i) => lines.insert(i, l),
+                }
+            }
+        } else {
+            lines.extend(held.into_iter().filter(|l| newest.is_none_or(|n| l.id > n)));
+        }
         if lines.len() > max_lines {
             lines.drain(..lines.len() - max_lines);
             state.has_more = true;
@@ -888,8 +944,13 @@ impl Model {
 
     /// Put lines from elsewhere (the local history), all older than those loaded, oldest
     /// first, before the loaded ones.
-    pub fn prepend_views(&mut self, id: BufferId, lines: Vec<LineView>, has_more: bool) -> Option<Delta> {
+    pub fn prepend_views(&mut self, id: BufferId, mut lines: Vec<LineView>, has_more: bool) -> Option<Delta> {
+        let max_lines = self.max_lines();
         let state = self.buffers.get_mut(&id)?;
+        // Past the scrollback held, the oldest are left out, and nothing older is loaded.
+        let room = state.room_back(lines.len(), max_lines);
+        let has_more = has_more && room == lines.len();
+        lines.drain(..lines.len() - room);
         state.has_more = has_more;
         for l in lines.iter().rev() {
             state.lines.push_front(l.clone());
@@ -905,17 +966,25 @@ impl Model {
     }
 
     /// Merge older lines fetched with `GET /lines?lines=-N` (`requested` = N).
+    /// Lines of the local history (ids below zero) at the front stay there: WeeChat's older
+    /// lines go between them and WeeChat's.
     pub fn prepend_lines(&mut self, id: BufferId, fetched: &[Line], requested: usize) -> Option<Delta> {
+        let max_lines = self.max_lines();
         let state = self.buffers.get_mut(&id)?;
-        let oldest = state.lines.front().map(|l| l.id);
-        let older: Vec<LineView> = fetched
+        let local = state.lines.iter().take_while(|l| l.id < 0).count();
+        let oldest = state.lines.get(local).map(|l| l.id);
+        let mut older: Vec<LineView> = fetched
             .iter()
             .filter(|l| oldest.is_none_or(|o| l.id < o))
             .map(LineView::from_line)
             .collect();
-        state.has_more = fetched.len() >= requested;
+        let room = state.room_back(older.len(), max_lines);
+        let cut = room < older.len();
+        older.drain(..older.len() - room);
+        // Nothing asked, nothing older found, or no room for more: no more to load.
+        state.has_more = requested > 0 && fetched.len() >= requested && !older.is_empty() && !cut;
         for l in older.iter().rev() {
-            state.lines.push_front(l.clone());
+            state.lines.insert(local, l.clone());
         }
         Some(Delta::LinesPrepended { buffer_id: id, lines: older, has_more: state.has_more })
     }
@@ -1021,10 +1090,120 @@ mod tests {
         let deltas = model.apply(&row(4, "FOUR"));
         assert!(matches!(&deltas[..], [Delta::LineUpdated { line, .. }] if line.plain_text() == "FOUR"), "{deltas:?}");
         assert!(model.apply(&row(4, "FOUR")).is_empty(), "the same line again changes nothing");
-        assert!(matches!(&model.apply(&row(5, "five"))[..], [Delta::BufferLoaded { .. }]));
+        assert!(matches!(&model.apply(&row(5, "five"))[..], [Delta::LineInserted { line, .. }] if line.id == 5));
         assert!(model.apply(&row(1, "one")).is_empty());
         assert_eq!(texts(&model), ["two", "FOUR", "five", "six"]);
         assert_eq!(model.hotlist(1).counts, [3, 0, 0, 0], "the three new lines; a redraw is not unread");
+    }
+
+    /// A row printed between others is sent alone, not the whole buffer; past the most
+    /// kept, the oldest go.
+    #[test]
+    fn a_row_printed_between_others_is_sent_alone_within_the_most_kept() {
+        let row = |id: LineId| Event::LineAdded { buffer_id: 1, line: Box::new(Line { id, y: id as i32, ..Line::default() }) };
+        let mut fb = buffer(1, "core.fb");
+        fb.kind = BufferType::Free;
+        let mut model = Model::with_max_lines(3);
+        model.reset(None, &[fb], &[], 0);
+        for id in [2, 4, 6] {
+            model.apply(&row(id));
+        }
+        let deltas = model.apply(&row(5));
+        assert!(matches!(&deltas[..], [Delta::LineInserted { .. }, Delta::LinesTrimmed { before_id: 4, .. }]), "{deltas:?}");
+        assert_eq!(model.lines(1).iter().map(|l| l.id).collect::<Vec<_>>(), [4, 5, 6]);
+        assert!(model.has_more(1));
+    }
+
+    /// Scrolling back is bounded too: past the scrollback held, nothing older is loaded.
+    #[test]
+    fn scrolling_back_stops_at_the_scrollback_held() {
+        let mut model = Model::with_max_lines(2);
+        let mut b = buffer(1, "irc.libera.#a");
+        b.lines = Some(vec![Line { id: 100, ..Line::default() }]);
+        model.reset(None, &[b], &[], -1);
+        let older: Vec<Line> = (80..100).map(|id| Line { id, ..Line::default() }).collect();
+        let Some(Delta::LinesPrepended { lines, has_more, .. }) = model.prepend_lines(1, &older, 21) else { panic!() };
+        // 2 × 5 held at most: nine of the twenty, the newest.
+        assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), (91..100).collect::<Vec<_>>());
+        assert!(!has_more && !model.has_more(1));
+        assert_eq!(model.line_count(1), 2 * SCROLLBACK_LINES);
+    }
+
+    /// WeeChat's older lines go after the local history's (ids below zero) at the front; asking
+    /// for none, or getting nothing older, leaves nothing more to load.
+    #[test]
+    fn older_lines_go_after_the_local_history_and_none_means_no_more() {
+        let mut model = Model::new();
+        let mut b = buffer(1, "irc.libera.#a");
+        b.lines = Some(vec![Line { id: 10, ..Line::default() }]);
+        model.reset(None, &[b], &[], -1);
+        model.prepend_views(1, vec![LineView { id: -3, ..LineView::from_line(&Line::default()) }], true);
+        let fetched: Vec<Line> = (8..=10).map(|id| Line { id, ..Line::default() }).collect();
+        let Some(Delta::LinesPrepended { lines, has_more, .. }) = model.prepend_lines(1, &fetched, 3) else { panic!() };
+        assert_eq!(lines.iter().map(|l| l.id).collect::<Vec<_>>(), [8, 9]);
+        assert!(has_more);
+        assert_eq!(model.lines(1).iter().map(|l| l.id).collect::<Vec<_>>(), [-3, 8, 9, 10]);
+        let Some(Delta::LinesPrepended { lines, has_more, .. }) = model.prepend_lines(1, &fetched, 3) else { panic!() };
+        assert!(lines.is_empty() && !has_more, "nothing older: no more");
+        let Some(Delta::LinesPrepended { has_more, .. }) = model.prepend_lines(1, &[], 0) else { panic!() };
+        assert!(!has_more, "none asked");
+    }
+
+    /// A buffer closed, or turned free (its line ids start again), forgets its local read
+    /// line; a closed buffer is no longer being read.
+    #[test]
+    fn local_read_and_focus_go_with_the_buffer() {
+        let mut model = Model::new();
+        model.reset(None, &[buffer(1, "irc.libera.#a"), buffer(2, "irc.libera.#b")], &[], 0);
+        model.set_local_read(true);
+        model.apply(&message(1, 5));
+        model.apply(&message(2, 5));
+        model.mark_read_local(1);
+        model.mark_read_local(2);
+        model.set_focused(&[1, 2]);
+        model.apply(&Event::BufferClosed { buffer_id: 2 });
+        assert_eq!(model.focused, [1]);
+        assert!(!model.local_read.as_ref().unwrap().contains_key(&2));
+        let mut turned = buffer(1, "irc.libera.#a");
+        turned.kind = BufferType::Free;
+        model.apply(&Event::BufferChanged { change: BufferChange::TypeChanged, buffer: Box::new(turned) });
+        assert!(model.local_read.as_ref().unwrap().is_empty());
+        model.reset(None, &[], &[], 0);
+        assert!(model.focused.is_empty());
+    }
+
+    /// A group removed takes its subgroups, at any depth, and all their nicks with it.
+    #[test]
+    fn a_group_removed_takes_its_subgroups_and_their_nicks() {
+        let mut model = Model::new();
+        model.reset(None, &[buffer(1, "irc.libera.#a")], &[], 0);
+        let group = |id: NickId, parent: NickId| Event::NickGroupAdded { buffer_id: 1, group: Box::new(weechat_api::NickGroup { id, parent_group_id: parent, name: format!("g{id}"), ..Default::default() }) };
+        let nick = |id: NickId, parent: NickId| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, parent_group_id: parent, name: format!("n{id}"), visible: true, ..Nick::default() }) };
+        for ev in [group(10, 0), group(20, 10), group(30, 20), group(40, 0), nick(1, 10), nick(2, 20), nick(3, 30), nick(4, 40)] {
+            model.apply(&ev);
+        }
+        let deltas = model.apply(&Event::NickGroupRemoving { buffer_id: 1, group: Box::new(weechat_api::NickGroup { id: 10, ..Default::default() }) });
+        let removed: Vec<NickId> = deltas.iter().filter_map(|d| match d { Delta::NickGroupRemoved { group_id, .. } => Some(*group_id), _ => None }).collect();
+        assert_eq!(removed, [30, 20, 10], "deepest first");
+        let left = model.snapshot(1).unwrap().nicklist;
+        assert_eq!(left.groups.iter().map(|g| g.id).collect::<Vec<_>>(), [40]);
+        assert_eq!(left.nicks.iter().map(|n| n.id).collect::<Vec<_>>(), [4]);
+    }
+
+    /// A free buffer loaded after some of its rows were redrawn keeps the redrawn rows, newer
+    /// than those fetched at their `y`.
+    #[test]
+    fn a_free_buffer_loaded_keeps_rows_redrawn_meanwhile() {
+        let row = |id: LineId, text: &str| Line { id, y: id as i32, message: text.into(), ..Line::default() };
+        let mut fb = buffer(1, "fset.fset");
+        fb.kind = BufferType::Free;
+        fb.lines = None;
+        let mut model = Model::new();
+        model.reset(None, &[fb.clone()], &[], -10);
+        model.apply(&Event::LineAdded { buffer_id: 1, line: Box::new(row(1, "one redrawn")) });
+        fb.lines = Some(vec![row(0, "zero"), row(1, "one"), row(2, "two")]);
+        model.load_buffer(&fb, -10);
+        assert_eq!(model.lines(1).iter().map(|l| l.plain_text()).collect::<Vec<_>>(), ["zero", "one redrawn", "two"]);
     }
 
     /// A buffer turned free (or back) loses its lines, as in WeeChat; the new ones are kept.

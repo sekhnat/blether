@@ -67,6 +67,11 @@ export type Delta =
     }
   | {
       buffer_id: number;
+      line: LineView;
+      type: 'line_inserted';
+    }
+  | {
+      buffer_id: number;
       type: 'lines_cleared';
     }
   | {
@@ -300,7 +305,8 @@ export interface BufferHit {
   line_id: number;
   nick: string | null;
   /**
-   * Matches in the snippet: start and end, in characters.
+   * Matches in the snippet: start and end, in characters (Unicode scalar values, as
+   * `Array.from` counts them in the page, not UTF-16 units).
    */
   ranges: [number, number][];
   /**

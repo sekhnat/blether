@@ -47,6 +47,19 @@ versions follow [Semantic Versioning](https://semver.org/).
   read (a proxy's).
 - Where the system's CA certificates cannot be found, the ones bundled with Blether are used
   (as on Android), instead of refusing every certificate.
+- A row printed between others in a free buffer (fset, /list, /script) sent the whole buffer to
+  the page again; it sends that row alone now (500 rows among 2,000: 287 ms to 1.2 ms).
+- Scrolling back in a buffer holds at most 20,000 lines; past that, older lines are not loaded,
+  instead of memory growing without limit. Free buffers stay within their 4,000 lines too.
+- Scrolling up after lines from the local history were shown asked WeeChat for nothing new
+  and said there were more; WeeChat's older lines now go between them, and a page that brings
+  nothing older ends the scrolling.
+- A nick group removed (a channel's mode groups on some servers) left its subgroups and their
+  nicks in the list.
+- A free buffer loaded while some of its rows were being redrawn showed the old rows.
+- With read-state sync off, a buffer closed, or turned free, kept its read line, and a closed
+  buffer still counted as being read.
+- A search longer than the snippet shown (a pasted sentence) was found but not highlighted.
 
 ## [0.26.2] - 2026-12-20
 

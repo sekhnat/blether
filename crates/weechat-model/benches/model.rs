@@ -54,6 +54,26 @@ fn apply(c: &mut Criterion) {
             criterion::BatchSize::LargeInput,
         )
     });
+    // A free buffer (a /list, fset) of 2000 rows, 500 more printed between them.
+    let free = || {
+        let mut m = Model::new();
+        let rows = (0..2000).map(|y| Line { id: y * 2, y: (y * 2) as i32, ..line(y * 2) }).collect();
+        let buffer = Buffer { id: 1, name: "fset.fset".into(), kind: weechat_api::BufferType::Free, lines: Some(rows), ..Buffer::default() };
+        m.reset(None, &[buffer], &[], -300);
+        m
+    };
+    let between: Vec<Event> = (0..500).map(|i| 1001 + i * 2).map(|y| Event::LineAdded { buffer_id: 1, line: Box::new(Line { id: y, y: y as i32, ..line(y) }) }).collect();
+    c.bench_function("print 500 rows between 2000 of a free buffer", |b| {
+        b.iter_batched(
+            free,
+            |mut m| {
+                for ev in &between {
+                    black_box(m.apply(ev));
+                }
+            },
+            criterion::BatchSize::LargeInput,
+        )
+    });
     // A netsplit: 2000 members, 1500 of them quitting.
     let joined: Vec<Event> =
         (0..2000).map(|id| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, name: format!("nick{id}"), visible: true, ..Nick::default() }) }).collect();
