@@ -11,6 +11,7 @@ Continuous integration (`.github/workflows/ci.yml`) runs these on every push and
 Run them before you send a change:
 
 ```sh
+cargo fmt --all --check                                            # cargo fmt --all formats (rustfmt.toml)
 cargo clippy --workspace --all-targets -- -D warnings
 BLETHER_TEST_REQUIRE_TOOLS=1 BLETHER_SECRETS=file cargo test --workspace
 cargo run -q -p blether --example ui_contract | node ui/scripts/gen-types.mjs   # no change to ui/src/lib/generated.ts

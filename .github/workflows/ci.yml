@@ -77,6 +77,8 @@ jobs:
 
       - name: Install UI dependencies
         run: pnpm -C ui install --frozen-lockfile
+      - name: Formatting (rustfmt.toml)
+        run: cargo fmt --all --check && cargo fmt --check --manifest-path fuzz/Cargo.toml
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Rust tests
