@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: notifications and the background connection's messages could reach Android out of
+  order, so a notification cancelled right after it was posted could stay, and a cleared
+  "Disconnected" could come back. They are now sent one at a time, in order.
+
 ## [0.26.3] - 2026-12-20
 
 ### Fixed

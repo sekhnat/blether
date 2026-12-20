@@ -18,6 +18,8 @@ pub mod media;
 pub mod mentions;
 #[cfg(mobile)]
 mod mobile;
+#[cfg(any(mobile, test))]
+mod ordered;
 pub mod push;
 #[cfg(any(mobile, test))]
 mod read_notices;

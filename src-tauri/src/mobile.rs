@@ -450,8 +450,12 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
 }
 
 /// A JNI call off the core's tasks (it may wait for Android's main thread), logged if it fails.
+/// The calls run one at a time in the order made ([`crate::ordered`]): a notification is
+/// posted before it is cancelled, a problem shown before it is cleared, and settings applied
+/// as last changed.
 fn in_background(what: &'static str, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
-    tauri::async_runtime::spawn_blocking(move || {
+    static JNI_CALLS: std::sync::LazyLock<crate::ordered::Ordered> = std::sync::LazyLock::new(|| crate::ordered::Ordered::new("android-calls"));
+    JNI_CALLS.run(move || {
         if let Err(e) = f() {
             tracing::warn!("{what}: {e}");
         }
