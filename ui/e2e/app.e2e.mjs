@@ -216,6 +216,10 @@ try {
     const axeSource = readFileSync(join(ROOT, 'ui/node_modules/axe-core/axe.min.js'), 'utf8');
     if (!(await js('return !!window.axe'))) await js(`${axeSource}; return true;`);
     const problems = [];
+    // The scheme the system asks for (CI's is light, a desktop's often dark); the other is
+    // checked too, chosen in Settings.
+    const systemLight = await js(`return matchMedia('(prefers-color-scheme: light)').matches`);
+    let scheme = systemLight ? 'light' : 'dark';
     const audit = async (where) => {
       // Once what is opening has opened: a dialog popping in is see-through for a moment, and
       // axe reads its text as faint (Settings is loaded when first opened, on a slow runner
@@ -223,45 +227,58 @@ try {
       await until(`${where}: still`, () =>
         js(`return document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity)`),
       );
+      // Longer than any pop-in (160 ms), for one that starts after the check (a slow runner).
+      await sleep(250);
       const found = await js(`return axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations
         .filter((v) => v.impact === 'serious' || v.impact === 'critical')
         .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 4).map((n) => n.target.join(' ') + ': ' + n.failureSummary) })))`);
-      for (const f of found) problems.push({ where, ...f });
+      for (const f of found) problems.push({ where: `${where} (${scheme})`, ...f });
     };
-    await audit('main screen');
-    await openSettings();
-    for (const section of ['Appearance', 'Notifications', 'Connection']) {
-      await click(`[data-section-link="${section}"]`);
-      await sleep(200);
-      await audit(`Settings, ${section}`);
-    }
-    await closeSettings();
-    // Opened from the page: a WebDriver right-click here makes later typing lose Shift.
-    await js(`const el = document.querySelector('.sidebar .item[title="irc.ergo.#blether"]'), r = el.getBoundingClientRect();
-      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 10, clientY: r.y + 5 }))`);
-    await until('the buffer menu', () => js(`return !!document.querySelector('[role=menu]')`));
-    await audit('a buffer menu');
-    await click('[role=menu] [data-menu-item=copy-name]');
-    await until('the menu closed', () => js(`return !document.querySelector('[role=menu]')`));
-    // The quick switcher with its matches.
-    await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
-    await until('the switcher', () => js(`return !!document.querySelector('.switcher [role=option]')`));
-    await audit('the quick switcher');
-    await type('.switcher input', KEY.escape);
-    await until('the switcher closed', () => js(`return !document.querySelector('.switcher')`));
     // Dialogs, each closed by a click on its backdrop (lib/dialog.ts `backdrop`).
     const closeByBackdrop = async (dialog) => {
       await js(`document.querySelector(arguments[0]).closest('.backdrop').click()`, dialog);
       await until(`${dialog} closed`, () => js(`return !document.querySelector(arguments[0])`, dialog));
     };
-    await js(`document.querySelector('[data-join-open]').click()`);
-    await until('the join dialog', () => js(`return !!document.querySelector('[data-join]')`));
-    await audit('the join dialog');
-    await closeByBackdrop('[data-join]');
-    await js(`document.querySelector('[data-channel-settings-open]').click()`);
-    await until("the channel's settings", () => js(`return !!document.querySelector('[data-channel-settings]')`));
-    await audit("a channel's settings");
-    await closeByBackdrop('[data-channel-settings]');
+    // What is checked in each scheme, from #blether.
+    const views = async () => {
+      await audit('main screen');
+      await openSettings();
+      for (const section of ['Appearance', 'Notifications', 'Connection']) {
+        await click(`[data-section-link="${section}"]`);
+        await sleep(200);
+        await audit(`Settings, ${section}`);
+      }
+      await closeSettings();
+      // Opened from the page: a WebDriver right-click here makes later typing lose Shift.
+      await js(`const el = document.querySelector('.sidebar .item[title="irc.ergo.#blether"]'), r = el.getBoundingClientRect();
+        el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 10, clientY: r.y + 5 }))`);
+      await until('the buffer menu', () => js(`return !!document.querySelector('[role=menu]')`));
+      await audit('a buffer menu');
+      await click('[role=menu] [data-menu-item=copy-name]');
+      await until('the menu closed', () => js(`return !document.querySelector('[role=menu]')`));
+      // The quick switcher with its matches.
+      await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
+      await until('the switcher', () => js(`return !!document.querySelector('.switcher [role=option]')`));
+      await audit('the quick switcher');
+      await type('.switcher input', KEY.escape);
+      await until('the switcher closed', () => js(`return !document.querySelector('.switcher')`));
+      await js(`document.querySelector('[data-join-open]').click()`);
+      await until('the join dialog', () => js(`return !!document.querySelector('[data-join]')`));
+      await audit('the join dialog');
+      await closeByBackdrop('[data-join]');
+      await js(`document.querySelector('[data-channel-settings-open]').click()`);
+      await until("the channel's settings", () => js(`return !!document.querySelector('[data-channel-settings]')`));
+      await audit("a channel's settings");
+      await closeByBackdrop('[data-channel-settings]');
+    };
+    const openMentionsView = async () => {
+      await click('[data-mentions-entry]');
+      await until('the Mentions view', () => js(`return !!document.querySelector('[data-mentions-view] [role=tabpanel]')`));
+      await audit('Mentions');
+      await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
+      await until('#blether again', async () => (await bufferTitle())?.includes('blether'));
+    };
+    await views();
     // The mentions count and the Latest button show only at times (a mention came; the view is
     // scrolled up): each run shows both, so that their colours are always checked. Once the
     // scripted chatter (dev-relay.sh) has ended with bob's private message, and its mention of
@@ -276,11 +293,22 @@ try {
     await sleep(300); // its pop in
     await audit('the core buffer scrolled up, with the mentions count');
     // Opening Mentions marks them seen: after the count was checked.
-    await click('[data-mentions-entry]');
-    await until('the Mentions view', () => js(`return !!document.querySelector('[data-mentions-view] [role=tabpanel]')`));
-    await audit('Mentions');
-    await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
-    await until('#blether again', async () => (await bufferTitle())?.includes('blether'));
+    await openMentionsView();
+    // The other scheme, then back to the system's.
+    const other = systemLight ? 'Dark' : 'Light';
+    const pickTheme = async (name, id) => {
+      await openSettings();
+      await click('[data-section-link="Appearance"]');
+      await clickText('[data-setting="theme"] .look', name);
+      // System sets none.
+      await until(`the ${name} theme`, () => js(`return (document.documentElement.dataset.theme ?? null) === arguments[0]`, id));
+      await closeSettings();
+    };
+    await pickTheme(other, other.toLowerCase());
+    scheme = other.toLowerCase();
+    await views();
+    await openMentionsView();
+    await pickTheme('System', null);
     if (problems.length) throw new Error(`accessibility problems:\n${JSON.stringify(problems, null, 1)}`);
 
     // A mention elsewhere is told to screen readers (joins and parts never are: format.test.ts).

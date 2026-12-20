@@ -84,7 +84,8 @@
   --border-strong: #d4d4df;
   --fg: #1c1d26;
   --fg-muted: #5c5f70;
-  --fg-faint: #696c7a;
+  /* At least 4.5:1 (WCAG 1.4.3) on every background, a selected or highlighted row's too. */
+  --fg-faint: #616370;
   --accent: #6450f0;
   --accent-fg: #ffffff;
   --accent-soft: rgba(100, 80, 240, 0.1);
@@ -129,7 +130,7 @@
     --border-strong: #d4d4df;
     --fg: #1c1d26;
     --fg-muted: #5c5f70;
-    --fg-faint: #696c7a;
+    --fg-faint: #616370;
     --accent: #6450f0;
     --accent-fg: #ffffff;
     --accent-soft: rgba(100, 80, 240, 0.1);
