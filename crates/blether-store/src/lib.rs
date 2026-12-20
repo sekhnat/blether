@@ -13,13 +13,14 @@
 use std::fs::{DirBuilder, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use weechat_api::{Buffer, Line};
 
 /// Queued lines that trigger a commit.
@@ -104,6 +105,13 @@ pub struct Store {
     path: PathBuf,
     /// Writes let go because [`WRITES_QUEUED`] were waiting.
     dropped: AtomicU64,
+    /// A second, read-only connection for the lines the page reads (WAL lets it read while
+    /// the writer commits, trims or compacts): those reads no longer wait behind the writes.
+    /// They see what is committed, not what is still queued ([`Store::buffers`] commits it).
+    reader: std::sync::Mutex<Connection>,
+    /// Whether an older file's clean-up ([`forget_unkept_lines`]) is done: until then, reads
+    /// wait behind it on the writer's thread, so that what it removes is never read.
+    cleaned: Arc<AtomicBool>,
 }
 
 /// Writes waiting for the store's thread at most. It takes them as they come and commits
@@ -136,14 +144,19 @@ impl Store {
         // Done by the store's thread before anything queued: compacting a large file takes
         // seconds on a phone, and the caller is starting the app.
         let forget = (1..2).contains(&version);
+        let reader = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        reader.busy_timeout(BUSY_TIMEOUT)?;
         let (tx, rx) = mpsc::sync_channel(WRITES_QUEUED);
+        let cleaned = Arc::new(AtomicBool::new(!forget));
+        let done = cleaned.clone();
         let thread = std::thread::Builder::new().name("blether-store".into()).spawn(move || {
             if forget && let Err(e) = forget_unkept_lines(&mut conn) {
                 tracing::warn!("history: removing lines no longer kept: {e}");
             }
+            done.store(true, Ordering::SeqCst);
             writer(conn, rx)
         })?;
-        Ok(Store { tx: Some(tx), thread: Some(thread), path: path.to_owned(), dropped: AtomicU64::new(0) })
+        Ok(Store { tx: Some(tx), thread: Some(thread), path: path.to_owned(), dropped: AtomicU64::new(0), reader: std::sync::Mutex::new(reader), cleaned })
     }
 
     pub fn path(&self) -> &Path {
@@ -193,12 +206,23 @@ impl Store {
         Ok(rx.recv().map_err(|_| Error::Closed)??)
     }
 
+    /// Run `f` on the read-only connection, at once (not after what is queued); on the
+    /// writer's thread while an older file is being cleaned up.
+    fn read<T: Send + 'static>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static) -> Result<T> {
+        if !self.cleaned.load(Ordering::SeqCst) {
+            return self.run(move |c| f(c));
+        }
+        let reader = self.reader.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(f(&reader)?)
+    }
+
     /// Commit everything queued.
     pub fn flush(&self) -> Result<()> {
         self.run(|_| Ok(()))
     }
 
-    /// The buffers of a profile, by name.
+    /// The buffers of a profile, by name. After what is queued, and committing it: it is read
+    /// when connecting, for what the last connection kept (reads that follow it see that too).
     pub fn buffers(&self, profile: &str) -> Result<Vec<StoredBuffer>> {
         let profile = profile.to_owned();
         self.run(move |c| {
@@ -230,7 +254,7 @@ impl Store {
     /// The newest `n` lines of a buffer, oldest first.
     pub fn tail(&self, profile: &str, buffer: &str, n: usize) -> Result<Vec<Line>> {
         let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
-        self.run(move |c| {
+        self.read(move |c| {
             let mut st = c.prepare_cached(&format!(
                 "SELECT {COLUMNS} FROM lines WHERE profile = ?1 AND buffer = ?2 ORDER BY date_us DESC, line_id DESC LIMIT ?3"
             ))?;
@@ -244,7 +268,7 @@ impl Store {
     /// even older ones.
     pub fn before(&self, profile: &str, buffer: &str, before: DateTime<Utc>, n: usize) -> Result<(Vec<Line>, bool)> {
         let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
-        self.run(move |c| {
+        self.read(move |c| {
             let mut st = c.prepare_cached(&format!(
                 "SELECT {COLUMNS} FROM lines WHERE profile = ?1 AND buffer = ?2 AND date_us < ?3
                  ORDER BY date_us DESC, line_id DESC LIMIT ?4"
@@ -265,7 +289,7 @@ impl Store {
     /// date and id as the next `before`.
     pub fn page(&self, profile: &str, buffer: &str, before: (DateTime<Utc>, i64), n: usize) -> Result<(Vec<Line>, bool)> {
         let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
-        self.run(move |c| {
+        self.read(move |c| {
             let mut st = c.prepare_cached(&format!(
                 "SELECT {COLUMNS} FROM lines WHERE profile = ?1 AND buffer = ?2 AND (date_us < ?3 OR (date_us = ?3 AND line_id < ?4))
                  ORDER BY date_us DESC, line_id DESC LIMIT ?5"
@@ -284,7 +308,7 @@ impl Store {
     pub fn all(&self, profile: &str, buffer: &str, before: Option<DateTime<Utc>>) -> Result<Vec<Line>> {
         let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
         let before = before.map_or(i64::MAX, |d| d.timestamp_micros());
-        self.run(move |c| {
+        self.read(move |c| {
             let mut st = c.prepare_cached(&format!(
                 "SELECT {COLUMNS} FROM lines WHERE profile = ?1 AND buffer = ?2 AND date_us < ?3 ORDER BY date_us, line_id"
             ))?;
@@ -295,7 +319,7 @@ impl Store {
     /// The date of the newest stored line of a buffer.
     pub fn newest(&self, profile: &str, buffer: &str) -> Result<Option<DateTime<Utc>>> {
         let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
-        self.run(move |c| {
+        self.read(move |c| {
             let us: Option<i64> = c
                 .query_row("SELECT MAX(date_us) FROM lines WHERE profile = ?1 AND buffer = ?2", params![profile, buffer], |r| r.get(0))
                 .optional()?
@@ -307,7 +331,7 @@ impl Store {
     /// Number of stored lines of a profile.
     pub fn count(&self, profile: &str) -> Result<i64> {
         let profile = profile.to_owned();
-        self.run(move |c| c.query_row("SELECT COUNT(*) FROM lines WHERE profile = ?1", params![profile], |r| r.get(0)))
+        self.read(move |c| c.query_row("SELECT COUNT(*) FROM lines WHERE profile = ?1", params![profile], |r| r.get(0)))
     }
 
     /// Delete lines older than `days` days (0 keeps everything). Returns how many went.
@@ -525,9 +549,25 @@ mod tests {
         }
     }
 
+    /// Write, and commit: reads see only what is committed.
     fn write(store: &Store, profile: &str, b: &Buffer, lines: &[Line], seen_ms: i64) {
         store.write_buffer(profile, b, seen_ms);
         store.write_lines(profile, &b.name, lines);
+        let _ = store.flush();
+    }
+
+    /// What the last connection wrote is known when connecting again, even while still queued.
+    #[test]
+    fn buffers_are_read_after_what_is_queued_and_the_lines_then_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("history.db")).unwrap();
+        let b = buffer("irc.libera.#rust");
+        store.write_buffer("p", &b, 1);
+        store.write_lines("p", &b.name, &[line(1, 100, "before leaving")]);
+        let stored = store.buffers("p").unwrap();
+        assert_eq!(stored.len(), 1);
+        assert!(stored[0].newest.is_some());
+        assert_eq!(store.tail("p", &b.name, 10).unwrap().len(), 1);
     }
 
     fn mode(p: &Path) -> u32 {
@@ -553,6 +593,7 @@ mod tests {
         assert_eq!(store.dropped(), 5, "never waits, never holds more");
         drop(held);
         // What was queued is written.
+        store.flush().unwrap();
         assert_eq!(store.count("p").unwrap(), WRITES_QUEUED as i64);
     }
 
@@ -678,6 +719,7 @@ mod tests {
         // Commits (and fails: the file is busy), then reads what is committed.
         assert_eq!(store.count("p").unwrap(), 0);
         other.execute_batch("COMMIT").unwrap();
+        store.flush().unwrap();
         assert_eq!(store.count("p").unwrap(), 1, "written once the file is free");
         assert_eq!(store.buffers("p").unwrap().len(), 1);
     }

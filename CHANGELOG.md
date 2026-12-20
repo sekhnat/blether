@@ -46,6 +46,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   they are let go, and the next sync writes them again. After connecting, the buffer shown is
   marked read in the background, so events, and a disconnect, are not held up behind
   WeeChat's answer.
+- The local history is read through a connection of its own, which reads while lines are being
+  written, trimmed or the file compacted: a page of older lines read during a trim of 500,000
+  lines took up to 120 ms and now takes under 1 ms.
 - The preview size limit is held at 200 MB even when the settings file says more, as the page
   already did. Audio and video are not handed over once previews are turned off.
 
