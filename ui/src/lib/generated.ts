@@ -1292,6 +1292,11 @@ export interface Scripts {
  */
 export interface SearchResults {
   hits: BufferHit[];
+  /**
+   * Buffers that could not be searched in full (WeeChat did not give their lines, or the
+   * connection could not be searched at all): only what was held of them was searched.
+   */
+  skipped: number;
   truncated: boolean;
 }
 export interface SecuredData {

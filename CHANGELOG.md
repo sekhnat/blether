@@ -8,6 +8,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Searching every buffer failed as a whole when WeeChat did not give one buffer's lines, or
+  when one connection could not be searched. The others are searched now, and the results say
+  how many buffers could not be searched in full.
 - With previews off in Settings but turned on in one buffer, a preview there failed with
   "previews are off here": the page did not say which connection the buffer was on.
 
@@ -29,6 +32,11 @@ versions follow [Semantic Versioning](https://semver.org/).
   made in the connection form and never saved are let go. A download (a preview, the script
   list, an upload's answer) stops at its size limit before it is copied, and is given up after
   5 minutes. Listing the installed fonts gives up after 5 seconds.
+- Search is several times quicker: 20,000 lines are made ready in 1 ms instead of 19 ms and
+  searched in 1 ms instead of 12 ms (text that is all ASCII, most of IRC, is compared as
+  bytes). The local history is read a page at a time, newest first, only as far back as the
+  results go, instead of a buffer's whole history at once. On Android, the lines kept for search
+  are let go when Blether goes to the background.
 - The preview size limit is held at 200 MB even when the settings file says more, as the page
   already did. Audio and video are not handed over once previews are turned off.
 

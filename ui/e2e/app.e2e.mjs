@@ -1613,8 +1613,17 @@ try {
     dev('say', 'alice', '#blether', `only here ${MEDIA.url}/a.gif`);
     const row = lastRowWith('only here');
     await until('chip', () => js(`return !!(${row})?.querySelector('[data-embed-show]')`));
-    await js(`(${row}).querySelector('[data-embed-show]').click()`);
-    await until('the image, fetched for this buffer', () => js(`const i = (${row})?.querySelector('.embed img'); return !!i && i.complete && i.naturalWidth > 0`), 15000);
+    // As in "click to show": the row may still be drawn again just after it appears, and a
+    // click on the chip it replaces is lost. Clicked again while the chip is still there.
+    await sleep(500);
+    await until('the image, fetched for this buffer', () =>
+      js(`const r = (${row}), i = r?.querySelector('.embed img');
+        if (i) return i.complete && i.naturalWidth > 0;
+        r?.querySelector('[data-embed-show]')?.click();
+        const e = r?.querySelector('[data-embed-error]');
+        if (e) throw new Error(e.textContent);
+        return false;`),
+    );
     if (MEDIA.hits('/a.gif') !== before + 1) throw new Error('not fetched once');
     await click('.main header [data-previews-menu]');
     await click('[role=menu] [data-menu-item="previews-default"]');

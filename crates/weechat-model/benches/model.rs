@@ -6,7 +6,8 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use weechat_api::{Buffer, Event, Line, Nick};
-use weechat_model::{Model, color};
+use weechat_model::search::{SearchLine, SearchQuery, search};
+use weechat_model::{LineView, Model, color};
 
 fn model() -> Model {
     let mut model = Model::new();
@@ -90,5 +91,23 @@ fn colours(c: &mut Criterion) {
     c.bench_function("parse a 64 KB line with 500 URLs and 500 channels", |b| b.iter(|| color::parse(black_box(&crowded))));
 }
 
-criterion_group!(benches, apply, colours);
+fn searching(c: &mut Criterion) {
+    // 20,000 lines as fetched for a search (colours stripped by WeeChat).
+    let fetched: Vec<Line> = (0..20_000)
+        .map(|id| Line { message: format!("message {id} about Rust, https://example.org/{id} and #chan{id} in it"), ..line(id) })
+        .collect();
+    c.bench_function("make 20000 search lines from fetched lines", |b| {
+        b.iter(|| fetched.iter().map(SearchLine::from_line).collect::<Vec<_>>())
+    });
+    let lines: Vec<SearchLine> = fetched.iter().map(|l| SearchLine::from_view(&LineView::from_line(l))).collect();
+    let q = |text: &str| SearchQuery { text: text.into(), ..SearchQuery::default() };
+    c.bench_function("search 20000 lines for a word found nowhere", |b| b.iter(|| search(lines.iter(), black_box(&q("python")))));
+    c.bench_function("search 20000 lines for a word in each (2000 hits)", |b| {
+        b.iter(|| search(lines.iter(), black_box(&SearchQuery { limit: 2000, ..q("rust") })))
+    });
+    let nick = SearchQuery { nick: Some("ALICE".into()), limit: 2000, ..q("") };
+    c.bench_function("search 20000 lines for a nick's (2000 hits)", |b| b.iter(|| search(lines.iter(), black_box(&nick))));
+}
+
+criterion_group!(benches, apply, colours, searching);
 criterion_main!(benches);

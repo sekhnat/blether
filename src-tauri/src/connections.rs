@@ -391,11 +391,23 @@ impl Connections {
         let searches = by_profile.into_iter().filter_map(|(p, locals)| {
             let core = self.get(&p)?;
             let query = query.clone();
-            Some(async move { (p, core.search(locals, query).await) })
+            let count = locals.len();
+            Some(async move { (p, count, core.search(locals, query).await) })
         });
-        let mut all = SearchResults { hits: Vec::new(), truncated: false };
-        for (profile, result) in join_all(searches).await {
-            let mut r = result?;
+        let mut all = SearchResults { hits: Vec::new(), truncated: false, skipped: 0 };
+        let (mut searched, mut failure) = (0, None);
+        for (profile, count, result) in join_all(searches).await {
+            // A connection that cannot be searched (offline, no history): the others are.
+            let mut r = match result {
+                Ok(r) => r,
+                Err(e) => {
+                    all.skipped += count;
+                    failure.get_or_insert(e);
+                    continue;
+                }
+            };
+            searched += 1;
+            all.skipped += r.skipped;
             for h in &mut r.hits {
                 h.buffer_id = self.global(&profile, h.buffer_id);
             }
@@ -406,7 +418,10 @@ impl Connections {
         let limit = if several { crate::core::SEARCH_LIMIT_ALL } else { crate::core::SEARCH_LIMIT_ONE };
         all.truncated |= all.hits.len() > limit;
         all.hits.truncate(limit);
-        Ok(all)
+        match failure {
+            Some(e) if searched == 0 => Err(e),
+            _ => Ok(all),
+        }
     }
 
     /// Mark every buffer of every connection read.

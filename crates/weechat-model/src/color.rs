@@ -226,6 +226,11 @@ fn apply_bg(style: &mut Style, c: ColorNum) {
 
 /// Parse a string with WeeChat (and mIRC) color codes into spans.
 pub fn parse(input: &str) -> Vec<Span> {
+    linkify(styled(input))
+}
+
+/// [`parse`] without looking for links.
+fn styled(input: &str) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
     let mut style = Style::default();
     let mut text = String::new();
@@ -384,12 +389,16 @@ pub fn parse(input: &str) -> Vec<Span> {
         }
     }
     flush(&mut spans, &mut text, &style);
-    linkify(spans)
+    spans
 }
 
 /// Text without any color codes.
 pub fn strip(input: &str) -> String {
-    parse(input).into_iter().map(|s| s.text).collect()
+    // Nothing to strip (most of a line as WeeChat sends it stripped): as it is.
+    if !input.bytes().any(|b| matches!(b, 0x02 | 0x03 | 0x0F | 0x16 | 0x19..=0x1F)) {
+        return input.to_owned();
+    }
+    styled(input).into_iter().map(|s| s.text).collect()
 }
 
 const SCHEMES: [&str; 7] = ["https://", "http://", "ftp://", "ircs://", "irc://", "gemini://", "mailto:"];
@@ -690,6 +699,13 @@ mod tests {
         let link = spans.iter().find(|s| s.href.is_some()).unwrap();
         assert_eq!((link.text.as_str(), link.channel.as_deref()), ("https://a.org/#x", None));
         assert_eq!(strip("go to \u{19}F06#wee\u{19}F05chat"), "go to #weechat");
+        // Every code the parser reads is noticed (the bytes it starts with), so text with none
+        // is given back as it is, and text with one as parsed.
+        for byte in 0u8..0x80 {
+            let text = format!("a{}b\tc\n", byte as char);
+            assert_eq!(strip(&text), styled(&text).into_iter().map(|s| s.text).collect::<String>(), "{byte:#x}");
+        }
+        assert_eq!(strip("plain\ttext\n"), "plain\ttext\n");
         // Serialized only when set.
         assert!(!serde_json::to_string(&parse("plain")).unwrap().contains("channel"));
     }

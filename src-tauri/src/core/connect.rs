@@ -18,6 +18,11 @@ impl Core {
     /// [`PING_OFF_SCREEN`] instead of every [`PING_ON_SCREEN`], to wake the phone's radio less.
     pub async fn set_off_screen(self: &Arc<Self>, off: bool) {
         self.mark_off_screen(off);
+        // A phone takes back the memory of an app in the background first: the lines kept
+        // for search (up to 32 MB) are fetched again by the next search instead.
+        if off && cfg!(mobile) {
+            self.state().search_cache.clear();
+        }
         if let Some(a) = self.active.lock().await.as_ref() {
             a.session.set_ping_interval(self.ping_interval());
         }

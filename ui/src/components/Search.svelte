@@ -105,6 +105,11 @@
       Searching…
     {:else if app.searchResults}
       {hits.length}{app.searchResults.truncated ? '+' : ''} result{hits.length === 1 ? '' : 's'}{app.searchResults.truncated ? ` (the first ${hits.length})` : ''}
+      {#if app.searchResults.skipped}
+        <span class="skipped" data-search-skipped
+          >· {app.searchResults.skipped === 1 ? 'one buffer' : `${app.searchResults.skipped} buffers`} could not be searched in full</span
+        >
+      {/if}
     {/if}
     <span class="fill"></span>
     <button class="icon-btn" title={platformText('Newer (Shift+Enter)')} disabled={!here.length} onclick={() => step(-1)} data-search-newer

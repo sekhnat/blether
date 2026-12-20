@@ -1,6 +1,8 @@
 //! Message search over the lines WeeChat holds and the local history.
 
 use super::*;
+use chrono::Utc;
+use weechat_api::LineId;
 use weechat_model::search::SearchLine;
 
 impl Core {
@@ -9,7 +11,11 @@ impl Core {
     /// since. Free-content buffers are skipped (their lines are rows, not messages).
     ///
     /// With the local history on (G19), the lines it holds that are older than WeeChat's are
-    /// searched too; offline, only the history and the lines shown.
+    /// searched too, a page at a time until enough are found; offline, only the history and
+    /// the lines shown.
+    ///
+    /// A buffer whose lines WeeChat did not give is searched in what is held of it, and
+    /// counted in [`SearchResults::skipped`]; only when none could be searched is it an error.
     pub async fn search(&self, buffer_ids: Vec<BufferId>, q: SearchQuery) -> Result<SearchResults, String> {
         let history = self.history();
         let conn = match self.connection().await {
@@ -37,11 +43,20 @@ impl Core {
             .collect()
             .await;
         let mut cached: Vec<(BufferId, Arc<Vec<SearchLine>>)> = Vec::new();
+        let (mut skipped, mut failure) = (0, None);
         for (id, lines) in fetched {
-            let lines = lines.map_err(|e| e.to_string())?;
-            let lines: Arc<Vec<SearchLine>> = Arc::new(lines.iter().map(|l| SearchLine::from_view(&LineView::from_line(l))).collect());
-            self.state().search_cache.insert(id, lines.clone());
-            cached.push((id, lines));
+            match lines {
+                Ok(lines) => {
+                    let lines: Arc<Vec<SearchLine>> = Arc::new(lines.iter().map(SearchLine::from_line).collect());
+                    self.state().search_cache.insert(id, lines.clone());
+                    cached.push((id, lines));
+                }
+                Err(e) => {
+                    tracing::warn!("search: the lines of buffer {id} could not be fetched: {e}");
+                    skipped += 1;
+                    failure.get_or_insert(e.to_string());
+                }
+            }
         }
         let cached: Vec<(BufferId, Arc<Vec<SearchLine>>)> = {
             let cache = &mut self.state().search_cache;
@@ -67,10 +82,19 @@ impl Core {
                 && let (Some((store, profile)), Some(name)) = (history.clone(), self.buffer_name(id))
             {
                 let first = fetched.first().map(|l| l.date).or_else(|| self.state().model.oldest(id).map(|(_, date)| date));
-                let before = first.and_then(DateTime::from_timestamp_millis);
-                if let Ok(Ok(stored)) = tokio::task::spawn_blocking(move || store.all(&profile, &name, before)).await {
-                    let stored: Vec<SearchLine> = stored.iter().map(|l| SearchLine::from_view(&LineView::from_line(l))).collect();
-                    found.extend(search(stored.iter(), &q));
+                let mut before = (first.and_then(DateTime::from_timestamp_millis).unwrap_or(DateTime::<Utc>::MAX_UTC), LineId::MIN);
+                // Newest first, a page at a time: a buffer of years is read only as far back
+                // as its hits go.
+                while found.len() < q.limit {
+                    let (store, profile, name) = (store.clone(), profile.clone(), name.clone());
+                    let Ok(Ok((page, more))) = tokio::task::spawn_blocking(move || store.page(&profile, &name, before, HISTORY_PAGE)).await else { break };
+                    let Some(oldest) = page.first() else { break };
+                    before = (oldest.date, oldest.id);
+                    let page: Vec<SearchLine> = page.iter().map(SearchLine::from_line).collect();
+                    found.extend(search(page.iter(), &SearchQuery { limit: q.limit - found.len(), ..q.clone() }));
+                    if !more {
+                        break;
+                    }
                 }
             }
             found.truncate(q.limit);
@@ -79,9 +103,18 @@ impl Core {
         hits.sort_by_key(|h| std::cmp::Reverse(h.hit.date));
         let truncated = hits.len() > limit;
         hits.truncate(limit);
-        Ok(SearchResults { hits, truncated })
+        if let Some(e) = failure
+            && skipped == ids.len()
+            && hits.is_empty()
+        {
+            return Err(e);
+        }
+        Ok(SearchResults { hits, truncated, skipped })
     }
 }
+
+/// Lines of the local history read at once by a search.
+const HISTORY_PAGE: usize = 2000;
 
 /// Most hits of a search in one buffer, and in several.
 pub const SEARCH_LIMIT_ONE: usize = 2000;
@@ -100,6 +133,9 @@ pub struct BufferHit {
 pub struct SearchResults {
     pub hits: Vec<BufferHit>,
     pub truncated: bool,
+    /// Buffers that could not be searched in full (WeeChat did not give their lines, or the
+    /// connection could not be searched at all): only what was held of them was searched.
+    pub skipped: usize,
 }
 
 /// Memory the search cache keeps at most, about (the text of the lines and what each costs).

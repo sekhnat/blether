@@ -5,8 +5,8 @@ use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
 
-use crate::LineView;
-use weechat_api::LineId;
+use crate::{LineView, color};
+use weechat_api::{Line, LineId};
 
 /// What search reads of a line.
 pub trait Searchable {
@@ -55,6 +55,19 @@ pub struct SearchLine {
 impl SearchLine {
     pub fn from_view(l: &LineView) -> SearchLine {
         SearchLine { id: l.id, date: l.date, nick: l.nick.clone(), displayed: l.displayed, highlight: l.highlight, text: l.plain_text() }
+    }
+
+    /// A line as WeeChat sends it (or the history keeps it), without making a [`LineView`]:
+    /// its colours (if any) stripped, its links not looked for.
+    pub fn from_line(l: &Line) -> SearchLine {
+        SearchLine {
+            id: l.id,
+            date: l.date.timestamp_millis(),
+            nick: l.nick().map(str::to_owned),
+            displayed: l.displayed,
+            highlight: l.highlight,
+            text: color::strip(&l.message),
+        }
     }
 
     /// About the memory it takes.
@@ -131,29 +144,86 @@ pub fn search<'a, L: Searchable + 'a>(lines: impl DoubleEndedIterator<Item = &'a
     if q.is_empty() {
         return Vec::new();
     }
-    let needle: Vec<char> = q.text.trim().chars().collect();
+    let wanted = q.text.trim();
+    let needle: Vec<char> = wanted.chars().collect();
     let nick = q.nick.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(str::to_lowercase);
     let mut hits = Vec::new();
     for l in lines.rev() {
         if !l.displayed()
             || (q.mentions_only && !l.highlight())
             || q.since_ms.is_some_and(|s| l.date() < s)
-            || nick.as_ref().is_some_and(|n| l.nick().map(str::to_lowercase).as_ref() != Some(n))
+            || nick.as_deref().is_some_and(|n| !l.nick().is_some_and(|by| same_nick(by, n)))
         {
             continue;
         }
-        let text: Vec<char> = l.text().chars().collect();
-        let found = find_all(&text, &needle, q.match_case);
-        if !needle.is_empty() && found.is_empty() {
-            continue;
-        }
-        let (snippet, ranges) = snippet(&text, &found);
+        let text = l.text();
+        // ASCII both (most of IRC): bytes are characters, compared as they are.
+        let (snippet, ranges) = if wanted.is_ascii() && text.is_ascii() {
+            let found = find_all_ascii(text.as_bytes(), wanted.as_bytes(), q.match_case);
+            if !needle.is_empty() && found.is_empty() {
+                continue;
+            }
+            snippet_ascii(&text, &found)
+        } else {
+            let text: Vec<char> = text.chars().collect();
+            let found = find_all(&text, &needle, q.match_case);
+            if !needle.is_empty() && found.is_empty() {
+                continue;
+            }
+            snippet(&text, &found)
+        };
         hits.push(Hit { line_id: l.id(), date: l.date(), nick: l.nick().map(str::to_owned), snippet, ranges, highlight: l.highlight() });
         if q.limit > 0 && hits.len() >= q.limit {
             break;
         }
     }
     hits
+}
+
+/// `nick` is the lowercase of what was asked for.
+fn same_nick(by: &str, nick: &str) -> bool {
+    if by.is_ascii() && nick.is_ascii() { by.eq_ignore_ascii_case(nick) } else { by.to_lowercase() == nick }
+}
+
+/// [`find_all`] for ASCII text and needle: the same matches, in bytes (which are characters).
+fn find_all_ascii(hay: &[u8], needle: &[u8], match_case: bool) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    if needle.is_empty() || needle.len() > hay.len() {
+        return found;
+    }
+    let mut i = 0;
+    while i + needle.len() <= hay.len() {
+        let here = &hay[i..i + needle.len()];
+        if if match_case { here == needle } else { here.eq_ignore_ascii_case(needle) } {
+            found.push((i, i + needle.len()));
+            i += needle.len();
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// [`snippet`] for ASCII text.
+fn snippet_ascii(text: &str, found: &[(usize, usize)]) -> (String, Vec<(usize, usize)>) {
+    if text.len() <= SNIPPET_CHARS {
+        return (text.to_owned(), found.to_vec());
+    }
+    let first = found.first().map_or(0, |r| r.0);
+    let start = first.saturating_sub(BEFORE).min(text.len() - SNIPPET_CHARS);
+    let end = start + SNIPPET_CHARS;
+    let lead = usize::from(start > 0);
+    let mut s: String = if start > 0 { "…".into() } else { String::new() };
+    s.push_str(&text[start..end]);
+    if end < text.len() {
+        s.push('…');
+    }
+    let ranges = found
+        .iter()
+        .filter(|r| r.0 >= start && r.1 <= end)
+        .map(|r| (r.0 - start + lead, r.1 - start + lead))
+        .collect();
+    (s, ranges)
 }
 
 fn same(a: char, b: char, match_case: bool) -> bool {
@@ -286,5 +356,41 @@ mod tests {
             assert_eq!(search(views.iter(), &query), search(lines.iter(), &query));
         }
         assert!(lines[0].bytes() > lines[0].text.len());
+    }
+
+    #[test]
+    fn ascii_text_is_matched_and_cut_as_any_other() {
+        let words = ["Rust", "rust", "RUST", "ru", "st", " ", "rustrust", "a", "x".repeat(70).leak()];
+        for seed in 0..3000usize {
+            let mut r = seed.wrapping_mul(2_654_435_761) | 1;
+            let mut next = || {
+                r ^= r << 13;
+                r ^= r >> 7;
+                r ^= r << 17;
+                r
+            };
+            let text: String = (0..next() % 14).map(|_| words[next() % words.len()]).collect();
+            let needle = ["rust", "RuSt", "st", "x", "rr", "t r"][next() % 6];
+            let case = next() % 2 == 0;
+            let chars: Vec<char> = text.chars().collect();
+            let n: Vec<char> = needle.chars().collect();
+            let found = find_all_ascii(text.as_bytes(), needle.as_bytes(), case);
+            assert_eq!(found, find_all(&chars, &n, case), "{text:?} {needle:?}");
+            assert_eq!(snippet_ascii(&text, &found), snippet(&chars, &found), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_is_searched_as_its_view_is() {
+        let l = Line {
+            id: 7,
+            date: chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
+            displayed: true,
+            highlight: true,
+            message: "\u{19}F05see\u{1c} https://x.org #chan".into(),
+            tags: vec!["nick_alice".into()],
+            ..Line::default()
+        };
+        assert_eq!(SearchLine::from_line(&l), SearchLine::from_view(&LineView::from_line(&l)));
     }
 }

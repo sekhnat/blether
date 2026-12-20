@@ -239,6 +239,27 @@ impl Store {
         })
     }
 
+    /// Up to `n` lines of a buffer before `before` (a date and line id: lines sharing a date
+    /// are told apart by id, so pages neither skip nor repeat one), oldest first, and whether
+    /// there are older ones. Read page by page, newest first, by giving the oldest line's
+    /// date and id as the next `before`.
+    pub fn page(&self, profile: &str, buffer: &str, before: (DateTime<Utc>, i64), n: usize) -> Result<(Vec<Line>, bool)> {
+        let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
+        self.run(move |c| {
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM lines WHERE profile = ?1 AND buffer = ?2 AND (date_us < ?3 OR (date_us = ?3 AND line_id < ?4))
+                 ORDER BY date_us DESC, line_id DESC LIMIT ?5"
+            ))?;
+            let mut lines = st
+                .query_map(params![profile, buffer, before.0.timestamp_micros(), before.1, n as i64 + 1], line_from_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let more = lines.len() > n;
+            lines.truncate(n);
+            lines.reverse();
+            Ok((lines, more))
+        })
+    }
+
     /// Every stored line of a buffer older than `before` (all when `None`), oldest first.
     pub fn all(&self, profile: &str, buffer: &str, before: Option<DateTime<Utc>>) -> Result<Vec<Line>> {
         let (profile, buffer) = (profile.to_owned(), buffer.to_owned());
@@ -491,6 +512,31 @@ mod tests {
 
     fn mode(p: &Path) -> u32 {
         std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn pages_go_back_through_lines_sharing_a_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("history.db")).unwrap();
+        let b = buffer("irc.libera.#rust");
+        // Ten lines, three of each date but the last.
+        let lines: Vec<Line> = (0..10).map(|i| line(i, 100 + i / 3, &format!("l{i}"))).collect();
+        write(&store, "p", &b, &lines, 5);
+        let mut before = (line(0, 1000, "").date, i64::MIN);
+        let mut read = Vec::new();
+        loop {
+            let (page, more) = store.page("p", "irc.libera.#rust", before, 4).unwrap();
+            let oldest = page.first().unwrap();
+            before = (oldest.date, oldest.id);
+            read.splice(0..0, page.into_iter().map(|l| l.id));
+            if !more {
+                break;
+            }
+        }
+        assert_eq!(read, (0..10).collect::<Vec<_>>(), "every line once, in order");
+        // Before a date: none of that date.
+        let (page, _) = store.page("p", "irc.libera.#rust", (line(0, 101, "").date, i64::MIN), 10).unwrap();
+        assert_eq!(page.iter().map(|l| l.id).collect::<Vec<_>>(), [0, 1, 2]);
     }
 
     #[test]
