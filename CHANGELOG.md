@@ -14,6 +14,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - A netsplit in a big channel is taken in at once: members joining, changing or leaving are
   found by their id instead of searched for (1,500 of 2,000 members quitting: 1.8 ms to
   0.07 ms; 5,000 joining: 4.3 ms to 1.7 ms).
+- Up1 uploads and previews take less memory: a file is encrypted and decrypted where it is,
+  instead of in new copies (an upload holds two copies of the file at most, a preview one), and
+  a file whose header never ends is refused after its first 4 KB.
 
 ## [0.26.1] - 2026-12-20
 

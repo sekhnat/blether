@@ -336,7 +336,7 @@ impl Media {
             if e.contains("404") { "expired or deleted".to_owned() } else { e }
         })?;
         let seed = seed.to_owned();
-        let file = tokio::task::spawn_blocking(move || up1::decrypt(&seed, &body)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        let file = tokio::task::spawn_blocking(move || up1::decrypt_vec(&seed, body)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
         let key = key_for(link);
         let mime = sniff(&file.data).unwrap_or_else(|| file.mime.clone());
         let name = Some(file.name.clone()).filter(|n| !n.is_empty());

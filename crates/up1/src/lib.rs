@@ -15,7 +15,7 @@
 use aes::Aes256;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ccm::aead::{Aead, KeyInit};
+use ccm::aead::{AeadInPlace, KeyInit};
 use ccm::consts::{U8, U11, U12, U13};
 use ccm::Ccm;
 use serde::{Deserialize, Serialize};
@@ -101,10 +101,11 @@ struct Header {
     name: String,
 }
 
-/// The plaintext Up1 encrypts: UTF-16BE JSON header, `00 00`, the file.
+/// The plaintext Up1 encrypts: UTF-16BE JSON header, `00 00`, the file. Room is left for
+/// the tag, so it is encrypted where it is.
 pub fn plaintext(file: &[u8], mime: &str, name: &str) -> Vec<u8> {
     let header = serde_json::to_string(&Header { mime: mime.to_owned(), name: name.to_owned() }).expect("serializable");
-    let mut out = Vec::with_capacity(header.len() * 2 + 2 + file.len());
+    let mut out = Vec::with_capacity(header.len() * 2 + 2 + file.len() + TAG_LEN);
     for unit in header.encode_utf16() {
         out.extend_from_slice(&unit.to_be_bytes());
     }
@@ -124,23 +125,25 @@ fn length_field(len: usize) -> usize {
     }
 }
 
-fn ccm_seal(key: &[u8; 32], iv: &[u8; 16], pt: &[u8]) -> Vec<u8> {
-    let nonce = &iv[..15 - length_field(pt.len())];
+/// Encrypt `buf` where it is, the tag appended.
+fn ccm_seal(key: &[u8; 32], iv: &[u8; 16], buf: &mut Vec<u8>) {
+    let nonce = &iv[..15 - length_field(buf.len())];
     let out = match nonce.len() {
-        13 => Ccm::<Aes256, U8, U13>::new(key.into()).encrypt(nonce.into(), pt),
-        12 => Ccm::<Aes256, U8, U12>::new(key.into()).encrypt(nonce.into(), pt),
-        _ => Ccm::<Aes256, U8, U11>::new(key.into()).encrypt(nonce.into(), pt),
+        13 => Ccm::<Aes256, U8, U13>::new(key.into()).encrypt_in_place(nonce.into(), b"", buf),
+        12 => Ccm::<Aes256, U8, U12>::new(key.into()).encrypt_in_place(nonce.into(), b"", buf),
+        _ => Ccm::<Aes256, U8, U11>::new(key.into()).encrypt_in_place(nonce.into(), b"", buf),
     };
     out.expect("CCM encryption of a message within its length field cannot fail")
 }
 
-fn ccm_open(key: &[u8; 32], iv: &[u8; 16], ct: &[u8]) -> Result<Vec<u8>> {
-    let len = ct.len().checked_sub(TAG_LEN).ok_or(Error::Decrypt)?;
+/// Decrypt `buf` where it is, the tag removed.
+fn ccm_open(key: &[u8; 32], iv: &[u8; 16], buf: &mut Vec<u8>) -> Result<()> {
+    let len = buf.len().checked_sub(TAG_LEN).ok_or(Error::Decrypt)?;
     let nonce = &iv[..15 - length_field(len)];
     match nonce.len() {
-        13 => Ccm::<Aes256, U8, U13>::new(key.into()).decrypt(nonce.into(), ct),
-        12 => Ccm::<Aes256, U8, U12>::new(key.into()).decrypt(nonce.into(), ct),
-        _ => Ccm::<Aes256, U8, U11>::new(key.into()).decrypt(nonce.into(), ct),
+        13 => Ccm::<Aes256, U8, U13>::new(key.into()).decrypt_in_place(nonce.into(), b"", buf),
+        12 => Ccm::<Aes256, U8, U12>::new(key.into()).decrypt_in_place(nonce.into(), b"", buf),
+        _ => Ccm::<Aes256, U8, U11>::new(key.into()).decrypt_in_place(nonce.into(), b"", buf),
     }
     .map_err(|_| Error::Decrypt)
 }
@@ -151,7 +154,9 @@ pub fn encrypt_with_seed(seed: &[u8; 16], file: &[u8], mime: &str, name: &str) -
         return Err(Error::TooLarge);
     }
     let p = Params::from_seed(seed);
-    let data = ccm_seal(&p.key, &p.iv, &plaintext(file, mime, name));
+    // One copy of the file beside the caller's, encrypted where it is.
+    let mut data = plaintext(file, mime, name);
+    ccm_seal(&p.key, &p.iv, &mut data);
     Ok(Encrypted { seed: URL_SAFE_NO_PAD.encode(seed), ident: p.ident_b64(), data: data.into() })
 }
 
@@ -178,25 +183,29 @@ pub fn ident_for(seed: &str) -> Result<String> {
 
 /// Decrypt a downloaded file (with or without the server's `UP1\0` header).
 pub fn decrypt(seed: &str, bytes: &[u8]) -> Result<Decrypted> {
+    decrypt_vec(seed, bytes.to_vec())
+}
+
+/// The most of a file's header read: a mime type and a name take a few hundred bytes, and a
+/// file whose header has no end is refused there rather than read to its end.
+const HEADER_MAX: usize = 4096;
+
+/// [`decrypt`], where the downloaded bytes are: no copy of the file is made.
+pub fn decrypt_vec(seed: &str, mut bytes: Vec<u8>) -> Result<Decrypted> {
     let p = Params::from_seed(&decode_seed(seed)?);
-    let ct = bytes.strip_prefix(FILE_HEADER).unwrap_or(bytes);
-    let pt = ccm_open(&p.key, &p.iv, ct)?;
-    let mut units = Vec::new();
-    let mut i = 0;
-    loop {
-        let unit = pt.get(i..i + 2).ok_or(Error::BadHeader)?;
-        let unit = u16::from_be_bytes([unit[0], unit[1]]);
-        i += 2;
-        if unit == 0 {
-            break;
-        }
-        units.push(unit);
+    if bytes.starts_with(FILE_HEADER) {
+        bytes.drain(..FILE_HEADER.len());
     }
-    let header = String::from_utf16(&units).map_err(|_| Error::BadHeader)?;
+    ccm_open(&p.key, &p.iv, &mut bytes)?;
+    let mut data = bytes;
+    // UTF-16BE up to `00 00`.
+    let (head, _) = data[..data.len().min(HEADER_MAX)].as_chunks::<2>();
+    let end = head.iter().position(|u| *u == [0, 0]).ok_or(Error::BadHeader)?;
+    let units = head[..end].iter().map(|u| u16::from_be_bytes(*u));
+    let header: String = char::decode_utf16(units).collect::<std::result::Result<_, _>>().map_err(|_| Error::BadHeader)?;
     let header: Header = serde_json::from_str(&header).map_err(|_| Error::BadHeader)?;
     // The file follows the header: moved down in place rather than copied.
-    let mut data = pt;
-    data.drain(..i);
+    data.drain(..end * 2 + 2);
     Ok(Decrypted { mime: header.mime, name: header.name, data })
 }
 
@@ -398,6 +407,29 @@ mod tests {
         assert!(matches!(decrypt(&URL_SAFE_NO_PAD.encode([8u8; 16]), &enc.data), Err(Error::Decrypt)));
         assert!(matches!(decrypt("!!", &enc.data), Err(Error::BadLink)));
         assert_ne!(encrypt(b"x", "text/plain", "a").unwrap().seed, encrypt(b"x", "text/plain", "a").unwrap().seed);
+    }
+
+    #[test]
+    fn a_header_without_end_is_refused_at_4_kib() {
+        let seed = [9u8; 16];
+        let p = Params::from_seed(&seed);
+        let seed_b64 = URL_SAFE_NO_PAD.encode(seed);
+        // 5 MB with no `00 00` anywhere: refused, the header not read to the end.
+        let mut bytes = vec![0x41; 5_000_000];
+        ccm_seal(&p.key, &p.iv, &mut bytes);
+        assert!(matches!(decrypt_vec(&seed_b64, bytes), Err(Error::BadHeader)));
+        // A name of 2,100 characters: its header ends past 4 KiB.
+        let long = "n".repeat(2100);
+        let enc = encrypt_with_seed(&seed, b"x", "text/plain", &long).unwrap();
+        assert!(matches!(decrypt(&seed_b64, &enc.data), Err(Error::BadHeader)));
+        let enc = encrypt_with_seed(&seed, b"x", "text/plain", &long[..1000]).unwrap();
+        assert_eq!(decrypt_vec(&seed_b64, enc.data.to_vec()).unwrap().name.len(), 1000);
+        // A header cut by an odd byte, and an empty plaintext.
+        for plain in [vec![0x41], vec![]] {
+            let mut bytes = plain;
+            ccm_seal(&p.key, &p.iv, &mut bytes);
+            assert!(matches!(decrypt_vec(&seed_b64, bytes), Err(Error::BadHeader)));
+        }
     }
 
     #[test]
