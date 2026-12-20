@@ -217,7 +217,14 @@ impl Store {
             }
             writer(conn, rx)
         })?;
-        Ok(Store { tx: Some(tx), thread: Some(thread), path: path.to_owned(), dropped: AtomicU64::new(0), reader: std::sync::Mutex::new(reader), cleanup })
+        Ok(Store {
+            tx: Some(tx),
+            thread: Some(thread),
+            path: path.to_owned(),
+            dropped: AtomicU64::new(0),
+            reader: std::sync::Mutex::new(reader),
+            cleanup,
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -644,10 +651,15 @@ mod tests {
         // Hold the thread up (as compacting the file at start does).
         let (held, release) = mpsc::channel::<()>();
         let (started, running) = mpsc::channel::<()>();
-        store.tx.as_ref().unwrap().send(Op::Run(Box::new(move |_| {
-            started.send(()).unwrap();
-            let _ = release.recv();
-        }))).unwrap();
+        store
+            .tx
+            .as_ref()
+            .unwrap()
+            .send(Op::Run(Box::new(move |_| {
+                started.send(()).unwrap();
+                let _ = release.recv();
+            })))
+            .unwrap();
         running.recv().unwrap();
         for i in 0..WRITES_QUEUED as i64 + 5 {
             store.write_lines("p", &b.name, &[line(i, 100 + i, "x")]);

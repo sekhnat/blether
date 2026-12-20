@@ -10,10 +10,10 @@
 //! * Without it, Blether disconnects five minutes after leaving the screen and reconnects when
 //!   it comes back (the local history and WeeChat's lines fill the gap, G19).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
@@ -21,11 +21,11 @@ use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Manager, State, Wry};
 use tokio::sync::watch;
 
+use crate::App;
 use crate::connections::Connections;
 use crate::core::{Alert, AlertKind, ConnState, Problem, Status, UiEvent};
 use crate::read_notices::{NoticeChange, ReadNotices};
 use crate::settings::Prefs;
-use crate::App;
 
 /// How long Blether stays connected off screen without "Stay connected in the background".
 const BACKGROUND_GRACE: Duration = Duration::from_secs(5 * 60);
@@ -194,14 +194,26 @@ mod bridge {
 
     /// `Native.bootConnect(config, data, cache)`, from `ConnectionService` when the phone
     /// started: [`super::boot_connect`]. True if a connection is being made.
-    extern "system" fn boot_connect<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, config: JString<'a>, data: JString<'a>, cache: JString<'a>) -> jboolean {
+    extern "system" fn boot_connect<'a>(
+        mut env: JNIEnv<'a>,
+        _class: JClass<'a>,
+        config: JString<'a>,
+        data: JString<'a>,
+        cache: JString<'a>,
+    ) -> jboolean {
         let Some(dirs) = dirs(&mut env, &config, &data, &cache) else { return 0 };
         u8::from(tauri::async_runtime::block_on(async move { super::boot_connect(dirs, false) }))
     }
 
     /// `Native.reconnect(config, data, cache)`: the "Disconnected" notification's Reconnect
     /// ([`super::reconnect`]). True if a connection is being made.
-    extern "system" fn reconnect<'a>(mut env: JNIEnv<'a>, _class: JClass<'a>, config: JString<'a>, data: JString<'a>, cache: JString<'a>) -> jboolean {
+    extern "system" fn reconnect<'a>(
+        mut env: JNIEnv<'a>,
+        _class: JClass<'a>,
+        config: JString<'a>,
+        data: JString<'a>,
+        cache: JString<'a>,
+    ) -> jboolean {
         let Some(dirs) = dirs(&mut env, &config, &data, &cache) else { return 0 };
         u8::from(super::reconnect(dirs))
     }
@@ -1143,14 +1155,10 @@ pub(crate) async fn take_requests(app: &App, webview: &tauri::Webview, native: &
 /// WebView's own text zoom at 100 %, which would grow the text but not the columns around it).
 #[tauri::command]
 pub(crate) async fn system_font_scale() -> f32 {
-    tauri::async_runtime::spawn_blocking(bridge::font_scale)
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r)
-        .unwrap_or_else(|e| {
-            tracing::warn!("font scale: {e}");
-            1.0
-        })
+    tauri::async_runtime::spawn_blocking(bridge::font_scale).await.map_err(|e| e.to_string()).and_then(|r| r).unwrap_or_else(|e| {
+        tracing::warn!("font scale: {e}");
+        1.0
+    })
 }
 
 /// A menu opened with a long press: a short vibration (as Android's own long presses give,
@@ -1266,7 +1274,12 @@ pub(crate) async fn ssh_new_key() -> Result<String, String> {
 /// if it has one: its public line. It is kept, decrypted, in the secret store when the
 /// connection is saved.
 #[tauri::command]
-pub(crate) async fn ssh_import_key(handle: AppHandle, text: Option<String>, path: Option<String>, passphrase: Option<String>) -> Result<String, String> {
+pub(crate) async fn ssh_import_key(
+    handle: AppHandle,
+    text: Option<String>,
+    path: Option<String>,
+    passphrase: Option<String>,
+) -> Result<String, String> {
     let text = match (text, path) {
         (Some(t), _) if !t.trim().is_empty() => t,
         (_, Some(p)) => String::from_utf8(crate::read_chosen(&handle, &p).await?).map_err(|_| "This is not a key file.".to_owned())?,

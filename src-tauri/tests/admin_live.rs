@@ -67,7 +67,12 @@ async fn options_are_read_set_reset_and_explained() {
     assert!(core.option_names("no.such.").await.unwrap().is_empty());
 
     let opts = core
-        .options(&["weechat.look.highlight".into(), "weechat.look.align_end_of_lines".into(), "weechat.look.bar_more_down".into(), "no.such.option".into()])
+        .options(&[
+            "weechat.look.highlight".into(),
+            "weechat.look.align_end_of_lines".into(),
+            "weechat.look.bar_more_down".into(),
+            "no.such.option".into(),
+        ])
         .await
         .unwrap();
     assert_eq!(opts.len(), 3, "{opts:?}");
@@ -84,7 +89,8 @@ async fn options_are_read_set_reset_and_explained() {
     let e = core.set_option("weechat.look.align_end_of_lines", Some("prefix")).await.unwrap();
     assert_eq!(e.value.as_deref(), Some("prefix"));
     // Saved: weechat.conf has it.
-    until("saved", || async { std::fs::read_to_string(wc.dir().join("weechat.conf")).unwrap_or_default().contains("align_end_of_lines = prefix") }).await;
+    until("saved", || async { std::fs::read_to_string(wc.dir().join("weechat.conf")).unwrap_or_default().contains("align_end_of_lines = prefix") })
+        .await;
 
     let help = core.option_help("weechat.look.align_end_of_lines").await.unwrap();
     assert_eq!(help.kind, "enum");

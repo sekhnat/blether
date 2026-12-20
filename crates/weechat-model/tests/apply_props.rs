@@ -18,14 +18,31 @@ const BUFFERS: [BufferId; 2] = [10, 20];
 #[derive(Debug, Clone)]
 enum Op {
     /// A line, its id this far from the next one (below 1: an id already used).
-    Line { buffer: usize, step: i64, highlight: bool, level: i8 },
+    Line {
+        buffer: usize,
+        step: i64,
+        highlight: bool,
+        level: i8,
+    },
     /// The last line sent again.
     Repeat,
     /// A line's data changed (shown or hidden), by how far back it is.
-    Change { buffer: usize, back: i64, displayed: bool },
-    NickAdded { buffer: usize, nick: i64 },
-    NickRemoved { buffer: usize, nick: i64 },
-    Cleared { buffer: usize },
+    Change {
+        buffer: usize,
+        back: i64,
+        displayed: bool,
+    },
+    NickAdded {
+        buffer: usize,
+        nick: i64,
+    },
+    NickRemoved {
+        buffer: usize,
+        nick: i64,
+    },
+    Cleared {
+        buffer: usize,
+    },
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -87,7 +104,9 @@ fn events(ops: &[Op]) -> Vec<Event> {
             }
             Op::NickAdded { buffer, nick: n } => Event::NickAdded { buffer_id: BUFFERS[*buffer], nick: Box::new(nick(*n)) },
             Op::NickRemoved { buffer, nick: n } => Event::NickRemoving { buffer_id: BUFFERS[*buffer], nick: Box::new(nick(*n)) },
-            Op::Cleared { buffer } => Event::BufferChanged { change: BufferChange::Cleared, buffer: Box::new(Buffer { lines: None, ..new_buffer(BUFFERS[*buffer]) }) },
+            Op::Cleared { buffer } => {
+                Event::BufferChanged { change: BufferChange::Cleared, buffer: Box::new(Buffer { lines: None, ..new_buffer(BUFFERS[*buffer]) }) }
+            }
         };
         out.push(ev);
     }

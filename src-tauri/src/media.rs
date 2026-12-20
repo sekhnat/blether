@@ -2,8 +2,8 @@
 //! (previews, the upload sheet's thumbnail) are served from memory through the
 //! `blether-media://localhost/<key>` scheme, which the CSP allows for images and media.
 
-use std::sync::Arc;
 use parking_lot::Mutex;
+use std::sync::Arc;
 
 use blether_net::{Net, reqwest};
 use serde::Serialize;
@@ -232,7 +232,6 @@ fn first_lines(text: &str) -> (String, bool) {
     (shown.join("\n"), lines.next().is_some())
 }
 
-
 /// The first files of a gist, from GitHub's answer.
 fn gist_files(body: &[u8]) -> Result<Vec<TextFile>, String> {
     let json: serde_json::Value = serde_json::from_slice(body).map_err(|_| "unexpected answer from GitHub")?;
@@ -352,9 +351,10 @@ impl Media {
         };
         let (srv, seed) = server;
         let ident = up1::ident_for(seed).map_err(|e| e.to_string())?;
-        let body = self.fetch(net, &format!("{}i/{ident}", srv.base), max + 64 * 1024).await.map_err(|e| {
-            if e.contains("404") { "expired or deleted".to_owned() } else { e }
-        })?;
+        let body = self
+            .fetch(net, &format!("{}i/{ident}", srv.base), max + 64 * 1024)
+            .await
+            .map_err(|e| if e.contains("404") { "expired or deleted".to_owned() } else { e })?;
         let seed = seed.to_owned();
         let file = tokio::task::spawn_blocking(move || up1::decrypt_vec(&seed, body)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
         let key = key_for(link);
@@ -372,7 +372,16 @@ impl Media {
         if file.mime.starts_with("text/") || std::str::from_utf8(&file.data).is_ok() {
             let (text, truncated) = first_lines(&String::from_utf8_lossy(&file.data));
             let name = name.unwrap_or_else(|| "text".into());
-            return Ok(Preview { kind: "text", src: None, mime: file.mime, bytes: Some(file.data.len() as u64), width: None, height: None, name: Some(name.clone()), files: vec![TextFile { name, text, truncated }] });
+            return Ok(Preview {
+                kind: "text",
+                src: None,
+                mime: file.mime,
+                bytes: Some(file.data.len() as u64),
+                width: None,
+                height: None,
+                name: Some(name.clone()),
+                files: vec![TextFile { name, text, truncated }],
+            });
         }
         Err(format!("cannot preview {mime}"))
     }
@@ -401,7 +410,13 @@ fn describe(e: &reqwest::Error) -> String {
         msg = s.to_string();
         src = s.source();
     }
-    if e.is_timeout() { "timed out".into() } else if e.is_redirect() { format!("redirect refused: {msg}") } else { msg }
+    if e.is_timeout() {
+        "timed out".into()
+    } else if e.is_redirect() {
+        format!("redirect refused: {msg}")
+    } else {
+        msg
+    }
 }
 
 #[cfg(test)]

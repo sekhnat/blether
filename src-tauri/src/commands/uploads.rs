@@ -3,9 +3,9 @@
 #[cfg(desktop)]
 use std::path::PathBuf;
 
-use crate::*;
 use crate::commands::blocking;
 use crate::util::percent_decode;
+use crate::*;
 
 /// Uploads are on (the commands refuse otherwise).
 pub(crate) fn uploads_on(app: &App) -> Result<Prefs, String> {
@@ -133,11 +133,7 @@ pub(crate) fn upload_cancel(app: State<'_, App>, cache: State<'_, Arc<media::Med
 }
 
 #[tauri::command]
-pub(crate) async fn upload_start(
-    app: State<'_, App>,
-    cache: State<'_, Arc<media::MediaCache>>,
-    id: String,
-) -> Result<upload::Uploaded, String> {
+pub(crate) async fn upload_start(app: State<'_, App>, cache: State<'_, Arc<media::MediaCache>>, id: String) -> Result<upload::Uploaded, String> {
     let prefs = uploads_on(&app)?;
     app.uploads.start(&cache, &id, &prefs).await
 }

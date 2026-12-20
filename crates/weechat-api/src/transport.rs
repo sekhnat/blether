@@ -1,14 +1,14 @@
 //! Byte-stream transports to a relay: TCP, TLS-over-TCP and UNIX domain sockets.
 
+use parking_lot::Mutex;
 use std::fmt;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
-use parking_lot::Mutex;
 use std::task::{Context, Poll};
 
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::WebPkiServerVerifier;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 use sha2::{Digest, Sha256};
@@ -31,7 +31,9 @@ pub enum Endpoint {
         /// Reach the relay through this proxy (G23); `None`: directly.
         proxy: Option<Proxy>,
     },
-    Unix { path: PathBuf },
+    Unix {
+        path: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -140,14 +142,12 @@ impl Endpoint {
                 let verifier = PinningVerifier::new(cfg.pinned_sha256.clone(), seen.clone())?;
                 let pinned = verifier.pinned.clone();
                 let verifier = Arc::new(verifier);
-                let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-                    crypto_provider(),
-                ))
-                .with_safe_default_protocol_versions()
-                .map_err(|e| Error::Tls(e.to_string()))?
-                .dangerous()
-                .with_custom_certificate_verifier(verifier)
-                .with_no_client_auth();
+                let config = rustls::ClientConfig::builder_with_provider(Arc::new(crypto_provider()))
+                    .with_safe_default_protocol_versions()
+                    .map_err(|e| Error::Tls(e.to_string()))?
+                    .dangerous()
+                    .with_custom_certificate_verifier(verifier)
+                    .with_no_client_auth();
                 let name = ServerName::try_from(host.clone()).map_err(|e| Error::Tls(e.to_string()))?;
                 let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
                 match connector.connect(name, s).await {
@@ -219,9 +219,7 @@ impl CertProblem {
         use rustls::CertificateError as C;
         match e {
             rustls::Error::InvalidCertificate(C::Expired | C::ExpiredContext { .. }) => CertProblem::Expired,
-            rustls::Error::InvalidCertificate(C::NotValidForName | C::NotValidForNameContext { .. }) => {
-                CertProblem::NameMismatch
-            }
+            rustls::Error::InvalidCertificate(C::NotValidForName | C::NotValidForNameContext { .. }) => CertProblem::NameMismatch,
             _ => CertProblem::Untrusted,
         }
     }
@@ -246,11 +244,7 @@ impl PinningVerifier {
         let webpki = if roots.is_empty() {
             None
         } else {
-            Some(
-                WebPkiServerVerifier::builder_with_provider(roots, provider.clone())
-                    .build()
-                    .map_err(|e| Error::Tls(e.to_string()))?,
-            )
+            Some(WebPkiServerVerifier::builder_with_provider(roots, provider.clone()).build().map_err(|e| Error::Tls(e.to_string()))?)
         };
         Ok(Self { pinned: pinned.map(|p| p.to_ascii_lowercase().replace(':', "")), webpki, rejected, provider })
     }

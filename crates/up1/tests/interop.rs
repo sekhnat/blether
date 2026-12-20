@@ -14,12 +14,7 @@ fn harness() -> PathBuf {
 }
 
 fn run(args: &[&str]) -> serde_json::Value {
-    let out = Command::new("node")
-        .arg("--max-old-space-size=4096")
-        .arg(harness())
-        .args(args)
-        .output()
-        .expect("run node");
+    let out = Command::new("node").arg("--max-old-space-size=4096").arg(harness()).args(args).output().expect("run node");
     assert!(out.status.success(), "node {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     serde_json::from_slice(&out.stdout).expect("JSON from the harness")
 }
@@ -74,15 +69,7 @@ fn matches_riseup_client_at_every_length_boundary() {
     let (mime, name) = ("application/octet-stream", "data.bin");
     // SJCL chooses the CCM length field from the whole plaintext (header + 2 + file).
     let header = up1::plaintext(&[], mime, name).len();
-    let sizes = [
-        0,
-        65_535 - header,
-        65_536 - header,
-        (1 << 24) - 1 - header,
-        (1 << 24) - header,
-        (1 << 24) + 1 - header,
-        up1::MAX_BYTES,
-    ];
+    let sizes = [0, 65_535 - header, 65_536 - header, (1 << 24) - 1 - header, (1 << 24) - header, (1 << 24) + 1 - header, up1::MAX_BYTES];
     for (i, len) in sizes.into_iter().enumerate() {
         check(i, &data(len, i as u64 + 1), mime, name);
     }

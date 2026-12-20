@@ -62,12 +62,7 @@ impl Recorder {
         self.events.lock().unwrap().iter().any(|e| matches!(e, UiEvent::SecurePromptDone { id: d } if *d == id))
     }
     fn connected(&self) -> usize {
-        self.events
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected))
-            .count()
+        self.events.lock().unwrap().iter().filter(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).count()
     }
 }
 

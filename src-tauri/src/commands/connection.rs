@@ -11,10 +11,7 @@ pub(crate) struct IrcSetupInfo {
 
 #[tauri::command]
 pub(crate) fn irc_setup_info() -> IrcSetupInfo {
-    let presets = irc_setup::PRESETS
-        .iter()
-        .map(|p| serde_json::json!({ "key": p.key, "label": p.label, "host": p.host, "port": p.port }))
-        .collect();
+    let presets = irc_setup::PRESETS.iter().map(|p| serde_json::json!({ "key": p.key, "label": p.label, "host": p.host, "port": p.port })).collect();
     // No `$USER` on Android: the form's nick starts empty there.
     let user = std::env::var("USER").unwrap_or_default();
     let nick: String = user.chars().filter(|c| c.is_ascii_alphanumeric() || "-_[]{}|^`".contains(*c)).take(16).collect();
@@ -74,7 +71,13 @@ pub(crate) fn eager_names(settings: &Settings, profile_id: &str) -> Vec<String> 
 
 /// Connect with `password`; `typed`: it was typed for this connection, and is kept once it
 /// works ([`Core::connect`]).
-pub(crate) async fn connect_profile(core: &Arc<Core>, profile: &Profile, password: Option<String>, totp_code: Option<String>, typed: bool) -> Result<(), String> {
+pub(crate) async fn connect_profile(
+    core: &Arc<Core>,
+    profile: &Profile,
+    password: Option<String>,
+    totp_code: Option<String>,
+    typed: bool,
+) -> Result<(), String> {
     match password {
         Some(pw) => {
             // The TOTP secret may come from the keyring: not on an async worker.
@@ -130,12 +133,7 @@ pub(crate) fn attach(app: State<'_, App>, channel: Channel<PageEvent>) -> Attach
 }
 
 #[tauri::command]
-pub(crate) async fn connect(
-    app: State<'_, App>,
-    profile_id: String,
-    totp_code: Option<String>,
-    password: Option<String>,
-) -> Result<(), String> {
+pub(crate) async fn connect(app: State<'_, App>, profile_id: String, totp_code: Option<String>, password: Option<String>) -> Result<(), String> {
     connect_saved(&app, &profile_id, totp_code, password).await
 }
 
@@ -171,7 +169,13 @@ pub(crate) async fn connect_saved(app: &App, profile_id: &str, totp_code: Option
 /// The user's answer to the pop-up asking for WeeChat's `/secure` passphrase; no
 /// `passphrase` is "Not now". An error (the passphrase refused) leaves the pop-up open.
 #[tauri::command]
-pub(crate) async fn answer_secure_prompt(app: State<'_, App>, profile_id: String, id: u64, passphrase: Option<String>, save: bool) -> Result<(), String> {
+pub(crate) async fn answer_secure_prompt(
+    app: State<'_, App>,
+    profile_id: String,
+    id: u64,
+    passphrase: Option<String>,
+    save: bool,
+) -> Result<(), String> {
     app.core(&profile_id)?.answer_secure_prompt(id, passphrase, save).await
 }
 

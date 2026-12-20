@@ -54,11 +54,7 @@ pub struct BufferMeta {
 
 impl BufferMeta {
     pub fn from_buffer(b: &Buffer) -> Self {
-        let label = if b.short_name.is_empty() {
-            b.name.rsplit('.').next().unwrap_or(&b.name).to_owned()
-        } else {
-            b.short_name.clone()
-        };
+        let label = if b.short_name.is_empty() { b.name.rsplit('.').next().unwrap_or(&b.name).to_owned() } else { b.short_name.clone() };
         BufferMeta {
             id: b.id,
             name: b.name.clone(),
@@ -105,17 +101,8 @@ pub struct LineView {
     pub event: bool,
 }
 
-const EVENT_TAGS: [&str; 9] = [
-    "irc_join",
-    "irc_part",
-    "irc_quit",
-    "irc_nick",
-    "irc_nick_back",
-    "irc_chghost",
-    "irc_account",
-    "irc_setname",
-    "irc_smart_filter",
-];
+const EVENT_TAGS: [&str; 9] =
+    ["irc_join", "irc_part", "irc_quit", "irc_nick", "irc_nick_back", "irc_chghost", "irc_account", "irc_setname", "irc_smart_filter"];
 
 impl LineView {
     pub fn from_line(l: &Line) -> Self {
@@ -262,31 +249,80 @@ pub struct Away {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Delta {
     /// Replace everything (after (re)connection).
-    Reset { buffers: Vec<BufferSnapshot>, version: Option<Version> },
-    BufferOpened { buffer: Box<BufferSnapshot> },
-    BufferUpdated { meta: Box<BufferMeta> },
-    BufferClosed { buffer_id: BufferId },
+    Reset {
+        buffers: Vec<BufferSnapshot>,
+        version: Option<Version>,
+    },
+    BufferOpened {
+        buffer: Box<BufferSnapshot>,
+    },
+    BufferUpdated {
+        meta: Box<BufferMeta>,
+    },
+    BufferClosed {
+        buffer_id: BufferId,
+    },
     /// Buffer numbers/order changed; ids in display order.
-    BufferOrder { ids: Vec<BufferId> },
-    LineAdded { buffer_id: BufferId, line: Box<LineView> },
-    LineUpdated { buffer_id: BufferId, line: Box<LineView> },
+    BufferOrder {
+        ids: Vec<BufferId>,
+    },
+    LineAdded {
+        buffer_id: BufferId,
+        line: Box<LineView>,
+    },
+    LineUpdated {
+        buffer_id: BufferId,
+        line: Box<LineView>,
+    },
     /// Older lines loaded from the server, oldest first.
-    LinesPrepended { buffer_id: BufferId, lines: Vec<LineView>, has_more: bool },
+    LinesPrepended {
+        buffer_id: BufferId,
+        lines: Vec<LineView>,
+        has_more: bool,
+    },
     /// The lines and nicklist of a buffer synced without them, fetched on first need.
-    BufferLoaded { buffer: Box<BufferSnapshot> },
+    BufferLoaded {
+        buffer: Box<BufferSnapshot>,
+    },
     /// A gap since the last visit was filled (G19).
-    BufferAway { buffer_id: BufferId, away: Away },
+    BufferAway {
+        buffer_id: BufferId,
+        away: Away,
+    },
     /// Lines dropped from memory at the top (oldest) end.
-    LinesTrimmed { buffer_id: BufferId, before_id: LineId },
+    LinesTrimmed {
+        buffer_id: BufferId,
+        before_id: LineId,
+    },
     /// A line put among those held, in the order of ids (a free buffer's row printed between
     /// others).
-    LineInserted { buffer_id: BufferId, line: Box<LineView> },
-    LinesCleared { buffer_id: BufferId },
-    NickGroupUpsert { buffer_id: BufferId, group: NickGroupView },
-    NickGroupRemoved { buffer_id: BufferId, group_id: NickId },
-    NickUpsert { buffer_id: BufferId, nick: NickView },
-    NickRemoved { buffer_id: BufferId, nick_id: NickId },
-    Hotlist { buffer_id: BufferId, hotlist: Hotlist },
+    LineInserted {
+        buffer_id: BufferId,
+        line: Box<LineView>,
+    },
+    LinesCleared {
+        buffer_id: BufferId,
+    },
+    NickGroupUpsert {
+        buffer_id: BufferId,
+        group: NickGroupView,
+    },
+    NickGroupRemoved {
+        buffer_id: BufferId,
+        group_id: NickId,
+    },
+    NickUpsert {
+        buffer_id: BufferId,
+        nick: NickView,
+    },
+    NickRemoved {
+        buffer_id: BufferId,
+        nick_id: NickId,
+    },
+    Hotlist {
+        buffer_id: BufferId,
+        hotlist: Hotlist,
+    },
 }
 
 impl Delta {
@@ -406,8 +442,7 @@ impl BufferState {
     fn from_buffer(b: &Buffer, seq: usize, requested_lines: i32, loaded: bool, max_lines: usize) -> Self {
         let all = b.lines.as_deref().unwrap_or_default();
         let lines: VecDeque<LineView> = all[all.len().saturating_sub(max_lines)..].iter().map(LineView::from_line).collect();
-        let has_more =
-            loaded && (all.len() > lines.len() || requested_lines != 0 && lines.len() >= requested_lines.unsigned_abs() as usize);
+        let has_more = loaded && (all.len() > lines.len() || requested_lines != 0 && lines.len() >= requested_lines.unsigned_abs() as usize);
         BufferState {
             meta: BufferMeta::from_buffer(b),
             lines,
@@ -973,11 +1008,7 @@ impl Model {
         let state = self.buffers.get_mut(&id)?;
         let local = state.lines.iter().take_while(|l| l.id < 0).count();
         let oldest = state.lines.get(local).map(|l| l.id);
-        let mut older: Vec<LineView> = fetched
-            .iter()
-            .filter(|l| oldest.is_none_or(|o| l.id < o))
-            .map(LineView::from_line)
-            .collect();
+        let mut older: Vec<LineView> = fetched.iter().filter(|l| oldest.is_none_or(|o| l.id < o)).map(LineView::from_line).collect();
         let room = state.room_back(older.len(), max_lines);
         let cut = room < older.len();
         older.drain(..older.len() - room);
@@ -1002,10 +1033,17 @@ fn upsert<T, K: PartialEq>(v: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
 mod tests {
     use super::*;
 
-
     #[test]
     fn nicks_join_change_and_leave_by_id() {
-        let nick = |id: NickId, group_id: NickId, name: &str| NickView { id, group_id, name: name.into(), prefix: String::new(), prefix_color: None, color: None, visible: true };
+        let nick = |id: NickId, group_id: NickId, name: &str| NickView {
+            id,
+            group_id,
+            name: name.into(),
+            prefix: String::new(),
+            prefix_color: None,
+            color: None,
+            visible: true,
+        };
         let mut n = Nicks::new(Nicklist { groups: vec![], nicks: vec![nick(1, 10, "a"), nick(2, 10, "b"), nick(3, 20, "c")] });
         n.upsert(nick(4, 20, "d"));
         n.upsert(nick(2, 10, "b2"));
@@ -1034,7 +1072,13 @@ mod tests {
 
     /// A message from someone else (notify level 1: counts in the hotlist).
     fn message(buffer_id: BufferId, id: LineId) -> Event {
-        let line = Line { id, notify_level: 1, tags: vec!["irc_privmsg".into(), "notify_message".into(), "nick_x".into()], message: format!("line {id}"), ..Line::default() };
+        let line = Line {
+            id,
+            notify_level: 1,
+            tags: vec!["irc_privmsg".into(), "notify_message".into(), "nick_x".into()],
+            message: format!("line {id}"),
+            ..Line::default()
+        };
         Event::LineAdded { buffer_id, line: Box::new(line) }
     }
 
@@ -1065,7 +1109,12 @@ mod tests {
         let mut list = buffer(1, "relay.relay.list");
         list.local_variables.insert("plugin".into(), "relay".into());
         let mut model = Model::new();
-        model.reset(None, &[list.clone(), buffer(2, "core.weechat")], &[HotlistEntry { buffer_id: 1, count: [0, 0, 1, 0], ..HotlistEntry::default() }], 0);
+        model.reset(
+            None,
+            &[list.clone(), buffer(2, "core.weechat")],
+            &[HotlistEntry { buffer_id: 1, count: [0, 0, 1, 0], ..HotlistEntry::default() }],
+            0,
+        );
         assert_eq!(model.buffer_ids(), [2]);
         assert!(model.total_unread().is_empty());
         list.id = 3;
@@ -1078,7 +1127,10 @@ mod tests {
     /// held lines takes its place, and one older than all of them stays out.
     #[test]
     fn free_buffer_lines_printed_again_replace_the_line_at_their_y() {
-        let row = |id: LineId, text: &str| Event::LineAdded { buffer_id: 1, line: Box::new(Line { id, y: id as i32, message: text.into(), ..Line::default() }) };
+        let row = |id: LineId, text: &str| Event::LineAdded {
+            buffer_id: 1,
+            line: Box::new(Line { id, y: id as i32, message: text.into(), ..Line::default() }),
+        };
         let mut fb = buffer(1, "core.fb");
         fb.kind = BufferType::Free;
         let mut model = Model::new();
@@ -1177,13 +1229,26 @@ mod tests {
     fn a_group_removed_takes_its_subgroups_and_their_nicks() {
         let mut model = Model::new();
         model.reset(None, &[buffer(1, "irc.libera.#a")], &[], 0);
-        let group = |id: NickId, parent: NickId| Event::NickGroupAdded { buffer_id: 1, group: Box::new(weechat_api::NickGroup { id, parent_group_id: parent, name: format!("g{id}"), ..Default::default() }) };
-        let nick = |id: NickId, parent: NickId| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, parent_group_id: parent, name: format!("n{id}"), visible: true, ..Nick::default() }) };
+        let group = |id: NickId, parent: NickId| Event::NickGroupAdded {
+            buffer_id: 1,
+            group: Box::new(weechat_api::NickGroup { id, parent_group_id: parent, name: format!("g{id}"), ..Default::default() }),
+        };
+        let nick = |id: NickId, parent: NickId| Event::NickAdded {
+            buffer_id: 1,
+            nick: Box::new(Nick { id, parent_group_id: parent, name: format!("n{id}"), visible: true, ..Nick::default() }),
+        };
         for ev in [group(10, 0), group(20, 10), group(30, 20), group(40, 0), nick(1, 10), nick(2, 20), nick(3, 30), nick(4, 40)] {
             model.apply(&ev);
         }
-        let deltas = model.apply(&Event::NickGroupRemoving { buffer_id: 1, group: Box::new(weechat_api::NickGroup { id: 10, ..Default::default() }) });
-        let removed: Vec<NickId> = deltas.iter().filter_map(|d| match d { Delta::NickGroupRemoved { group_id, .. } => Some(*group_id), _ => None }).collect();
+        let deltas =
+            model.apply(&Event::NickGroupRemoving { buffer_id: 1, group: Box::new(weechat_api::NickGroup { id: 10, ..Default::default() }) });
+        let removed: Vec<NickId> = deltas
+            .iter()
+            .filter_map(|d| match d {
+                Delta::NickGroupRemoved { group_id, .. } => Some(*group_id),
+                _ => None,
+            })
+            .collect();
         assert_eq!(removed, [30, 20, 10], "deepest first");
         let left = model.snapshot(1).unwrap().nicklist;
         assert_eq!(left.groups.iter().map(|g| g.id).collect::<Vec<_>>(), [40]);

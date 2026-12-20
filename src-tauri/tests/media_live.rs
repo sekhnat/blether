@@ -35,11 +35,7 @@ async fn serve(other: SocketAddr) -> SocketAddr {
                 let mut req = httparse::Request::new(&mut headers);
                 req.parse(&buf).unwrap();
                 let path = req.path.unwrap().to_owned();
-                let range = req
-                    .headers
-                    .iter()
-                    .find(|h| h.name.eq_ignore_ascii_case("range"))
-                    .map(|h| String::from_utf8_lossy(h.value).into_owned());
+                let range = req.headers.iter().find(|h| h.name.eq_ignore_ascii_case("range")).map(|h| String::from_utf8_lossy(h.value).into_owned());
                 let resp = route(&path, range.as_deref(), other);
                 let _ = sock.write_all(&resp).await;
             });

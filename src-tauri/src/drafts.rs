@@ -3,11 +3,11 @@
 //!
 //! Per profile id, by buffer full name (stable across WeeChat restarts, unlike buffer ids).
 
+use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use parking_lot::Mutex;
 
 use serde::{Deserialize, Serialize};
 

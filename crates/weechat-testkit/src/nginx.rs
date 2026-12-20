@@ -76,9 +76,7 @@ impl TestNginx {
         }
         let me = TestNginx { _dir: tmp, name, port, tls_port, fingerprint };
         let deadline = Instant::now() + Duration::from_secs(30);
-        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
-            || std::net::TcpStream::connect(("127.0.0.1", tls_port)).is_err()
-        {
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() || std::net::TcpStream::connect(("127.0.0.1", tls_port)).is_err() {
             if Instant::now() > deadline {
                 eprintln!("nginx did not start:\n{}", me.log());
                 return None;
@@ -99,11 +97,7 @@ impl TestNginx {
 
 impl Drop for TestNginx {
     fn drop(&mut self) {
-        let _ = Command::new("podman")
-            .args(["rm", "-f", "-t", "0", &self.name])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = Command::new("podman").args(["rm", "-f", "-t", "0", &self.name]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
 }
 

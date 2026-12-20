@@ -4,10 +4,13 @@
 use tauri::State;
 
 use crate::App;
+use crate::admin::{
+    AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay,
+    PluginAction, Plugins, Proxies, ProxyForm, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers,
+};
 use crate::commands::connection::remembers_password;
 use crate::secrets::{self, Kind};
 use crate::settings::{Profile, Target};
-use crate::admin::{AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Proxies, ProxyForm, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
 
 #[tauri::command]
 pub(crate) async fn filters(app: State<'_, App>, profile_id: String) -> Result<Filters, String> {
@@ -38,7 +41,13 @@ pub(crate) async fn ignores(app: State<'_, App>, profile_id: String) -> Result<V
 /// Ignore a nick, host or mask (`re:` and a regular expression), on a network and a channel or
 /// everywhere.
 #[tauri::command]
-pub(crate) async fn add_ignore(app: State<'_, App>, profile_id: String, mask: String, server: Option<String>, channel: Option<String>) -> Result<(), String> {
+pub(crate) async fn add_ignore(
+    app: State<'_, App>,
+    profile_id: String,
+    mask: String,
+    server: Option<String>,
+    channel: Option<String>,
+) -> Result<(), String> {
     app.core(&profile_id)?.add_ignore(&mask, server.as_deref(), channel.as_deref()).await
 }
 
@@ -54,13 +63,26 @@ pub(crate) async fn channel_info(app: State<'_, App>, profile_id: String, server
 
 /// Bans, exceptions or invite exceptions of a channel.
 #[tauri::command]
-pub(crate) async fn channel_mode_list(app: State<'_, App>, profile_id: String, server: String, channel: String, mode: ListMode) -> Result<Vec<ListEntry>, String> {
+pub(crate) async fn channel_mode_list(
+    app: State<'_, App>,
+    profile_id: String,
+    server: String,
+    channel: String,
+    mode: ListMode,
+) -> Result<Vec<ListEntry>, String> {
     app.core(&profile_id)?.channel_mode_list(&server, &channel, mode).await
 }
 
 /// Change a channel (`key`: its key now, to remove it).
 #[tauri::command]
-pub(crate) async fn change_channel(app: State<'_, App>, profile_id: String, server: String, channel: String, change: ChannelChange, key: Option<String>) -> Result<(), String> {
+pub(crate) async fn change_channel(
+    app: State<'_, App>,
+    profile_id: String,
+    server: String,
+    channel: String,
+    change: ChannelChange,
+    key: Option<String>,
+) -> Result<(), String> {
     app.core(&profile_id)?.change_channel(&server, &channel, &change, key.as_deref()).await
 }
 
@@ -315,7 +337,10 @@ pub(crate) async fn open_log_folder(handle: tauri::AppHandle, app: State<'_, App
     let path = app.core(&profile_id)?.options(&["logger.file.path".into()]).await?.pop().and_then(|o| o.value).unwrap_or_default();
     let folder = crate::admin::log_folder(&path, &home).ok_or_else(|| format!("Blether cannot tell where {path} is"))?;
     let made = folder.clone();
-    tauri::async_runtime::spawn_blocking(move || std::fs::create_dir_all(&made)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{}: {e}", folder.display()))?;
+    tauri::async_runtime::spawn_blocking(move || std::fs::create_dir_all(&made))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{}: {e}", folder.display()))?;
     let shown = folder.display().to_string();
     handle.opener().open_path(shown.clone(), None::<&str>).map_err(|e| e.to_string())?;
     Ok(shown)

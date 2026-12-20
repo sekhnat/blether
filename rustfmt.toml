@@ -1,0 +1,4 @@
+# Lines up to 150 columns, and rustfmt's width heuristics at that maximum: the style the code was
+# written in before rustfmt was checked in CI.
+max_width = 150
+use_small_heuristics = "Max"

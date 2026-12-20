@@ -22,8 +22,8 @@ pub use auth::{Credentials, HashAlgo};
 pub use connection::{Connection, Eager, Incoming};
 pub use error::{Error, Result};
 pub use event::Event;
-pub use session::{Session, SessionConfig, SessionUpdate};
 pub use proxy::{Proxy, ProxyKind};
+pub use session::{Session, SessionConfig, SessionUpdate};
 pub use transport::{CertProblem, Endpoint, TlsConfig};
 pub use types::*;
 

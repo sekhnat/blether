@@ -5,10 +5,10 @@
 //! Recent uploads (with their delete keys) are kept in `uploads.json` (mode 0600) until the
 //! server has expired them (12 hours), so they can be deleted early.
 
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
 use blether_net::Net;
@@ -267,7 +267,14 @@ impl Uploads {
         let delkey = uploaded.map_err(|e| e.to_string())?;
         let link = server.link(&enc.seed);
         if prefs.upload_history {
-            let record = Record { ident: enc.ident.clone(), delkey, server: server.base.clone(), name, link: link.clone(), time: crate::util::now_ms() as u64 };
+            let record = Record {
+                ident: enc.ident.clone(),
+                delkey,
+                server: server.base.clone(),
+                name,
+                link: link.clone(),
+                time: crate::util::now_ms() as u64,
+            };
             let history = self.history.clone();
             if let Err(e) = off_runtime(move || history.add(record)).await.and_then(|r| r.map_err(|e| e.to_string())) {
                 tracing::warn!("cannot save {}: {e}", self.history.path.display());
@@ -348,7 +355,10 @@ pub fn upload_name(name: &str, mime: &str, hide: bool) -> String {
         "text/plain" => Some("txt"),
         _ => None,
     };
-    let from_name = display_name(name).rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).filter(|e| e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()));
+    let from_name = display_name(name)
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .filter(|e| e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()));
     match from_mime.map(str::to_owned).or(from_name) {
         Some(ext) => format!("upload.{ext}"),
         None => "upload".to_owned(),
@@ -360,8 +370,8 @@ pub fn upload_name(name: &str, mime: &str, hide: bool) -> String {
 /// BMP, icons, SVG), are returned unchanged. Any other image, and one of those three that
 /// fails to parse, is an error: it would go out with its metadata.
 pub fn strip_metadata(mime: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
-    use img_parts::{Bytes, ImageEXIF};
     use img_parts::jpeg::{Jpeg, markers};
+    use img_parts::{Bytes, ImageEXIF};
     let input = Bytes::copy_from_slice(bytes);
     let out = match mime {
         "image/jpeg" => Jpeg::from_bytes(input).ok().map(|mut j| {
@@ -448,7 +458,13 @@ mod tests {
     #[test]
     fn files_waiting_too_long_or_too_many_are_let_go_oldest_first() {
         let start = Instant::now();
-        let file = |secs: u64, len: usize| Pending { name: "f".into(), mime: "x/y".into(), bytes: Arc::new(vec![0; len]), added: start + Duration::from_secs(secs), uploading: None };
+        let file = |secs: u64, len: usize| Pending {
+            name: "f".into(),
+            mime: "x/y".into(),
+            bytes: Arc::new(vec![0; len]),
+            added: start + Duration::from_secs(secs),
+            uploading: None,
+        };
         let mut pending: HashMap<String, Pending> = (0..10).map(|i| (format!("f{i}"), file(i, 10))).collect();
         let now = start + Duration::from_secs(60);
         // Ten waiting: the oldest goes for an eleventh.
@@ -506,11 +522,8 @@ mod tests {
         let magick = magick.unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.jpg");
-        let ok = std::process::Command::new(magick)
-            .args(["-size", "64x48", "gradient:red-blue", "-strip", "-quality", "80"])
-            .arg(&path)
-            .status()
-            .unwrap();
+        let ok =
+            std::process::Command::new(magick).args(["-size", "64x48", "gradient:red-blue", "-strip", "-quality", "80"]).arg(&path).status().unwrap();
         assert!(ok.success());
         let original = std::fs::read(&path).unwrap();
         let mut jpeg = img_parts::jpeg::Jpeg::from_bytes(original.clone().into()).unwrap();
@@ -537,17 +550,12 @@ mod tests {
 
     #[test]
     fn png_text_chunks_are_removed() {
-        let Some(magick) = ["magick", "convert"].into_iter().find(|c| std::process::Command::new(c).arg("-version").output().is_ok())
-        else {
+        let Some(magick) = ["magick", "convert"].into_iter().find(|c| std::process::Command::new(c).arg("-version").output().is_ok()) else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.png");
-        std::process::Command::new(magick)
-            .args(["-size", "8x8", "xc:green", "-set", "comment", "taken at 51.5N 0.1W"])
-            .arg(&path)
-            .status()
-            .unwrap();
+        std::process::Command::new(magick).args(["-size", "8x8", "xc:green", "-set", "comment", "taken at 51.5N 0.1W"]).arg(&path).status().unwrap();
         let png = std::fs::read(&path).unwrap();
         assert!(png.windows(4).any(|w| w == b"tEXt"), "magick wrote a text chunk");
         let stripped = strip_metadata("image/png", &png).unwrap();

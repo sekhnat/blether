@@ -9,9 +9,9 @@
 //! user is asked again (`retry`), and a rejected saved secret is not used again. A secret the
 //! user chose to save is written only after the tunnel opens, so a wrong one is never kept.
 
+use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
-use parking_lot::Mutex;
 
 use serde::Serialize;
 use weechat_local::ssh::askpass::{Handler, Prompt, PromptKind};
@@ -107,13 +107,7 @@ impl SshLogin {
             Target::Ssh { destination, .. } => destination.clone(),
             _ => String::new(),
         };
-        Arc::new(SshLogin {
-            core,
-            profile_id: profile.id.clone(),
-            profile_name: profile.name.clone(),
-            destination,
-            state: Mutex::default(),
-        })
+        Arc::new(SshLogin { core, profile_id: profile.id.clone(), profile_name: profile.name.clone(), destination, state: Mutex::default() })
     }
 
     /// The handler for the tunnel's [`weechat_local::ssh::askpass::AskpassServer`].

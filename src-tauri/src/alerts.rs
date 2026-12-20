@@ -10,14 +10,14 @@
 //! are shared.
 
 #[cfg(desktop)]
+use parking_lot::Mutex;
+#[cfg(desktop)]
 use std::io;
 #[cfg(desktop)]
 use std::process::{Command, Stdio};
 #[cfg(desktop)]
-use parking_lot::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(desktop)]
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(desktop)]
 use notify_rust::{Hint, Notification};
@@ -242,13 +242,8 @@ impl Alerter {
                 Some(c) => c,
                 None => zbus::Connection::session().await?,
             };
-            let proxy = zbus::Proxy::new(
-                &conn,
-                "org.freedesktop.Notifications",
-                "/org/freedesktop/Notifications",
-                "org.freedesktop.Notifications",
-            )
-            .await?;
+            let proxy =
+                zbus::Proxy::new(&conn, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications").await?;
             let inhibited = proxy.get_property::<bool>("Inhibited").await;
             Ok::<_, zbus::Error>((conn, inhibited))
         };
@@ -326,7 +321,8 @@ mod tests {
         let c = slots.take().unwrap();
         assert!(slots.take().is_none());
         drop((b, c));
-        let held: Vec<_> = std::thread::scope(|s| (0..8).map(|_| s.spawn(|| slots.take().map(std::mem::forget).is_some())).map(|h| h.join().unwrap()).collect());
+        let held: Vec<_> =
+            std::thread::scope(|s| (0..8).map(|_| s.spawn(|| slots.take().map(std::mem::forget).is_some())).map(|h| h.join().unwrap()).collect());
         assert_eq!(held.iter().filter(|h| **h).count(), 2, "two at most, taken from several threads");
     }
 

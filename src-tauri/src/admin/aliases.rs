@@ -78,16 +78,26 @@ mod tests {
 
     #[test]
     fn aliases_from_options_and_commands() {
-        let a = aliases(&[o("alias.cmd.j", Some("join")), o("alias.cmd.Bye", Some("quit")), o("other.x", Some("y"))], &[o("alias.completion.j", Some("%(irc_channels)"))]);
+        let a = aliases(
+            &[o("alias.cmd.j", Some("join")), o("alias.cmd.Bye", Some("quit")), o("other.x", Some("y"))],
+            &[o("alias.completion.j", Some("%(irc_channels)"))],
+        );
         assert_eq!(a.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Bye", "j"]);
         assert_eq!(a[1].completion.as_deref(), Some("%(irc_channels)"));
         assert_eq!(a[0].completion, None);
-        let al = |name: &str, command: &str, completion: Option<&str>| Alias { name: name.into(), command: command.into(), completion: completion.map(Into::into) };
+        let al = |name: &str, command: &str, completion: Option<&str>| Alias {
+            name: name.into(),
+            command: command.into(),
+            completion: completion.map(Into::into),
+        };
         assert_eq!(
             alias_save_commands(&al("hi", " /say hello $1;/away ", None), Some("hey")).unwrap(),
             ["/alias rename hey hi", "/alias addreplace hi /say hello $1;/away", "/unset alias.completion.hi", "/save alias"]
         );
-        assert_eq!(alias_save_commands(&al("k", "/kick $*", Some("%(nicks)")), Some("k")).unwrap()[0], "/alias addreplacecompletion %(nicks) k /kick $*");
+        assert_eq!(
+            alias_save_commands(&al("k", "/kick $*", Some("%(nicks)")), Some("k")).unwrap()[0],
+            "/alias addreplacecompletion %(nicks) k /kick $*"
+        );
         assert!(alias_save_commands(&al("/k", "x", None), None).is_err());
         assert!(alias_save_commands(&al("a b", "x", None), None).is_err());
         assert!(alias_save_commands(&al("k", " ", None), None).is_err());

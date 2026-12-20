@@ -97,7 +97,8 @@ pub fn trigger_save_commands(t: &Trigger, old: Option<&str>, new: bool) -> Resul
         check_trigger_name(old)?;
         cmds.push(format!("/trigger rename {old} {}", t.name));
     }
-    let set = |field: &str, kind: OptionKind, choices: &[&str], value: &str| set_field(format!("trigger.trigger.{}.{field}", t.name), kind, choices, value);
+    let set =
+        |field: &str, kind: OptionKind, choices: &[&str], value: &str| set_field(format!("trigger.trigger.{}.{field}", t.name), kind, choices, value);
     if !new {
         // Off while its fields change, so it never runs half changed.
         cmds.push(format!("/trigger disable {}", t.name));

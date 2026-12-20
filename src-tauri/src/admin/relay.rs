@@ -210,15 +210,23 @@ mod tests {
 
     #[test]
     fn ports_clients_and_commands() {
-        let opts = [o("relay.port.ipv4.api", "9001"), o("relay.port.tls.weechat", "9002"), o("relay.path.unix.api", "/run/w.sock"), o("relay.port.irc.libera", "6667")];
+        let opts = [
+            o("relay.port.ipv4.api", "9001"),
+            o("relay.port.tls.weechat", "9002"),
+            o("relay.path.unix.api", "/run/w.sock"),
+            o("relay.port.irc.libera", "6667"),
+        ];
         let ours = OurRelay { port: Some(9001), ..Default::default() };
         let p = relay_ports(&opts, &ours);
-        assert_eq!(p.iter().map(|p| (p.name.as_str(), p.protocol.as_str(), p.tls, p.ours)).collect::<Vec<_>>(), [
-            ("ipv4.api", "api", false, true),
-            ("irc.libera", "irc.libera", false, false),
-            ("tls.weechat", "weechat", true, false),
-            ("unix.api", "api", false, false),
-        ]);
+        assert_eq!(
+            p.iter().map(|p| (p.name.as_str(), p.protocol.as_str(), p.tls, p.ours)).collect::<Vec<_>>(),
+            [
+                ("ipv4.api", "api", false, true),
+                ("irc.libera", "irc.libera", false, false),
+                ("tls.weechat", "weechat", true, false),
+                ("unix.api", "api", false, false),
+            ]
+        );
         assert_eq!(p[3].path.as_deref(), Some("/run/w.sock"));
         // Unknown: the only api port.
         let unknown = relay_ports(&opts, &OurRelay { port: Some(443), ..Default::default() });
@@ -241,7 +249,10 @@ mod tests {
             "  3/api/127.0.0.1 (connected), started on: Tue, 15 Dec 2026".into(),
             "  4/weechat/::1 (connected), started on: x".into(),
         ]);
-        assert_eq!(clients, [RelayClient { protocol: "api".into(), address: "127.0.0.1".into() }, RelayClient { protocol: "weechat".into(), address: "::1".into() }]);
+        assert_eq!(
+            clients,
+            [RelayClient { protocol: "api".into(), address: "127.0.0.1".into() }, RelayClient { protocol: "weechat".into(), address: "::1".into() }]
+        );
 
         let new = |protocol: &str, tls, ip: Option<&str>, port: Option<u16>, path: Option<&str>| NewRelayPort {
             protocol: protocol.into(),

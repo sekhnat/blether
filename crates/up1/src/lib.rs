@@ -15,9 +15,9 @@
 use aes::Aes256;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ccm::Ccm;
 use ccm::aead::{AeadInPlace, KeyInit};
 use ccm::consts::{U8, U11, U12, U13};
-use ccm::Ccm;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 
@@ -246,7 +246,12 @@ impl Server {
     pub fn new(base: &str, api_key: &str) -> Result<Server> {
         let base = with_slash(base);
         let url = reqwest::Url::parse(&base).map_err(|_| Error::BadServer(base.clone()))?;
-        if !matches!(url.scheme(), "http" | "https") || url.host().is_none() || base.contains(['?', '#']) || !url.username().is_empty() || url.password().is_some() {
+        if !matches!(url.scheme(), "http" | "https")
+            || url.host().is_none()
+            || base.contains(['?', '#'])
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
             return Err(Error::BadServer(base));
         }
         Ok(Server { base, api_key: api_key.to_owned() })
@@ -299,10 +304,7 @@ impl Server {
             .file_name("blob")
             .mime_str("application/octet-stream")
             .expect("valid MIME type");
-        let form = reqwest::multipart::Form::new()
-            .text("api_key", self.api_key.clone())
-            .text("ident", file.ident.clone())
-            .part("file", part);
+        let form = reqwest::multipart::Form::new().text("api_key", self.api_key.clone()).text("ident", file.ident.clone()).part("file", part);
         let resp = client.post(format!("{}up", self.base)).multipart(form).send().await?;
         let status = resp.status();
         let body = answer_text(resp).await?;
@@ -357,7 +359,6 @@ fn answer(body: &str) -> Option<serde_json::Value> {
     serde_json::from_str::<serde_json::Value>(body).ok().filter(|v| v.is_object())
 }
 
-
 /// The server's answer to an upload or a delete: a short JSON or a page, refused past
 /// [`ANSWER_MAX`] rather than read whole.
 async fn answer_text(resp: reqwest::Response) -> Result<String> {
@@ -407,7 +408,15 @@ mod tests {
     /// A server is an http(s) address its paths and the link's `#seed` can follow.
     #[test]
     fn a_server_address_is_checked() {
-        for base in ["ftp://up.example.org/", "up.example.org", "https://up.example.org/?a=b", "https://up.example.org/#x", "https://user:pw@up.example.org/", "https:///", ""] {
+        for base in [
+            "ftp://up.example.org/",
+            "up.example.org",
+            "https://up.example.org/?a=b",
+            "https://up.example.org/#x",
+            "https://user:pw@up.example.org/",
+            "https:///",
+            "",
+        ] {
             assert!(matches!(Server::new(base, "k"), Err(Error::BadServer(_))), "{base}");
         }
         assert_eq!(Server::new(" https://up.example.org/files ", "k").unwrap().base, "https://up.example.org/files/");

@@ -5,10 +5,10 @@
 //! race-free initial sync). Responses are matched by `request_id`, which this client
 //! always sets (the relay echoes `null` otherwise). Frames with `code == 0` are events.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
 use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -109,19 +109,11 @@ impl Connection {
     /// Open and authenticate the WebSocket. `params` come from [`crate::http::handshake`].
     /// Frames going out are not bounded: each request waits for its answer, so there are
     /// never more than the requests being made at once.
-    pub async fn connect(
-        endpoint: &Endpoint,
-        params: &AuthParams,
-        creds: &Credentials,
-    ) -> Result<(Connection, mpsc::Receiver<Incoming>)> {
+    pub async fn connect(endpoint: &Endpoint, params: &AuthParams, creds: &Credentials) -> Result<(Connection, mpsc::Receiver<Incoming>)> {
         tokio::time::timeout(CONNECT_TIMEOUT, Self::connect_within(endpoint, params, creds)).await.map_err(|_| Error::Timeout)?
     }
 
-    async fn connect_within(
-        endpoint: &Endpoint,
-        params: &AuthParams,
-        creds: &Credentials,
-    ) -> Result<(Connection, mpsc::Receiver<Incoming>)> {
+    async fn connect_within(endpoint: &Endpoint, params: &AuthParams, creds: &Credentials) -> Result<(Connection, mpsc::Receiver<Incoming>)> {
         let stream = endpoint.connect().await?;
         let mut req = format!("ws://{}{}", endpoint.host_header(), endpoint.http_path("/api")).into_client_request()?;
         for (k, v) in creds.headers_blocking(params).await? {
@@ -297,11 +289,7 @@ impl Connection {
     }
 
     pub async fn buffer(&self, id: BufferId, lines: i32, nicks: bool, colors: Colors) -> Result<Buffer> {
-        self.request_json(Request::get(format!(
-            "/api/buffers/{id}?lines={lines}&lines_free={lines}&nicks={nicks}&colors={}",
-            colors.as_str()
-        )))
-        .await
+        self.request_json(Request::get(format!("/api/buffers/{id}?lines={lines}&lines_free={lines}&nicks={nicks}&colors={}", colors.as_str()))).await
     }
 
     /// Every line WeeChat holds for a buffer (no `lines` parameter), for searching.
@@ -311,8 +299,7 @@ impl Connection {
 
     /// Lines of a buffer (`count` negative = last N lines).
     pub async fn lines(&self, id: BufferId, count: i32, colors: Colors) -> Result<Vec<Line>> {
-        self.request_json(Request::get(format!("/api/buffers/{id}/lines?lines={count}&colors={}", colors.as_str())))
-            .await
+        self.request_json(Request::get(format!("/api/buffers/{id}/lines?lines={count}&colors={}", colors.as_str()))).await
     }
 
     pub async fn nicks(&self, id: BufferId, colors: Colors) -> Result<NickGroup> {
@@ -340,8 +327,7 @@ impl Connection {
 
     /// Same as [`Connection::input`], addressing the buffer by full name.
     pub async fn input_by_name(&self, buffer_name: &str, command: &str) -> Result<()> {
-        self.request(Request::post("/api/input", json!({ "buffer_name": buffer_name, "command": command })))
-            .await?;
+        self.request(Request::post("/api/input", json!({ "buffer_name": buffer_name, "command": command }))).await?;
         Ok(())
     }
 
@@ -405,8 +391,7 @@ impl Connection {
     /// The buffers of `list` that `wanted` selects, with their last `lines` lines and their
     /// nicklist, [`SYNC_FETCHES`] at a time; one result per selected buffer, in order.
     async fn fetch_eager(&self, list: &[Buffer], wanted: &[bool], lines: i32, colors: Colors) -> Vec<Result<Buffer>> {
-        let requests: Vec<_> =
-            list.iter().zip(wanted).filter(|(_, w)| **w).map(|(b, _)| self.buffer(b.id, lines, true, colors)).collect();
+        let requests: Vec<_> = list.iter().zip(wanted).filter(|(_, w)| **w).map(|(b, _)| self.buffer(b.id, lines, true, colors)).collect();
         futures_util::stream::iter(requests).buffered(SYNC_FETCHES).collect().await
     }
 
@@ -477,9 +462,7 @@ impl Eager {
             wanted[i] = true;
         }
         for (i, b) in list.iter().enumerate() {
-            if self.names.contains(&b.name)
-                || hotlist.iter().any(|h| h.buffer_id == b.id && (h.count[2] > 0 || h.count[3] > 0))
-            {
+            if self.names.contains(&b.name) || hotlist.iter().any(|h| h.buffer_id == b.id && (h.count[2] > 0 || h.count[3] > 0)) {
                 wanted[i] = true;
             }
         }
@@ -494,12 +477,7 @@ fn buffers_path(lines: i32, nicks: bool, colors: Colors) -> String {
 fn check(frame: RawFrame) -> Result<RawFrame> {
     if frame.code >= 400 {
         let error = frame.body_value().get("error").and_then(Value::as_str).map(str::to_owned);
-        return Err(Error::Request {
-            code: frame.code,
-            message: frame.message,
-            request: frame.request.unwrap_or_default(),
-            error,
-        });
+        return Err(Error::Request { code: frame.code, message: frame.message, request: frame.request.unwrap_or_default(), error });
     }
     Ok(frame)
 }
@@ -645,7 +623,9 @@ mod tests {
         assert_eq!(empty[0].body_value(), Value::Null);
         assert_eq!(empty[0].body::<Option<i32>>().unwrap(), None);
         // An array (a batch's answer): one of an unexpected shape leaves the others.
-        let batch = decode(r#" [{"code":200,"message":"OK","request_id":"3","body":[1,2]}, {"code":"x"}, {"code":200,"message":"OK","request_id":"4","body":null}]"#);
+        let batch = decode(
+            r#" [{"code":200,"message":"OK","request_id":"3","body":[1,2]}, {"code":"x"}, {"code":200,"message":"OK","request_id":"4","body":null}]"#,
+        );
         assert_eq!(batch.iter().map(|f| f.request_id.as_deref()).collect::<Vec<_>>(), [Some("3"), Some("4")]);
         assert_eq!(batch[0].body::<Vec<i32>>().unwrap(), [1, 2]);
         // Not JSON: nothing, and no panic.

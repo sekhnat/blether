@@ -122,20 +122,36 @@ pub fn parse_list_entry(message: &str) -> Option<ListEntry> {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChannelChange {
     /// Empty: the topic is removed.
-    Topic { text: String },
+    Topic {
+        text: String,
+    },
     /// A switch (`SWITCH_MODES`) on or off.
-    Mode { letter: char, on: bool },
+    Mode {
+        letter: char,
+        on: bool,
+    },
     /// The key: `None` removes it.
-    Key { key: Option<String> },
+    Key {
+        key: Option<String>,
+    },
     /// The most people: `None` removes the limit.
-    Limit { limit: Option<u32> },
+    Limit {
+        limit: Option<u32>,
+    },
     /// Add or remove an entry of a list.
-    List { mode: ListMode, mask: String, add: bool },
-    Invite { nick: String },
+    List {
+        mode: ListMode,
+        mask: String,
+        add: bool,
+    },
+    Invite {
+        nick: String,
+    },
     /// Joined when the network connects, or not.
-    Autojoin { on: bool },
+    Autojoin {
+        on: bool,
+    },
 }
-
 
 /// The commands of a change, for the channel's buffer (`key`: the channel's key now, which some
 /// servers want to remove it).

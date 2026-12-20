@@ -225,11 +225,7 @@ fn snippet_ascii(text: &str, found: &[(usize, usize)]) -> (String, Vec<(usize, u
 /// Matches seen in the window `start..end` of a text, moved past `lead` characters: one
 /// longer than the window, or crossing its edge, is marked as far as it shows.
 fn cut(found: &[(usize, usize)], start: usize, end: usize, lead: usize) -> Vec<(usize, usize)> {
-    found
-        .iter()
-        .filter(|r| r.0 < end && r.1 > start)
-        .map(|r| (r.0.max(start) - start + lead, r.1.min(end) - start + lead))
-        .collect()
+    found.iter().filter(|r| r.0 < end && r.1 > start).map(|r| (r.0.max(start) - start + lead, r.1.min(end) - start + lead)).collect()
 }
 
 fn same(a: char, b: char, match_case: bool) -> bool {

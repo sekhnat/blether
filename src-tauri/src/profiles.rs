@@ -30,7 +30,13 @@ pub fn remembers_password(profile: &Profile) -> bool {
 /// Save `input` (a new profile if it has no id) with its secrets: `password` and
 /// `totp_secret` when given (an empty TOTP secret forgets the one saved), the SSH secrets
 /// forgotten with `forget_ssh_secret`. Runs keyring calls: never on the async runtime.
-pub fn save(settings: &Mutex<Settings>, input: ProfileInput, password: Option<String>, totp_secret: Option<String>, forget_ssh_secret: Option<bool>) -> Result<Profile, String> {
+pub fn save(
+    settings: &Mutex<Settings>,
+    input: ProfileInput,
+    password: Option<String>,
+    totp_secret: Option<String>,
+    forget_ssh_secret: Option<bool>,
+) -> Result<Profile, String> {
     let (id, existing) = {
         let settings = settings.lock();
         let id = match input.id {

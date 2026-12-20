@@ -84,7 +84,6 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// After a line that tells nothing, how long a line that does may still come.
 const REPLY_SETTLE: Duration = Duration::from_millis(800);
 
-
 /// The secured data, for the connection ([`Core::secure`]).
 #[derive(Default)]
 pub(super) struct SecureState {

@@ -3,9 +3,9 @@
 //! of a mention, and is found again the same way: by buffer, date and text (line ids restart
 //! with WeeChat).
 
+use parking_lot::Mutex;
 use std::io;
 use std::path::PathBuf;
-use parking_lot::Mutex;
 
 use crate::mentions::Mention;
 
@@ -87,7 +87,15 @@ mod tests {
     use super::*;
 
     fn line(profile: &str, date: i64, text: &str) -> Mention {
-        Mention { profile: profile.into(), date, buffer: "irc.libera.#rust".into(), label: "#rust".into(), line_id: 7, nick: Some("alice".into()), text: text.into() }
+        Mention {
+            profile: profile.into(),
+            date,
+            buffer: "irc.libera.#rust".into(),
+            label: "#rust".into(),
+            line_id: 7,
+            nick: Some("alice".into()),
+            text: text.into(),
+        }
     }
 
     #[test]

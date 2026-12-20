@@ -70,9 +70,9 @@ impl Page {
     /// Whether a connection sent a line with this text in a buffer (page id).
     fn has_line(&self, profile: &str, buffer: BufferId, text: &str) -> bool {
         self.events.lock().unwrap().iter().any(|(p, e)| match e {
-            UiEvent::Deltas { deltas } if p.as_deref() == Some(profile) => deltas.iter().any(|d| {
-                matches!(d, Delta::LineAdded { buffer_id, line } if *buffer_id == buffer && line.plain_text().contains(text))
-            }),
+            UiEvent::Deltas { deltas } if p.as_deref() == Some(profile) => {
+                deltas.iter().any(|d| matches!(d, Delta::LineAdded { buffer_id, line } if *buffer_id == buffer && line.plain_text().contains(text)))
+            }
             _ => false,
         })
     }
@@ -141,10 +141,7 @@ async fn two_weechats_at_once_stay_apart() {
     }
 
     // A search over buffers of both finds each one's lines, under the page's ids.
-    let found = conns
-        .search(vec![only_a, only_b], blether_lib::core::SearchQuery { text: "for".into(), ..Default::default() })
-        .await
-        .unwrap();
+    let found = conns.search(vec![only_a, only_b], blether_lib::core::SearchQuery { text: "for".into(), ..Default::default() }).await.unwrap();
     let mut where_found: Vec<BufferId> = found.hits.iter().map(|h| h.buffer_id).collect();
     where_found.sort();
     where_found.dedup();

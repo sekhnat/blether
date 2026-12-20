@@ -6,8 +6,8 @@
 //! IRC URL drafts (`needkey`, `needpass`, `isserver`, …) are ignored; `isnick` names a person,
 //! not a channel, so it opens no channel.
 
-use serde::Serialize;
 use crate::util::percent_decode;
+use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct IrcLink {
@@ -103,13 +103,7 @@ mod tests {
     use super::*;
 
     fn link(tls: bool, host: &str, port: Option<u16>, channels: &[&str], nick: Option<&str>) -> IrcLink {
-        IrcLink {
-            tls,
-            host: host.into(),
-            port,
-            channels: channels.iter().map(|c| (*c).to_owned()).collect(),
-            nick: nick.map(str::to_owned),
-        }
+        IrcLink { tls, host: host.into(), port, channels: channels.iter().map(|c| (*c).to_owned()).collect(), nick: nick.map(str::to_owned) }
     }
 
     #[test]
@@ -127,7 +121,9 @@ mod tests {
 
     #[test]
     fn rejects_junk() {
-        for bad in ["http://example.org/#x", "irc://", "irc:///#x", "irc://ho st/#x", "irc://host:99999/#x", "irc://[zz]/#x", "irc://host:0/", "mailto:x"] {
+        for bad in
+            ["http://example.org/#x", "irc://", "irc:///#x", "irc://ho st/#x", "irc://host:99999/#x", "irc://[zz]/#x", "irc://host:0/", "mailto:x"]
+        {
             assert_eq!(parse_irc_link(bad), None, "{bad}");
         }
         // Junk channels and nicks are dropped, the rest kept.

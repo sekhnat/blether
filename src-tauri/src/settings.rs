@@ -650,7 +650,9 @@ mod tests {
 
     #[test]
     fn a_version_1_file_keeps_its_last_profile_open() {
-        let mut s: Settings = serde_json::from_str(r#"{"version":1,"profiles":[{"id":"a","name":"A","target":{"type":"unix","path":"/x"}}],"last_profile":"a"}"#).unwrap();
+        let mut s: Settings =
+            serde_json::from_str(r#"{"version":1,"profiles":[{"id":"a","name":"A","target":{"type":"unix","path":"/x"}}],"last_profile":"a"}"#)
+                .unwrap();
         assert!(s.migrate());
         assert_eq!(s.open_profiles, ["a"]);
         let mut gone: Settings = serde_json::from_str(r#"{"version":1,"profiles":[],"last_profile":"a"}"#).unwrap();
@@ -783,7 +785,10 @@ mod tests {
         s.notify_overrides.entry("r".into()).or_default().insert("irc.libera.#quiet".into(), NotifyOverride::Always);
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!((v["prefs"]["media_previews"].as_str(), v["prefs"]["upload_target"].as_str()), (Some("auto"), Some("off")));
-        assert_eq!((v["notify_overrides"]["r"]["irc.libera.#busy"].as_str(), v["notify_overrides"]["r"]["irc.libera.#quiet"].as_str()), (Some("mute"), Some("always")));
+        assert_eq!(
+            (v["notify_overrides"]["r"]["irc.libera.#busy"].as_str(), v["notify_overrides"]["r"]["irc.libera.#quiet"].as_str()),
+            (Some("mute"), Some("always"))
+        );
 
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
@@ -819,7 +824,10 @@ mod tests {
         let v = serde_json::to_value(&p).unwrap();
         assert!(v.get("cyber_text").is_none() && v.get("cyber_frameless").is_none());
         // Only what differs from the theme's defaults is written.
-        assert_eq!(v["theme_tuning"]["cyber"], serde_json::json!({"text":{"messages":1.5,"sidebar.names":0.75},"sidebar_w":300,"row_pad":4,"texture":false,"frameless":true}));
+        assert_eq!(
+            v["theme_tuning"]["cyber"],
+            serde_json::json!({"text":{"messages":1.5,"sidebar.names":0.75},"sidebar_w":300,"row_pad":4,"texture":false,"frameless":true})
+        );
         let mut again: Prefs = serde_json::from_value(v).unwrap();
         assert!(!again.fold_legacy_cyber());
         assert_eq!(again, p);

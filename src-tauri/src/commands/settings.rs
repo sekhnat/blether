@@ -1,7 +1,7 @@
 //! Commands about settings: connections, preferences, drafts, pins, mentions, the watch list, history, and export and import.
 
-use crate::*;
 use crate::commands::blocking;
+use crate::*;
 
 /// The mention history of a profile, oldest first (empty while it is not kept).
 #[tauri::command]
@@ -14,10 +14,7 @@ pub(crate) async fn mentions(app: State<'_, App>, profile_id: String) -> Result<
         return Ok(Vec::new());
     }
     let log = app.shell.mentions.clone();
-    tauri::async_runtime::spawn_blocking(move || log.load(&profile_id, days, now_ms()))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || log.load(&profile_id, days, now_ms())).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
 /// Delete a profile's mention history.
@@ -54,10 +51,7 @@ pub(crate) async fn set_history(handle: AppHandle, profile_id: String, on: bool)
 pub(crate) async fn delete_history(app: State<'_, App>, profile_id: String) -> Result<(), String> {
     let days = app.settings.lock().prefs.history_days;
     let Some(store) = app.history.existing(days) else { return Ok(()) };
-    tauri::async_runtime::spawn_blocking(move || store.delete_profile(&profile_id))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || store.delete_profile(&profile_id)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
 /// Write the profiles, pins, overrides, watched nicks and preferences to a file (G22),
@@ -398,7 +392,6 @@ pub(crate) async fn save_line(handle: AppHandle, line: core::Mention) -> Result<
 pub(crate) async fn unsave_line(handle: AppHandle, line: core::Mention) -> Result<(), String> {
     blocking(&handle, move |app| app.saved.unsave(&line).map(|_| ()).map_err(|e| e.to_string())).await?
 }
-
 
 #[cfg(test)]
 mod tests {

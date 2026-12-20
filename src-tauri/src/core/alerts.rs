@@ -37,8 +37,7 @@ impl Core {
             WatchPrefs { join: p.watch_join, message: p.watch_message, quit: p.watch_quit }
         };
         let Some(kind) = watch_kind(line, prefs) else { return };
-        let Some((label, buffer_kind, name)) = self.state().model.meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone()))
-        else {
+        let Some((label, buffer_kind, name)) = self.state().model.meta(buffer_id).map(|m| (m.label.clone(), m.kind.clone(), m.name.clone())) else {
             return;
         };
         let over = self.notify_override(&name);
@@ -178,11 +177,8 @@ impl Core {
             let view = self.state().view;
             for b in buffers.iter().filter(|b| !view.reads(b.meta.id)) {
                 let unread = b.lines.iter().rposition(|l| l.id == b.meta.last_read_line_id).map_or(0, |i| i + 1);
-                let missed: Vec<Alert> = b.lines[unread..]
-                    .iter()
-                    .filter(|l| l.date > since)
-                    .filter_map(|l| self.line_alert(b.meta.id, l, view.focused))
-                    .collect();
+                let missed: Vec<Alert> =
+                    b.lines[unread..].iter().filter(|l| l.date > since).filter_map(|l| self.line_alert(b.meta.id, l, view.focused)).collect();
                 let skip = missed.len().saturating_sub(MISSED_ALERTS);
                 if !missed.is_empty() {
                     tracing::info!("{} missed alerts in a buffer", missed.len() - skip);

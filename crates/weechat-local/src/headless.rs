@@ -40,11 +40,7 @@ async fn run(cmd: &mut Command) -> Result<String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(Error::Failed(format!(
-            "{:?} failed: {}",
-            cmd.as_std().get_program(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        )))
+        Err(Error::Failed(format!("{:?} failed: {}", cmd.as_std().get_program(), String::from_utf8_lossy(&out.stderr).trim())))
     }
 }
 
@@ -210,11 +206,7 @@ impl Managed {
 
     /// Started at login.
     pub async fn is_enabled(&self) -> bool {
-        Command::new("systemctl")
-            .args(["--user", "is-enabled", "--quiet", &self.service()])
-            .status()
-            .await
-            .is_ok_and(|s| s.success())
+        Command::new("systemctl").args(["--user", "is-enabled", "--quiet", &self.service()]).status().await.is_ok_and(|s| s.success())
     }
 
     pub async fn restart(&self) -> Result<()> {
@@ -224,7 +216,10 @@ impl Managed {
     /// When the service last started (seconds since the epoch), while it runs. `None` also
     /// with systemd before 248, which cannot give it as such.
     pub async fn active_since(&self) -> Option<i64> {
-        let out = run(Command::new("systemctl").args(["--user", "show", "--timestamp=unix", "-p", "ActiveEnterTimestamp,ActiveState", &self.service()])).await.ok()?;
+        let out =
+            run(Command::new("systemctl").args(["--user", "show", "--timestamp=unix", "-p", "ActiveEnterTimestamp,ActiveState", &self.service()]))
+                .await
+                .ok()?;
         active_since_of(&out)
     }
 
@@ -238,23 +233,15 @@ impl Managed {
     }
 
     pub async fn is_active(&self) -> bool {
-        Command::new("systemctl")
-            .args(["--user", "is-active", "--quiet", &self.service()])
-            .status()
-            .await
-            .is_ok_and(|s| s.success())
+        Command::new("systemctl").args(["--user", "is-active", "--quiet", &self.service()]).status().await.is_ok_and(|s| s.success())
     }
 
     /// Run as a transient unit (`systemd-run --user`), without installing anything.
     pub async fn start_transient(&self) -> Result<()> {
         let exe = which("weechat-headless").ok_or(Error::NotInstalled("weechat-headless"))?;
-        run(Command::new("systemd-run")
-            .args(["--user", "--collect", "--quiet", "--unit", &self.unit, "--"])
-            .arg(exe)
-            .arg("--dir")
-            .arg(&self.dir))
-        .await
-        .map(drop)
+        run(Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--unit", &self.unit, "--"]).arg(exe).arg("--dir").arg(&self.dir))
+            .await
+            .map(drop)
     }
 
     /// Wait until the relay socket accepts connections.

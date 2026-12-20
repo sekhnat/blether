@@ -105,10 +105,7 @@ async fn incremental_model_equals_fresh_sync() {
 
     let m1 = a.iter().find(|s| s.meta.name == "core.m1").unwrap();
     assert_eq!(m1.meta.title[0].text, "Topic for m1");
-    assert_eq!(m1.nicklist.nicks.iter().map(|n| (n.name.as_str(), n.prefix.as_str())).collect::<Vec<_>>(), vec![
-        ("alice", "@"),
-        ("bob", "+")
-    ]);
+    assert_eq!(m1.nicklist.nicks.iter().map(|n| (n.name.as_str(), n.prefix.as_str())).collect::<Vec<_>>(), vec![("alice", "@"), ("bob", "+")]);
     let line = m1.lines.last().unwrap();
     assert_eq!(line.nick.as_deref(), Some("bob"));
     assert!(line.message.iter().any(|s| s.href.as_deref() == Some("https://weechat.org")));

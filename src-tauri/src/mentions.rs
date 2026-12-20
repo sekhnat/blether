@@ -6,11 +6,11 @@
 //! WeeChat's backlog after a restart, with a new line id), so entries are keyed by profile,
 //! buffer full name, date and text.
 
+use parking_lot::Mutex;
 use std::collections::HashSet;
 use std::io::{self, BufRead, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
-use parking_lot::Mutex;
 
 use serde::{Deserialize, Serialize};
 

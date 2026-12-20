@@ -30,13 +30,7 @@ pub enum HashAlgo {
 
 impl HashAlgo {
     /// All algorithms, strongest first (offered in this order in the handshake).
-    pub const ALL: [HashAlgo; 5] = [
-        HashAlgo::Pbkdf2Sha512,
-        HashAlgo::Pbkdf2Sha256,
-        HashAlgo::Sha512,
-        HashAlgo::Sha256,
-        HashAlgo::Plain,
-    ];
+    pub const ALL: [HashAlgo; 5] = [HashAlgo::Pbkdf2Sha512, HashAlgo::Pbkdf2Sha256, HashAlgo::Sha512, HashAlgo::Sha256, HashAlgo::Plain];
 
     /// PBKDF2, which runs the number of iterations the relay asks for.
     pub fn is_pbkdf2(self) -> bool {
@@ -63,10 +57,7 @@ impl fmt::Display for HashAlgo {
 impl FromStr for HashAlgo {
     type Err = Error;
     fn from_str(s: &str) -> Result<Self> {
-        HashAlgo::ALL
-            .into_iter()
-            .find(|a| a.as_str() == s)
-            .ok_or_else(|| Error::Auth(format!("unknown hash algorithm {s:?}")))
+        HashAlgo::ALL.into_iter().find(|a| a.as_str() == s).ok_or_else(|| Error::Auth(format!("unknown hash algorithm {s:?}")))
     }
 }
 
@@ -156,19 +147,13 @@ pub fn authorization_header(params: &AuthParams, password: &str, timestamp: u64)
 /// Value for the `Sec-WebSocket-Protocol` bearer subprotocol (browser-style auth).
 pub fn websocket_bearer_protocol(params: &AuthParams, password: &str, timestamp: u64) -> String {
     let cred = credential_string(params.algo, password, params.iterations, timestamp);
-    format!(
-        "base64url.bearer.authorization.weechat.{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(cred)
-    )
+    format!("base64url.bearer.authorization.weechat.{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(cred))
 }
 
 /// Generate an RFC 6238 TOTP code (HMAC-SHA1, 30 s step, 6 digits) — the WeeChat defaults.
 pub fn totp_code(secret_base32: &str, unix_time: u64) -> Result<String> {
-    let cleaned: String =
-        secret_base32.chars().filter(|c| !c.is_whitespace() && *c != '=').map(|c| c.to_ascii_uppercase()).collect();
-    let key = data_encoding::BASE32_NOPAD
-        .decode(cleaned.as_bytes())
-        .map_err(|e| Error::Auth(format!("invalid TOTP secret: {e}")))?;
+    let cleaned: String = secret_base32.chars().filter(|c| !c.is_whitespace() && *c != '=').map(|c| c.to_ascii_uppercase()).collect();
+    let key = data_encoding::BASE32_NOPAD.decode(cleaned.as_bytes()).map_err(|e| Error::Auth(format!("invalid TOTP secret: {e}")))?;
     let counter = unix_time / 30;
     let mut mac = Hmac::<sha1::Sha1>::new_from_slice(&key).map_err(|e| Error::Auth(e.to_string()))?;
     mac.update(&counter.to_be_bytes());

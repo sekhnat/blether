@@ -311,10 +311,9 @@ mod tests {
 
     #[test]
     fn ids_encoded_as_floats_by_cjson() {
-        let h: HotlistEntry = serde_json::from_str(
-            r#"{"priority":1,"date":"2026-12-07T18:17:21.517676Z","buffer_id":1.79666744005524e+15,"count":[0,1,0,0]}"#,
-        )
-        .unwrap();
+        let h: HotlistEntry =
+            serde_json::from_str(r#"{"priority":1,"date":"2026-12-07T18:17:21.517676Z","buffer_id":1.79666744005524e+15,"count":[0,1,0,0]}"#)
+                .unwrap();
         assert_eq!(h.buffer_id, 1_796_667_440_055_240);
         let n: Nick = serde_json::from_str(r#"{"id":1796667441521876,"parent_group_id":1.79666744151952e+15}"#).unwrap();
         assert_eq!(n.parent_group_id, 1_796_667_441_519_520);
@@ -324,7 +323,9 @@ mod tests {
     /// Dates WeeChat can write that chrono's default rejects: year 10000 or later, and `""`.
     #[test]
     fn dates_out_of_range_are_kept() {
-        let line = |date: &str| serde_json::from_str::<Line>(&format!(r#"{{"id":0,"date":"{date}","date_printed":"2026-12-17T19:07:39.238284Z"}}"#)).unwrap();
+        let line = |date: &str| {
+            serde_json::from_str::<Line>(&format!(r#"{{"id":0,"date":"{date}","date_printed":"2026-12-17T19:07:39.238284Z"}}"#)).unwrap()
+        };
         assert_eq!(line("10000-01-01T00:00:00.000000Z").date, LATEST_DATE);
         assert_eq!(line("31690-07-08T12:00:00.000000Z").date, LATEST_DATE);
         assert_eq!(line("").date, DateTime::UNIX_EPOCH);

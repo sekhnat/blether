@@ -28,8 +28,13 @@ pub const PRESETS: [Preset; 5] = [
 pub enum SignIn {
     None,
     /// The server password, which IRC networks pass to NickServ.
-    NickServ { password: String },
-    Sasl { username: String, password: String },
+    NickServ {
+        password: String,
+    },
+    Sasl {
+        username: String,
+        password: String,
+    },
     /// Editing a network: leave its sign-in as it is.
     Keep,
 }

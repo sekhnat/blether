@@ -32,7 +32,12 @@ fn config_dir() -> PathBuf {
 }
 
 fn input(id: &str) -> ProfileInput {
-    ProfileInput { id: Some(id.into()), name: "relay".into(), target: Target::Remote { url: "https://relay.example:9000".into(), pinned_cert: None, proxy: None }, remember_password: true }
+    ProfileInput {
+        id: Some(id.into()),
+        name: "relay".into(),
+        target: Target::Remote { url: "https://relay.example:9000".into(), pinned_cert: None, proxy: None },
+        remember_password: true,
+    }
 }
 
 const TOTP: &str = "JBSWY3DPEHPK3PXP";

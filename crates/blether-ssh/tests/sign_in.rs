@@ -69,7 +69,12 @@ impl server::Handler for Server {
         Ok(Auth::Reject { proceed_with_methods: Some(MethodSet::from(&[MethodKind::Password][..])), partial_success: true })
     }
 
-    async fn auth_keyboard_interactive<'a>(&'a mut self, _user: &str, _submethods: &str, response: Option<Response<'a>>) -> Result<Auth, Self::Error> {
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        _user: &str,
+        _submethods: &str,
+        response: Option<Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
         if self.policy != Policy::Interactive {
             return Ok(Auth::reject());
         }
@@ -85,7 +90,13 @@ impl server::Handler for Server {
         })
     }
 
-    async fn channel_open_direct_streamlocal(&mut self, _channel: Channel<Msg>, _path: &str, reply: ChannelOpenHandle, _session: &mut Session) -> Result<(), Self::Error> {
+    async fn channel_open_direct_streamlocal(
+        &mut self,
+        _channel: Channel<Msg>,
+        _path: &str,
+        reply: ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
         reply.accept().await;
         Ok(())
     }
@@ -203,7 +214,6 @@ async fn three_wrong_passwords_give_up() {
     assert!(matches!(tunnel, Err(Error::Auth(_))), "{:?}", tunnel.err());
     assert_eq!(asked.lock().unwrap().len(), 3);
 }
-
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_allows_one_attempt_is_not_asked_again() {

@@ -21,8 +21,23 @@ use serde::Serialize;
 /// WeeChat basic colors, indexed by the 2-digit code after `F`/`B` (verified live:
 /// `F06` = lightgreen, `F13` = cyan).
 pub const BASIC_COLORS: [&str; 17] = [
-    "default", "black", "darkgray", "red", "lightred", "green", "lightgreen", "brown", "yellow", "blue", "lightblue",
-    "magenta", "lightmagenta", "cyan", "lightcyan", "gray", "white",
+    "default",
+    "black",
+    "darkgray",
+    "red",
+    "lightred",
+    "green",
+    "lightgreen",
+    "brown",
+    "yellow",
+    "blue",
+    "lightblue",
+    "magenta",
+    "lightmagenta",
+    "cyan",
+    "lightcyan",
+    "gray",
+    "white",
 ];
 
 /// Option colors (`enum t_gui_color_enum` in gui-color.h), indexed by `0x19 NN`.
@@ -79,8 +94,22 @@ pub const OPTION_COLORS: [&str; 47] = [
 
 /// mIRC colors 0–15 mapped to WeeChat color names (from the WeeChat user guide).
 const MIRC_COLORS: [&str; 16] = [
-    "white", "black", "blue", "green", "lightred", "red", "magenta", "brown", "yellow", "lightgreen", "cyan",
-    "lightcyan", "lightblue", "lightmagenta", "darkgray", "gray",
+    "white",
+    "black",
+    "blue",
+    "green",
+    "lightred",
+    "red",
+    "magenta",
+    "brown",
+    "yellow",
+    "lightgreen",
+    "cyan",
+    "lightcyan",
+    "lightblue",
+    "lightmagenta",
+    "darkgray",
+    "gray",
 ];
 
 pub mod attr {
@@ -196,11 +225,7 @@ impl<'a> Parser<'a> {
         let complete = digits.len() == max;
         let token = if complete {
             let n: usize = std::str::from_utf8(digits).ok().and_then(|d| d.parse().ok()).unwrap_or(0);
-            if extended {
-                Some(n.min(255).to_string())
-            } else {
-                Some(BASIC_COLORS.get(n).copied().unwrap_or("default").to_owned())
-            }
+            if extended { Some(n.min(255).to_string()) } else { Some(BASIC_COLORS.get(n).copied().unwrap_or("default").to_owned()) }
         } else {
             None
         };
@@ -249,14 +274,7 @@ fn styled(input: &str) -> Vec<Span> {
             text.clear();
             return;
         }
-        spans.push(Span {
-            text: std::mem::take(text),
-            fg: style.fg.clone(),
-            bg: style.bg.clone(),
-            attrs: style.attrs,
-            href: None,
-            channel: None,
-        });
+        spans.push(Span { text: std::mem::take(text), fg: style.fg.clone(), bg: style.bg.clone(), attrs: style.attrs, href: None, channel: None });
     };
 
     while let Some(c) = p.peek() {
@@ -585,7 +603,9 @@ mod tests {
 
     #[test]
     fn option_colors_from_live_relay() {
-        let spans = parse("Option changed: weechat.look.buffer_time_format\u{19}28 = \u{19}28\"\u{19}32%H:%M\u{19}28\"\u{19}28  (\u{19}01default: \u{19}28\"\u{19}32%H:%M:%S\u{19}28\"\u{19}28)");
+        let spans = parse(
+            "Option changed: weechat.look.buffer_time_format\u{19}28 = \u{19}28\"\u{19}32%H:%M\u{19}28\"\u{19}28  (\u{19}01default: \u{19}28\"\u{19}32%H:%M:%S\u{19}28\"\u{19}28)",
+        );
         assert_eq!(spans[0], s("Option changed: weechat.look.buffer_time_format"));
         assert_eq!(spans[1], fg(" = \"", "@chat_delimiters"));
         assert_eq!(spans[2], fg("%H:%M", "@chat_value"));
@@ -608,12 +628,10 @@ mod tests {
         assert_eq!(spans[1], s(" plain"));
 
         let spans = parse("a\u{1A}\u{01}b\u{1B}\u{01}c\u{1A}\u{03}\u{1A}\u{04}d");
-        assert_eq!(spans.iter().map(|x| (x.text.as_str(), x.attrs)).collect::<Vec<_>>(), vec![
-            ("a", 0),
-            ("b", attr::BOLD),
-            ("c", 0),
-            ("d", attr::ITALIC | attr::UNDERLINE)
-        ]);
+        assert_eq!(
+            spans.iter().map(|x| (x.text.as_str(), x.attrs)).collect::<Vec<_>>(),
+            vec![("a", 0), ("b", attr::BOLD), ("c", 0), ("d", attr::ITALIC | attr::UNDERLINE)]
+        );
     }
 
     #[test]

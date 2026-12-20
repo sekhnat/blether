@@ -27,9 +27,7 @@ pub fn new_id() -> String {
 /// or backslashes).
 pub fn valid_endpoint(url: &str) -> Result<&str, String> {
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
-    let ok = rest.is_some_and(|r| !r.is_empty())
-        && url.len() <= 512
-        && url.bytes().all(|b| b.is_ascii_alphanumeric() || b"._~:/?=&%+-".contains(&b));
+    let ok = rest.is_some_and(|r| !r.is_empty()) && url.len() <= 512 && url.bytes().all(|b| b.is_ascii_alphanumeric() || b"._~:/?=&%+-".contains(&b));
     if ok { Ok(url) } else { Err(format!("the push address “{url}” cannot be used")) }
 }
 

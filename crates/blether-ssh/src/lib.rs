@@ -10,13 +10,13 @@
 //! * passwords, key passphrases and keyboard-interactive questions, asked through the same
 //!   prompt handler as ssh's askpass on the desktop.
 
+use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use parking_lot::Mutex;
 use std::time::Duration;
 
-use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::MethodKind;
+use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::ssh_key::{self, HashAlg, LineEnding};
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use tokio::net::UnixListener;
@@ -56,14 +56,20 @@ pub enum Error {
     HostKeyChanged { expected: String, got: String },
     #[error("SSH sign-in refused for {0}")]
     Auth(String),
-    #[error("{0} refused the SSH key and accepts no password: add the key's public line (Copy public key, in the connection's settings) to ~/.ssh/authorized_keys on the server")]
+    #[error(
+        "{0} refused the SSH key and accepts no password: add the key's public line (Copy public key, in the connection's settings) to ~/.ssh/authorized_keys on the server"
+    )]
     KeyRefused(String),
-    #[error("{0} accepts only SSH keys: make or import one in the connection's settings, then add its public line to ~/.ssh/authorized_keys on the server")]
+    #[error(
+        "{0} accepts only SSH keys: make or import one in the connection's settings, then add its public line to ~/.ssh/authorized_keys on the server"
+    )]
     KeyNeeded(String),
     #[error("SSH sign-in cancelled")]
     Cancelled,
     /// The server refused to open the forwarded connection to the relay.
-    #[error("the SSH server cannot reach the relay at {0} ({1}): check the remote socket (a full path: the server does not expand ~) or port, and that WeeChat listens there (/relay add unix.api … or /relay add api …)")]
+    #[error(
+        "the SSH server cannot reach the relay at {0} ({1}): check the remote socket (a full path: the server does not expand ~) or port, and that WeeChat listens there (/relay add unix.api … or /relay add api …)"
+    )]
     Remote(String, String),
     #[error("the SSH key cannot be read: {0}")]
     Key(String),
@@ -149,9 +155,7 @@ impl Tunnel {
                 let seen = seen.lock().clone();
                 return Err(match (seen, &cfg.host_key) {
                     (Some(got), None) => Error::UnknownHostKey(got),
-                    (Some(got), Some(expected)) if !same_fingerprint(expected, &got) => {
-                        Error::HostKeyChanged { expected: expected.clone(), got }
-                    }
+                    (Some(got), Some(expected)) if !same_fingerprint(expected, &got) => Error::HostKeyChanged { expected: expected.clone(), got },
                     _ => Error::Connect(format!("{}:{}", cfg.host, cfg.port), e.to_string()),
                 });
             }
@@ -286,7 +290,8 @@ async fn unlock_key(cfg: &Config, text: &str) -> Result<PrivateKey, Error> {
         Err(e) => return Err(Error::Key(e.to_string())),
     }
     for _ in 0..3 {
-        let prompt = Prompt { text: "Enter passphrase for the SSH key saved in Blether:".into(), kind: PromptKind::Passphrase { key: "Blether".into() } };
+        let prompt =
+            Prompt { text: "Enter passphrase for the SSH key saved in Blether:".into(), kind: PromptKind::Passphrase { key: "Blether".into() } };
         let Some(passphrase) = ask(cfg, prompt).await else { return Err(Error::Cancelled) };
         match decode(text, Some(passphrase)).await {
             Ok(key) => return Ok(key),

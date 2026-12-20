@@ -29,9 +29,7 @@ impl HttpResponse {
     }
 
     fn error_text(&self) -> Option<String> {
-        serde_json::from_slice::<Value>(&self.body)
-            .ok()
-            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+        serde_json::from_slice::<Value>(&self.body).ok().and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
     }
 
     /// Turn a non-2xx status into an error.
@@ -39,27 +37,14 @@ impl HttpResponse {
         match self.status {
             200..=299 => Ok(self),
             401 => Err(Error::Auth(self.error_text().unwrap_or_else(|| "unauthorized".into()))),
-            code => Err(Error::Request {
-                code: i32::from(code),
-                message: String::new(),
-                request: request.to_owned(),
-                error: self.error_text(),
-            }),
+            code => Err(Error::Request { code: i32::from(code), message: String::new(), request: request.to_owned(), error: self.error_text() }),
         }
     }
 }
 
 /// Perform one HTTP request.
-pub async fn request(
-    endpoint: &Endpoint,
-    method: &str,
-    path: &str,
-    headers: &[(&str, String)],
-    body: Option<&Value>,
-) -> Result<HttpResponse> {
-    tokio::time::timeout(TIMEOUT, request_inner(endpoint, method, path, headers, body))
-        .await
-        .map_err(|_| Error::Timeout)?
+pub async fn request(endpoint: &Endpoint, method: &str, path: &str, headers: &[(&str, String)], body: Option<&Value>) -> Result<HttpResponse> {
+    tokio::time::timeout(TIMEOUT, request_inner(endpoint, method, path, headers, body)).await.map_err(|_| Error::Timeout)?
 }
 
 /// The largest response the client accepts, over HTTP and over the WebSocket (frame and
@@ -83,13 +68,7 @@ fn check_field(what: &str, s: &str) -> Result<()> {
     Ok(())
 }
 
-async fn request_inner(
-    endpoint: &Endpoint,
-    method: &str,
-    path: &str,
-    headers: &[(&str, String)],
-    body: Option<&Value>,
-) -> Result<HttpResponse> {
+async fn request_inner(endpoint: &Endpoint, method: &str, path: &str, headers: &[(&str, String)], body: Option<&Value>) -> Result<HttpResponse> {
     let host = endpoint.host_header();
     check_field("method", method)?;
     check_field("path", path)?;
@@ -100,9 +79,8 @@ async fn request_inner(
     }
     let mut stream = endpoint.connect().await?;
     let body_bytes = body.map(serde_json::to_vec).transpose()?.unwrap_or_default();
-    let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAccept: application/json\r\nUser-Agent: weechat-api-rs\r\n"
-    );
+    let mut req =
+        format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAccept: application/json\r\nUser-Agent: weechat-api-rs\r\n");
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -248,8 +226,7 @@ fn decode_chunked(mut data: &[u8]) -> Result<Vec<u8>> {
     loop {
         let line_end = data.windows(2).position(|w| w == b"\r\n").ok_or_else(|| Error::Http("bad chunk".into()))?;
         let size_str = std::str::from_utf8(&data[..line_end]).map_err(|e| Error::Http(e.to_string()))?;
-        let size = usize::from_str_radix(size_str.split(';').next().unwrap_or("").trim(), 16)
-            .map_err(|e| Error::Http(e.to_string()))?;
+        let size = usize::from_str_radix(size_str.split(';').next().unwrap_or("").trim(), 16).map_err(|e| Error::Http(e.to_string()))?;
         data = &data[line_end + 2..];
         if size == 0 {
             return Ok(out);
@@ -291,14 +268,7 @@ fn params_of(offer: &[HashAlgo], hs: HandshakeResponse) -> Result<AuthParams> {
 }
 
 /// Authenticated REST call returning JSON (or `Value::Null` for 204).
-pub async fn call(
-    endpoint: &Endpoint,
-    params: &AuthParams,
-    creds: &Credentials,
-    method: &str,
-    path: &str,
-    body: Option<&Value>,
-) -> Result<Value> {
+pub async fn call(endpoint: &Endpoint, params: &AuthParams, creds: &Credentials, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
     let headers = creds.headers_blocking(params).await?;
     let resp = request(endpoint, method, &endpoint.http_path(path), &headers, body).await?.check(&format!("{method} {path}"))?;
     if resp.body.is_empty() { Ok(Value::Null) } else { resp.json() }

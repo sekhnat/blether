@@ -58,8 +58,23 @@ pub struct OptionValue {
 }
 
 const COLORS: [&str; 17] = [
-    "default", "black", "darkgray", "red", "lightred", "green", "lightgreen", "brown", "yellow", "blue", "lightblue", "magenta",
-    "lightmagenta", "cyan", "lightcyan", "gray", "white",
+    "default",
+    "black",
+    "darkgray",
+    "red",
+    "lightred",
+    "green",
+    "lightgreen",
+    "brown",
+    "yellow",
+    "blue",
+    "lightblue",
+    "magenta",
+    "lightmagenta",
+    "cyan",
+    "lightcyan",
+    "gray",
+    "white",
 ];
 
 /// An option read from the completion of `/set <name> `: WeeChat completes the current value

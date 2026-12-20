@@ -5,7 +5,10 @@
 //!
 //! CI runs both and fails when the file checked in differs.
 
-use blether_lib::admin::{Alias, ChannelInfo, ChannelList, ListEntry, Filters, Ignore, Network, OptionHelp, OptionValue, Plugins, Proxies, Relay, RepoScript, Scripts, SecuredData, SignInResult, Triggers};
+use blether_lib::admin::{
+    Alias, ChannelInfo, ChannelList, Filters, Ignore, ListEntry, Network, OptionHelp, OptionValue, Plugins, Proxies, Relay, RepoScript, Scripts,
+    SecuredData, SignInResult, Triggers,
+};
 use blether_lib::core::{ConnectionInfo, Mention, PageEvent, SearchResults, UiEvent};
 use blether_lib::settings::Settings;
 use schemars::generate::SchemaSettings;

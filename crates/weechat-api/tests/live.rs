@@ -164,9 +164,7 @@ async fn initial_sync_then_buffer_lifecycle_events() {
     let id = b.id;
 
     wc.command("/tk_print core.tk1 notify_message,nick_bob,irc_privmsg bob hello \\x02world");
-    let Event::LineAdded { buffer_id, line } = wait_event(&mut rx, |e| matches!(e, Event::LineAdded { .. })).await else {
-        unreachable!()
-    };
+    let Event::LineAdded { buffer_id, line } = wait_event(&mut rx, |e| matches!(e, Event::LineAdded { .. })).await else { unreachable!() };
     assert_eq!(buffer_id, id);
     assert_eq!(line.prefix, "bob");
     assert_eq!(line.message, "hello \u{2}world");
@@ -227,24 +225,18 @@ async fn nicklist_events_and_snapshot() {
     let id = buffers.iter().find(|b| b.name == "core.tkn").unwrap().id;
 
     wc.command("/tk_nick tkn group 000|o");
-    let Event::NickGroupAdded { group, .. } = wait_event(&mut rx, |e| matches!(e, Event::NickGroupAdded { .. })).await else {
-        unreachable!()
-    };
+    let Event::NickGroupAdded { group, .. } = wait_event(&mut rx, |e| matches!(e, Event::NickGroupAdded { .. })).await else { unreachable!() };
     assert_eq!(group.display_name(), "o");
     assert_eq!(group.parent_group_id, 0);
 
     wc.command("/tk_nick tkn add alice 000|o");
-    let Event::NickAdded { buffer_id, nick } = wait_event(&mut rx, |e| matches!(e, Event::NickAdded { .. })).await else {
-        unreachable!()
-    };
+    let Event::NickAdded { buffer_id, nick } = wait_event(&mut rx, |e| matches!(e, Event::NickAdded { .. })).await else { unreachable!() };
     assert_eq!((buffer_id, nick.name.as_str(), nick.prefix.as_str()), (id, "alice", "@"));
     assert_eq!(nick.parent_group_id, group.id);
     assert_eq!(nick.color, "\u{19}F06", "lightgreen as a WeeChat color code");
 
     wc.command("/tk_nick tkn prefix alice +");
-    let Event::NickChanged { nick, .. } = wait_event(&mut rx, |e| matches!(e, Event::NickChanged { .. })).await else {
-        unreachable!()
-    };
+    let Event::NickChanged { nick, .. } = wait_event(&mut rx, |e| matches!(e, Event::NickChanged { .. })).await else { unreachable!() };
     assert_eq!(nick.prefix, "+");
 
     let root = conn.nicks(id, Colors::Weechat).await.unwrap();
@@ -366,10 +358,7 @@ async fn batch_executes_in_order_with_mixed_results() {
     let ep = Endpoint::parse(&wc.url()).unwrap();
     let (conn, _rx) = connect(&ep, &creds(), &HashAlgo::ALL).await.unwrap();
     use weechat_api::connection::Request;
-    let frames = conn
-        .batch(&[Request::get("/api/version"), Request::get("/api/buffers/core.nope"), Request::get("/api/hotlist")])
-        .await
-        .unwrap();
+    let frames = conn.batch(&[Request::get("/api/version"), Request::get("/api/buffers/core.nope"), Request::get("/api/hotlist")]).await.unwrap();
     assert_eq!(frames.iter().map(|f| f.code).collect::<Vec<_>>(), vec![200, 404, 200]);
     assert_eq!(frames[0].body_type.as_deref(), Some("version"));
 }
@@ -439,10 +428,7 @@ async fn retry_now_skips_the_wait_between_attempts() {
     .await
     .unwrap();
     // Failed attempts double the wait: 1 s, 2 s, 4 s, 8 s…
-    session_until(&mut up, &mut seen, |u| {
-        matches!(u, SessionUpdate::Disconnected { retry_in: Some(d), .. } if *d >= Duration::from_secs(8))
-    })
-    .await;
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Disconnected { retry_in: Some(d), .. } if *d >= Duration::from_secs(8))).await;
     let _wc = tokio::task::spawn_blocking(move || {
         wc.restart();
         wc
@@ -518,9 +504,11 @@ async fn ping_now_replaces_a_connection_that_stopped_answering() {
     signal("-STOP");
     let asked = std::time::Instant::now();
     session.ping_now();
-    let dropped = std::panic::AssertUnwindSafe(session_until(&mut up, &mut seen, |u| {
-        matches!(u, SessionUpdate::Disconnected { error: Some(e), .. } if e == "ping timeout")
-    }));
+    let dropped = std::panic::AssertUnwindSafe(session_until(
+        &mut up,
+        &mut seen,
+        |u| matches!(u, SessionUpdate::Disconnected { error: Some(e), .. } if e == "ping timeout"),
+    ));
     // WeeChat continues even if this fails, or it would outlive the test stopped.
     let dropped = futures_util::FutureExt::catch_unwind(dropped).await;
     signal("-CONT");
@@ -615,11 +603,7 @@ async fn session_reports_fatal_auth_error() {
 }
 
 /// Collect session updates until `pred` matches one (20 s timeout).
-async fn session_until(
-    up: &mut Receiver<SessionUpdate>,
-    seen: &mut Vec<String>,
-    mut pred: impl FnMut(&SessionUpdate) -> bool,
-) -> SessionUpdate {
+async fn session_until(up: &mut Receiver<SessionUpdate>, seen: &mut Vec<String>, mut pred: impl FnMut(&SessionUpdate) -> bool) -> SessionUpdate {
     let fut = async {
         loop {
             let u = up.recv().await.expect("session ended");
@@ -652,9 +636,7 @@ async fn real_upgrade_over_tcp_emits_events_and_session_resyncs() {
     let pid_before = wc.pid();
     let (session, mut up) = Session::start(SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds()));
     let mut seen = vec![];
-    let SessionUpdate::Synced { buffers, .. } =
-        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await
-    else {
+    let SessionUpdate::Synced { buffers, .. } = session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await else {
         unreachable!()
     };
     let keep_id = buffers.iter().find(|b| b.name == "core.keepme").expect("keepme").id;
@@ -662,9 +644,7 @@ async fn real_upgrade_over_tcp_emits_events_and_session_resyncs() {
     wc.command("/upgrade");
     session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Event(Event::Upgrade))).await;
     session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Event(Event::UpgradeEnded))).await;
-    let SessionUpdate::Synced { buffers, .. } =
-        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await
-    else {
+    let SessionUpdate::Synced { buffers, .. } = session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await else {
         unreachable!()
     };
     assert_eq!(buffers.iter().find(|b| b.name == "core.keepme").map(|b| b.id), Some(keep_id), "ids survive /upgrade");
@@ -690,9 +670,7 @@ async fn real_upgrade_over_tls_reconnects_and_resyncs() {
 
     wc.command("/upgrade");
     session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Disconnected { .. })).await;
-    let SessionUpdate::Synced { buffers, .. } =
-        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await
-    else {
+    let SessionUpdate::Synced { buffers, .. } = session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await else {
         unreachable!()
     };
     assert!(buffers.iter().any(|b| b.name == "core.keepme"));
@@ -714,8 +692,7 @@ async fn relay_behind_reverse_proxy_under_a_path() {
     };
     async fn synced(up: &mut Receiver<SessionUpdate>, want: &str) {
         let mut seen = vec![];
-        session_until(up, &mut seen, |u| matches!(u, SessionUpdate::Synced { buffers, .. } if buffers.iter().any(|b| b.name == want)))
-            .await;
+        session_until(up, &mut seen, |u| matches!(u, SessionUpdate::Synced { buffers, .. } if buffers.iter().any(|b| b.name == want))).await;
     }
 
     // Without the path, nginx answers 404 instead of the relay.
@@ -797,8 +774,7 @@ async fn synced_through(url: &str, pin: Option<String>, proxy: &str) -> usize {
     }
     let (session, mut up) = Session::start(SessionConfig::new(ep, creds()));
     let mut seen = vec![];
-    let SessionUpdate::Synced { buffers, .. } = session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await
-    else {
+    let SessionUpdate::Synced { buffers, .. } = session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await else {
         unreachable!()
     };
     session.stop();
@@ -891,7 +867,8 @@ async fn filters_change_displayed_without_an_event() {
 
     // A new filtered line comes with displayed false.
     wc.command("/tk_print core.tkf irc_join,nick_al --> al has joined");
-    let Event::LineAdded { line, .. } = wait_event(&mut rx, |e| matches!(e, Event::LineAdded { line, .. } if line.message.contains("al has joined"))).await
+    let Event::LineAdded { line, .. } =
+        wait_event(&mut rx, |e| matches!(e, Event::LineAdded { line, .. } if line.message.contains("al has joined"))).await
     else {
         unreachable!()
     };

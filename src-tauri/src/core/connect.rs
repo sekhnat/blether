@@ -214,9 +214,7 @@ impl Core {
                 });
             }
         };
-        self.set_status(|s| {
-            *s = Status { state: ConnState::Connecting, profile_id: Some(profile.id.clone()), ..Status::default() }
-        });
+        self.set_status(|s| *s = Status { state: ConnState::Connecting, profile_id: Some(profile.id.clone()), ..Status::default() });
         if self.for_attempt(attempt, self.show_history(attempt)).await.is_none() {
             return abandoned();
         }
@@ -257,16 +255,14 @@ impl Core {
             let login = SshLogin::new(Arc::downgrade(self), profile);
             let program = self.askpass_program.lock().clone();
             // Without a helper (or its socket), ssh runs in batch mode as before.
-            let server = program.and_then(|program| {
-                match AskpassServer::bind(&ssh::askpass_socket_for(&profile.id), login.handler()) {
-                    Ok(server) => {
-                        tcfg.askpass = Some(server.askpass(program));
-                        Some(server)
-                    }
-                    Err(e) => {
-                        tracing::warn!("SSH password prompts unavailable: {e}");
-                        None
-                    }
+            let server = program.and_then(|program| match AskpassServer::bind(&ssh::askpass_socket_for(&profile.id), login.handler()) {
+                Ok(server) => {
+                    tcfg.askpass = Some(server.askpass(program));
+                    Some(server)
+                }
+                Err(e) => {
+                    tracing::warn!("SSH password prompts unavailable: {e}");
+                    None
                 }
             });
             // Dropped when the attempt is replaced: ssh is ended with it.
@@ -403,12 +399,7 @@ impl Core {
     }
 
     pub(super) async fn connection(&self) -> Result<weechat_api::Connection, String> {
-        self.active
-            .lock()
-            .await
-            .as_ref()
-            .and_then(|a| a.session.connection())
-            .ok_or_else(|| "not connected".to_owned())
+        self.active.lock().await.as_ref().and_then(|a| a.session.connection()).ok_or_else(|| "not connected".to_owned())
     }
 
     /// Reconnecting: try again now instead of waiting for the next attempt.
@@ -506,9 +497,9 @@ pub(super) fn rust_tunnel_problem(login: &SshLogin, e: &blether_ssh::Error) -> P
     use blether_ssh::Error;
     match e {
         Error::UnknownHostKey(fingerprint) => Problem::UnknownHostKey { fingerprint: fingerprint.clone() },
-        Error::HostKeyChanged { .. } => Problem::Setup {
-            message: format!("{e}. If the server's key really changed, edit the connection to confirm the new one."),
-        },
+        Error::HostKeyChanged { .. } => {
+            Problem::Setup { message: format!("{e}. If the server's key really changed, edit the connection to confirm the new one.") }
+        }
         _ if login.cancelled() => Problem::Setup { message: SSH_CANCELLED.to_owned() },
         Error::Cancelled => Problem::Setup { message: SSH_CANCELLED.to_owned() },
         _ => Problem::Setup { message: e.to_string() },
@@ -518,7 +509,13 @@ pub(super) fn rust_tunnel_problem(login: &SshLogin, e: &blether_ssh::Error) -> P
 /// Reopen Blether's own SSH tunnel when it drops (Android), as [`supervise_tunnel`] does for
 /// the desktop's; a refused host key or a cancelled sign-in ends the connection.
 #[cfg(mobile)]
-pub(super) async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, attempt: u64, mut tunnel: blether_ssh::Tunnel, cfg: blether_ssh::Config, login: Arc<SshLogin>) {
+pub(super) async fn supervise_rust_tunnel(
+    core: std::sync::Weak<Core>,
+    attempt: u64,
+    mut tunnel: blether_ssh::Tunnel,
+    cfg: blether_ssh::Config,
+    login: Arc<SshLogin>,
+) {
     let Some(mut network) = core.upgrade().map(|c| c.network.subscribe()) else { return };
     let mut backoff = Duration::from_secs(1);
     // Reopen without waiting: the network changed, so the old session is gone for sure.
@@ -570,7 +567,16 @@ pub(super) async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, attempt: 
                     // Asking again every few seconds would not help these: give up.
                     use blether_ssh::Error as E;
                     let fatal = login.cancelled()
-                        || matches!(e, E::UnknownHostKey(_) | E::HostKeyChanged { .. } | E::Cancelled | E::Auth(_) | E::KeyRefused(_) | E::KeyNeeded(_) | E::Key(_));
+                        || matches!(
+                            e,
+                            E::UnknownHostKey(_)
+                                | E::HostKeyChanged { .. }
+                                | E::Cancelled
+                                | E::Auth(_)
+                                | E::KeyRefused(_)
+                                | E::KeyNeeded(_)
+                                | E::Key(_)
+                        );
                     if fatal {
                         let problem = rust_tunnel_problem(&login, &e);
                         let id = login.profile_id.clone();
@@ -588,10 +594,9 @@ pub(super) async fn supervise_rust_tunnel(core: std::sync::Weak<Core>, attempt: 
 /// that cannot be read blocks them rather than letting them go direct.
 pub fn media_proxy(profile: &Profile) -> Option<String> {
     match &profile.target {
-        Target::Remote { proxy, .. } => proxy
-            .as_deref()
-            .filter(|p| !p.trim().is_empty())
-            .map(|p| Proxy::parse(p).map_or_else(|_| "socks5h://0.0.0.0:9".into(), |p| p.url())),
+        Target::Remote { proxy, .. } => {
+            proxy.as_deref().filter(|p| !p.trim().is_empty()).map(|p| Proxy::parse(p).map_or_else(|_| "socks5h://0.0.0.0:9".into(), |p| p.url()))
+        }
         _ => None,
     }
 }

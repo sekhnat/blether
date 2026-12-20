@@ -17,7 +17,6 @@ pub enum AccountAction {
     Ghost { nick: String },
 }
 
-
 /// The command for the network's server buffer. WeeChat hides the password where it shows the
 /// message (`irc.look.nicks_hide_password`, NickServ by default).
 pub fn account_command(action: &AccountAction) -> Result<String, String> {
@@ -73,8 +72,7 @@ pub fn sasl_result(lines: &[(Vec<String>, String)]) -> SignInResult {
     } else {
         None
     };
-    let messages =
-        lines.iter().filter(|(t, _)| has(t, &SASL_OK) || has(t, &SASL_FAILED)).map(|(_, m)| m.clone()).collect();
+    let messages = lines.iter().filter(|(t, _)| has(t, &SASL_OK) || has(t, &SASL_FAILED)).map(|(_, m)| m.clone()).collect();
     SignInResult { ok, messages }
 }
 

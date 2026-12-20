@@ -83,7 +83,8 @@ async fn secured_data_and_the_passphrase_are_managed() {
     core.set_passphrase(Some("a long passphrase"), true).await.unwrap();
     until("encrypted", || async { core.secured_data().await.unwrap().passphrase == Some(true) }).await;
     assert_eq!(secrets::get("secured", Kind::WeechatPassphrase).as_deref(), Some("a long passphrase"));
-    until("sec.conf encrypted", || async { std::fs::read_to_string(wc.dir().join("sec.conf")).unwrap_or_default().contains("__passphrase__ = on") }).await;
+    until("sec.conf encrypted", || async { std::fs::read_to_string(wc.dir().join("sec.conf")).unwrap_or_default().contains("__passphrase__ = on") })
+        .await;
 
     core.set_passphrase(None, false).await.unwrap();
     until("not encrypted", || async { core.secured_data().await.unwrap().passphrase == Some(false) }).await;

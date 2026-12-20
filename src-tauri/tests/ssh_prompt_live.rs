@@ -60,12 +60,7 @@ impl Recorder {
         self.wait(|| self.prompts().into_iter().nth(n)).await
     }
     fn connected(&self) -> usize {
-        self.events
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected))
-            .count()
+        self.events.lock().unwrap().iter().filter(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).count()
     }
     fn statuses(&self) -> Vec<String> {
         self.events
@@ -186,7 +181,10 @@ async fn ssh_prompts_ask_retry_save_reuse_cancel() {
     let p4 = rec.prompt(3).await;
     tokio::time::timeout(Duration::from_secs(2), core.retry_now()).await.expect("retry_now waited for the prompt");
     tokio::time::timeout(Duration::from_secs(2), core.network_changed()).await.expect("network_changed waited for the prompt");
-    tokio::time::timeout(Duration::from_secs(2), core.connection_info()).await.expect("connection_info waited for the prompt").expect_err("not connected yet");
+    tokio::time::timeout(Duration::from_secs(2), core.connection_info())
+        .await
+        .expect("connection_info waited for the prompt")
+        .expect_err("not connected yet");
     assert_eq!(core.ssh_prompts(), vec![p4.clone()], "the prompt is still open");
     core.disconnect().await;
     assert!(pending.await.unwrap().is_err());

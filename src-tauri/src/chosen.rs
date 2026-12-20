@@ -3,9 +3,9 @@
 //! [`crate::write_chosen`] refuse any other path, so the page cannot have a file of its own
 //! choosing read or written, only one the person picked in the last few minutes.
 
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -33,11 +33,7 @@ impl Chosen {
 
 /// `Ok` if the person chose `path`.
 pub(crate) fn check(handle: &AppHandle, path: &str) -> Result<(), String> {
-    if handle.try_state::<Chosen>().is_some_and(|c| c.contains(path)) {
-        Ok(())
-    } else {
-        Err("This file was not chosen in Blether.".into())
-    }
+    if handle.try_state::<Chosen>().is_some_and(|c| c.contains(path)) { Ok(()) } else { Err("This file was not chosen in Blether.".into()) }
 }
 
 /// A file type offered by a dialog.
@@ -79,7 +75,12 @@ async fn chosen_from(
 
 /// Choose a file to read (the system's dialog); `None` if cancelled.
 #[tauri::command]
-pub(crate) async fn choose_open(window: tauri::Window, chosen: State<'_, Chosen>, title: String, filters: Vec<Filter>) -> Result<Option<String>, String> {
+pub(crate) async fn choose_open(
+    window: tauri::Window,
+    chosen: State<'_, Chosen>,
+    title: String,
+    filters: Vec<Filter>,
+) -> Result<Option<String>, String> {
     let builder = dialog(&window, title, &filters);
     chosen_from(&chosen, |done| builder.pick_file(done)).await
 }

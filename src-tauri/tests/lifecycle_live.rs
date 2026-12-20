@@ -198,9 +198,7 @@ async fn a_view_switched_away_and_back_tells_weechat_only_the_last() {
     let core = connected(&wc).await;
     let home = buffer_id(&core, "core.weechat").await;
     let far = buffer_id(&core, "core.far").await;
-    let in_hotlist = |id: BufferId| {
-        wc.get("/api/hotlist").as_array().unwrap().iter().any(|h| h["buffer_id"].as_f64().unwrap() as i64 == id)
-    };
+    let in_hotlist = |id: BufferId| wc.get("/api/hotlist").as_array().unwrap().iter().any(|h| h["buffer_id"].as_f64().unwrap() as i64 == id);
     until("far in WeeChat's hotlist", || in_hotlist(far)).await;
     core.set_view(Some(home), None, true).await;
     let home_marker = wc.get("/api/buffers/core.weechat")["last_read_line_id"].clone();

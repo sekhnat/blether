@@ -10,7 +10,10 @@ use super::reply::messages;
 const IGNORES: &str = "/ignore";
 
 use super::*;
-use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Proxies, ProxyForm, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
+use crate::admin::{
+    self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay,
+    PluginAction, Plugins, Proxies, ProxyForm, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers,
+};
 
 /// How long NickServ is given to answer.
 const NICKSERV_WAIT: Duration = Duration::from_secs(6);
@@ -124,13 +127,17 @@ impl Core {
         let (topic, modes) = {
             let state = self.state();
             let meta = state.model.meta(id).ok_or("the channel's buffer is gone")?;
-            (meta.title.iter().map(|s| s.text.as_str()).collect::<String>(), meta.modes.trim_start_matches('+').split_whitespace().next().unwrap_or("").to_owned())
+            (
+                meta.title.iter().map(|s| s.text.as_str()).collect::<String>(),
+                meta.modes.trim_start_matches('+').split_whitespace().next().unwrap_or("").to_owned(),
+            )
         };
         let mut info = ChannelInfo { server: server.into(), channel: channel.into(), topic, modes, ..Default::default() };
         let has_324 = |l: &[Line]| l.iter().any(|l| l.tags.iter().any(|t| t == "irc_324"));
         let params = admin::param_modes(self.chanmodes(server).await.as_deref());
         if let Ok(lines) = self.run_for_reply(&name, "/mode", Duration::from_secs(4), has_324).await
-            && let Some((modes, key, limit)) = lines.iter().rev().find(|l| l.tags.iter().any(|t| t == "irc_324")).and_then(|l| admin::parse_mode_reply(&l.message, &params))
+            && let Some((modes, key, limit)) =
+                lines.iter().rev().find(|l| l.tags.iter().any(|t| t == "irc_324")).and_then(|l| admin::parse_mode_reply(&l.message, &params))
         {
             (info.modes, info.key, info.limit) = (modes, key, limit);
         }
@@ -154,7 +161,8 @@ impl Core {
         let (name, _) = self.channel_buffer(server, channel)?;
         let (entry, end) = mode.tags();
         let tagged = |l: &Line, tag: &str| l.tags.iter().any(|t| t == tag);
-        let lines = self.run_for_reply(&name, &format!("/mode +{}", mode.letter()), Duration::from_secs(20), |l| l.iter().any(|l| tagged(l, end))).await?;
+        let lines =
+            self.run_for_reply(&name, &format!("/mode +{}", mode.letter()), Duration::from_secs(20), |l| l.iter().any(|l| tagged(l, end))).await?;
         Ok(lines.iter().filter(|l| tagged(l, entry)).filter_map(|l| admin::parse_list_entry(&l.message)).collect())
     }
 
@@ -192,7 +200,12 @@ impl Core {
     fn nickserv_buffers(&self, server: &str) -> Vec<BufferId> {
         let state = self.state();
         let names = [format!("irc.server.{server}"), format!("irc.{server}.nickserv")];
-        state.model.buffer_ids().into_iter().filter(|id| state.model.meta(*id).is_some_and(|m| names.iter().any(|n| m.name.eq_ignore_ascii_case(n)))).collect()
+        state
+            .model
+            .buffer_ids()
+            .into_iter()
+            .filter(|id| state.model.meta(*id).is_some_and(|m| names.iter().any(|n| m.name.eq_ignore_ascii_case(n))))
+            .collect()
     }
 
     /// Ask NickServ, on a connected network, and return what it answers within a few seconds (in

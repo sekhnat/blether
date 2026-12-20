@@ -2,9 +2,9 @@
 //! connection to it has seen, in `alerted.json` in Blether's data directory. A sync off screen
 //! notifies the lines after it, which arrived while Blether was disconnected.
 
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use parking_lot::Mutex;
 
 /// `$XDG_DATA_HOME/blether/alerted.json`.
 pub fn path() -> PathBuf {

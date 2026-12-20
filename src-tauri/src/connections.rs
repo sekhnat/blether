@@ -5,9 +5,9 @@
 //! gives its buffers app-wide ids ([`Ids`]): two WeeChats can use the same buffer id. The
 //! window layer is the [`Hub`] they all report to.
 
+use parking_lot::Mutex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use parking_lot::Mutex;
 
 use futures_util::future::join_all;
 use weechat_api::BufferId;

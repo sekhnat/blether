@@ -41,8 +41,9 @@ fn apply(c: &mut Criterion) {
             criterion::BatchSize::LargeInput,
         )
     });
-    let nicks: Vec<Event> =
-        (0..5000).map(|id| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, name: format!("nick{id}"), visible: true, ..Nick::default() }) }).collect();
+    let nicks: Vec<Event> = (0..5000)
+        .map(|id| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, name: format!("nick{id}"), visible: true, ..Nick::default() }) })
+        .collect();
     c.bench_function("apply 5000 nicks", |b| {
         b.iter_batched(
             model,
@@ -62,7 +63,8 @@ fn apply(c: &mut Criterion) {
         m.reset(None, &[buffer], &[], -300);
         m
     };
-    let between: Vec<Event> = (0..500).map(|i| 1001 + i * 2).map(|y| Event::LineAdded { buffer_id: 1, line: Box::new(Line { id: y, y: y as i32, ..line(y) }) }).collect();
+    let between: Vec<Event> =
+        (0..500).map(|i| 1001 + i * 2).map(|y| Event::LineAdded { buffer_id: 1, line: Box::new(Line { id: y, y: y as i32, ..line(y) }) }).collect();
     c.bench_function("print 500 rows between 2000 of a free buffer", |b| {
         b.iter_batched(
             free,
@@ -75,8 +77,9 @@ fn apply(c: &mut Criterion) {
         )
     });
     // A netsplit: 2000 members, 1500 of them quitting.
-    let joined: Vec<Event> =
-        (0..2000).map(|id| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, name: format!("nick{id}"), visible: true, ..Nick::default() }) }).collect();
+    let joined: Vec<Event> = (0..2000)
+        .map(|id| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, name: format!("nick{id}"), visible: true, ..Nick::default() }) })
+        .collect();
     let split: Vec<Event> =
         (0..1500).map(|id| Event::NickRemoving { buffer_id: 1, nick: Box::new(Nick { id: id * 4 / 3, ..Nick::default() }) }).collect();
     c.bench_function("1500 of 2000 nicks quitting", |b| {
@@ -106,7 +109,8 @@ fn colours(c: &mut Criterion) {
     let parens = format!("see http://x.org/a_(b){}", ")".repeat(2000));
     c.bench_function("find the URL of a line ending in 2000 closing parentheses", |b| b.iter(|| color::find_urls(black_box(&parens))));
     // 64 KB: 500 URLs and 500 channels, a colour change every few words.
-    let crowded: String = (0..500).map(|i| format!("\u{19}F{:02}see https://example.org/{i} and #chan{i}, then words {} ", i % 16, "y".repeat(80))).collect();
+    let crowded: String =
+        (0..500).map(|i| format!("\u{19}F{:02}see https://example.org/{i} and #chan{i}, then words {} ", i % 16, "y".repeat(80))).collect();
     assert!(crowded.len() > 60_000);
     c.bench_function("parse a 64 KB line with 500 URLs and 500 channels", |b| b.iter(|| color::parse(black_box(&crowded))));
 }
@@ -116,9 +120,7 @@ fn searching(c: &mut Criterion) {
     let fetched: Vec<Line> = (0..20_000)
         .map(|id| Line { message: format!("message {id} about Rust, https://example.org/{id} and #chan{id} in it"), ..line(id) })
         .collect();
-    c.bench_function("make 20000 search lines from fetched lines", |b| {
-        b.iter(|| fetched.iter().map(SearchLine::from_line).collect::<Vec<_>>())
-    });
+    c.bench_function("make 20000 search lines from fetched lines", |b| b.iter(|| fetched.iter().map(SearchLine::from_line).collect::<Vec<_>>()));
     let lines: Vec<SearchLine> = fetched.iter().map(|l| SearchLine::from_view(&LineView::from_line(l))).collect();
     let q = |text: &str| SearchQuery { text: text.into(), ..SearchQuery::default() };
     c.bench_function("search 20000 lines for a word found nowhere", |b| b.iter(|| search(lines.iter(), black_box(&q("python")))));

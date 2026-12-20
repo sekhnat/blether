@@ -1,46 +1,46 @@
 pub mod admin;
 pub mod alerted;
 mod alerts;
+#[cfg(desktop)]
+mod autostart;
 mod chosen;
 mod commands;
 pub mod connections;
-#[cfg(desktop)]
-mod autostart;
 pub mod core;
 mod custom_css;
 #[cfg(desktop)]
 mod desktop;
-#[cfg(mobile)]
-mod mobile;
 pub mod drafts;
 pub mod history;
 pub mod irc_link;
 pub mod irc_setup;
 pub mod media;
 pub mod mentions;
+#[cfg(mobile)]
+mod mobile;
 pub mod push;
-pub mod saved;
 #[cfg(any(mobile, test))]
 mod read_notices;
+pub mod saved;
 pub mod upload;
 mod util;
 use util::now_ms;
-pub mod watch;
+pub mod profiles;
 pub mod secrets;
 pub mod settings;
 pub mod settings_io;
-pub mod profiles;
 pub mod ssh_login;
 #[cfg(desktop)]
 mod tray_badge;
+mod update_channel;
 #[cfg(desktop)]
 mod updates;
-mod update_channel;
+pub mod watch;
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
 use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -51,11 +51,11 @@ use weechat_model::Hotlist;
 
 #[cfg(desktop)]
 use crate::alerts::Alerter;
+use crate::commands::{admin::*, connection::*, manage::*, media::*, settings::*, uploads::*};
 use crate::connections::{Connections, Hub};
 use crate::core::{Alert, ConnectionInfo, Core, PageEvent, Problem, Status, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{NotifyOverride, Prefs, Profile, Settings, Target};
-use crate::commands::{admin::*, connection::*, manage::*, media::*, settings::*, uploads::*};
 
 /// The window layer, which every connection reports to ([`Hub`]).
 struct TauriShell {

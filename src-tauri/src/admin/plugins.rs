@@ -122,11 +122,10 @@ mod tests {
         assert_eq!(autoload_with("irc,relay,tcl", "tcl", false), "irc,relay");
         assert_eq!(autoload_with("*,!py*", "python", true), "*");
         let p = plugins(&s(&["irc", "relay"]), &s(&["irc", "relay", "ruby", "bad name"]), "*,!ruby");
-        assert_eq!(p.plugins.iter().map(|p| (p.name.as_str(), p.loaded, p.autoload)).collect::<Vec<_>>(), [
-            ("irc", true, true),
-            ("relay", true, true),
-            ("ruby", false, false)
-        ]);
+        assert_eq!(
+            p.plugins.iter().map(|p| (p.name.as_str(), p.loaded, p.autoload)).collect::<Vec<_>>(),
+            [("irc", true, true), ("relay", true, true), ("ruby", false, false)]
+        );
         assert_eq!(plugin_command(PluginAction::Reload, "relay").unwrap(), "/plugin reload relay");
         assert!(plugin_command(PluginAction::Unload, "relay").is_err());
         assert!(plugin_command(PluginAction::Load, "a b").is_err());

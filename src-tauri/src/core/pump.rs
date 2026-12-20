@@ -56,7 +56,10 @@ impl Core {
                     self.store_lines(*buffer_id, std::slice::from_ref(line));
                 }
                 // WeeChat's own input line is not kept in the history: nothing to write per key.
-                Event::BufferChanged { change: weechat_api::event::BufferChange::InputTextChanged | weechat_api::event::BufferChange::InputCursorMoved, .. } => {}
+                Event::BufferChanged {
+                    change: weechat_api::event::BufferChange::InputTextChanged | weechat_api::event::BufferChange::InputCursorMoved,
+                    ..
+                } => {}
                 Event::BufferOpened(b) | Event::BufferChanged { buffer: b, .. } => self.store_buffer(b),
                 Event::BufferClosed { buffer_id } => {
                     self.state().descriptions.remove(buffer_id);
@@ -96,9 +99,9 @@ impl Core {
             self.read_later(id);
         }
         // (WeeChat's answers to Blether's `/secure decrypt` change no count worth fetching.)
-        if events.iter().any(|ev| {
-            matches!(ev, Event::LineAdded { buffer_id, line } if !viewed_line.contains(buffer_id) && !answers.contains(&(*buffer_id, line.id)))
-        }) {
+        if events.iter().any(
+            |ev| matches!(ev, Event::LineAdded { buffer_id, line } if !viewed_line.contains(buffer_id) && !answers.contains(&(*buffer_id, line.id))),
+        ) {
             self.hotlist_kick.notify_one();
         }
         deltas
@@ -176,7 +179,12 @@ impl Core {
     }
 
     /// A fresh full state from WeeChat (each connection and reconnection). In this order:
-    pub(super) async fn on_synced(self: &Arc<Self>, version: weechat_api::Version, buffers: Vec<weechat_api::Buffer>, hotlist: Vec<weechat_api::HotlistEntry>) {
+    pub(super) async fn on_synced(
+        self: &Arc<Self>,
+        version: weechat_api::Version,
+        buffers: Vec<weechat_api::Buffer>,
+        hotlist: Vec<weechat_api::HotlistEntry>,
+    ) {
         // 1. Forget what was known of the previous connection.
         self.state().scripts = None;
         self.state().search_cache.clear();
@@ -187,10 +195,9 @@ impl Core {
         if let Some((store, profile)) = self.history() {
             let stored = tokio::task::spawn_blocking(move || store.buffers(&profile)).await;
             let stored: HashMap<String, (i64, i64)> = match stored {
-                Ok(Ok(b)) => b
-                    .into_iter()
-                    .filter_map(|b| Some((b.meta.name, (b.oldest?.timestamp_millis(), b.newest?.timestamp_millis()))))
-                    .collect(),
+                Ok(Ok(b)) => {
+                    b.into_iter().filter_map(|b| Some((b.meta.name, (b.oldest?.timestamp_millis(), b.newest?.timestamp_millis())))).collect()
+                }
                 _ => HashMap::new(),
             };
             self.state().stored = stored;

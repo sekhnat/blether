@@ -71,22 +71,55 @@ pub enum BufferChange {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     BufferOpened(Box<Buffer>),
-    BufferChanged { change: BufferChange, buffer: Box<Buffer> },
+    BufferChanged {
+        change: BufferChange,
+        buffer: Box<Buffer>,
+    },
     BufferClosing(Box<Buffer>),
-    BufferClosed { buffer_id: BufferId },
-    LineAdded { buffer_id: BufferId, line: Box<Line> },
-    LineDataChanged { buffer_id: BufferId, line: Box<Line> },
-    NickGroupAdded { buffer_id: BufferId, group: Box<NickGroup> },
-    NickGroupChanged { buffer_id: BufferId, group: Box<NickGroup> },
-    NickGroupRemoving { buffer_id: BufferId, group: Box<NickGroup> },
-    NickAdded { buffer_id: BufferId, nick: Box<Nick> },
-    NickChanged { buffer_id: BufferId, nick: Box<Nick> },
-    NickRemoving { buffer_id: BufferId, nick: Box<Nick> },
+    BufferClosed {
+        buffer_id: BufferId,
+    },
+    LineAdded {
+        buffer_id: BufferId,
+        line: Box<Line>,
+    },
+    LineDataChanged {
+        buffer_id: BufferId,
+        line: Box<Line>,
+    },
+    NickGroupAdded {
+        buffer_id: BufferId,
+        group: Box<NickGroup>,
+    },
+    NickGroupChanged {
+        buffer_id: BufferId,
+        group: Box<NickGroup>,
+    },
+    NickGroupRemoving {
+        buffer_id: BufferId,
+        group: Box<NickGroup>,
+    },
+    NickAdded {
+        buffer_id: BufferId,
+        nick: Box<Nick>,
+    },
+    NickChanged {
+        buffer_id: BufferId,
+        nick: Box<Nick>,
+    },
+    NickRemoving {
+        buffer_id: BufferId,
+        nick: Box<Nick>,
+    },
     Upgrade,
     UpgradeEnded,
     Quit,
     /// An event this client does not know (newer relay); kept for logging.
-    Unknown { name: String, buffer_id: BufferId, body: Value },
+    Unknown {
+        name: String,
+        buffer_id: BufferId,
+        body: Value,
+    },
 }
 
 impl Event {
@@ -117,30 +150,14 @@ impl Event {
             "input_text_cursor_moved" => change(InputCursorMoved)?,
             "buffer_closing" => Event::BufferClosing(buffer()?),
             "buffer_closed" => Event::BufferClosed { buffer_id },
-            "buffer_line_added" => {
-                Event::LineAdded { buffer_id, line: Box::new(frame.body()?) }
-            }
-            "buffer_line_data_changed" => {
-                Event::LineDataChanged { buffer_id, line: Box::new(frame.body()?) }
-            }
-            "nicklist_group_added" => {
-                Event::NickGroupAdded { buffer_id, group: Box::new(frame.body()?) }
-            }
-            "nicklist_group_changed" => {
-                Event::NickGroupChanged { buffer_id, group: Box::new(frame.body()?) }
-            }
-            "nicklist_group_removing" => {
-                Event::NickGroupRemoving { buffer_id, group: Box::new(frame.body()?) }
-            }
-            "nicklist_nick_added" => {
-                Event::NickAdded { buffer_id, nick: Box::new(frame.body()?) }
-            }
-            "nicklist_nick_changed" => {
-                Event::NickChanged { buffer_id, nick: Box::new(frame.body()?) }
-            }
-            "nicklist_nick_removing" => {
-                Event::NickRemoving { buffer_id, nick: Box::new(frame.body()?) }
-            }
+            "buffer_line_added" => Event::LineAdded { buffer_id, line: Box::new(frame.body()?) },
+            "buffer_line_data_changed" => Event::LineDataChanged { buffer_id, line: Box::new(frame.body()?) },
+            "nicklist_group_added" => Event::NickGroupAdded { buffer_id, group: Box::new(frame.body()?) },
+            "nicklist_group_changed" => Event::NickGroupChanged { buffer_id, group: Box::new(frame.body()?) },
+            "nicklist_group_removing" => Event::NickGroupRemoving { buffer_id, group: Box::new(frame.body()?) },
+            "nicklist_nick_added" => Event::NickAdded { buffer_id, nick: Box::new(frame.body()?) },
+            "nicklist_nick_changed" => Event::NickChanged { buffer_id, nick: Box::new(frame.body()?) },
+            "nicklist_nick_removing" => Event::NickRemoving { buffer_id, nick: Box::new(frame.body()?) },
             "upgrade" => Event::Upgrade,
             "upgrade_ended" => Event::UpgradeEnded,
             "quit" => Event::Quit,

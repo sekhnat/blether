@@ -16,12 +16,8 @@ async fn paste_upload_remember_and_delete() {
     let dir = tempfile::tempdir().unwrap();
     let uploads = Uploads::new(dir.path().join("uploads.json"));
     let cache = MediaCache::default();
-    let prefs = Prefs {
-        upload_target: UploadTarget::Up1,
-        upload_up1_server: srv.url.clone(),
-        upload_up1_api_key: srv.api_key.clone(),
-        ..Prefs::default()
-    };
+    let prefs =
+        Prefs { upload_target: UploadTarget::Up1, upload_up1_server: srv.url.clone(), upload_up1_api_key: srv.api_key.clone(), ..Prefs::default() };
     // A PNG (sniffed from its bytes whatever the clipboard said) with a text chunk.
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.extend(b"not really a valid png body, but infer only needs the signature");

@@ -5,7 +5,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use blether_lib::admin::{AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, NewRelayPort, OurRelay, PluginAction, ProxyForm, Trigger, TriggerAction};
+use blether_lib::admin::{
+    AccountAction, Alias, ChannelChange, Filter, FilterAction, ListMode, NewRelayPort, OurRelay, PluginAction, ProxyForm, Trigger, TriggerAction,
+};
 use blether_lib::core::{ConnState, Core, Shell, UiEvent};
 use blether_lib::settings::{Prefs, Profile, Target};
 use weechat_api::Credentials;
@@ -63,7 +65,13 @@ async fn filters_are_listed_added_edited_switched_and_deleted() {
 
     let smart = Filter { name: "smart".into(), enabled: true, buffers: vec!["irc.*".into()], tags: "irc_smart_filter".into(), regex: "*".into() };
     core.save_filter(&smart, None).await.unwrap();
-    let text = Filter { name: "bots".into(), enabled: true, buffers: vec!["irc.libera.#a".into(), "irc.libera.#b".into()], tags: "*".into(), regex: "!^bot\\t.* / x".into() };
+    let text = Filter {
+        name: "bots".into(),
+        enabled: true,
+        buffers: vec!["irc.libera.#a".into(), "irc.libera.#b".into()],
+        tags: "*".into(),
+        regex: "!^bot\\t.* / x".into(),
+    };
     core.save_filter(&text, None).await.unwrap();
     let f = core.filters().await.unwrap();
     assert_eq!(f.filters, [text.clone(), smart.clone()]);
@@ -86,7 +94,10 @@ async fn filters_are_listed_added_edited_switched_and_deleted() {
     core.filter_action(FilterAction::Delete, "robots").await.unwrap();
     assert_eq!(core.filters().await.unwrap().filters.len(), 1);
     // Saved in weechat.conf.
-    until("saved", || async { std::fs::read_to_string(wc.dir().join("weechat.conf")).unwrap_or_default().contains("smart = on;irc.*;irc_smart_filter;*") }).await;
+    until("saved", || async {
+        std::fs::read_to_string(wc.dir().join("weechat.conf")).unwrap_or_default().contains("smart = on;irc.*;irc_smart_filter;*")
+    })
+    .await;
     assert!(core.save_filter(&Filter { name: "a b".into(), ..smart.clone() }, None).await.is_err());
     assert!(core.filter_action(FilterAction::Delete, "x /quit").await.is_err());
 }
@@ -100,11 +111,10 @@ async fn ignores_are_listed_added_and_deleted() {
     core.add_ignore("b@example.org", Some("libera"), Some("#rust")).await.unwrap();
     core.add_ignore("re:^bot[0-9]$", Some("oftc"), None).await.unwrap();
     let list = core.ignores().await.unwrap();
-    assert_eq!(list.iter().map(|i| (i.mask.as_str(), i.server.as_str(), i.channel.as_str())).collect::<Vec<_>>(), [
-        ("^spam.*$", "*", "*"),
-        ("^b@example\\.org$", "libera", "#rust"),
-        ("^^bot[0-9]$$", "oftc", "*"),
-    ]);
+    assert_eq!(
+        list.iter().map(|i| (i.mask.as_str(), i.server.as_str(), i.channel.as_str())).collect::<Vec<_>>(),
+        [("^spam.*$", "*", "*"), ("^b@example\\.org$", "libera", "#rust"), ("^^bot[0-9]$$", "oftc", "*"),]
+    );
     // The first one deleted: the others' numbers change, and the right one still goes.
     core.delete_ignore(&list[0]).await.unwrap();
     core.delete_ignore(&list[2]).await.unwrap();
@@ -133,7 +143,11 @@ async fn a_channel_is_read_and_changed() {
     let core = connected(&wc).await;
     core.run_commands(
         "core.weechat",
-        &[format!("/server add ergo 127.0.0.1/{} -notls -nicks=chanop -autojoin=#other", ergo.port), "/set irc.server.ergo.anti_flood 0".into(), "/connect ergo".into()],
+        &[
+            format!("/server add ergo 127.0.0.1/{} -notls -nicks=chanop -autojoin=#other", ergo.port),
+            "/set irc.server.ergo.anti_flood 0".into(),
+            "/connect ergo".into(),
+        ],
     )
     .await
     .unwrap();
@@ -159,7 +173,8 @@ async fn a_channel_is_read_and_changed() {
 
     change(ChannelChange::List { mode: ListMode::Bans, mask: "bad!*@*".into(), add: true }).await;
     change(ChannelChange::List { mode: ListMode::Exceptions, mask: "good!*@*".into(), add: true }).await;
-    until("ban listed", || async { core.channel_mode_list("ergo", "#live", ListMode::Bans).await.unwrap().iter().any(|e| e.mask == "bad!*@*") }).await;
+    until("ban listed", || async { core.channel_mode_list("ergo", "#live", ListMode::Bans).await.unwrap().iter().any(|e| e.mask == "bad!*@*") })
+        .await;
     let bans = core.channel_mode_list("ergo", "#live", ListMode::Bans).await.unwrap();
     assert!(bans[0].about.contains("chanop"), "{bans:?}");
     assert_eq!(core.channel_mode_list("ergo", "#live", ListMode::Exceptions).await.unwrap()[0].mask, "good!*@*");
@@ -177,7 +192,13 @@ async fn a_channel_is_read_and_changed() {
         i.topic.is_empty() && !i.modes.contains('m') && i.key.is_none() && i.limit.is_none() && i.autojoin
     })
     .await;
-    until("saved", || async { std::fs::read_to_string(wc.dir().join("irc.conf")).unwrap_or_default().lines().any(|l| l.starts_with("ergo.autojoin =") && l.contains("#live")) }).await;
+    until("saved", || async {
+        std::fs::read_to_string(wc.dir().join("irc.conf"))
+            .unwrap_or_default()
+            .lines()
+            .any(|l| l.starts_with("ergo.autojoin =") && l.contains("#live"))
+    })
+    .await;
     change(ChannelChange::Autojoin { on: false }).await;
     until("not joined on start", || async { !core.channel_info("ergo", "#live").await.unwrap().autojoin }).await;
     change(ChannelChange::Invite { nick: "nobody".into() }).await;
@@ -211,11 +232,15 @@ async fn an_account_is_registered_identified_and_used_for_sasl() {
     assert_eq!(core.test_sign_in("ergo").await.unwrap().ok, None);
     until("connected again", || async { core.network_connected("ergo") }).await;
     // SASL with the account, then with a wrong password.
-    core.run_commands("core.weechat", &["/set irc.server.ergo.sasl_username acct".into(), "/set irc.server.ergo.sasl_password hunter22".into()]).await.unwrap();
+    core.run_commands("core.weechat", &["/set irc.server.ergo.sasl_username acct".into(), "/set irc.server.ergo.sasl_password hunter22".into()])
+        .await
+        .unwrap();
     let r = core.test_sign_in("ergo").await.unwrap();
     assert_eq!(r.ok, Some(true), "{r:?}");
     until("connected again", || async { core.network_connected("ergo") }).await;
-    core.run_commands("core.weechat", &["/set irc.server.ergo.sasl_password wrong".into(), "/set irc.server.ergo.sasl_fail continue".into()]).await.unwrap();
+    core.run_commands("core.weechat", &["/set irc.server.ergo.sasl_password wrong".into(), "/set irc.server.ergo.sasl_fail continue".into()])
+        .await
+        .unwrap();
     let r = core.test_sign_in("ergo").await.unwrap();
     assert_eq!(r.ok, Some(false), "{r:?}");
     assert!(!r.messages.is_empty());
@@ -326,7 +351,9 @@ async fn the_relay_is_read_and_changed() {
     assert!(r.clients.iter().any(|c| c.protocol == "api"), "{r:?}");
 
     let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    core.add_relay_port(&NewRelayPort { protocol: "weechat".into(), tls: false, ip: Some("ipv4".into()), port: Some(free), path: None }).await.unwrap();
+    core.add_relay_port(&NewRelayPort { protocol: "weechat".into(), tls: false, ip: Some("ipv4".into()), port: Some(free), path: None })
+        .await
+        .unwrap();
     until("added", || async { core.relay(&ours).await.unwrap().ports.iter().any(|p| p.name == "ipv4.weechat" && p.port == Some(free)) }).await;
     core.delete_relay_port("ipv4.weechat", &ours).await.unwrap();
     until("removed", || async { !core.relay(&ours).await.unwrap().ports.iter().any(|p| p.name == "ipv4.weechat") }).await;
@@ -339,7 +366,9 @@ async fn the_relay_is_read_and_changed() {
     assert!(signs_in(&wc, "n3w pass").await);
 
     // Kept in the secured data when it was there.
-    core.run_commands("core.weechat", &["/secure set relay_pw n3w pass".into(), "/set relay.network.password \"${sec.data.relay_pw}\"".into()]).await.unwrap();
+    core.run_commands("core.weechat", &["/secure set relay_pw n3w pass".into(), "/set relay.network.password \"${sec.data.relay_pw}\"".into()])
+        .await
+        .unwrap();
     until("secured", || async { core.relay(&ours).await.unwrap().password_secured }).await;
     core.set_relay_password("third").await.unwrap();
     assert!(core.relay(&ours).await.unwrap().password_secured);
@@ -390,14 +419,26 @@ async fn proxies_are_added_edited_used_and_deleted() {
     until("network", || async { core.proxies().await.unwrap().networks.len() == 1 }).await;
     assert!(core.proxies().await.unwrap().proxies.is_empty());
 
-    let tor = ProxyForm { name: "tor".into(), kind: "socks5".into(), address: "127.0.0.1".into(), port: 9050, ipv6: "disable".into(), username: "me".into(), password: Some("s3cret".into()) };
+    let tor = ProxyForm {
+        name: "tor".into(),
+        kind: "socks5".into(),
+        address: "127.0.0.1".into(),
+        port: 9050,
+        ipv6: "disable".into(),
+        username: "me".into(),
+        password: Some("s3cret".into()),
+    };
     core.save_proxy(&tor).await.unwrap();
     until("added", || async { core.proxies().await.unwrap().proxies.len() == 1 }).await;
     let p = core.proxies().await.unwrap().proxies.pop().unwrap();
-    assert_eq!((p.kind.as_str(), p.address.as_str(), p.port, p.ipv6.as_str(), p.username.as_str(), p.password), ("socks5", "127.0.0.1", 9050, "disable", "me", true));
+    assert_eq!(
+        (p.kind.as_str(), p.address.as_str(), p.port, p.ipv6.as_str(), p.username.as_str(), p.password),
+        ("socks5", "127.0.0.1", 9050, "disable", "me", true)
+    );
     // Edited, its password kept.
     core.save_proxy(&ProxyForm { kind: "http".into(), port: 3128, password: None, ..tor.clone() }).await.unwrap();
-    until("edited", || async { core.proxies().await.unwrap().proxies.first().is_some_and(|p| p.kind == "http" && p.port == 3128 && p.password) }).await;
+    until("edited", || async { core.proxies().await.unwrap().proxies.first().is_some_and(|p| p.kind == "http" && p.port == 3128 && p.password) })
+        .await;
 
     core.set_network_proxy("net", Some("tor")).await.unwrap();
     until("used", || async { core.proxies().await.unwrap().networks == [("net".to_owned(), Some("tor".to_owned()))] }).await;

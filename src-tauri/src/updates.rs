@@ -18,8 +18,8 @@
 //! `BLETHER_UPDATE_URL` replaces the channel's `latest.json` (tests; `{channel}` in it becomes
 //! `releases` or `main`); the signature is still checked against the built-in key.
 
-use std::path::{Component, Path, PathBuf};
 use parking_lot::Mutex;
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -44,7 +44,11 @@ pub use crate::update_channel::Channel;
 pub enum Kind {
     AppImage(PathBuf),
     /// By scripts/install.sh: `binary` is `<prefix>/lib/blether/blether`.
-    Script { prefix: PathBuf, binary: PathBuf, channel: Option<Channel> },
+    Script {
+        prefix: PathBuf,
+        binary: PathBuf,
+        channel: Option<Channel>,
+    },
     /// From a package (a program under /usr or /opt, or /app in a Flatpak), updated by the
     /// package manager.
     Package,
@@ -195,9 +199,7 @@ impl Updates {
                 // Checked against the public key before it is returned.
                 let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
                 let prefix = prefix.clone();
-                tauri::async_runtime::spawn_blocking(move || install_tarball(&bytes, &prefix))
-                    .await
-                    .map_err(|e| e.to_string())??;
+                tauri::async_runtime::spawn_blocking(move || install_tarball(&bytes, &prefix)).await.map_err(|e| e.to_string())??;
             }
             Kind::Package | Kind::Dev => unreachable!("checked above"),
         }
@@ -370,11 +372,7 @@ mod tests {
         unpack(&good, dir.path()).unwrap();
         assert!(dir.path().join("blether/install.sh").is_file());
 
-        for bad in [
-            tarball(&[("blether/../../escape", b"x")]),
-            tarball(&[("other/blether", b"x")]),
-            tarball(&[("blether/blether", b"\x7fELF")]),
-        ] {
+        for bad in [tarball(&[("blether/../../escape", b"x")]), tarball(&[("other/blether", b"x")]), tarball(&[("blether/blether", b"\x7fELF")])] {
             let dir = tempfile::tempdir().unwrap();
             assert!(unpack(&bad, dir.path()).is_err());
             assert!(!dir.path().parent().unwrap().join("escape").exists());

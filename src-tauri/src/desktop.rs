@@ -2,9 +2,9 @@
 //! frame, autostart, self-update, sounds, fonts, custom CSS editing and the managed local
 //! WeeChat. Android has none of these (see `mobile.rs`).
 
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
 use parking_lot::Mutex;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 use tauri::image::Image;
@@ -19,7 +19,7 @@ use crate::core::{Sound, UiEvent};
 use crate::secrets::Kind;
 use crate::settings::{self, Prefs, Profile, Settings, Target};
 use crate::tray_badge::{self, TrayState};
-use crate::{alerts, autostart, custom_css, irc_link, secrets, updates, App, TauriShell, show_main};
+use crate::{App, TauriShell, alerts, autostart, custom_css, irc_link, secrets, show_main, updates};
 
 /// The tray icon and the badge it shows.
 pub(crate) struct Tray {
@@ -155,7 +155,6 @@ pub(crate) async fn set_autostart(enabled: bool, tray: bool) -> Result<autostart
     autostart::set(enabled, tray).map_err(|e| format!("{}: {e}", autostart::path().display()))
 }
 
-
 /// The answer to [`UiEvent::CloseAsk`]: keep running in the tray (hide) or quit; `remember`
 /// saves it as the `close_to_tray` setting. `None` (Esc) keeps the window open. Returns the
 /// preferences as saved.
@@ -183,7 +182,6 @@ pub(crate) async fn close_choice(handle: AppHandle, keep: Option<bool>, remember
     }
     Ok(prefs)
 }
-
 
 /// Whether to update, and the `update_channel` preference: copied out of the settings, whose
 /// lock is never held while an update is checked or installed.
@@ -222,7 +220,6 @@ pub(crate) async fn list_fonts() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(custom_css::list_fonts).await.unwrap_or_default()
 }
 
-
 /// Create `custom.css` from the template if needed and open it in the user's editor.
 #[tauri::command]
 pub(crate) fn edit_custom_css(handle: AppHandle) -> Result<String, String> {
@@ -243,7 +240,6 @@ pub(crate) fn test_sound(mode: crate::settings::SoundMode, file: Option<String>)
     };
     alerts::play_local(&sound).map_err(|e| format!("no sound player found (canberra-gtk-play, pw-play): {e}"))
 }
-
 
 #[derive(Serialize)]
 pub(crate) struct ManagedStatus {
@@ -290,18 +286,9 @@ pub(crate) async fn managed_service(app: State<'_, App>, action: String) -> Resu
         "enable" => m.set_enabled(true).await.map_err(|e| e.to_string())?,
         "disable" => m.set_enabled(false).await.map_err(|e| e.to_string())?,
         "restart" => {
-            let managed: Vec<String> = app
-                .settings
-                .lock()
-                .profiles
-                .iter()
-                .filter(|p| matches!(p.target, Target::Managed { .. }))
-                .map(|p| p.id.clone())
-                .collect();
-            let connected = managed
-                .iter()
-                .filter_map(|id| app.conns.get(id))
-                .find(|c| c.status().state == crate::core::ConnState::Connected);
+            let managed: Vec<String> =
+                app.settings.lock().profiles.iter().filter(|p| matches!(p.target, Target::Managed { .. })).map(|p| p.id.clone()).collect();
+            let connected = managed.iter().filter_map(|id| app.conns.get(id)).find(|c| c.status().state == crate::core::ConnState::Connected);
             match connected {
                 Some(core) => core.run_commands("core.weechat", &["/upgrade".into()]).await?,
                 None => m.restart().await.map_err(|e| e.to_string())?,
@@ -329,7 +316,8 @@ pub(crate) async fn managed_setup(handle: AppHandle, app: State<'_, App>, autost
     };
     // The keyring may wait for an unlock: not on an async worker.
     let key = id.clone();
-    let have_password = tauri::async_runtime::spawn_blocking(move || secrets::get(&key, Kind::Password).is_some()).await.map_err(|e| e.to_string())?;
+    let have_password =
+        tauri::async_runtime::spawn_blocking(move || secrets::get(&key, Kind::Password).is_some()).await.map_err(|e| e.to_string())?;
     if !m.is_provisioned() || !have_password {
         if m.is_active().await {
             m.stop().await.map_err(|e| e.to_string())?;
@@ -435,7 +423,6 @@ fn tray_image() -> Image<'static> {
     Image::from_bytes(include_bytes!("../icons/tray.png")).expect("icons/tray.png is a PNG")
 }
 
-
 /// The main window, created here rather than from the config so it gets a new-window
 /// handler: links that embedded players open (target=_blank, window.open) go to the system
 /// browser instead of nowhere. (No navigation filter: WebKitGTK reports the players' own
@@ -457,7 +444,6 @@ fn create_main_window(app: &AppHandle, decorated: bool, visible: bool) -> tauri:
         .build()?;
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests {

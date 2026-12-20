@@ -102,7 +102,8 @@ pub fn proxy_save_commands(p: &ProxyForm, new: bool) -> Result<Vec<String>, Stri
         return Err("a port (1 to 65535)".into());
     }
     let ipv6 = if p.ipv6.is_empty() { "auto" } else { p.ipv6.as_str() };
-    let set = |field: &str, kind: OptionKind, choices: &[&str], value: &str| set_field(format!("weechat.proxy.{}.{field}", p.name), kind, choices, value);
+    let set =
+        |field: &str, kind: OptionKind, choices: &[&str], value: &str| set_field(format!("weechat.proxy.{}.{field}", p.name), kind, choices, value);
     let mut cmds = Vec::new();
     if new {
         cmds.push(format!("/proxy add {} {} {address} {}", p.name, p.kind, p.port));
@@ -161,7 +162,14 @@ mod tests {
 
     #[test]
     fn proxies_from_options_and_commands() {
-        let p = proxies(&[o("tor.type", "socks5"), o("tor.address", "127.0.0.1"), o("tor.port", "9050"), o("tor.password", ""), o("work.type", "http"), o("work.password", "${sec.data.x}")]);
+        let p = proxies(&[
+            o("tor.type", "socks5"),
+            o("tor.address", "127.0.0.1"),
+            o("tor.port", "9050"),
+            o("tor.password", ""),
+            o("work.type", "http"),
+            o("work.password", "${sec.data.x}"),
+        ]);
         assert_eq!(p.len(), 2);
         assert_eq!((p[0].name.as_str(), p[0].kind.as_str(), p[0].port, p[0].password), ("tor", "socks5", 9050, false));
         assert!(p[1].password);
@@ -177,7 +185,10 @@ mod tests {
         let c = proxy_save_commands(&form, true).unwrap();
         assert_eq!(c[0], "/proxy add tor socks5 127.0.0.1 9050");
         let edit = proxy_save_commands(&form, false).unwrap();
-        assert_eq!(&edit[..3], ["/set weechat.proxy.tor.type socks5", "/set weechat.proxy.tor.address \"127.0.0.1\"", "/set weechat.proxy.tor.port 9050"]);
+        assert_eq!(
+            &edit[..3],
+            ["/set weechat.proxy.tor.type socks5", "/set weechat.proxy.tor.address \"127.0.0.1\"", "/set weechat.proxy.tor.port 9050"]
+        );
         assert!(c.contains(&"/set weechat.proxy.tor.username \"me \\\"x\\\"\"".to_owned()));
         assert!(c.contains(&"/secure set blether_proxy_tor p w".to_owned()));
         assert!(c.contains(&"/set weechat.proxy.tor.password \"${sec.data.blether_proxy_tor}\"".to_owned()));

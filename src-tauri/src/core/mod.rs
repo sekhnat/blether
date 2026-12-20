@@ -1,10 +1,13 @@
+use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use blether_store::{Before, Store};
+use chrono::{DateTime, Utc};
+use futures_util::StreamExt;
 use serde::Serialize;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use weechat_api::auth::Totp;
@@ -13,18 +16,15 @@ use weechat_api::{BufferId, Colors, Completion, Credentials, Eager, Endpoint, Ev
 use weechat_local::headless::Managed;
 use weechat_local::ssh::askpass::AskpassServer;
 use weechat_local::ssh::{self, RemoteTarget, Tunnel, TunnelConfig};
-use futures_util::StreamExt;
-pub use weechat_model::search::{Hit, SearchQuery};
 use weechat_model::search::search;
-use blether_store::{Before, Store};
-use chrono::{DateTime, Utc};
+pub use weechat_model::search::{Hit, SearchQuery};
 use weechat_model::{Away, Delta, Hotlist, LineView, Model};
 
 pub use crate::mentions::Mention;
-pub use crate::watch::WatchKind;
-use crate::watch::{Step as WatchStep, WatchPrefs, WatchState, watch_kind};
 use crate::settings::{NotifyOverride, Prefs, Profile, SoundMode, Target};
 use crate::ssh_login::{SshAnswer, SshLogin, SshPrompt};
+pub use crate::watch::WatchKind;
+use crate::watch::{Step as WatchStep, WatchPrefs, WatchState, watch_kind};
 
 /// WeeChat's core buffer: where most commands are run and print, and options are set.
 const CORE: &str = "core.weechat";
@@ -89,19 +89,31 @@ pub enum ConnState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Problem {
-    Auth { message: String },
+    Auth {
+        message: String,
+    },
     /// The profile does not remember its password and none was given for this session.
     PasswordRequired,
     TotpRequired,
     TotpInvalid,
     /// The relay's certificate is not trusted. `pinned`: the fingerprint trusted before, when
     /// there is one (the certificate changed: renewed, or someone is in between).
-    UntrustedCertificate { fingerprint: String, pinned: Option<String>, reason: weechat_api::CertProblem },
+    UntrustedCertificate {
+        fingerprint: String,
+        pinned: Option<String>,
+        reason: weechat_api::CertProblem,
+    },
     /// Android: the SSH server's host key is not confirmed yet (`SHA256:…`).
-    UnknownHostKey { fingerprint: String },
-    UnsupportedVersion { version: String },
+    UnknownHostKey {
+        fingerprint: String,
+    },
+    UnsupportedVersion {
+        version: String,
+    },
     NoCommonHashAlgo,
-    Setup { message: String },
+    Setup {
+        message: String,
+    },
 }
 
 impl From<FatalError> for Problem {
@@ -172,21 +184,35 @@ pub struct ConnectionInfo {
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UiEvent {
-    Status { status: Status },
+    Status {
+        status: Status,
+    },
     /// Model changes, in order: the page applies them all, then shows the result once.
-    Deltas { deltas: Vec<Delta> },
+    Deltas {
+        deltas: Vec<Delta>,
+    },
     /// ssh asks for a password or passphrase: show a pop-up, answer with
     /// [`Core::answer_ssh_prompt`].
-    SshPrompt { prompt: SshPrompt },
+    SshPrompt {
+        prompt: SshPrompt,
+    },
     /// The prompt was answered or withdrawn: close its pop-up.
-    SshPromptDone { id: u64 },
+    SshPromptDone {
+        id: u64,
+    },
     /// WeeChat's secured data is still encrypted: ask for its passphrase, answer with
     /// [`Core::answer_secure_prompt`].
-    SecurePrompt { prompt: SecurePrompt },
+    SecurePrompt {
+        prompt: SecurePrompt,
+    },
     /// The data was decrypted, or the question dropped: close the pop-up.
-    SecurePromptDone { id: u64 },
+    SecurePromptDone {
+        id: u64,
+    },
     /// A profile changed outside the connection form (e.g. an SSH secret was saved).
-    Profile { profile: Profile },
+    Profile {
+        profile: Profile,
+    },
     /// Window layer: the window is being closed for the first time; ask whether to keep
     /// running in the tray (answered with the `close_choice` command).
     CloseAsk,
@@ -211,15 +237,21 @@ pub enum UiEvent {
         unreadable: bool,
     },
     /// A notification's "Mark read": the buffer was marked read.
-    MarkRead { buffer_id: BufferId },
+    MarkRead {
+        buffer_id: BufferId,
+    },
     /// An `irc://` link to open (Blether is the desktop's handler for them).
-    IrcLink { link: crate::irc_link::IrcLink },
+    IrcLink {
+        link: crate::irc_link::IrcLink,
+    },
     /// Everything was marked read (from the window or the tray): mentions count as seen.
     AllRead,
     /// Android's font size changed (its scale, 1 = default): the page's text follows it.
     /// (Sent only on Android; declared everywhere, as the page's types come from here.)
     #[cfg_attr(desktop, allow(dead_code))]
-    SystemFontScale { scale: f32 },
+    SystemFontScale {
+        scale: f32,
+    },
 }
 
 /// What the page receives: an event, and the connection (profile id) it is about; none for
@@ -654,7 +686,6 @@ impl Core {
         let conn = self.connection().await?;
         conn.completion(buffer_id, text, Some(position)).await.map_err(|e| e.to_string())
     }
-
 }
 
 /// Split composer text into input commands (see [`Core::send_input`]).

@@ -2,9 +2,9 @@
 //! a profile that keeps its history connects (so no file exists until one does), and
 //! trimmed to the days set in Settings when opened and once a day.
 
+use parking_lot::Mutex;
 use std::path::PathBuf;
 use std::sync::Arc;
-use parking_lot::Mutex;
 
 use blether_store::Store;
 

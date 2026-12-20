@@ -69,7 +69,11 @@ impl Recorder {
             if let Some(v) = f(&self.events.lock().unwrap()) {
                 return v;
             }
-            assert!(tokio::time::Instant::now() < deadline, "timed out; events: {:#?}", self.events.lock().unwrap().iter().map(|e| format!("{e:?}").chars().take(160).collect::<String>()).collect::<Vec<_>>());
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out; events: {:#?}",
+                self.events.lock().unwrap().iter().map(|e| format!("{e:?}").chars().take(160).collect::<String>()).collect::<Vec<_>>()
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
@@ -78,9 +82,7 @@ impl Recorder {
         self.wait(move |evs| {
             evs.iter().rev().find_map(|e| match delta(e) {
                 Some(Delta::BufferOpened { buffer }) if buffer.meta.name == name => Some(buffer.meta.id),
-                Some(Delta::Reset { buffers, .. }) => {
-                    buffers.iter().find(|b| b.meta.name == name).map(|b| b.meta.id)
-                }
+                Some(Delta::Reset { buffers, .. }) => buffers.iter().find(|b| b.meta.name == name).map(|b| b.meta.id),
                 _ => None,
             })
         })
@@ -110,8 +112,7 @@ async fn connected_with(wc: &tk::TestWeechat, prefs: Prefs) -> (Arc<Core>, Arc<R
     let rec = Arc::new(Recorder::default());
     let core = Core::new(rec.clone(), prefs);
     core.connect(&unix_profile(wc), Credentials::new(tk::PASSWORD)).await.unwrap();
-    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
-        .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(())).await;
     (core, rec)
 }
 
@@ -299,9 +300,7 @@ async fn status_says_when_weechat_stops() {
     // Relay clients may not run /quit (relay.network.commands "*,!quit"); SIGTERM runs it, as
     // `systemctl stop` does (weechat.signal.sigterm "quit -yes").
     std::process::Command::new("kill").args(["-TERM", &wc.pid().to_string()]).status().unwrap();
-    let stopped = rec
-        .wait(|evs| statuses(evs).find(|s| s.state == ConnState::Reconnecting && s.reason == Some(DropReason::Stopped)).cloned())
-        .await;
+    let stopped = rec.wait(|evs| statuses(evs).find(|s| s.state == ConnState::Reconnecting && s.reason == Some(DropReason::Stopped)).cloned()).await;
     let message = stopped.message.unwrap();
     assert!(message.starts_with("WeeChat was stopped; Blether keeps trying every "), "{message}");
     core.disconnect().await;
@@ -315,15 +314,12 @@ async fn buffer_menu_commands_act_on_their_buffer() {
     let (core, rec) = connected(&wc).await;
     let id = rec.buffer_id("core.menu1").await;
     wc.command("/tk_print core.menu1 notify_message,nick_zoe zoe hello");
-    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == id)).then_some(()))
-        .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == id)).then_some(())).await;
 
     core.send_input(id, "/buffer clear").await.unwrap();
-    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LinesCleared { buffer_id }) if *buffer_id == id)).then_some(()))
-        .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LinesCleared { buffer_id }) if *buffer_id == id)).then_some(())).await;
     core.send_input(id, "/buffer close").await.unwrap();
-    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::BufferClosed { buffer_id }) if *buffer_id == id)).then_some(()))
-        .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::BufferClosed { buffer_id }) if *buffer_id == id)).then_some(())).await;
     assert!(core.buffer_name(id).is_none());
 }
 
@@ -336,13 +332,7 @@ async fn a_filter_command_updates_the_lines_shown() {
     let id = rec.buffer_id("core.filt").await;
     wc.command("/tk_print core.filt irc_join,nick_zoe --> zoe has joined");
     wc.command("/tk_print core.filt notify_message,nick_zoe zoe hello");
-    rec.wait(|evs| {
-        evs.iter()
-            .filter(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == id))
-            .nth(1)
-            .map(|_| ())
-    })
-    .await;
+    rec.wait(|evs| evs.iter().filter(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == id)).nth(1).map(|_| ())).await;
 
     core.send_input(id, "/filter add zjoins core.filt irc_join *").await.unwrap();
     let updated = rec
@@ -400,8 +390,7 @@ async fn buffer_keys_and_weechat_input_reach_the_ui() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notifications_and_read_state_follow_the_view() {
-    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add other").start()
-    else {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add other").start() else {
         return;
     };
     let (core, rec) = connected(&wc).await;
@@ -474,8 +463,7 @@ async fn marking_read_clears_weechats_counts_when_blether_has_none() {
 /// quiet time) in WeeChat; once the buffer is not focused they count again.
 #[tokio::test(flavor = "multi_thread")]
 async fn focused_buffer_lines_make_no_hotlist_traffic() {
-    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add read").command("/buffer add other").start()
-    else {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add read").command("/buffer add other").start() else {
         return;
     };
     let (core, rec) = connected(&wc).await;
@@ -487,10 +475,7 @@ async fn focused_buffer_lines_make_no_hotlist_traffic() {
         let rec = rec.clone();
         async move {
             rec.wait(|evs| {
-                let added = evs[mark..]
-                    .iter()
-                    .filter(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == read))
-                    .count();
+                let added = evs[mark..].iter().filter(|e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, .. }) if *buffer_id == read)).count();
                 (added >= n).then_some(())
             })
             .await
@@ -593,9 +578,7 @@ async fn a_sync_off_screen_notifies_what_was_missed() {
         let syncs = rec.events.lock().unwrap().len();
         core.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
         poll("the sync", || {
-            rec.events.lock().unwrap()[syncs..]
-                .iter()
-                .any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected))
+            rec.events.lock().unwrap()[syncs..].iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected))
         })
         .await;
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -635,12 +618,8 @@ async fn a_sync_off_screen_notifies_what_was_missed() {
 /// neither counts.
 #[tokio::test(flavor = "multi_thread")]
 async fn both_panes_of_a_split_view_are_read() {
-    let Some(wc) = tk::Builder::default()
-        .script("lines.py")
-        .command("/buffer add left")
-        .command("/buffer add right")
-        .command("/buffer add other")
-        .start()
+    let Some(wc) =
+        tk::Builder::default().script("lines.py").command("/buffer add left").command("/buffer add right").command("/buffer add other").start()
     else {
         return;
     };
@@ -658,10 +637,7 @@ async fn both_panes_of_a_split_view_are_read() {
     assert_eq!(local_counts(&core, left), [0; 4]);
     assert_eq!(local_counts(&core, right), [0; 4]);
     // WeeChat is told of both, after their quiet time.
-    poll("both panes read in WeeChat", || {
-        [left, right].iter().all(|id| weechat_counts(&wc, *id).is_none_or(|c| c.iter().all(|n| *n == 0)))
-    })
-    .await;
+    poll("both panes read in WeeChat", || [left, right].iter().all(|id| weechat_counts(&wc, *id).is_none_or(|c| c.iter().all(|n| *n == 0)))).await;
     assert!(weechat_counts(&wc, other).is_some_and(|c| c.iter().any(|n| *n > 0)));
 
     // The split closed: the other pane's lines count again.
@@ -774,21 +750,30 @@ async fn ssh_profile_connects_and_recovers_from_tunnel_drop() {
         history: false,
     };
     core.connect(&profile, Credentials::new(tk::PASSWORD)).await.unwrap();
-    let connected_count = |evs: &[UiEvent]| {
-        evs.iter().filter(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).count()
-    };
+    let connected_count =
+        |evs: &[UiEvent]| evs.iter().filter(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).count();
     rec.wait(|evs| (connected_count(evs) >= 1).then_some(())).await;
     let _ = rec.buffer_id("core.weechat").await;
 
     assert!(sshd.drop_connections() > 0);
-    rec.wait(|evs| {
-        evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Reconnecting)).then_some(())
-    })
-    .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Reconnecting)).then_some(())).await;
     // Supervisor reopens the tunnel, session reconnects and resyncs.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     while connected_count(&rec.events.lock().unwrap()) < 2 {
-        assert!(tokio::time::Instant::now() < deadline, "did not reconnect; statuses: {:#?}\nsshd log:\n{}", rec.events.lock().unwrap().iter().filter_map(|e| match e { UiEvent::Status { status } => Some(format!("{:?} {:?}", status.state, status.message)), _ => None }).collect::<Vec<_>>(), sshd.log());
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "did not reconnect; statuses: {:#?}\nsshd log:\n{}",
+            rec.events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|e| match e {
+                    UiEvent::Status { status } => Some(format!("{:?} {:?}", status.state, status.message)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            sshd.log()
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let resets = rec.events.lock().unwrap().iter().filter(|e| matches!(delta(e), Some(Delta::Reset { .. }))).count();
@@ -806,9 +791,11 @@ fn local_counts(core: &Core, id: BufferId) -> [u32; 4] {
 /// WeeChat's hotlist counts for a buffer (`None` if it is not in the hotlist).
 fn weechat_counts(wc: &tk::TestWeechat, id: BufferId) -> Option<Vec<u64>> {
     let hot = wc.get("/api/hotlist");
-    hot.as_array().unwrap().iter().find(|h| h["buffer_id"].as_f64().unwrap() as i64 == id).map(|h| {
-        h["count"].as_array().unwrap().iter().map(|c| c.as_u64().unwrap()).collect()
-    })
+    hot.as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["buffer_id"].as_f64().unwrap() as i64 == id)
+        .map(|h| h["count"].as_array().unwrap().iter().map(|c| c.as_u64().unwrap()).collect())
 }
 
 async fn poll(desc: &str, mut f: impl FnMut() -> bool) {
@@ -824,8 +811,7 @@ async fn poll(desc: &str, mut f: impl FnMut() -> bool) {
 /// and new lines count again.
 #[tokio::test(flavor = "multi_thread")]
 async fn read_state_stays_local_when_sync_is_off() {
-    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add r").command("/buffer add elsewhere").start()
-    else {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add r").command("/buffer add elsewhere").start() else {
         return;
     };
     let (core, rec) = connected_with(&wc, Prefs { sync_read_state: false, ..Prefs::default() }).await;
@@ -858,12 +844,7 @@ async fn read_state_stays_local_when_sync_is_off() {
 /// moves to the last line; with sync off only Blether's counts are cleared.
 #[tokio::test(flavor = "multi_thread")]
 async fn mark_all_read_with_and_without_sync() {
-    let Some(wc) = tk::Builder::default()
-        .script("lines.py")
-        .command("/buffer add m1")
-        .command("/buffer add m2")
-        .command("/buffer add m3")
-        .start()
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add m1").command("/buffer add m2").command("/buffer add m3").start()
     else {
         return;
     };
@@ -878,8 +859,10 @@ async fn mark_all_read_with_and_without_sync() {
         // (WeeChat's hotlist kept them with sync off), and a line arriving after the read counts.
         for b in ["m1", "m2", "m3"] {
             let text = format!("unread in {b} sync={sync}");
-            rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text().contains(&text))).then_some(()))
-                .await;
+            rec.wait(|evs| {
+                evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text().contains(&text))).then_some(())
+            })
+            .await;
         }
         poll("unread everywhere", || ids.iter().all(|id| local_counts(&core, *id)[1] > 0)).await;
         poll("WeeChat hotlist", || ids.iter().all(|id| weechat_counts(&wc, *id).is_some())).await;
@@ -906,8 +889,7 @@ async fn mark_all_read_with_and_without_sync() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sound_follows_focus_preferences_and_rate_limit() {
-    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add other").start()
-    else {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add other").start() else {
         return;
     };
     let prefs = Prefs { sound: SoundMode::Theme, notifications: true, ..Prefs::default() };
@@ -922,12 +904,7 @@ async fn sound_follows_focus_preferences_and_rate_limit() {
         wc.command(&format!("/tk_print core.other notify_highlight,nick_b b ping {n}"));
         let text = format!("ping {n}");
         // A line in a buffer that is never viewed always reaches the model; wait for it.
-        rec.wait(|evs| {
-            evs.iter()
-                .any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == text))
-                .then_some(())
-        })
-        .await;
+        rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == text)).then_some(())).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
         let alerts = rec.alerts.lock().unwrap();
         assert!(alerts.len() <= before + 1);
@@ -968,7 +945,8 @@ async fn sound_follows_focus_preferences_and_rate_limit() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notifications_can_be_muted_or_always_on_per_buffer() {
-    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add busy").command("/buffer add quiet").start()
+    let Some(wc) =
+        tk::Builder::default().script("lines.py").command("/buffer add seen").command("/buffer add busy").command("/buffer add quiet").start()
     else {
         return;
     };
@@ -988,12 +966,7 @@ async fn notifications_can_be_muted_or_always_on_per_buffer() {
         let before = rec.alerts.lock().unwrap().len();
         wc.command(&format!("/tk_print core.{buffer} {tags},nick_b b line {n}"));
         let text = format!("line {n}");
-        rec.wait(|evs| {
-            evs.iter()
-                .any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == text))
-                .then_some(())
-        })
-        .await;
+        rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == text)).then_some(())).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
         rec.alerts.lock().unwrap().get(before).cloned()
     };
@@ -1022,10 +995,7 @@ async fn mentions_are_reported_in_any_buffer_and_again_after_a_resync() {
     let seen = rec.buffer_id("core.seen").await;
     // Read and focused, or muted: a mention all the same.
     core.set_view(Some(seen), None, true).await;
-    core.set_notify_overrides(HashMap::from([(
-        "test".to_owned(),
-        HashMap::from([("core.busy".to_owned(), NotifyOverride::Mute)]),
-    )]));
+    core.set_notify_overrides(HashMap::from([("test".to_owned(), HashMap::from([("core.busy".to_owned(), NotifyOverride::Mute)]))]));
     wc.command("/tk_print core.seen notify_highlight,nick_a a in view");
     wc.command("/tk_print core.busy notify_highlight,nick_b b muted");
     wc.command("/tk_print core.busy notify_message,nick_c c not a mention");
@@ -1092,16 +1062,13 @@ async fn search_finds_lines_older_than_those_loaded_in_every_buffer() {
 
     // A line that arrives after the fetch is found too (from the model).
     wc.command("/tk_print core.one nick_dave dave a late needle");
-    rec.wait(|evs| {
-        evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == "a late needle")).then_some(())
-    })
-    .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LineAdded { line, .. }) if line.plain_text() == "a late needle")).then_some(()))
+        .await;
     let r = core.search(vec![one], q("late needle")).await.unwrap();
     assert_eq!(r.hits.len(), 1);
     // Clearing the buffer empties what is searched.
     wc.command("/buffer clear core.one");
-    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LinesCleared { buffer_id }) if *buffer_id == one)).then_some(()))
-        .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(delta(e), Some(Delta::LinesCleared { buffer_id }) if *buffer_id == one)).then_some(())).await;
     assert!(core.search(vec![one], q("needle")).await.unwrap().hits.is_empty());
 }
 
@@ -1124,9 +1091,8 @@ async fn watched_nicks_alert_once_for_joins_messages_and_quits() {
     core.set_view(Some(seen), None, false).await;
     core.set_watch(HashMap::from([("test".to_owned(), vec!["Alice".to_owned(), "bob".to_owned()])]));
     core.set_notify_overrides(HashMap::from([("test".to_owned(), HashMap::from([("core.muted".to_owned(), NotifyOverride::Mute)]))]));
-    let watch_alerts = |rec: &Recorder| {
-        rec.alerts.lock().unwrap().iter().filter(|a| matches!(a.kind, AlertKind::Watch(_))).cloned().collect::<Vec<_>>()
-    };
+    let watch_alerts =
+        |rec: &Recorder| rec.alerts.lock().unwrap().iter().filter(|a| matches!(a.kind, AlertKind::Watch(_))).cloned().collect::<Vec<_>>();
     let settle = || tokio::time::sleep(blether_lib::watch::GATHER + Duration::from_millis(700));
 
     // Joins in two buffers at once: one alert naming both; a join in a muted buffer: none.
@@ -1187,9 +1153,9 @@ async fn irc_setup_connects_joins_and_updates_without_duplicates() {
             _ => None,
         });
         id.is_some_and(|id| {
-            rec.events.lock().unwrap().iter().any(|e| {
-                matches!(delta(e), Some(Delta::LineAdded { buffer_id, line }) if *buffer_id == id && line.tags.iter().any(|t| t == "irc_001"))
-            })
+            rec.events.lock().unwrap().iter().any(
+                |e| matches!(delta(e), Some(Delta::LineAdded { buffer_id, line }) if *buffer_id == id && line.tags.iter().any(|t| t == "irc_001")),
+            )
         })
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -1242,8 +1208,7 @@ async fn many_buffers_sync_without_their_lines_until_shown() {
     let core = Core::new(rec.clone(), Prefs::default());
     core.set_eager_names(vec!["core.b30".into()]);
     core.connect(&unix_profile(&wc), Credentials::new(tk::PASSWORD)).await.unwrap();
-    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
-        .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(())).await;
     let Delta::Reset { buffers, .. } = core.snapshot() else { panic!() };
     let snap = |name: &str| buffers.iter().find(|b| b.meta.name == name).unwrap().clone();
     assert_eq!(buffers.iter().filter(|b| b.loaded).count(), blether_lib::core::EAGER_FIRST + 2, "first 25, the named one, the mention");
@@ -1283,8 +1248,7 @@ async fn connected_keeping(wc: &tk::TestWeechat, store: &Arc<blether_store::Stor
     let core = Core::new(rec.clone(), Prefs::default());
     core.set_history(Some(store.clone()));
     core.connect(&unix_profile(wc), Credentials::new(tk::PASSWORD)).await.unwrap();
-    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
-        .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(())).await;
     (core, rec)
 }
 
@@ -1342,8 +1306,7 @@ async fn history_keeps_lines_for_older_scrollback_search_and_offline_reading() {
 
     // WeeChat back: its sync replaces the history.
     wc.restart();
-    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(()))
-        .await;
+    rec.wait(|evs| evs.iter().any(|e| matches!(e, UiEvent::Status { status } if status.state == ConnState::Connected)).then_some(())).await;
     assert!(!core.status().offline_history);
 }
 
@@ -1362,12 +1325,24 @@ async fn history_pages_keep_the_lines_sharing_a_millisecond() {
     store.flush().unwrap();
     let shown = store.all("test", "core.ms").unwrap().pop().unwrap();
     // A burst WeeChat no longer holds: the same date, lower ids; and an older line.
-    let older = |id: i64, text: &str, date| weechat_api::Line { id, date, date_printed: date, message: text.into(), tags: vec!["notify_message".into()], displayed: true, ..Default::default() };
-    store.write_lines("test", "core.ms", &[
-        older(shown.id - 3, "before", shown.date - chrono::Duration::seconds(1)),
-        older(shown.id - 2, "burst 1", shown.date),
-        older(shown.id - 1, "burst 2", shown.date),
-    ]);
+    let older = |id: i64, text: &str, date| weechat_api::Line {
+        id,
+        date,
+        date_printed: date,
+        message: text.into(),
+        tags: vec!["notify_message".into()],
+        displayed: true,
+        ..Default::default()
+    };
+    store.write_lines(
+        "test",
+        "core.ms",
+        &[
+            older(shown.id - 3, "before", shown.date - chrono::Duration::seconds(1)),
+            older(shown.id - 2, "burst 1", shown.date),
+            older(shown.id - 1, "burst 2", shown.date),
+        ],
+    );
     store.flush().unwrap();
 
     assert!(core.load_more(b).await.unwrap(), "older lines in the history");
@@ -1451,10 +1426,8 @@ async fn remote_profiles_connect_through_their_proxy() {
     let Some(socks) = tk::TestSocks::start() else { return };
     let rec = Arc::new(Recorder::default());
     let core = Core::new(rec.clone(), Prefs::default());
-    let remote = |proxy: &str| Profile {
-        target: Target::Remote { url: wc.url(), pinned_cert: None, proxy: Some(proxy.into()) },
-        ..unix_profile(&wc)
-    };
+    let remote =
+        |proxy: &str| Profile { target: Target::Remote { url: wc.url(), pinned_cert: None, proxy: Some(proxy.into()) }, ..unix_profile(&wc) };
     core.connect(&remote(&socks.url("socks5h")), Credentials::new(tk::PASSWORD)).await.unwrap();
     rec.wait(|evs| statuses(evs).any(|s| s.state == ConnState::Connected).then_some(())).await;
     core.disconnect().await;

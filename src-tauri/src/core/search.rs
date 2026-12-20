@@ -87,7 +87,9 @@ impl Core {
                 // as its hits go.
                 while found.len() < q.limit {
                     let (store, profile, name) = (store.clone(), profile.clone(), name.clone());
-                    let Ok(Ok((page, more))) = tokio::task::spawn_blocking(move || store.before(&profile, &name, before, HISTORY_PAGE)).await else { break };
+                    let Ok(Ok((page, more))) = tokio::task::spawn_blocking(move || store.before(&profile, &name, before, HISTORY_PAGE)).await else {
+                        break;
+                    };
                     let Some(oldest) = page.first() else { break };
                     before = Before::Line(oldest.date, oldest.id);
                     let page: Vec<SearchLine> = page.iter().map(SearchLine::from_line).collect();

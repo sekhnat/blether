@@ -253,10 +253,7 @@ mod tests {
         file.notify_overrides.remove("b");
         file.prefs.history_days = 30;
         file.prefs.upload_up1_api_key = "theirs".into();
-        assert_eq!(
-            preview(&here(), &file).iter().map(|p| (p.id.as_str(), p.exists)).collect::<Vec<_>>(),
-            [("a", true), ("b", true), ("c", false)]
-        );
+        assert_eq!(preview(&here(), &file).iter().map(|p| (p.id.as_str(), p.exists)).collect::<Vec<_>>(), [("a", true), ("b", true), ("c", false)]);
 
         // Keep everything that exists, keep the preferences.
         let mut s = here();
@@ -324,7 +321,8 @@ mod tests {
 
     #[test]
     fn ssh_options_that_run_commands_are_shown_and_must_be_accepted() {
-        let risky = ssh("r", &["IdentityFile=~/.ssh/irc", "proxycommand=nc %h %p", "  LocalCommand touch /tmp/x", "Match exec true", "ForwardAgent yes"]);
+        let risky =
+            ssh("r", &["IdentityFile=~/.ssh/irc", "proxycommand=nc %h %p", "  LocalCommand touch /tmp/x", "Match exec true", "ForwardAgent yes"]);
         assert_eq!(risky_options(&risky), ["proxycommand=nc %h %p", "  LocalCommand touch /tmp/x", "Match exec true", "ForwardAgent yes"]);
         let plain = ssh("p", &["IdentityFile=~/.ssh/irc", "ProxyJump=bastion", "ProxyCommandish=1"]);
         assert!(risky_options(&plain).is_empty());

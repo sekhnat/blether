@@ -175,11 +175,7 @@ impl Core {
             .map_err(|e| e.to_string())?;
         // Ids of their own, below every loaded one (and below -1, "no line" for read markers).
         let base = oldest_id.min(0) - 2 - lines.len() as i64;
-        let views: Vec<LineView> = lines
-            .iter()
-            .enumerate()
-            .map(|(i, l)| LineView { id: base + i as i64 + 1, ..LineView::from_line(l) })
-            .collect();
+        let views: Vec<LineView> = lines.iter().enumerate().map(|(i, l)| LineView { id: base + i as i64 + 1, ..LineView::from_line(l) }).collect();
         let delta = self.state().model.prepend_views(buffer_id, views, more);
         // The next page goes on below the oldest line read, by its exact date and id (the
         // page knows it to the millisecond, under an id of its own).
@@ -237,9 +233,8 @@ impl Core {
         {
             // Nothing loaded (a cleared buffer): everything stored is older.
             let before = self.history_cursor(buffer_id);
-            let older = tokio::task::spawn_blocking(move || store.before(&profile, &name, before, 0))
-                .await
-                .is_ok_and(|r| r.is_ok_and(|(_, more)| more));
+            let older =
+                tokio::task::spawn_blocking(move || store.before(&profile, &name, before, 0)).await.is_ok_and(|r| r.is_ok_and(|(_, more)| more));
             if older {
                 has_more = true;
                 self.state().model.set_has_more(buffer_id, true);
@@ -276,9 +271,5 @@ impl Core {
 /// keep none at all: their callers skip them.
 fn kept(lines: &[weechat_api::Line]) -> std::borrow::Cow<'_, [weechat_api::Line]> {
     let no_log = |l: &weechat_api::Line| l.tags.iter().any(|t| t == "no_log");
-    if lines.iter().any(no_log) {
-        lines.iter().filter(|l| !no_log(l)).cloned().collect::<Vec<_>>().into()
-    } else {
-        lines.into()
-    }
+    if lines.iter().any(no_log) { lines.iter().filter(|l| !no_log(l)).cloned().collect::<Vec<_>>().into() } else { lines.into() }
 }

@@ -45,7 +45,6 @@ pub fn ignores_complete(lines: &[String]) -> bool {
     lines.iter().any(|l| !l.trim().is_empty())
 }
 
-
 /// The command that adds an ignore: `mask` a nick or `nick!user@host` with `*` wildcards, or
 /// `re:` and a regular expression; on a network (`server`) and a channel of it, or everywhere.
 pub fn ignore_add_command(mask: &str, server: Option<&str>, channel: Option<&str>) -> Result<String, String> {

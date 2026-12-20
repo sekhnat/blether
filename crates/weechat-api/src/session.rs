@@ -63,14 +63,24 @@ impl SessionConfig {
 
 #[derive(Debug)]
 pub enum SessionUpdate {
-    Connecting { attempt: u32 },
+    Connecting {
+        attempt: u32,
+    },
     /// Fresh full state; replaces anything known before.
-    Synced { version: Version, buffers: Vec<Buffer>, hotlist: Vec<HotlistEntry> },
+    Synced {
+        version: Version,
+        buffers: Vec<Buffer>,
+        hotlist: Vec<HotlistEntry>,
+    },
     Event(Event),
     Latency(Duration),
     /// Connection lost. `retry_in == None` means a permanent error (bad password,
     /// untrusted certificate, …): the session has stopped and needs user action.
-    Disconnected { error: Option<String>, fatal: Option<FatalError>, retry_in: Option<Duration> },
+    Disconnected {
+        error: Option<String>,
+        fatal: Option<FatalError>,
+        retry_in: Option<Duration>,
+    },
 }
 
 /// Errors that stop the session until the user changes something.
@@ -90,11 +100,9 @@ fn fatal(e: &Error) -> Option<FatalError> {
         Error::TotpRequired => FatalError::TotpRequired,
         Error::TotpInvalid => FatalError::TotpInvalid,
         Error::NoCommonHashAlgo => FatalError::NoCommonHashAlgo,
-        Error::UntrustedCertificate { fingerprint_sha256, pinned, reason } => FatalError::UntrustedCertificate {
-            fingerprint_sha256: fingerprint_sha256.clone(),
-            pinned: pinned.clone(),
-            reason: *reason,
-        },
+        Error::UntrustedCertificate { fingerprint_sha256, pinned, reason } => {
+            FatalError::UntrustedCertificate { fingerprint_sha256: fingerprint_sha256.clone(), pinned: pinned.clone(), reason: *reason }
+        }
         Error::UnsupportedVersion { found, .. } => FatalError::UnsupportedVersion(found.clone()),
         _ => return None,
     })
@@ -192,9 +200,7 @@ impl Drop for Session {
     }
 }
 
-async fn connect_once(
-    cfg: &SessionConfig,
-) -> Result<(Connection, mpsc::Receiver<Incoming>, Version, Vec<Buffer>, Vec<HotlistEntry>)> {
+async fn connect_once(cfg: &SessionConfig) -> Result<(Connection, mpsc::Receiver<Incoming>, Version, Vec<Buffer>, Vec<HotlistEntry>)> {
     let mut offer = cfg.hash_algos.clone();
     if !cfg.endpoint.is_secure() {
         offer.retain(|a| *a != HashAlgo::Plain);

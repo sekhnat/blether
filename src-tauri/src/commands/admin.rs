@@ -1,8 +1,8 @@
 //! Managing a connected WeeChat from Settings (Networks, WeeChat options, Scripts) and joining
 //! channels: see [`crate::admin`].
 
-use std::io::Read as _;
 use parking_lot::Mutex;
+use std::io::Read as _;
 use std::time::{Duration, Instant};
 
 use tauri::State;
@@ -47,12 +47,24 @@ pub(crate) async fn remove_network(app: State<'_, App>, profile_id: String, name
 }
 
 #[tauri::command]
-pub(crate) async fn join_channel(app: State<'_, App>, profile_id: String, server: String, channel: String, key: Option<String>) -> Result<(), String> {
+pub(crate) async fn join_channel(
+    app: State<'_, App>,
+    profile_id: String,
+    server: String,
+    channel: String,
+    key: Option<String>,
+) -> Result<(), String> {
     app.core(&profile_id)?.join_channel(&server, &channel, key.as_deref()).await
 }
 
 #[tauri::command]
-pub(crate) async fn channel_list(app: State<'_, App>, profile_id: String, server: String, filter: String, refresh: bool) -> Result<ChannelList, String> {
+pub(crate) async fn channel_list(
+    app: State<'_, App>,
+    profile_id: String,
+    server: String,
+    filter: String,
+    refresh: bool,
+) -> Result<ChannelList, String> {
     app.core(&profile_id)?.channel_list(&server, &filter, refresh).await
 }
 
@@ -96,7 +108,12 @@ pub(crate) async fn script_repository(app: State<'_, App>, profile_id: String) -
         return Ok(scripts.clone());
     }
     let net = blether_net::Net::guarded();
-    let response = net.get(&url).map_err(|e| format!("cannot download the list of scripts: {e}"))?.send().await.map_err(|e| format!("cannot download the list of scripts: {e}"))?;
+    let response = net
+        .get(&url)
+        .map_err(|e| format!("cannot download the list of scripts: {e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("cannot download the list of scripts: {e}"))?;
     if !response.status().is_success() {
         return Err(format!("cannot download the list of scripts: {} answered {}", url, response.status()));
     }
@@ -128,7 +145,10 @@ fn unpack_repository(bytes: &[u8]) -> Result<String, String> {
         return Ok(String::from_utf8_lossy(bytes).into_owned());
     }
     let mut text = String::new();
-    flate2::read::GzDecoder::new(bytes).take(REPOSITORY_MAX + 1).read_to_string(&mut text).map_err(|e| format!("the list of scripts is damaged: {e}"))?;
+    flate2::read::GzDecoder::new(bytes)
+        .take(REPOSITORY_MAX + 1)
+        .read_to_string(&mut text)
+        .map_err(|e| format!("the list of scripts is damaged: {e}"))?;
     if text.len() as u64 > REPOSITORY_MAX {
         return Err(format!("the list of scripts is larger than {} MB", REPOSITORY_MAX >> 20));
     }

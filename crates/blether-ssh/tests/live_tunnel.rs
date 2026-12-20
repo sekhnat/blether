@@ -189,10 +189,7 @@ async fn unreachable_relay_is_reported() {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
-    for remote in [
-        RemoteTarget::Unix("~/.local/share/weechat/relay-api.sock".into()),
-        RemoteTarget::Tcp { host: "localhost".into(), port: 1 },
-    ] {
+    for remote in [RemoteTarget::Unix("~/.local/share/weechat/relay-api.sock".into()), RemoteTarget::Tcp { host: "localhost".into(), port: 1 }] {
         let cfg = config(&sshd, remote, &dir);
         match Tunnel::open(&cfg).await {
             Err(Error::Remote(target, _)) => assert!(target.contains("relay-api.sock") || target.contains(":1"), "{target}"),
