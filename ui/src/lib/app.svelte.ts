@@ -576,6 +576,10 @@ class AppState {
       const next = this.metas[0];
       this.current = null;
       if (next) this.select(next.id);
+    } else if (d.type === 'buffer_closed' && d.buffer_id === this.split) {
+      // The pane beside closes with its buffer.
+      this.split = null;
+      this.notifyView();
     }
   }
 

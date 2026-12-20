@@ -67,7 +67,9 @@ export function dayKey(ms: number): string {
 
 export function dayLabel(ms: number, now = Date.now()): string {
   if (dayKey(ms) === dayKey(now)) return 'Today';
-  if (dayKey(ms) === dayKey(now - 86_400_000)) return 'Yesterday';
+  // The calendar day before (a day is not always 24 hours: daylight saving time).
+  const today = new Date(now);
+  if (dayKey(ms) === dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime())) return 'Yesterday';
   const d = new Date(ms);
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
   return d.toLocaleDateString(undefined, {
@@ -952,6 +954,38 @@ export function mentionGroups(
     g.items.push(it);
   }
   return [...groups.values()].sort((a, b) => a.items[a.items.length - 1].date - b.items[b.items.length - 1].date);
+}
+
+/** Unread lines that count in the window's title (WeeChat's message, private and highlight
+ *  levels), as the core counts them. */
+export function importantUnread(hotlists: Iterable<{ counts: number[] }>): number {
+  let n = 0;
+  for (const h of hotlists) n += (h.counts[1] ?? 0) + (h.counts[2] ?? 0) + (h.counts[3] ?? 0);
+  return n;
+}
+
+/** How many lines came at the end of a buffer: those after the line that was last
+ *  (`lastId`). Older lines put in front (scrolling back) are not new. Without it (cleared, or
+ *  nothing before), by how many more there are. */
+export function linesAppended(lines: readonly { id: number }[], lastId: number | null, lastCount: number): number {
+  const count = lines.length;
+  if (!count || lines[count - 1].id === lastId) return 0;
+  if (lastId !== null) {
+    for (let i = count - 2; i >= 0; i--) if (lines[i].id === lastId) return count - 1 - i;
+  }
+  return Math.max(0, count - lastCount);
+}
+
+/** Keys for an `{#each}` that are never the same twice: `key` of each item, followed by how many
+ *  items before had that key too (lines without a date, or with an id repeated). */
+export function uniqueKeys<T>(items: T[], key: (item: T) => string): string[] {
+  const seen = new Map<string, number>();
+  return items.map((it) => {
+    const k = key(it);
+    const n = seen.get(k) ?? 0;
+    seen.set(k, n + 1);
+    return n ? `${k}#${n}` : k;
+  });
 }
 
 /** A line to show again: by id in this session, else by text and a date within a second. */

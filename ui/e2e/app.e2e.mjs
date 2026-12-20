@@ -375,6 +375,27 @@ try {
     await clearComposer();
   });
 
+  await step('a message sent at once is not kept as the draft when the window is hidden next', async () => {
+    const sent = `sent then hidden ${Date.now()}`;
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await clearComposer();
+    // Typed and sent within the half second before a draft is kept, then the window hidden
+    // (to the tray): what was waiting to be kept is the message sent, never kept.
+    await type('.composer textarea', sent + KEY.enter);
+    const hide = (hidden) =>
+      js(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => ${hidden} });
+        document.dispatchEvent(new Event('visibilitychange'));`);
+    await hide(true);
+    await hide(false);
+    await js(`delete document.hidden`);
+    await until('sent', async () => (await text('.timeline .message')).some((t) => t === sent));
+    await sleep(700);
+    await openBuffer('core.weechat', 'weechat');
+    await openBuffer('irc.ergo.#weechat', '#weechat');
+    await expectComposer('#weechat after hiding', '');
+    await openBuffer('irc.ergo.#blether', 'blether');
+  });
+
   await step('the empty message box fits one line again after being fitted while narrow (as after a time in the tray)', async () => {
     const height = () => js(`return document.querySelector('.composer textarea').offsetHeight`);
     const one = await height();

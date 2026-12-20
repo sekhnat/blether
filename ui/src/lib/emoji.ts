@@ -21,13 +21,20 @@ let loaded: Promise<EmojiData> | null = null;
 
 /** The emoji, loaded once (a separate file of the build). */
 export function loadEmoji(): Promise<EmojiData> {
-  loaded ??= import('./emoji.json').then((m) => {
-    const raw = (m.default ?? m) as { groups: string[]; emoji: [string, string, number, string, string][] };
-    return {
-      groups: raw.groups,
-      emoji: raw.emoji.map(([char, name, group, codes, tags]) => ({ char, name, group, codes: codes ? codes.split(' ') : [], tags })),
-    };
-  });
+  loaded ??= import('./emoji.json').then(
+    (m) => {
+      const raw = (m.default ?? m) as { groups: string[]; emoji: [string, string, number, string, string][] };
+      return {
+        groups: raw.groups,
+        emoji: raw.emoji.map(([char, name, group, codes, tags]) => ({ char, name, group, codes: codes ? codes.split(' ') : [], tags })),
+      };
+    },
+    // A failed load is tried again next time, not kept.
+    (e) => {
+      loaded = null;
+      throw e;
+    },
+  );
   return loaded;
 }
 

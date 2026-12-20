@@ -28,7 +28,10 @@
   let loading = $state(false);
   /** Audio/video play from a blob: URL (WebKitGTK plays no custom schemes). */
   let blobUrl = $state<string | null>(null);
+  /** Gone from the page: a file that comes after is let go at once. */
+  let disposed = false;
   $effect(() => () => {
+    disposed = true;
     if (blobUrl) URL.revokeObjectURL(blobUrl);
   });
 
@@ -60,6 +63,7 @@
       const p = await invoke<MediaPreview>('media_preview', { profileId, buffer, kind: embed.kind, src: embed.src });
       if ((p.kind === 'audio' || p.kind === 'video') && p.src) {
         const bytes = await invoke<ArrayBuffer>('media_bytes', { profileId, buffer, src: p.src });
+        if (disposed) return;
         blobUrl = URL.createObjectURL(new Blob([bytes], { type: p.mime }));
       }
       announce(ANCHOR);

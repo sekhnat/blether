@@ -69,7 +69,8 @@
   let emojiList = $state<Emoji[] | null>(null);
   const emojiWord = $derived(query === null ? emojiQuery(text, caret) : null);
   $effect(() => {
-    if (emojiWord !== null && !emojiList) loadEmoji().then((d) => (emojiList = d.emoji));
+    // Not loaded (offline, a chunk missing): no suggestions, asked again at the next word.
+    if (emojiWord !== null && !emojiList) loadEmoji().then((d) => (emojiList = d.emoji)).catch(() => {});
   });
   const emojiShown = $derived(emojiWord !== null && emojiList && !suggestHidden ? matchEmoji(emojiList, emojiWord, 8) : []);
   /** How many suggestions are shown: commands, or else emoji. */
@@ -83,6 +84,8 @@
     text = r.text;
     keepDraft();
     tick().then(() => {
+      // Gone meanwhile (the buffer closed): nothing to focus.
+      if (!ta) return;
       ta.focus();
       ta.setSelectionRange(r.cursor, r.cursor);
       caret = r.cursor;
@@ -98,6 +101,8 @@
     text = text.slice(0, at) + char + text.slice(at);
     keepDraft();
     tick().then(() => {
+      // Gone meanwhile (the buffer closed): nothing to focus.
+      if (!ta) return;
       ta.focus();
       ta.setSelectionRange(at + char.length, at + char.length);
       caret = at + char.length;
@@ -114,6 +119,8 @@
     historyIndex = -1;
     keepDraft();
     tick().then(() => {
+      // Gone meanwhile (the buffer closed): nothing to focus.
+      if (!ta) return;
       ta.focus();
       ta.setSelectionRange(r.start, r.end);
       caret = r.end;
@@ -139,6 +146,8 @@
     suggestions = [];
     keepDraft();
     tick().then(() => {
+      // Gone meanwhile (the buffer closed): nothing to focus.
+      if (!ta) return;
       ta.focus();
       ta.setSelectionRange(r.cursor, r.cursor);
       caret = r.cursor;
@@ -250,6 +259,7 @@
         // A command from the quick switcher: it is the whole line, to complete and send.
         text = `${req.text} `;
         tick().then(() => {
+          if (!ta) return;
           ta.focus();
           ta.setSelectionRange(text.length, text.length);
           autosize();
@@ -266,6 +276,7 @@
           : `${req.text} `;
       text = !raw && text.trim() === '' ? insert : text.slice(0, pos) + insert + text.slice(pos);
       tick().then(() => {
+        if (!ta) return;
         const caret = !raw && text.trim() === insert.trim() ? text.length : pos + insert.length;
         ta.focus();
         ta.setSelectionRange(caret, caret);
@@ -322,6 +333,9 @@
           ta?.focus();
           ta?.setSelectionRange(before.length, before.length);
           app.uploadText(pasted, () => {
+            // A cancelled upload puts the text back, unless the box changed since (typed in,
+            // or sent).
+            if (text !== before + after) return;
             text = all;
             keepDraft();
             tick().then(autosize);
@@ -385,7 +399,9 @@
     // Emptied at once: what is typed while WeeChat answers is the next message, and the sent
     // line can show in the timeline before the answer comes.
     text = '';
+    // The draft waiting to be kept is the sent text: never kept (leaving the screen would).
     clearTimeout(draftTimer);
+    pendingDraft = null;
     historyIndex = -1;
     await tick();
     autosize();
@@ -507,6 +523,8 @@
     const add = meta.input;
     text = text.trim() ? `${text.replace(/\s+$/, '')} ${add}` : add;
     tick().then(() => {
+      // Gone meanwhile (the buffer closed): nothing to focus.
+      if (!ta) return;
       ta.focus();
       ta.setSelectionRange(text.length, text.length);
       autosize();

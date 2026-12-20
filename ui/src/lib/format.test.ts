@@ -8,6 +8,8 @@ import {
   applyCompletion,
   buildRows,
   dayLabel,
+  uniqueKeys,
+  linesAppended,
   cpLen,
   dropPrefix,
   eventSummary,
@@ -812,5 +814,51 @@ describe('RecentMap', () => {
       ['a', 3],
       ['c', 4],
     ]);
+  });
+});
+
+describe('dayLabel', () => {
+  it('says Yesterday by the calendar, across a change to daylight saving time', () => {
+    // Node's (vitest runs there): its time zone follows TZ when it changes.
+    const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+    const tz = env.TZ;
+    env.TZ = 'Europe/Berlin';
+    try {
+      // 29 March 2026 has 23 hours there: half past midnight on the 30th, the 29th is yesterday.
+      const now = new Date(2026, 2, 30, 0, 30).getTime();
+      expect(dayLabel(new Date(2026, 2, 29, 12, 0).getTime(), now)).toBe('Yesterday');
+      expect(dayLabel(new Date(2026, 2, 30, 0, 10).getTime(), now)).toBe('Today');
+      expect(dayLabel(new Date(2026, 2, 28, 23, 0).getTime(), now)).not.toBe('Yesterday');
+      // And after the 25 hours of 25 October.
+      expect(dayLabel(new Date(2026, 9, 25, 0, 30).getTime(), new Date(2026, 9, 26, 0, 30).getTime())).toBe('Yesterday');
+    } finally {
+      if (tz === undefined) delete env.TZ;
+      else env.TZ = tz;
+    }
+  });
+});
+
+describe('uniqueKeys', () => {
+  it('tells apart items that would have the same key', () => {
+    const rows = [{ date: 0, text: 'hi' }, { date: 0, text: 'hi' }, { date: 5, text: 'hi' }, { date: 0, text: 'hi' }];
+    const keys = uniqueKeys(rows, (r) => `${r.date}:${r.text}`);
+    expect(keys).toEqual(['0:hi', '0:hi#1', '5:hi', '0:hi#2']);
+    expect(new Set(keys).size).toBe(rows.length);
+  });
+});
+
+describe('linesAppended', () => {
+  const ids = (...n: number[]) => n.map((id) => ({ id }));
+  it('counts only lines after the last one, not older ones loaded in front', () => {
+    expect(linesAppended(ids(1, 2, 3, 4), 3, 3)).toBe(1);
+    // A page of older lines: more lines, none new.
+    expect(linesAppended(ids(-2, -1, 1, 2, 3), 3, 3)).toBe(0);
+    // Both at once.
+    expect(linesAppended(ids(0, 1, 2, 3, 4, 5), 3, 3)).toBe(2);
+  });
+  it('falls back on the count when the last line is gone', () => {
+    expect(linesAppended(ids(7, 8), 3, 1)).toBe(1);
+    expect(linesAppended(ids(7, 8), null, 0)).toBe(2);
+    expect(linesAppended([], 3, 3)).toBe(0);
   });
 });

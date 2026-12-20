@@ -272,39 +272,37 @@ try {
     await selectBuffer('core.history');
     await until('history selected', async () => (await bufferTitle()) === 'history');
     await until('latest line', async () => (await text('.timeline .message')).includes('history line 1500'));
-    const initial = (await text('.timeline .message')).length;
-    if (initial >= 1500) throw new Error(`expected a partial initial window, got ${initial}`);
-    // Each scroll to the top inserts older lines: first by widening the render window over
-    // lines already loaded, then by fetching pages from WeeChat. Every insertion must keep
-    // the line that was at the top on screen (no jump).
     const count = () => js(`return document.querySelectorAll('.timeline .message').length`);
-    const changes = [];
-    for (let i = 0; i < 40; i++) {
-      if (await js(`return !!document.querySelector('.history.start')`)) break;
-      const n0 = await count();
+    const atStart = () => js(`return !!document.querySelector('.history.start')`);
+    if ((await count()) >= 1500) throw new Error(`expected a partial initial window, got ${await count()}`);
+    // Each scroll to the top shows older lines: drawn from those loaded, or fetched from
+    // WeeChat in pages. The line that was at the top stays on screen (no jump), and at most
+    // 600 lines are drawn (the newest are dropped while reading back).
+    const steps = [];
+    for (let i = 0; i < 60 && !(await atStart()); i++) {
       const before = await js(`const t = document.querySelector('.timeline');
         t.scrollTop = 0;
         const first = t.querySelector('.message');
         t.dispatchEvent(new Event('scroll'));
         return first ? first.textContent : null;`);
-      await until('older lines', async () => (await count()) > n0 || (await js(`return !!document.querySelector('.history.start')`)));
+      const t0 = Date.now();
+      await until('older lines', async () => (await js(`return document.querySelector('.timeline .message')?.textContent ?? null`)) !== before || (await atStart()));
+      const ms = Date.now() - t0;
       await sleep(300);
-      const n1 = await count();
-      if (n1 === n0) continue;
+      const drawn = await count();
+      if (drawn > 600) throw new Error(`${drawn} lines drawn`);
       const visible = await js(`const t = document.querySelector('.timeline'), r = t.getBoundingClientRect();
         const m = [...t.querySelectorAll('.message')].find(m => m.textContent === arguments[0]);
         if (!m) return false; const b = m.getBoundingClientRect(); return b.bottom > r.top && b.top < r.bottom;`, before);
-      changes.push({ from: n0, to: n1, anchored: visible });
+      const shown = await js(`const t = document.querySelector('.timeline'), r = t.getBoundingClientRect();
+        return [...t.querySelectorAll('.message')].find(m => m.getBoundingClientRect().bottom > r.top)?.textContent ?? null;`);
+      steps.push({ top: before, drawn, anchored: visible, ms, shown });
     }
-    const all = await text('.timeline .message');
-    if (!all.includes('history line 1') || all.length !== 1500)
-      throw new Error(`got ${all.length} lines, first ${all[0]}, start marker ${await js(`return !!document.querySelector('.history.start')`)}`);
-    // 300 initial lines, 200 rendered: one window step, then pages of 400 and 800 (each twice
-    // the last) up to 1500.
-    const expected = [[200, 300], [300, 700], [700, 1500]];
-    if (JSON.stringify(changes.map((c) => [c.from, c.to])) !== JSON.stringify(expected))
-      throw new Error(`unexpected history steps ${JSON.stringify(changes)}`);
-    if (!changes.every((c) => c.anchored)) throw new Error(`scroll position jumped: ${JSON.stringify(changes)}`);
+    if (!(await atStart())) throw new Error(`the start was not reached: ${JSON.stringify(steps.slice(-3))}`);
+    const first = (await text('.timeline .message'))[0];
+    if (first !== 'history line 1') throw new Error(`first line at the start: ${first}`);
+    if (steps.length < 3) throw new Error(`expected several steps back, got ${JSON.stringify(steps)}`);
+    if (!steps.every((c) => c.anchored)) throw new Error(`scroll position jumped: ${JSON.stringify(steps)}`);
     await shot('11-history-start');
   });
 

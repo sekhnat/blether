@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { cssColor, nickHue } from '../lib/colors';
-  import { ANCHOR, REFLOW, RowCache, dropPrefix, eventSummary, findLine, formatTime, isMessage, plain } from '../lib/format';
+  import { ANCHOR, REFLOW, RowCache, dropPrefix, eventSummary, findLine, formatTime, isMessage, linesAppended, plain } from '../lib/format';
   import type { Reveal } from '../lib/app.svelte';
   import { textRanges, type FindHit } from '../lib/find';
   import type { BufferState } from '../lib/store';
@@ -30,6 +30,8 @@
   let newSinceScroll = $state(0);
   let lastBufferId: number | null = null;
   let lastCount = 0;
+  /** The newest line when last looked at: lines after it are new (not older ones loaded). */
+  let lastId: number | null = null;
 
   const lines = $derived(buffer.lines);
   const end = $derived.by(() => {
@@ -88,6 +90,7 @@
       expanded = {};
       newSinceScroll = 0;
       lastCount = buffer.lines.length;
+      lastId = buffer.lines[buffer.lines.length - 1]?.id ?? null;
       atBottom = true;
     });
     tick().then(() => {
@@ -101,12 +104,14 @@
     });
   });
 
-  // New lines: follow the bottom if we are there, otherwise count them.
+  // New lines: follow the bottom if we are there, otherwise count them. Older lines loaded
+  // in front are not new: they are drawn by scrolling up (onScroll).
   $effect(() => {
     const count = lines.length;
     const last = lines[count - 1];
     untrack(() => {
-      if (count > lastCount && last) {
+      const added = linesAppended(lines, lastId, lastCount);
+      if (added > 0 && last) {
         const ownLine = last.self_msg;
         if (atBottom || ownLine) {
           if (endId !== null) {
@@ -117,15 +122,16 @@
           }
           tick().then(() => el && (el.scrollTop = el.scrollHeight));
         } else {
-          newSinceScroll += count - lastCount;
+          newSinceScroll += added;
           // Drawn below the view when the newest are; not when scrolled up past them.
           if (endId === null) {
-            windowSize += count - lastCount;
+            windowSize += added;
             tick().then(dropNewest);
           }
         }
       }
       lastCount = count;
+      lastId = last?.id ?? null;
     });
   });
 
@@ -360,8 +366,14 @@
       } else if (buffer.hasMore) {
         loading = true;
         const id = buffer.meta.id;
+        const oldest = lines[0]?.id;
         await anchored(async () => {
           await app.loadMore(id);
+          // The lines come as an event, which may follow the answer: waited for (a second at
+          // most), so that the view stays on its line and no more than MAX_ROWS are drawn.
+          for (let waited = 0; waited < 1000 && buffer.meta.id === id && buffer.hasMore && lines[0]?.id === oldest; waited += 20) {
+            await new Promise((r) => setTimeout(r, 20));
+          }
           windowSize += STEP * 2;
         });
       }

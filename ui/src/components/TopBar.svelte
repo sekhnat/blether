@@ -41,8 +41,10 @@
     <button class="away" data-away title="Away: {away.message}. Click to come back." onclick={() => app.back().catch(() => {})}>Away</button>
   {/if}
   {#if mentions > 0}
-    <button class="mentions" data-topbar-mentions title="Open Mentions" onclick={() => app.openMentions()}
-      ><span class="blink"></span>{mentions} mention{mentions === 1 ? '' : 's'}</button
+    <!-- Unread highlights and private messages (as the tray's "for you"), not the Mentions
+         view's count of those not seen there. -->
+    <button class="mentions" data-topbar-mentions title="Unread highlights and private messages: open Mentions" onclick={() => app.openMentions()}
+      ><span class="blink"></span>{mentions} unread for you</button
     >
   {/if}
   <button class="conn" title="Connections" onclick={() => (app.connectOpen = true)}>

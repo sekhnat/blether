@@ -6,7 +6,7 @@
   import { tick } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { layout } from '../lib/layout.svelte';
-  import { formatTime, mentionGroups, type MentionItem } from '../lib/format';
+  import { formatTime, mentionGroups, uniqueKeys, type MentionItem } from '../lib/format';
   import Icon from './Icon.svelte';
 
   // The Mentions list, or the Saved one (lines saved from a message's menu).
@@ -17,8 +17,13 @@
   const h24 = $derived(app.prefs.time_format_24h);
   let list: HTMLDivElement;
 
-  // Newest last: start at the bottom.
-  tick().then(() => list && (list.scrollTop = list.scrollHeight));
+  // Newest last: start at the bottom, and again on the other tab.
+  $effect(() => {
+    void app.mentionsTab;
+    tick().then(() => list && (list.scrollTop = list.scrollHeight));
+  });
+  /** A row's key: a line can have no date (0) or an id another has, with the same text. */
+  const rowKey = (it: MentionItem) => `${it.date}:${it.lineId}:${it.text}`;
 
   function when(ms: number): string {
     const d = new Date(ms);
@@ -76,13 +81,14 @@
   </header>
   <div class="list" bind:this={list}>
     {#each groups as g (`${g.profile ?? ''}\u0000${g.buffer}`)}
+      {@const keys = uniqueKeys(g.items, rowKey)}
       <section class="group" data-mention-group={g.buffer}>
         <h2>
           {g.label}{#if g.server}<span>&nbsp;· {g.server}</span>{/if}{#if app.several && g.profile}<span data-mention-connection
               >&nbsp;· {app.profileById(g.profile)?.name ?? ''}</span
             >{/if}<span>&nbsp;· {g.items.length}</span>
         </h2>
-        {#each g.items as it (`${it.date}:${it.lineId}:${it.text}`)}
+        {#each g.items as it, i (keys[i])}
           <button class="item" class:private={it.private} disabled={it.bufferId === null} onclick={() => open(it)} data-mention
             title={it.bufferId === null ? 'This buffer is not open in WeeChat' : `Open ${g.label} at this message`}>
             <span class="when">{when(it.date)}</span>

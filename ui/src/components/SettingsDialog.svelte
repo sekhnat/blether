@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
+  import { adopt, changedKeys, copy, withEdits } from '../lib/draft';
   import { look } from '../lib/looks';
   import type { Prefs } from '../lib/types';
   import { ANDROID, DESKTOP_ONLY_SECTIONS } from '../lib/platform';
@@ -29,7 +31,10 @@
   import { FIRST_WEECHAT_SECTION, SECTIONS, TOGGLES, type Section } from './settings/toggles';
   import './settings/settings.css';
 
-  let prefs = $state<Prefs>({ ...app.prefs });
+  // The dialog's own copy (nested objects too: theme accents and tuning, media providers),
+  // kept in step with the settings field by field: see lib/draft.ts.
+  let base = copy(app.prefs);
+  let prefs = $state<Prefs>(copy(app.prefs));
   const sections = SECTIONS.filter((s) => !ANDROID || !DESKTOP_ONLY_SECTIONS.has(s));
   // The Theme section is named after the current theme ("River settings" in Appearance opens it).
   const current = $derived(look(prefs.theme));
@@ -41,9 +46,25 @@
     if (!sections.includes(section)) section = 'Appearance';
   });
 
+  // An edit here is saved over the settings as they are now (a change made elsewhere is kept).
   $effect(() => {
-    const snapshot = $state.snapshot(prefs);
-    if (JSON.stringify(snapshot) !== JSON.stringify(app.prefs)) app.savePrefs(snapshot);
+    const mine = $state.snapshot(prefs) as Prefs;
+    untrack(() => {
+      if (!changedKeys(base, mine).length) return;
+      const next = withEdits(app.prefs, mine, base);
+      base = copy(next);
+      app.savePrefs(next);
+    });
+  });
+  // A change made elsewhere shows here, unless the field has an edit of its own.
+  $effect(() => {
+    const now = app.prefs;
+    untrack(() => {
+      const mine = $state.snapshot(prefs) as Prefs;
+      const next = adopt(mine, base, now);
+      base = copy(now);
+      for (const k of changedKeys(mine, next)) (prefs as Record<keyof Prefs, unknown>)[k] = next[k];
+    });
   });
 </script>
 

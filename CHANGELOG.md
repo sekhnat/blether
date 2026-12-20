@@ -92,6 +92,28 @@ versions follow [Semantic Versioning](https://semver.org/).
   own profile, not to whichever is shown; trusting a host key or a certificate that fails says
   so; removing a profile asks first and tells when it fails; an SSH port outside 1–65535 is
   refused.
+- Scrolling back through lines fetched from WeeChat: the older lines were taken for new ones,
+  which drew hundreds more rows (past the 600 the timeline keeps to), moved the view off its
+  line and added them to the "new" count below. Only lines after the newest are new now.
+- A message sent before its draft was kept came back as the draft after the window was
+  hidden; a cancelled paste upload no longer puts its text back once the message box changed;
+  the message box is left alone once gone (a buffer closed under it).
+- The Settings dialog no longer undoes changes made elsewhere while it is open (a shortcut
+  changing the text size, quick settings on Android): only the settings edited in the
+  dialog are saved, and the others it shows follow.
+- A preview's audio or video loaded after the preview was gone was kept in memory.
+- "Yesterday" is by the calendar: on the day after a change to daylight saving time, early in
+  the morning, the day before was shown as a weekday.
+- Mentions: two lines with the same key (no date, a repeated id) no longer break the list;
+  switching between Mentions and Saved starts at the newest.
+- Math and emoji that failed to load (a missing file, offline) are tried again later instead
+  of never.
+
+### Changed
+
+- The page's title has the same unread count as the window's, "(N) buffer — Blether".
+- The top bar's count reads "N unread for you": unread highlights and private messages, as
+  the tray counts them.
 
 ## [0.26.2] - 2026-12-20
 

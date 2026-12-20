@@ -5,7 +5,14 @@ type Katex = typeof import('katex').default;
 let katex: Promise<Katex> | null = null;
 
 function load(): Promise<Katex> {
-  katex ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(([k]) => k.default);
+  // A failed load (the chunk not fetched) is tried again next time, not kept.
+  katex ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(
+    ([k]) => k.default,
+    (e) => {
+      katex = null;
+      throw e;
+    },
+  );
   return katex;
 }
 

@@ -24,6 +24,7 @@
   import { hex, isLight, topColor } from './lib/bars';
   import TopBar from './components/TopBar.svelte';
   import { app } from './lib/app.svelte';
+  import { importantUnread } from './lib/format';
   import { factor, sizeVars } from './lib/sizes';
   import { accentOf } from './lib/looks';
   import { loadLook } from './themes/looks';
@@ -137,10 +138,10 @@
   });
 
   // Split view (W3): the core hears when the other pane shows or hides (the window's width,
-  // the Mentions view), so it counts as read only while on screen. A closed buffer ends it.
+  // the Mentions view), so it counts as read only while on screen. (A closed buffer, or its
+  // connection, ends it: app.svelte.ts.)
   let splitShown = false;
   $effect(() => {
-    if (app.split !== null && !app.store.buffers[app.split]) app.split = null;
     const shown = !!app.splitBuffer;
     if (shown === splitShown) return;
     splitShown = shown;
@@ -247,10 +248,12 @@
     };
   });
 
-  // Window title: unread total like WeeChat's hotlist.
+  // The page's title: the buffer shown, after the unread count the window's title has (set by
+  // the core, from the same counts), so that the two never disagree.
   $effect(() => {
     const b = app.buffer;
-    document.title = b ? `${b.meta.label} — Blether` : 'Blether';
+    const n = app.prefs.title_unread_count ? importantUnread(Object.values(app.hotlists)) : 0;
+    document.title = `${n ? `(${n}) ` : ''}${b ? `${b.meta.label} — ` : ''}Blether`;
   });
 
   // A narrow window's drawer and member overlay close when another buffer is chosen, or the
