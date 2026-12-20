@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.5] - 2026-12-20
+
 ### Changed
 
 - Accessibility: the page may be zoomed on the desktop, as WCAG asks (on Android, where a pinch
@@ -755,7 +757,8 @@ Not published: its release checks failed. Its changes are in 0.26.1.
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.26.4...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.26.5...HEAD
+[0.26.5]: https://github.com/sekhnat/blether/compare/v0.26.4...v0.26.5
 [0.26.4]: https://github.com/sekhnat/blether/compare/v0.26.3...v0.26.4
 [0.26.3]: https://github.com/sekhnat/blether/compare/v0.26.2...v0.26.3
 [0.26.2]: https://github.com/sekhnat/blether/compare/v0.26.1...v0.26.2
