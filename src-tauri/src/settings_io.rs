@@ -164,7 +164,7 @@ pub fn merge(here: &mut Settings, mut file: Settings, replace: &[String], accept
         // The key saved here is for this server: sent with the next upload, it must not go
         // to another a file names (share.riseup.net's is public).
         let key = std::mem::take(&mut here.prefs.upload_up1_api_key);
-        let same = up1::Server::new(&here.prefs.upload_up1_server, "").is(&file.prefs.upload_up1_server);
+        let same = up1::Server::new(&here.prefs.upload_up1_server, "").is_ok_and(|s| s.is(&file.prefs.upload_up1_server));
         here.prefs = file.prefs;
         here.prefs.upload_up1_api_key = if same {
             key

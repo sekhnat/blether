@@ -38,6 +38,8 @@ struct Pending {
     mime: String,
     bytes: Arc<Vec<u8>>,
     added: Instant,
+    /// Set while it is being uploaded: told when it is cancelled, which ends the upload.
+    uploading: Option<Arc<tokio::sync::Notify>>,
 }
 
 /// How long a file waits for its confirmation sheet, and how many files and bytes wait at
@@ -81,7 +83,7 @@ pub struct Share {
 
 impl Share {
     fn of(record: Record) -> Share {
-        let delete_link = up1::Server::new(&record.server, "").delete_link(&record.ident, &record.delkey).ok();
+        let delete_link = up1::Server::new(&record.server, "").ok().and_then(|s| s.delete_link(&record.ident, &record.delkey).ok());
         let expires = record.time + KEEP.as_millis() as u64;
         Share { record, delete_link, expires }
     }
@@ -103,9 +105,23 @@ struct History {
 }
 
 impl History {
-    /// Remembered uploads that have not expired yet, newest first.
+    /// Remembered uploads that have not expired yet, newest first. A file that cannot be
+    /// read as uploads is moved aside (`uploads.json.bad-<ms>`): its delete keys are not
+    /// written over by the next upload.
     fn all(&self) -> Vec<Record> {
-        let mut all: Vec<Record> = std::fs::read(&self.path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut all: Vec<Record> = match std::fs::read(&self.path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(all) => all,
+                Err(e) => {
+                    let mut aside = self.path.as_os_str().to_owned();
+                    aside.push(format!(".bad-{}", crate::util::now_ms()));
+                    tracing::warn!("{} cannot be read ({e}); moved to {}", self.path.display(), PathBuf::from(&aside).display());
+                    let _ = std::fs::rename(&self.path, &aside);
+                    Vec::new()
+                }
+            },
+            Err(_) => Vec::new(),
+        };
         let cutoff = (crate::util::now_ms() as u64).saturating_sub(KEEP.as_millis() as u64);
         all.retain(|r| r.time > cutoff);
         all.sort_by_key(|r| std::cmp::Reverse(r.time));
@@ -164,7 +180,7 @@ impl Uploads {
         }
         let mime = infer::get(&bytes)
             .map(|t| t.mime_type().to_owned())
-            .or_else(|| mime_hint.filter(|m| m.contains('/') && !m.contains(['\n', '\r'])).map(str::to_owned))
+            .or_else(|| mime_hint.filter(|m| m.len() <= 255 && m.contains('/') && !m.contains(['\n', '\r'])).map(str::to_owned))
             .unwrap_or_else(|| "application/octet-stream".to_owned());
         let id = crate::settings::random_token(12);
         let bytes = Arc::new(bytes);
@@ -179,22 +195,55 @@ impl Uploads {
         for gone in let_go(&mut pending, bytes.len(), Instant::now()) {
             cache.remove(&format!("upload-{gone}"));
         }
-        pending.insert(id, Pending { name, mime, bytes, added: Instant::now() });
+        pending.insert(id, Pending { name, mime, bytes, added: Instant::now(), uploading: None });
         Ok(prepared)
     }
 
+    /// Let go of a waiting file; one being uploaded stops being uploaded.
     pub fn cancel(&self, cache: &MediaCache, id: &str) {
-        self.pending.lock().remove(id);
+        if let Some(p) = self.pending.lock().remove(id)
+            && let Some(cancelled) = p.uploading
+        {
+            cancelled.notify_one();
+        }
         cache.remove(&format!("upload-{id}"));
     }
 
-    /// Upload a pending file with the current preferences.
+    /// Upload a pending file with the current preferences. Once: asked again while it is
+    /// being uploaded (a second click), it is refused. Cancelled meanwhile, it ends there.
     pub async fn start(&self, cache: &MediaCache, id: &str, prefs: &Prefs) -> Result<Uploaded, String> {
+        let cancelled = Arc::new(tokio::sync::Notify::new());
+        {
+            let mut pending = self.pending.lock();
+            let p = pending.get_mut(id).ok_or("this file is no longer waiting to be uploaded")?;
+            if p.uploading.is_some() {
+                return Err("this file is being uploaded already".into());
+            }
+            p.uploading = Some(cancelled.clone());
+        }
+        let result = tokio::select! {
+            r = self.upload(id, prefs) => r,
+            () = cancelled.notified() => Err("the upload was cancelled".into()),
+        };
+        match &result {
+            Ok(_) => self.cancel(cache, id),
+            // Still waiting, to be tried again from its sheet.
+            Err(_) => {
+                if let Some(p) = self.pending.lock().get_mut(id) {
+                    p.uploading = None;
+                }
+            }
+        }
+        result
+    }
+
+    async fn upload(&self, id: &str, prefs: &Prefs) -> Result<Uploaded, String> {
         let (name, mime, bytes) = {
             let pending = self.pending.lock();
             let p = pending.get(id).ok_or("this file is no longer waiting to be uploaded")?;
             (p.name.clone(), p.mime.clone(), p.bytes.clone())
         };
+        let server = up1::Server::new(&prefs.upload_up1_server, &prefs.upload_up1_api_key).map_err(|e| e.to_string())?;
         let mut last = self.last.lock().await;
         if let Some(t) = *last {
             tokio::time::sleep(INTERVAL.saturating_sub(t.elapsed())).await;
@@ -207,7 +256,6 @@ impl Uploads {
         })
         .await
         .map_err(|e| e.to_string())??;
-        let server = up1::Server::new(&prefs.upload_up1_server, &prefs.upload_up1_api_key);
         if !server.key_is_safe() {
             return Err(format!("{} does not use https://: its API key would be sent in the clear", server.base));
         }
@@ -225,7 +273,6 @@ impl Uploads {
                 tracing::warn!("cannot save {}: {e}", self.history.path.display());
             }
         }
-        self.cancel(cache, id);
         Ok(Uploaded { link, ident: enc.ident })
     }
 
@@ -243,7 +290,7 @@ impl Uploads {
     pub async fn delete(&self, ident: &str) -> Result<(), String> {
         let history = self.history.clone();
         let record = off_runtime(move || history.all()).await?.into_iter().find(|r| r.ident == ident).ok_or("unknown upload")?;
-        let server = up1::Server::new(&record.server, "");
+        let server = up1::Server::new(&record.server, "").map_err(|e| e.to_string())?;
         match server.delete(&self.net.client(), &record.ident, &record.delkey).await {
             // Already gone (expired or deleted elsewhere) counts as deleted.
             Ok(()) | Err(up1::Error::Server { code: 9, .. }) => {}
@@ -352,10 +399,56 @@ pub fn strip_metadata(mime: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
+    /// A file is uploaded once however often Upload is pressed, and Cancel ends an upload
+    /// under way (here to a server that never answers); the file waits again after.
+    #[tokio::test]
+    async fn an_upload_is_started_once_and_cancel_ends_it() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (accepted_tx, mut accepted) = tokio::sync::mpsc::channel(1);
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((s, _)) = listener.accept().await {
+                held.push(s);
+                let _ = accepted_tx.send(()).await;
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let uploads = Arc::new(Uploads::new(dir.path().join("uploads.json")));
+        let cache = Arc::new(MediaCache::new(1 << 20));
+        let prefs = Prefs { upload_up1_server: format!("http://{addr}/"), upload_history: false, ..Prefs::default() };
+        let id = uploads.prepare(&cache, "a.txt", Some("text/plain"), b"hello".to_vec()).unwrap().id;
+
+        let first = {
+            let (uploads, cache, prefs, id) = (uploads.clone(), cache.clone(), prefs.clone(), id.clone());
+            tokio::spawn(async move { uploads.start(&cache, &id, &prefs).await })
+        };
+        accepted.recv().await.unwrap();
+        assert_eq!(uploads.start(&cache, &id, &prefs).await.unwrap_err(), "this file is being uploaded already");
+        uploads.cancel(&cache, &id);
+        let ended = tokio::time::timeout(Duration::from_secs(5), first).await.expect("ended at once").unwrap();
+        assert_eq!(ended.unwrap_err(), "the upload was cancelled");
+        assert!(uploads.start(&cache, &id, &prefs).await.unwrap_err().contains("no longer waiting"));
+    }
+
+    /// Delete keys are not written over: an `uploads.json` that cannot be read is kept aside.
+    #[test]
+    fn an_unreadable_upload_history_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("uploads.json");
+        std::fs::write(&path, b"{ not json").unwrap();
+        let history = History { path: path.clone(), lock: Mutex::new(()) };
+        assert!(history.all().is_empty());
+        assert!(!path.exists());
+        let aside: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        assert!(aside.len() == 1 && aside[0].starts_with("uploads.json.bad-"), "{aside:?}");
+        assert_eq!(std::fs::read(dir.path().join(&aside[0])).unwrap(), b"{ not json");
+    }
+
     #[test]
     fn files_waiting_too_long_or_too_many_are_let_go_oldest_first() {
         let start = Instant::now();
-        let file = |secs: u64, len: usize| Pending { name: "f".into(), mime: "x/y".into(), bytes: Arc::new(vec![0; len]), added: start + Duration::from_secs(secs) };
+        let file = |secs: u64, len: usize| Pending { name: "f".into(), mime: "x/y".into(), bytes: Arc::new(vec![0; len]), added: start + Duration::from_secs(secs), uploading: None };
         let mut pending: HashMap<String, Pending> = (0..10).map(|i| (format!("f{i}"), file(i, 10))).collect();
         let now = start + Duration::from_secs(60);
         // Ten waiting: the oldest goes for an eleventh.

@@ -37,7 +37,7 @@ async fn paste_upload_remember_and_delete() {
     let as_is = Prefs { upload_strip_metadata: false, ..prefs.clone() };
     let t0 = std::time::Instant::now();
     let done = uploads.start(&cache, &p.id, &as_is).await.unwrap();
-    let server = up1::Server::new(&srv.url, &srv.api_key);
+    let server = up1::Server::new(&srv.url, &srv.api_key).unwrap();
     let seed = server.seed_of(&done.link).expect("a link to the configured server");
     let file = up1::decrypt(seed, &server.download(&Net::trusted().client(), seed).await.unwrap()).unwrap();
     assert_eq!((file.mime.as_str(), file.name.as_str()), ("image/png", "upload.png"), "name hidden by default");

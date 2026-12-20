@@ -170,7 +170,7 @@ async fn up1_links_are_decrypted_and_previewed() {
         return;
     };
     let net = Net::trusted();
-    let own = up1::Server::new(&srv.url, &srv.api_key);
+    let own = up1::Server::new(&srv.url, &srv.api_key).unwrap();
     let media = Media::new(Arc::new(MediaCache::default()), Net::guarded());
     let upload = |data: Vec<u8>, mime: &'static str, name: &'static str| {
         let (own, net) = (own.clone(), net.clone());
@@ -196,7 +196,7 @@ async fn up1_links_are_decrypted_and_previewed() {
 
     // The guarded client would refuse this loopback server; it is the configured one, so
     // it is allowed. A link to an unknown server is not previewed at all.
-    let other = up1::Server::new("http://127.0.0.1:9/", "x");
+    let other = up1::Server::new("http://127.0.0.1:9/", "x").unwrap();
     assert!(media.preview("up1", &png, 10 * MB, &other).await.is_err());
     // Deleted or expired.
     let gone = format!("{}#{}", srv.url, "A".repeat(22));

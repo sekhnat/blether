@@ -26,7 +26,7 @@
   onMount(() => ok?.focus());
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !u.busy) {
+    if (e.key === 'Escape') {
       e.stopPropagation();
       app.cancelUpload();
     }
@@ -68,7 +68,7 @@
     {/if}
     {#if u.error}<p class="error" data-upload-error>{u.error}</p>{/if}
     <footer>
-      <button class="btn" onclick={() => app.cancelUpload()} disabled={u.busy}>{u.file.id ? 'Cancel' : 'Close'}</button>
+      <button class="btn" onclick={() => app.cancelUpload()} data-upload-cancel>{u.file.id ? 'Cancel' : 'Close'}</button>
       {#if u.settings}
         <button
           class="btn primary"

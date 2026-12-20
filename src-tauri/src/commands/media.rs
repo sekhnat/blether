@@ -25,7 +25,7 @@ pub(crate) async fn media_preview(
         if !previews_on(&s, profile.as_deref(), &buffer) {
             return Err("previews are off here".into());
         }
-        (u64::from(s.prefs.media_max_mb) * 1_000_000, up1::Server::new(&s.prefs.upload_up1_server, &s.prefs.upload_up1_api_key))
+        (u64::from(s.prefs.media_max_mb) * 1_000_000, up1::Server::new(&s.prefs.upload_up1_server, &s.prefs.upload_up1_api_key).unwrap_or_else(|_| up1::Server::riseup()))
     };
     media.preview(&kind, &src, max, &own).await
 }

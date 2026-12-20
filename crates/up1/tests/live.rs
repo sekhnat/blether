@@ -19,7 +19,7 @@ async fn upload_download_delete_against_up1() {
         return;
     };
     let net = Net::trusted();
-    let server = Server::new(&srv.url, &srv.api_key);
+    let server = Server::new(&srv.url, &srv.api_key).unwrap();
     let file = png();
     let enc = up1::encrypt(&file, "image/png", "upload.png").unwrap();
     let delkey = server.upload(&net.client(), &enc).await.unwrap();
@@ -41,7 +41,7 @@ async fn upload_download_delete_against_up1() {
     assert!(matches!(server.download(&net.client(), seed).await, Err(Error::NotFound)));
 
     // Wrong API key.
-    let wrong = Server::new(&srv.url, "not-the-key");
+    let wrong = Server::new(&srv.url, "not-the-key").unwrap();
     let enc2 = up1::encrypt(&file, "image/png", "x.png").unwrap();
     match wrong.upload(&net.client(), &enc2).await {
         Err(Error::Server { code: 2, .. }) => {}

@@ -20,6 +20,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Removing a connection's history is all or nothing; a history folder or file made before
   they were private is made private when opened; a retention of billions of days no longer
   crashes the trim.
+- Deleting an upload early reported success when the server (or a proxy in front of it)
+  answered with an HTTP error; the upload stayed online and was forgotten.
+- Pressing Upload twice quickly could upload the file twice. Cancel now works while a file is
+  uploading and stops the upload; the file can be uploaded again from its sheet after a
+  failure.
+- A file whose name and type were too long was uploaded in a form no one could open. It is
+  refused before uploading now, and the size limits of encrypting and uploading agree.
+- An Up1 server address with a query, a fragment, a password or no http(s):// is refused when
+  uploading instead of making broken links. Links and decryption accept the same seeds.
+- An `uploads.json` that could not be read was written over by the next upload, losing its
+  delete keys; it is moved aside (`uploads.json.bad-…`) now.
 
 ## [0.26.2] - 2026-12-20
 

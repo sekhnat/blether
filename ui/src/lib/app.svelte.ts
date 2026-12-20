@@ -1430,6 +1430,8 @@ class AppState {
     this.upload = { ...u, busy: true, error: null };
     try {
       const { link } = await invoke<{ link: string; ident: string }>('upload_start', { id: u.file.id });
+      // Cancelled while it was uploading: its link goes nowhere.
+      if (this.upload?.file.id !== u.file.id) return;
       this.upload = null;
       const meta = fromKey ? this.allMetas.find((m) => this.draftKey(m) === fromKey) : undefined;
       if (!meta) {
@@ -1444,10 +1446,12 @@ class AppState {
         this.setDraft(meta, draft ? `${draft} ${link} ` : `${link} `);
       }
     } catch (e) {
-      this.upload = { ...u, busy: false, error: String(e) };
+      // Cancelled (the sheet is gone, or shows another file): nothing to say.
+      if (this.upload?.file.id === u.file.id) this.upload = { ...u, busy: false, error: String(e) };
     }
   }
 
+  /** Close the upload sheet; a file being uploaded stops being uploaded. */
   cancelUpload() {
     const id = this.upload?.file.id;
     const restore = this.upload?.restore;

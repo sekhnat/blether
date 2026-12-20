@@ -33,6 +33,10 @@ pub const MAX_BYTES: usize = 50_000_000;
 const FILE_HEADER: &[u8] = b"UP1\0";
 const TAG_LEN: usize = 8;
 
+/// The largest encrypted file: [`MAX_BYTES`] of file, a header within [`HEADER_MAX`] and the
+/// tag. What [`encrypt`] makes, [`Server::upload`] sends and [`Server::download`] reads.
+pub const ENCRYPTED_MAX: usize = MAX_BYTES + HEADER_MAX + TAG_LEN;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("the file is larger than {} MB", MAX_BYTES / 1_000_000)]
@@ -43,6 +47,10 @@ pub enum Error {
     Decrypt,
     #[error("the decrypted file has no valid header")]
     BadHeader,
+    #[error("the file's name and type are too long to upload")]
+    HeaderTooLong,
+    #[error("not an Up1 server address (http:// or https://, without ? or #): {0}")]
+    BadServer(String),
     #[error("no random numbers from the operating system: {0}")]
     Random(String),
     #[error("the file does not exist (expired or deleted)")]
@@ -156,6 +164,11 @@ pub fn encrypt_with_seed(seed: &[u8; 16], file: &[u8], mime: &str, name: &str) -
     let p = Params::from_seed(seed);
     // One copy of the file beside the caller's, encrypted where it is.
     let mut data = plaintext(file, mime, name);
+    // The header and its end are read within its first [`HEADER_MAX`] bytes: a longer one
+    // would make a file no one could open.
+    if data.len() - file.len() > HEADER_MAX {
+        return Err(Error::HeaderTooLong);
+    }
     ccm_seal(&p.key, &p.iv, &mut data);
     Ok(Encrypted { seed: URL_SAFE_NO_PAD.encode(seed), ident: p.ident_b64(), data: data.into() })
 }
@@ -167,13 +180,14 @@ pub fn encrypt(file: &[u8], mime: &str, name: &str) -> Result<Encrypted> {
     encrypt_with_seed(&seed, file, mime, name)
 }
 
+/// A link's seed: base64url (its padding aside) of at least 16 characters, as Up1 makes
+/// them. The one test of a seed, for links ([`Server::seed_of`]) and decryption alike.
 fn decode_seed(seed: &str) -> Result<Vec<u8>> {
     let s = seed.trim_end_matches('=');
-    let bytes = URL_SAFE_NO_PAD.decode(s).map_err(|_| Error::BadLink)?;
-    if bytes.is_empty() {
+    if s.len() < 16 || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         return Err(Error::BadLink);
     }
-    Ok(bytes)
+    URL_SAFE_NO_PAD.decode(s).map_err(|_| Error::BadLink)
 }
 
 /// The server-side ident for a link's seed.
@@ -186,9 +200,19 @@ pub fn decrypt(seed: &str, bytes: &[u8]) -> Result<Decrypted> {
     decrypt_vec(seed, bytes.to_vec())
 }
 
-/// The most of a file's header read: a mime type and a name take a few hundred bytes, and a
-/// file whose header has no end is refused there rather than read to its end.
+/// The most of a file's header read, its end included: a mime type and a name take a few
+/// hundred bytes, and a file whose header has no end is refused there rather than read to
+/// its end.
 const HEADER_MAX: usize = 4096;
+
+/// `base` without spaces around it, ending in `/`.
+fn with_slash(base: &str) -> String {
+    let mut base = base.trim().to_owned();
+    if !base.ends_with('/') {
+        base.push('/');
+    }
+    base
+}
 
 /// [`decrypt`], where the downloaded bytes are: no copy of the file is made.
 pub fn decrypt_vec(seed: &str, mut bytes: Vec<u8>) -> Result<Decrypted> {
@@ -217,21 +241,24 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn new(base: &str, api_key: &str) -> Server {
-        let mut base = base.trim().to_owned();
-        if !base.ends_with('/') {
-            base.push('/');
+    /// The server at `base`: an http:// or https:// address with a host, without query or
+    /// fragment (the link's seed follows `#`, and paths are added to it).
+    pub fn new(base: &str, api_key: &str) -> Result<Server> {
+        let base = with_slash(base);
+        let url = reqwest::Url::parse(&base).map_err(|_| Error::BadServer(base.clone()))?;
+        if !matches!(url.scheme(), "http" | "https") || url.host().is_none() || base.contains(['?', '#']) || !url.username().is_empty() || url.password().is_some() {
+            return Err(Error::BadServer(base));
         }
-        Server { base, api_key: api_key.to_owned() }
+        Ok(Server { base, api_key: api_key.to_owned() })
     }
 
     pub fn riseup() -> Server {
-        Server::new(RISEUP, RISEUP_API_KEY)
+        Server::new(RISEUP, RISEUP_API_KEY).expect("a valid address")
     }
 
     /// Whether this is the server at `base` (case and the final `/` aside).
     pub fn is(&self, base: &str) -> bool {
-        Server::new(base, "").base.eq_ignore_ascii_case(&self.base)
+        with_slash(base).eq_ignore_ascii_case(&self.base)
     }
 
     /// Whether its API key may be sent to it: over https://, or over http:// to this computer
@@ -258,15 +285,13 @@ impl Server {
     /// The seed of a link to a file on this server, if it is one.
     pub fn seed_of<'a>(&self, url: &'a str) -> Option<&'a str> {
         let (base, seed) = url.split_once('#')?;
-        let base_norm = if base.ends_with('/') { base.to_owned() } else { format!("{base}/") };
-        let valid = seed.len() >= 16 && seed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-        (base_norm.eq_ignore_ascii_case(&self.base) && valid).then_some(seed)
+        (self.is(base) && decode_seed(seed).is_ok()).then_some(seed)
     }
 
     /// Upload an encrypted file; returns its delete key. Its data (up to 50 MB) is shared with
     /// the request, not copied.
     pub async fn upload(&self, client: &reqwest::Client, file: &Encrypted) -> Result<String> {
-        if file.data.len() > MAX_BYTES + 4096 {
+        if file.data.len() > ENCRYPTED_MAX {
             return Err(Error::TooLarge);
         }
         let body = reqwest::Body::from(file.data.clone());
@@ -296,7 +321,7 @@ impl Server {
         }
         let resp = resp.error_for_status()?;
         // The encrypted file is a little larger than the file itself.
-        read_capped(resp, MAX_BYTES as u64 + 64 * 1024).await?.ok_or(Error::TooLarge)
+        read_capped(resp, (ENCRYPTED_MAX + FILE_HEADER.len()) as u64).await?.ok_or(Error::TooLarge)
     }
 
     /// The link that deletes an upload (what [`Server::delete`] opens; also works in a browser).
@@ -311,12 +336,14 @@ impl Server {
     /// Delete an upload before it expires.
     pub async fn delete(&self, client: &reqwest::Client, ident: &str, delkey: &str) -> Result<()> {
         let resp = client.get(self.delete_link(ident, delkey)?).send().await?;
-        // Success redirects (to the web client); failures are a JSON error with HTTP 200.
-        // A page too large to read is no such error.
-        let body = match answer_text(resp).await {
-            Err(Error::Protocol(_)) => return Ok(()),
-            body => body?,
-        };
+        // Success redirects (to the web client); Up1's failures are a JSON error with HTTP
+        // 200. Any other failure (a proxy's, a server down) is no success, nor is an answer
+        // too large to be the web client.
+        let status = resp.status();
+        if status.is_client_error() || status.is_server_error() {
+            return Err(Error::Protocol(format!("HTTP {status}")));
+        }
+        let body = answer_text(resp).await?;
         match answer(&body) {
             Some(json) => Err(server_error(&json).unwrap_or_else(|| Error::Protocol(snippet(&body)))),
             None => Ok(()),
@@ -370,17 +397,68 @@ mod tests {
     #[test]
     fn its_key_is_sent_over_https_or_to_this_computer_only() {
         for base in ["https://share.riseup.net/", "HTTPS://up.example.org", "http://localhost:8080/", "http://127.0.0.1/", "http://[::1]:9000"] {
-            assert!(Server::new(base, "k").key_is_safe(), "{base}");
+            assert!(Server::new(base, "k").unwrap().key_is_safe(), "{base}");
         }
-        for base in ["http://up.example.org/", "http://localhost.example.org/", "http://192.168.1.2/", "ftp://up.example.org/", "up.example.org"] {
-            assert!(!Server::new(base, "k").key_is_safe(), "{base}");
+        for base in ["http://up.example.org/", "http://localhost.example.org/", "http://192.168.1.2/"] {
+            assert!(!Server::new(base, "k").unwrap().key_is_safe(), "{base}");
         }
+    }
+
+    /// A server is an http(s) address its paths and the link's `#seed` can follow.
+    #[test]
+    fn a_server_address_is_checked() {
+        for base in ["ftp://up.example.org/", "up.example.org", "https://up.example.org/?a=b", "https://up.example.org/#x", "https://user:pw@up.example.org/", "https:///", ""] {
+            assert!(matches!(Server::new(base, "k"), Err(Error::BadServer(_))), "{base}");
+        }
+        assert_eq!(Server::new(" https://up.example.org/files ", "k").unwrap().base, "https://up.example.org/files/");
+    }
+
+    /// Links and decryption take the same seeds.
+    #[test]
+    fn a_seed_is_the_same_for_links_and_decryption() {
+        let s = Server::riseup();
+        for seed in ["short", "abcdefghijklmno!", "abc/def+ghijklmnopqrs", ""] {
+            assert!(s.seed_of(&s.link(seed)).is_none(), "{seed}");
+            assert!(matches!(ident_for(seed), Err(Error::BadLink)), "{seed}");
+        }
+        let seed = URL_SAFE_NO_PAD.encode([7u8; 16]);
+        assert_eq!(s.seed_of(&s.link(&seed)), Some(seed.as_str()));
+        assert!(ident_for(&seed).is_ok() && ident_for(&format!("{seed}==")).is_ok());
+    }
+
+    /// A header past what decryption reads would make a file no one can open.
+    #[test]
+    fn a_header_too_long_to_read_back_is_refused() {
+        let mime = format!("application/{}", "x".repeat(2100));
+        assert!(matches!(encrypt(b"data", &mime, "f"), Err(Error::HeaderTooLong)));
+        let fits = "y".repeat(1000);
+        let enc = encrypt(b"data", "text/plain", &fits).unwrap();
+        assert!(enc.data.len() <= ENCRYPTED_MAX);
+        assert_eq!(decrypt(&enc.seed, &enc.data).unwrap().name, fits);
+    }
+
+    /// Up1 refuses with JSON over HTTP 200; any other refusal is not taken for a deletion.
+    #[tokio::test]
+    async fn a_delete_answered_with_an_http_error_fails() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = [0; 4096];
+                let _ = s.read(&mut buf).await;
+                let _ = s.write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
+            }
+        });
+        let server = Server::new(&format!("http://{addr}/"), "").unwrap();
+        let r = server.delete(&blether_net::Net::trusted().client(), "abc", "def").await;
+        assert!(matches!(&r, Err(Error::Protocol(m)) if m.contains("502")), "{r:?}");
     }
 
     #[test]
     fn a_server_is_the_same_whatever_the_case_or_final_slash() {
-        assert!(Server::new("https://share.riseup.net", "").is("HTTPS://share.riseup.net/ "));
-        assert!(!Server::new("https://share.riseup.net/", "").is("https://evil.example/"));
+        assert!(Server::new("https://share.riseup.net", "").unwrap().is("HTTPS://share.riseup.net/ "));
+        assert!(!Server::new("https://share.riseup.net/", "").unwrap().is("https://evil.example/"));
     }
 
     #[test]
@@ -415,8 +493,9 @@ mod tests {
         assert!(matches!(decrypt_vec(&seed_b64, bytes), Err(Error::BadHeader)));
         // A name of 2,100 characters: its header ends past 4 KiB.
         let long = "n".repeat(2100);
-        let enc = encrypt_with_seed(&seed, b"x", "text/plain", &long).unwrap();
-        assert!(matches!(decrypt(&seed_b64, &enc.data), Err(Error::BadHeader)));
+        let mut made = plaintext(b"x", "text/plain", &long);
+        ccm_seal(&p.key, &p.iv, &mut made);
+        assert!(matches!(decrypt(&seed_b64, &made), Err(Error::BadHeader)));
         let enc = encrypt_with_seed(&seed, b"x", "text/plain", &long[..1000]).unwrap();
         assert_eq!(decrypt_vec(&seed_b64, enc.data.to_vec()).unwrap().name.len(), 1000);
         // A header cut by an odd byte, and an empty plaintext.
@@ -439,22 +518,22 @@ mod tests {
 
     #[test]
     fn delete_links() {
-        let s = Server::new("https://share.riseup.net", RISEUP_API_KEY);
+        let s = Server::new("https://share.riseup.net", RISEUP_API_KEY).unwrap();
         assert_eq!(s.delete_link("abc-_1", "Key9").unwrap(), "https://share.riseup.net/del?delkey=Key9&ident=abc-_1");
         assert!(s.delete_link("a&b", "k").is_err() && s.delete_link("a", "k?x").is_err() && s.delete_link("", "k").is_err());
     }
 
     #[test]
     fn links() {
-        let s = Server::new("https://share.riseup.net", RISEUP_API_KEY);
+        let s = Server::new("https://share.riseup.net", RISEUP_API_KEY).unwrap();
         assert_eq!(s.base, "https://share.riseup.net/");
-        let link = s.link("abcdefghijklmnopqrstuv");
-        assert_eq!(link, "https://share.riseup.net/#abcdefghijklmnopqrstuv");
-        assert_eq!(s.seed_of(&link), Some("abcdefghijklmnopqrstuv"));
-        assert_eq!(s.seed_of("https://share.riseup.net#abcdefghijklmnopqrstuv"), Some("abcdefghijklmnopqrstuv"));
+        let link = s.link("abcdefghijklmnopqrstug");
+        assert_eq!(link, "https://share.riseup.net/#abcdefghijklmnopqrstug");
+        assert_eq!(s.seed_of(&link), Some("abcdefghijklmnopqrstug"));
+        assert_eq!(s.seed_of("https://share.riseup.net#abcdefghijklmnopqrstug"), Some("abcdefghijklmnopqrstug"));
         assert_eq!(s.seed_of("https://share.riseup.net/#short"), None);
-        assert_eq!(s.seed_of("https://evil.example/#abcdefghijklmnopqrstuv"), None);
-        assert_eq!(s.seed_of("https://share.riseup.net/x#abcdefghijklmnopqrstuv"), None);
+        assert_eq!(s.seed_of("https://evil.example/#abcdefghijklmnopqrstug"), None);
+        assert_eq!(s.seed_of("https://share.riseup.net/x#abcdefghijklmnopqrstug"), None);
         assert_eq!(s.seed_of("https://share.riseup.net/#abc/def?ghijklmnopqrs"), None);
     }
 }
