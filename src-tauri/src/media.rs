@@ -245,6 +245,7 @@ impl Media {
         }
         blether_net::read_capped(resp, max).await.map_err(|e| match e {
             blether_net::BodyError::TooLarge(_) => too_big(),
+            e @ blether_net::BodyError::TooSlow(_) => e.to_string(),
             blether_net::BodyError::Http(e) => describe(&e),
         })
     }

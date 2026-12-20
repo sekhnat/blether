@@ -37,7 +37,15 @@ struct Pending {
     name: String,
     mime: String,
     bytes: Arc<Vec<u8>>,
+    added: Instant,
 }
+
+/// How long a file waits for its confirmation sheet, and how many files and bytes wait at
+/// most: one a sheet was never answered for (another file offered over it, the window
+/// closed) is let go, the oldest first.
+const PENDING_KEPT: Duration = Duration::from_secs(15 * 60);
+const PENDING_FILES: usize = 10;
+const PENDING_BYTES: usize = 512 * 1024 * 1024;
 
 /// A finished upload.
 #[derive(Debug, Clone, Serialize)]
@@ -167,7 +175,11 @@ impl Uploads {
         });
         let name = display_name(name);
         let prepared = Prepared { id: id.clone(), name: name.clone(), size: bytes.len(), mime: mime.clone(), preview };
-        self.pending.lock().insert(id, Pending { name, mime, bytes });
+        let mut pending = self.pending.lock();
+        for gone in let_go(&mut pending, bytes.len(), Instant::now()) {
+            cache.remove(&format!("upload-{gone}"));
+        }
+        pending.insert(id, Pending { name, mime, bytes, added: Instant::now() });
         Ok(prepared)
     }
 
@@ -247,6 +259,28 @@ impl Uploads {
     }
 }
 
+/// Let go of the files waiting too long, then of the oldest until one of `adding` bytes
+/// fits. Returns their ids.
+fn let_go(pending: &mut HashMap<String, Pending>, adding: usize, now: Instant) -> Vec<String> {
+    let mut gone: Vec<String> = pending.iter().filter(|(_, p)| now.duration_since(p.added) > PENDING_KEPT).map(|(id, _)| id.clone()).collect();
+    for id in &gone {
+        pending.remove(id);
+    }
+    let mut by_age: Vec<(Instant, String)> = pending.iter().map(|(id, p)| (p.added, id.clone())).collect();
+    by_age.sort();
+    let mut bytes: usize = pending.values().map(|p| p.bytes.len()).sum();
+    for (_, id) in by_age {
+        if pending.len() < PENDING_FILES && bytes + adding <= PENDING_BYTES {
+            break;
+        }
+        if let Some(p) = pending.remove(&id) {
+            bytes -= p.bytes.len();
+            gone.push(id);
+        }
+    }
+    gone
+}
+
 /// A file name for display: no path, no control characters, not empty.
 fn display_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
@@ -317,6 +351,25 @@ pub fn strip_metadata(mime: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_waiting_too_long_or_too_many_are_let_go_oldest_first() {
+        let start = Instant::now();
+        let file = |secs: u64, len: usize| Pending { name: "f".into(), mime: "x/y".into(), bytes: Arc::new(vec![0; len]), added: start + Duration::from_secs(secs) };
+        let mut pending: HashMap<String, Pending> = (0..10).map(|i| (format!("f{i}"), file(i, 10))).collect();
+        let now = start + Duration::from_secs(60);
+        // Ten waiting: the oldest goes for an eleventh.
+        assert_eq!(let_go(&mut pending, 10, now), ["f0"]);
+        assert_eq!(pending.len(), 9);
+        // Too many bytes: the oldest go until it fits.
+        assert_eq!(let_go(&mut pending, PENDING_BYTES - 50, now), ["f1", "f2", "f3", "f4"]);
+        // Past the time kept, whatever the room.
+        let later = start + PENDING_KEPT + Duration::from_secs(7);
+        let mut gone = let_go(&mut pending, 0, later);
+        gone.sort();
+        assert_eq!(gone, ["f5", "f6"]);
+        assert_eq!(pending.len(), 3);
+    }
 
     #[test]
     fn names() {

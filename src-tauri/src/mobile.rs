@@ -477,8 +477,8 @@ pub(crate) struct Mobile {
     /// Notifications were asked for in this run.
     asked_notifications: AtomicBool,
     /// SSH keys generated or imported in the connection form, by public line, until the
-    /// connection is saved (their private half never goes to the page).
-    pending_keys: Mutex<std::collections::HashMap<String, String>>,
+    /// connection is saved (their private half never goes to the page). See [`hold_key`].
+    pending_keys: Mutex<std::collections::VecDeque<(String, String)>>,
 }
 
 impl Mobile {
@@ -1258,7 +1258,7 @@ pub(crate) async fn ssh_new_key() -> Result<String, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    state().pending_keys.lock().insert(public.clone(), private);
+    hold_key(&mut state().pending_keys.lock(), public.clone(), private);
     Ok(public)
 }
 
@@ -1277,8 +1277,22 @@ pub(crate) async fn ssh_import_key(handle: AppHandle, text: Option<String>, path
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    state().pending_keys.lock().insert(public.clone(), private);
+    hold_key(&mut state().pending_keys.lock(), public.clone(), private);
     Ok(public)
+}
+
+/// The most keys waiting for their connection to be saved: one per try at the form, the
+/// oldest let go.
+const KEYS_HELD: usize = 4;
+
+/// Hold a key made in the connection form until it is saved: a key made again (the same
+/// public line) replaces the one held.
+fn hold_key(held: &mut std::collections::VecDeque<(String, String)>, public: String, private: String) {
+    held.retain(|(p, _)| *p != public);
+    while held.len() >= KEYS_HELD {
+        held.pop_front();
+    }
+    held.push_back((public, private));
 }
 
 /// When an SSH profile is saved: keep its new key in the secret store, or forget the key it
@@ -1291,7 +1305,9 @@ pub(crate) fn keep_ssh_key(profile_id: &str, target: &crate::settings::Target) -
     };
     match public_key {
         Some(public) => {
-            if let Some(private) = state().pending_keys.lock().remove(public) {
+            // The one saved is kept; any other made meanwhile was not chosen.
+            let held = std::mem::take(&mut *state().pending_keys.lock());
+            if let Some((_, private)) = held.into_iter().find(|(p, _)| p == public) {
                 secrets::set(profile_id, Kind::SshKey, &private)?;
             }
         }

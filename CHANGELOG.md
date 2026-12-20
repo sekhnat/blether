@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- With previews off in Settings but turned on in one buffer, a preview there failed with
+  "previews are off here": the page did not say which connection the buffer was on.
+
 ### Changed
 
 - Long messages full of links and channel names are read about fifteen times faster (a 64 KB
@@ -17,6 +22,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Up1 uploads and previews take less memory: a file is encrypted and decrypted where it is,
   instead of in new copies (an upload holds two copies of the file at most, a preview one), and
   a file whose header never ends is refused after its first 4 KB.
+- What Blether keeps in memory stays bounded in sessions that last for weeks. Files offered for
+  upload and never confirmed are let go after 15 minutes (10 files and 512 MB at most). The
+  mention history forgets old entries once a day, not only at start. The list of WeeChat's
+  scripts is kept for the last four repository addresses, not just one. On Android, SSH keys
+  made in the connection form and never saved are let go. A download (a preview, the script
+  list, an upload's answer) stops at its size limit before it is copied, and is given up after
+  5 minutes. Listing the installed fonts gives up after 5 seconds.
+- The preview size limit is held at 200 MB even when the settings file says more, as the page
+  already did. Audio and video are not handed over once previews are turned off.
 
 ## [0.26.1] - 2026-12-20
 

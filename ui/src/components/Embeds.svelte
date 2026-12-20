@@ -22,6 +22,7 @@
     embed={e}
     lineId={line.id}
     buffer={meta.name}
+    profileId={app.profileOf(meta.id)}
     auto={mode === 'auto' && !nsfw && (e.kind !== 'frame' || app.prefs.media_iframes_auto)}
   />
 {/each}

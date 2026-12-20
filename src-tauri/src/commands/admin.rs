@@ -76,9 +76,11 @@ pub(crate) async fn enable_script_downloads(app: State<'_, App>, profile_id: Str
     app.core(&profile_id)?.enable_script_downloads().await
 }
 
-/// The repository's scripts, kept for an hour per address.
-static REPOSITORY: Mutex<Option<(String, Instant, Vec<RepoScript>)>> = Mutex::new(None);
+/// The repository's scripts, kept for an hour per address, for the last few addresses (each
+/// connection can name its own: two of them no longer take turns downloading).
+static REPOSITORY: Mutex<Vec<(String, Instant, Vec<RepoScript>)>> = Mutex::new(Vec::new());
 const REPOSITORY_KEPT: Duration = Duration::from_secs(3600);
+const REPOSITORIES_KEPT: usize = 4;
 /// The list is about 0.5 MB once unpacked (and about 150 KB as downloaded).
 const REPOSITORY_MAX: u64 = 32 << 20;
 const REPOSITORY_DOWNLOAD_MAX: u64 = 8 << 20;
@@ -90,10 +92,7 @@ const REPOSITORY_DOWNLOAD_MAX: u64 = 8 << 20;
 #[tauri::command]
 pub(crate) async fn script_repository(app: State<'_, App>, profile_id: String) -> Result<Vec<RepoScript>, String> {
     let url = app.core(&profile_id)?.scripts_url().await?;
-    if let Some((u, at, scripts)) = REPOSITORY.lock().as_ref()
-        && *u == url
-        && at.elapsed() < REPOSITORY_KEPT
-    {
+    if let Some((_, _, scripts)) = REPOSITORY.lock().iter().find(|(u, at, _)| *u == url && at.elapsed() < REPOSITORY_KEPT) {
         return Ok(scripts.clone());
     }
     let net = blether_net::Net::guarded();
@@ -107,8 +106,20 @@ pub(crate) async fn script_repository(app: State<'_, App>, profile_id: String) -
     if scripts.is_empty() {
         return Err("the list of scripts is empty".into());
     }
-    *REPOSITORY.lock() = Some((url, Instant::now(), scripts.clone()));
+    keep_repository(&mut REPOSITORY.lock(), url, Instant::now(), scripts.clone());
     Ok(scripts)
+}
+
+/// Keep a repository's list, in place of what was kept for its address; past
+/// [`REPOSITORIES_KEPT`] addresses, the one downloaded longest ago goes.
+fn keep_repository(kept: &mut Vec<(String, Instant, Vec<RepoScript>)>, url: String, at: Instant, scripts: Vec<RepoScript>) {
+    kept.retain(|(u, _, _)| *u != url);
+    if kept.len() >= REPOSITORIES_KEPT
+        && let Some(oldest) = kept.iter().enumerate().min_by_key(|(_, (_, at, _))| *at).map(|(i, _)| i)
+    {
+        kept.remove(oldest);
+    }
+    kept.push((url, at, scripts));
 }
 
 /// The repository's XML, gzipped or not; refused past [`REPOSITORY_MAX`] once unpacked.
@@ -128,6 +139,20 @@ fn unpack_repository(bytes: &[u8]) -> Result<String, String> {
 mod tests {
     use super::*;
     use std::io::Write as _;
+
+    #[test]
+    fn repositories_are_kept_per_address_the_oldest_let_go() {
+        let start = Instant::now();
+        let mut kept = Vec::new();
+        for i in 0..5u64 {
+            keep_repository(&mut kept, format!("https://r{i}/"), start + Duration::from_secs(i), vec![]);
+        }
+        let urls = |k: &Vec<(String, Instant, Vec<RepoScript>)>| k.iter().map(|(u, _, _)| u.clone()).collect::<Vec<_>>();
+        assert_eq!(urls(&kept), ["https://r1/", "https://r2/", "https://r3/", "https://r4/"]);
+        // Downloaded again: replaced, not kept twice.
+        keep_repository(&mut kept, "https://r1/".into(), start + Duration::from_secs(9), vec![]);
+        assert_eq!(urls(&kept), ["https://r2/", "https://r3/", "https://r4/", "https://r1/"]);
+    }
 
     fn gzip(bytes: &[u8]) -> Vec<u8> {
         let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());

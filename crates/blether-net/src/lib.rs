@@ -146,24 +146,38 @@ fn build(policy: &Arc<Policy>, proxy: Option<&str>) -> reqwest::Client {
 pub enum BodyError {
     #[error("the answer is larger than {0} bytes")]
     TooLarge(u64),
+    #[error("the answer took longer than {} s to arrive", .0.as_secs())]
+    TooSlow(Duration),
     #[error(transparent)]
     Http(#[from] reqwest::Error),
 }
 
+/// The longest a body takes to arrive: each read has its own timeout, but a server sending a
+/// byte at a time could otherwise go on for ever.
+pub const BODY_WITHIN: Duration = Duration::from_secs(300);
+
 /// A response's body, refused once it is longer than `max` bytes: by its Content-Length,
-/// else as it arrives (never buffered whole first).
-pub async fn read_capped(mut resp: reqwest::Response, max: u64) -> Result<Vec<u8>, BodyError> {
+/// else as it arrives (never buffered whole first, nor past `max`), or once it has taken
+/// [`BODY_WITHIN`].
+pub async fn read_capped(resp: reqwest::Response, max: u64) -> Result<Vec<u8>, BodyError> {
+    read_within(resp, max, BODY_WITHIN).await
+}
+
+async fn read_within(mut resp: reqwest::Response, max: u64, within: Duration) -> Result<Vec<u8>, BodyError> {
     if resp.content_length().is_some_and(|len| len > max) {
         return Err(BodyError::TooLarge(max));
     }
-    let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
-        body.extend_from_slice(&chunk);
-        if body.len() as u64 > max {
-            return Err(BodyError::TooLarge(max));
+    let read = async move {
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await? {
+            if (body.len() + chunk.len()) as u64 > max {
+                return Err(BodyError::TooLarge(max));
+            }
+            body.extend_from_slice(&chunk);
         }
-    }
-    Ok(body)
+        Ok(body)
+    };
+    tokio::time::timeout(within, read).await.map_err(|_| BodyError::TooSlow(within))?
 }
 
 /// Scheme and (for IP literals) address checks; host names are checked at resolution.
@@ -352,5 +366,29 @@ mod tests {
         assert!(matches!(read_capped(get(serve(0, Some(101)).await).await, 100).await, Err(BodyError::TooLarge(100))));
         // Without one, as it arrives.
         assert!(matches!(read_capped(get(serve(1 << 20, None).await).await, 100).await, Err(BodyError::TooLarge(100))));
+    }
+
+    #[tokio::test]
+    async fn a_body_arriving_a_byte_at_a_time_is_given_up() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = s.read(&mut [0; 4096]).await;
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n").await;
+            // Each byte well within the read timeout.
+            for _ in 0..100 {
+                if s.write_all(b"a").await.is_err() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        });
+        let resp = Net::trusted().get(&format!("http://{addr}/")).unwrap().send().await.unwrap();
+        let started = std::time::Instant::now();
+        let within = Duration::from_millis(500);
+        assert!(matches!(read_within(resp, 1 << 20, within).await, Err(BodyError::TooSlow(w)) if w == within));
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 }

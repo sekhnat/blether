@@ -79,8 +79,9 @@ impl Mentions {
 
     /// The mentions of a profile, oldest first, after dropping those older than `days`.
     pub fn load(&self, profile: &str, days: u32, now_ms: i64) -> io::Result<Vec<Mention>> {
-        let _guard = self.seen.lock();
+        let mut seen = self.seen.lock();
         let mut all = self.read_unlocked(days, now_ms)?;
+        *seen = all.iter().map(key).collect();
         all.retain(|m| m.profile == profile);
         all.sort_by_key(|m| m.date);
         Ok(all)
@@ -99,6 +100,15 @@ impl Mentions {
     fn purge(&self, days: u32, now_ms: i64) -> io::Result<Vec<Mention>> {
         let _guard = self.seen.lock();
         self.read_unlocked(days, now_ms)
+    }
+
+    /// Drop the entries older than `days` (0 keeps all), and forget their keys: what is
+    /// remembered of the file stays the size of the file, in a session of weeks.
+    pub fn prune(&self, days: u32, now_ms: i64) -> io::Result<()> {
+        let mut seen = self.seen.lock();
+        let kept = self.read_unlocked(days, now_ms)?;
+        *seen = kept.iter().map(key).collect();
+        Ok(())
     }
 
     /// Read everything, rewriting the file when entries are too old, written twice (by two
@@ -177,6 +187,24 @@ mod tests {
             nick: Some("alice".into()),
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn pruning_forgets_the_keys_of_what_it_drops() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("blether/mentions.jsonl");
+        let now = 100 * DAY_MS;
+        let log = Mentions::open(path.clone(), 30, now);
+        let a = mention("p", "irc.libera.#a", now - DAY_MS, "blether: hi");
+        let b = mention("p", "irc.libera.#b", now - 2 * DAY_MS, "blether: earlier");
+        assert!(log.append(&a).unwrap() && log.append(&b).unwrap());
+        assert_eq!(log.seen.lock().len(), 2);
+        // A day and a half later in a session that lasts: b is past 30 days.
+        let later = now + 28 * DAY_MS + DAY_MS / 2;
+        log.prune(30, later).unwrap();
+        assert_eq!(*log.seen.lock(), HashSet::from([key(&a)]));
+        assert_eq!(log.load("p", 30, later).unwrap(), vec![a.clone()]);
+        assert!(!log.append(&a).unwrap(), "what is kept is still known");
     }
 
     #[test]

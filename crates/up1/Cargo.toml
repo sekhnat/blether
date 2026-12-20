@@ -17,12 +17,12 @@ serde_json.workspace = true
 thiserror.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["multipart"] }
 bytes = "1"
+blether-net.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
 tempfile.workspace = true
 weechat-testkit.workspace = true
-blether-net.workspace = true
 
 [lints]
 workspace = true

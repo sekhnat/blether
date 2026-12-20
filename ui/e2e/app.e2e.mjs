@@ -1603,6 +1603,24 @@ try {
     await until('previews back', () => js(`return !!document.querySelector('.timeline .embed')`));
   });
 
+  await step('previews off in settings but on in one buffer: they load there (F11)', async () => {
+    await setMediaMode('off');
+    await until('no previews', () => js(`return !document.querySelector('.timeline .embed')`));
+    await click('.main header [data-previews-menu]');
+    await click('[role=menu] [data-menu-item="previews-on"]');
+    await until('override saved', () => Object.values(settings().media_overrides ?? {}).some((m) => m['irc.ergo.#blether'] === true));
+    const before = MEDIA.hits('/a.gif');
+    dev('say', 'alice', '#blether', `only here ${MEDIA.url}/a.gif`);
+    const row = lastRowWith('only here');
+    await until('chip', () => js(`return !!(${row})?.querySelector('[data-embed-show]')`));
+    await js(`(${row}).querySelector('[data-embed-show]').click()`);
+    await until('the image, fetched for this buffer', () => js(`const i = (${row})?.querySelector('.embed img'); return !!i && i.complete && i.naturalWidth > 0`), 15000);
+    if (MEDIA.hits('/a.gif') !== before + 1) throw new Error('not fetched once');
+    await click('.main header [data-previews-menu]');
+    await click('[role=menu] [data-menu-item="previews-default"]');
+    await setMediaMode('click');
+  });
+
   /** A preview opened just above the view leaves the first line in view where it was. */
   async function keepsReadingPosition(tag) {
     dev('say', 'alice', '#blether', `${tag} ${MEDIA.url}/a.jpg`);

@@ -11,7 +11,13 @@
   import type { MediaPreview } from '../lib/types';
   import Icon from './Icon.svelte';
 
-  let { embed, lineId, buffer, auto }: { embed: Embed; lineId: number; buffer: string; auto: boolean } = $props();
+  let {
+    embed,
+    lineId,
+    buffer,
+    profileId,
+    auto,
+  }: { embed: Embed; lineId: number; buffer: string; profileId: string | null; auto: boolean } = $props();
 
   const key = $derived(`${lineId} ${embed.url}`);
   let el = $state<HTMLElement>();
@@ -49,9 +55,10 @@
     loading = true;
     error = null;
     try {
-      const p = await invoke<MediaPreview>('media_preview', { buffer, kind: embed.kind, src: embed.src });
+      // The buffer's connection: previews turned on in this buffer alone count.
+      const p = await invoke<MediaPreview>('media_preview', { profileId, buffer, kind: embed.kind, src: embed.src });
       if ((p.kind === 'audio' || p.kind === 'video') && p.src) {
-        const bytes = await invoke<ArrayBuffer>('media_bytes', { src: p.src });
+        const bytes = await invoke<ArrayBuffer>('media_bytes', { profileId, buffer, src: p.src });
         blobUrl = URL.createObjectURL(new Blob([bytes], { type: p.mime }));
       }
       announce(ANCHOR);

@@ -248,8 +248,17 @@ pub struct Prefs {
     pub media_nsfw_guard: bool,
     /// Load third-party players (iframes) without a click in automatic mode.
     pub media_iframes_auto: bool,
-    /// Largest media file downloaded for a preview, in MB.
+    /// Largest media file downloaded for a preview, in MB (1 to [`MEDIA_MAX_MB`], as the
+    /// page allows: a hand-edited or imported file cannot ask for more).
+    #[serde(deserialize_with = "media_mb")]
     pub media_max_mb: u32,
+}
+
+/// The most [`Prefs::media_max_mb`] can be.
+pub const MEDIA_MAX_MB: u32 = 200;
+
+fn media_mb<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    Ok(u32::deserialize(d)?.clamp(1, MEDIA_MAX_MB))
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -695,6 +704,9 @@ mod tests {
         assert!(s.pins.is_empty());
         // Phase 3 preferences.
         assert_eq!((p.upload_target, p.media_previews, p.media_max_mb), (UploadTarget::Off, MediaMode::Click, 10));
+        let big: Prefs = serde_json::from_value(serde_json::json!({ "media_max_mb": 100_000 })).unwrap();
+        let none: Prefs = serde_json::from_value(serde_json::json!({ "media_max_mb": 0 })).unwrap();
+        assert_eq!((big.media_max_mb, none.media_max_mb), (MEDIA_MAX_MB, 1), "within what the page allows");
         assert!(p.upload_confirm && p.upload_strip_metadata && p.upload_hide_name && !p.upload_auto_send && p.upload_history);
         assert_eq!((p.upload_up1_server.as_str(), p.upload_up1_api_key.as_str()), (up1::RISEUP, up1::RISEUP_API_KEY));
         assert!(p.media_providers.is_empty() && p.media_nsfw_guard && !p.media_iframes_auto);

@@ -693,8 +693,17 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
                     let app = daily.state::<App>();
-                    let days = app.settings.lock().prefs.history_days;
+                    let (days, mention_days) = {
+                        let prefs = &app.settings.lock().prefs;
+                        (prefs.history_days, prefs.mentions_history_days)
+                    };
                     app.history.purge(days);
+                    let mentions = app.shell.mentions.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        if let Err(e) = mentions.prune(mention_days, now_ms()) {
+                            tracing::warn!("mention history: trimming failed: {e}");
+                        }
+                    });
                 }
             });
             let app_state = app.state::<App>();

@@ -340,19 +340,14 @@ async fn answer_text(resp: reqwest::Response) -> Result<String> {
     }
 }
 
-/// A response's body, `None` once it is longer than `max` bytes (as `blether_net::read_capped`).
-async fn read_capped(mut resp: reqwest::Response, max: u64) -> Result<Option<Vec<u8>>> {
-    if resp.content_length().is_some_and(|len| len > max) {
-        return Ok(None);
+/// A response's body, `None` once it is longer than `max` bytes ([`blether_net::read_capped`]).
+async fn read_capped(resp: reqwest::Response, max: u64) -> Result<Option<Vec<u8>>> {
+    match blether_net::read_capped(resp, max).await {
+        Ok(body) => Ok(Some(body)),
+        Err(blether_net::BodyError::TooLarge(_)) => Ok(None),
+        Err(blether_net::BodyError::Http(e)) => Err(e.into()),
+        Err(e @ blether_net::BodyError::TooSlow(_)) => Err(Error::Protocol(e.to_string())),
     }
-    let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
-        body.extend_from_slice(&chunk);
-        if body.len() as u64 > max {
-            return Ok(None);
-        }
-    }
-    Ok(Some(body))
 }
 
 /// The most read of an upload's or a delete's answer.

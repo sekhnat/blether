@@ -5,6 +5,7 @@
 //! ignore it, for when it hides the settings.
 
 use std::path::{Path, PathBuf};
+#[cfg(desktop)]
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -139,10 +140,41 @@ impl Watcher {
 }
 
 /// Installed font families (`fc-list : family`), sorted, without duplicates. Empty if
-/// fontconfig's tools are missing.
+/// fontconfig's tools are missing, or take longer than [`FONTS_WITHIN`] (building their
+/// cache on a slow disk): Settings shows no list rather than waiting.
+#[cfg(desktop)]
 pub fn list_fonts() -> Vec<String> {
-    let Ok(out) = Command::new("fc-list").args([":", "family"]).output() else { return Vec::new() };
-    parse_families(&String::from_utf8_lossy(&out.stdout))
+    let Some(out) = output_within(Command::new("fc-list").args([":", "family"]), FONTS_WITHIN) else { return Vec::new() };
+    parse_families(&String::from_utf8_lossy(&out))
+}
+
+#[cfg(desktop)]
+const FONTS_WITHIN: Duration = Duration::from_secs(5);
+
+/// A command's output, if it ends within `limit`; killed otherwise.
+#[cfg(desktop)]
+fn output_within(cmd: &mut Command, limit: Duration) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    // Read meanwhile, or a full pipe would hold the command up.
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        stdout.read_to_end(&mut out).map(|_| out)
+    });
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    reader.join().ok()?.ok()
 }
 
 /// Parse `fc-list : family` output: one font per line, its family names separated by
@@ -170,6 +202,15 @@ fn parse_families(out: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_taking_too_long_is_given_up() {
+        let started = std::time::Instant::now();
+        assert_eq!(output_within(Command::new("sh").args(["-c", "sleep 5"]), Duration::from_millis(200)), None);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(output_within(Command::new("sh").args(["-c", "echo hi"]), Duration::from_secs(5)).as_deref(), Some(&b"hi\n"[..]));
+        assert_eq!(output_within(&mut Command::new("/nonexistent/fc-list"), Duration::from_secs(1)), None);
+    }
 
     #[test]
     fn font_families_are_unescaped_split_and_deduplicated() {

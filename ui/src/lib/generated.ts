@@ -919,7 +919,8 @@ export interface Prefs {
    */
   media_iframes_auto: boolean;
   /**
-   * Largest media file downloaded for a preview, in MB.
+   * Largest media file downloaded for a preview, in MB (1 to [`MEDIA_MAX_MB`], as the
+   * page allows: a hand-edited or imported file cannot ask for more).
    */
   media_max_mb: number;
   /**
