@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-20
+
 ### Fixed
 
 - Searching every buffer failed as a whole when WeeChat did not give one buffer's lines, or
@@ -600,7 +602,8 @@ Not published: its release checks failed. Its changes are in 0.26.1.
 - Android: the SSH tunnel relies on the relay's ping instead of its own keepalive.
 - Android: Back closes what is open, then leaves Blether running.
 
-[Unreleased]: https://github.com/sekhnat/blether/compare/v0.26.1...HEAD
+[Unreleased]: https://github.com/sekhnat/blether/compare/v0.26.2...HEAD
+[0.26.2]: https://github.com/sekhnat/blether/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/sekhnat/blether/compare/v0.25.10...v0.26.1
 [0.26.0]: https://github.com/sekhnat/blether/compare/v0.25.10...v0.26.0
 [0.25.10]: https://github.com/sekhnat/blether/compare/v0.25.9...v0.25.10

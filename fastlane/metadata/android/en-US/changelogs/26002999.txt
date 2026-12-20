@@ -1,0 +1,1 @@
+Faster with long lines of links, netsplits, search and big syncs; bounded queues and caches for long sessions; Up1 with less memory; previews on in one buffer while off in Settings work.
