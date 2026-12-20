@@ -2,8 +2,9 @@
 //!
 //! On Linux they come from `rustls-native-certs` (the OpenSSL locations). Android keeps its
 //! CAs elsewhere, one PEM file per certificate, which `rustls-native-certs` does not know
-//! (it only finds Termux's bundle): [`system_roots`] reads those directories there, and falls
-//! back to the Mozilla set bundled with Blether if none can be read.
+//! (it only finds Termux's bundle): [`system_roots`] reads those directories there. Wherever
+//! none can be read (a minimal container, a distribution keeping them elsewhere), the Mozilla
+//! set bundled with Blether is used instead.
 
 use std::sync::{Arc, OnceLock};
 
@@ -36,14 +37,25 @@ fn load_system_roots() -> RootCertStore {
                 break;
             }
         }
-        if roots.is_empty() {
-            tracing::warn!("no system CA certificates found; using the bundled ones");
-            roots.add_parsable_certificates(webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().cloned());
-        }
     }
     #[cfg(not(target_os = "android"))]
-    for cert in rustls_native_certs::load_native_certs().certs {
-        let _ = roots.add(cert);
+    {
+        let native = rustls_native_certs::load_native_certs();
+        for e in &native.errors {
+            tracing::warn!("system CA certificates: {e}");
+        }
+        for cert in native.certs {
+            let _ = roots.add(cert);
+        }
+    }
+    or_bundled(roots)
+}
+
+/// `roots`, or the bundled Mozilla set if it is empty.
+fn or_bundled(mut roots: RootCertStore) -> RootCertStore {
+    if roots.is_empty() {
+        tracing::warn!("no system CA certificates found; using the bundled ones");
+        roots.add_parsable_certificates(webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().cloned());
     }
     roots
 }
@@ -62,6 +74,14 @@ fn certs_in_dir(dir: &std::path::Path) -> Vec<CertificateDer<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_system_roots_means_the_bundled_ones() {
+        assert!(or_bundled(RootCertStore::empty()).len() > 100);
+        let mut one = RootCertStore::empty();
+        one.add_parsable_certificates(webpki_root_certs::TLS_SERVER_ROOT_CERTS[..1].iter().cloned());
+        assert_eq!(or_bundled(one).len(), 1, "the system's, when there are some");
+    }
 
     /// A certificate as Android stores it: PEM, then `openssl x509 -text` output.
     #[test]

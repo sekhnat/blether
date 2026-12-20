@@ -70,6 +70,11 @@ pub const MAX_RESPONSE_BYTES: usize = 64 << 20;
 /// The most bytes of response headers read before giving up.
 const MAX_HEADER_BYTES: usize = 64 << 10;
 
+/// Headers parsed at first, and at most: a response with more is parsed again with room for
+/// twice as many, up to this (the bytes are bounded by [`MAX_HEADER_BYTES`] anyway).
+const HEADERS: usize = 64;
+const MAX_HEADERS: usize = 4096;
+
 /// A request line or header with a line break or NUL in it would split the request.
 fn check_field(what: &str, s: &str) -> Result<()> {
     if s.contains(['\r', '\n', '\0']) {
@@ -122,64 +127,117 @@ pub fn fuzz_read_response(mut bytes: &[u8]) {
     let _ = runtime.block_on(read_response(&mut bytes, "GET", 1 << 20));
 }
 
+/// How a response's body is framed (RFC 9112 §6.3).
+#[derive(Debug, PartialEq, Eq)]
+enum Framing {
+    None,
+    Length(usize),
+    Chunked,
+    /// Until the connection closes.
+    Close,
+}
+
+/// The headers of one response: its status, where its body starts and how it is framed.
+fn framing(resp: &httparse::Response<'_, '_>, method: &str) -> Result<(u16, Framing)> {
+    let status = resp.code.unwrap_or(0);
+    let mut lengths = Vec::new();
+    let mut codings: Vec<String> = Vec::new();
+    for h in resp.headers.iter() {
+        if h.name.eq_ignore_ascii_case("content-length") {
+            // Digits only: no sign, no spaces inside, no list of different values.
+            let v = std::str::from_utf8(h.value).unwrap_or_default().trim();
+            for part in v.split(',').map(str::trim) {
+                if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(Error::Http(format!("malformed Content-Length: {v:?}")));
+                }
+                lengths.push(part.parse::<usize>().map_err(|_| Error::Http(format!("malformed Content-Length: {v:?}")))?);
+            }
+        } else if h.name.eq_ignore_ascii_case("transfer-encoding") {
+            let v = String::from_utf8_lossy(h.value).to_ascii_lowercase();
+            codings.extend(v.split(',').map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()));
+        }
+    }
+    if status == 204 || status == 304 || (100..200).contains(&status) || method == "HEAD" {
+        return Ok((status, Framing::None));
+    }
+    // Transfer-Encoding wins over Content-Length; the body is chunked when chunked is the
+    // last coding, and read until the connection closes otherwise.
+    if !codings.is_empty() {
+        return Ok((status, if codings.last().is_some_and(|c| c == "chunked") { Framing::Chunked } else { Framing::Close }));
+    }
+    match lengths.split_first() {
+        None => Ok((status, Framing::Close)),
+        Some((first, rest)) if rest.iter().all(|l| l == first) => Ok((status, Framing::Length(*first))),
+        Some(_) => Err(Error::Http("different Content-Length values".into())),
+    }
+}
+
 /// Read one response (the connection is closed after it) of at most `limit` bytes of body.
+/// Interim (1xx) responses before it are skipped.
 async fn read_response<S: AsyncRead + Unpin>(stream: &mut S, method: &str, limit: usize) -> Result<HttpResponse> {
     let mut buf = Vec::with_capacity(4096);
-    let (status, header_len, content_length, chunked) = loop {
-        let mut chunk = [0u8; 4096];
-        let n = stream.read(&mut chunk).await?;
-        if n == 0 {
-            return Err(Error::Http("connection closed before response headers".into()));
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        let mut hdrs = [httparse::EMPTY_HEADER; 64];
+    let mut room = HEADERS;
+    let (status, header_len, framing) = loop {
+        let mut hdrs = vec![httparse::EMPTY_HEADER; room];
         let mut resp = httparse::Response::new(&mut hdrs);
-        match resp.parse(&buf).map_err(|e| Error::Http(e.to_string()))? {
+        let parsed = match resp.parse(&buf) {
+            Err(httparse::Error::TooManyHeaders) if room < MAX_HEADERS => {
+                room *= 2;
+                continue;
+            }
+            parsed => parsed.map_err(|e| Error::Http(e.to_string()))?,
+        };
+        match parsed {
+            httparse::Status::Complete(len) => {
+                let (status, framing) = framing(&resp, method)?;
+                // An interim response: the final one follows.
+                if (100..200).contains(&status) && status != 101 {
+                    buf.drain(..len);
+                    continue;
+                }
+                break (status, len, framing);
+            }
             httparse::Status::Partial if buf.len() > MAX_HEADER_BYTES => {
                 return Err(Error::Http(format!("response headers larger than {} KiB", MAX_HEADER_BYTES >> 10)));
             }
-            httparse::Status::Partial => continue,
-            httparse::Status::Complete(len) => {
-                let mut content_length = None;
-                let mut chunked = false;
-                for h in resp.headers.iter() {
-                    if h.name.eq_ignore_ascii_case("content-length") {
-                        content_length = std::str::from_utf8(h.value).ok().and_then(|v| v.trim().parse::<usize>().ok());
-                    } else if h.name.eq_ignore_ascii_case("transfer-encoding") {
-                        chunked = String::from_utf8_lossy(h.value).to_ascii_lowercase().contains("chunked");
-                    }
+            httparse::Status::Partial => {
+                let mut chunk = [0u8; 4096];
+                let n = stream.read(&mut chunk).await?;
+                if n == 0 {
+                    return Err(Error::Http("connection closed before response headers".into()));
                 }
-                break (resp.code.unwrap_or(0), len, content_length, chunked);
+                buf.extend_from_slice(&chunk[..n]);
             }
         }
     };
 
     let mut body = buf.split_off(header_len);
-    let no_body = status == 204 || status == 304 || method == "HEAD";
-    if no_body {
-        body.clear();
-    } else if let Some(len) = content_length {
-        if len > limit {
-            return Err(too_large(limit));
-        }
-        while body.len() < len {
-            let mut chunk = [0u8; 8192];
-            let n = stream.read(&mut chunk).await?;
-            if n == 0 {
-                return Err(Error::Http(format!("response cut short: {} of {len} bytes", body.len())));
+    match framing {
+        Framing::None => body.clear(),
+        Framing::Length(len) => {
+            if len > limit {
+                return Err(too_large(limit));
             }
-            body.extend_from_slice(&chunk[..n]);
+            while body.len() < len {
+                let mut chunk = [0u8; 8192];
+                let n = stream.read(&mut chunk).await?;
+                if n == 0 {
+                    return Err(Error::Http(format!("response cut short: {} of {len} bytes", body.len())));
+                }
+                body.extend_from_slice(&chunk[..n]);
+            }
+            body.truncate(len);
         }
-        body.truncate(len);
-    } else {
-        // Until the connection closes; a chunked body's framing counts towards the limit.
-        let room = (limit + 1).saturating_sub(body.len());
-        (&mut *stream).take(room as u64).read_to_end(&mut body).await?;
-        if body.len() > limit {
-            return Err(too_large(limit));
-        }
-        if chunked {
-            body = decode_chunked(&body)?;
+        Framing::Chunked | Framing::Close => {
+            // Until the connection closes; a chunked body's framing counts towards the limit.
+            let room = limit.saturating_add(1).saturating_sub(body.len());
+            (&mut *stream).take(room as u64).read_to_end(&mut body).await?;
+            if body.len() > limit {
+                return Err(too_large(limit));
+            }
+            if framing == Framing::Chunked {
+                body = decode_chunked(&body)?;
+            }
         }
     }
     Ok(HttpResponse { status, body })
@@ -242,7 +300,7 @@ pub async fn call(
     body: Option<&Value>,
 ) -> Result<Value> {
     let headers = creds.headers_blocking(params).await?;
-    let resp = request(endpoint, method, path, &headers, body).await?.check(&format!("{method} {path}"))?;
+    let resp = request(endpoint, method, &endpoint.http_path(path), &headers, body).await?.check(&format!("{method} {path}"))?;
     if resp.body.is_empty() { Ok(Value::Null) } else { resp.json() }
 }
 
@@ -283,6 +341,66 @@ mod tests {
         // Each chunk's data must end with CRLF.
         assert!(super::decode_chunked(b"5\r\nhelloXX6\r\n world\r\n0\r\n\r\n").is_err());
         assert!(super::decode_chunked(b"5\r\nhello").is_err());
+    }
+
+    async fn read(response: &str) -> Result<HttpResponse> {
+        read_response(&mut response.as_bytes(), "GET", MAX_RESPONSE_BYTES).await
+    }
+
+    /// RFC 9112 §6.3: Transfer-Encoding over Content-Length, chunked only as the last coding.
+    #[tokio::test]
+    async fn bodies_are_framed_as_rfc_9112_says() {
+        let both = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        assert_eq!(read(both).await.unwrap().body, b"hello");
+        let gzip_then_chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, Chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n";
+        assert_eq!(read(gzip_then_chunked).await.unwrap().body, b"hi");
+        // Chunked, then another coding: not chunked framing, read to the end as it is.
+        let chunked_then_gzip = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, gzip\r\n\r\n2\r\nhi";
+        assert_eq!(read(chunked_then_gzip).await.unwrap().body, b"2\r\nhi");
+        for bad in ["-1", "1 2", "+3", "0x3", "", "3, 4"] {
+            let r = read(&format!("HTTP/1.1 200 OK\r\nContent-Length: {bad}\r\n\r\nabc")).await;
+            assert!(matches!(&r, Err(Error::Http(_))), "{bad:?}: {r:?}");
+        }
+        assert_eq!(read("HTTP/1.1 200 OK\r\nContent-Length: 3, 3\r\n\r\nabc").await.unwrap().body, b"abc");
+    }
+
+    /// An interim response has no body: the final one after it is read.
+    #[tokio::test]
+    async fn interim_responses_are_skipped() {
+        let r = read("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await.unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (200, b"ok".as_slice()));
+    }
+
+    /// More than 64 headers (a proxy's), within the bytes allowed.
+    #[tokio::test]
+    async fn many_headers_are_read() {
+        let headers: String = (0..300).map(|i| format!("X-H{i}: {i}\r\n")).collect();
+        let r = read(&format!("HTTP/1.1 200 OK\r\n{headers}Content-Length: 2\r\n\r\nok")).await.unwrap();
+        assert_eq!(r.body, b"ok");
+    }
+
+    /// REST calls go under the endpoint's path (a relay behind a reverse proxy), as the
+    /// handshake and the WebSocket do.
+    #[tokio::test]
+    async fn calls_go_under_the_endpoint_path() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = Vec::new();
+            while !req.ends_with(b"\r\n\r\n") {
+                let mut b = [0u8; 1024];
+                let n = sock.read(&mut b).await.unwrap();
+                req.extend_from_slice(&b[..n]);
+            }
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
+            String::from_utf8(req).unwrap()
+        });
+        let endpoint = Endpoint::parse(&format!("http://127.0.0.1:{port}/weechat")).unwrap();
+        let params = AuthParams { algo: HashAlgo::Plain, iterations: 0, totp_required: false };
+        call(&endpoint, &params, &Credentials::new("pw"), "GET", "/api/version", None).await.unwrap();
+        let req = seen.await.unwrap();
+        assert!(req.starts_with("GET /weechat/api/version HTTP/1.1"), "{req}");
     }
 
     #[tokio::test]

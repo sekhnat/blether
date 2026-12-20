@@ -2,9 +2,10 @@
 //! with keepalive pings and exponential backoff. After every (re)connection the owner
 //! receives a full snapshot ([`SessionUpdate::Synced`]) and must replace its state.
 
-use std::time::Duration;
-
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::{Notify, mpsc, watch};
 
@@ -209,8 +210,40 @@ async fn connect_once(
     Ok((conn, rx, version, buffers, hotlist))
 }
 
+/// The shortest ping interval: zero (a setting gone wrong) would ping without pause, and
+/// tokio's intervals refuse it.
+const MIN_PING_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Keepalive pings every `every`, the first after one interval.
+fn keepalive(every: Duration) -> tokio::time::Interval {
+    let every = every.max(MIN_PING_INTERVAL);
+    tokio::time::interval_at(tokio::time::Instant::now() + every, every)
+}
+
+/// A ping under way: awaited beside the events and the handle's requests, not before them.
+type Pinging = Pin<Box<dyn Future<Output = bool> + Send>>;
+
+/// The wait before attempt `attempt + 1`: doubling up to `max`, then from half of it to all
+/// of it at random, so that clients a relay restart dropped together do not all come back at
+/// the same instant.
+fn backoff(attempt: u32, max: Duration) -> Duration {
+    let full = Duration::from_secs(1u64 << attempt.min(6)).min(max);
+    let random = {
+        use std::hash::{BuildHasher, Hasher};
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u32(attempt);
+        h.finish()
+    };
+    let half = full / 2;
+    half + Duration::from_nanos(random % (half.as_nanos() as u64 + 1))
+}
+
 /// One keepalive ping; false if it got no answer within `timeout`.
-async fn ping(conn: &Connection, timeout: Duration, up: &mpsc::Sender<SessionUpdate>) -> bool {
+fn ping(conn: Connection, timeout: Duration, up: mpsc::Sender<SessionUpdate>) -> Pinging {
+    Box::pin(async move { ping_once(&conn, timeout, &up).await })
+}
+
+async fn ping_once(conn: &Connection, timeout: Duration, up: &mpsc::Sender<SessionUpdate>) -> bool {
     match tokio::time::timeout(timeout, conn.ping()).await {
         Ok(Ok(rtt)) => {
             // Shown in the status bar: one missed is no loss.
@@ -232,6 +265,11 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
         reconnect.borrow_and_update();
         let result = tokio::select! {
             r = connect_once(&cfg) => r,
+            // The network changed while connecting: that attempt is over, the next starts now.
+            _ = reconnect.changed() => {
+                attempt = 0;
+                continue;
+            }
             _ = stop.changed() => return,
         };
         let mut immediate_retry = false;
@@ -247,10 +285,17 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
                 attempt = 0;
                 conn_tx.send_replace(Some(conn.clone()));
                 let _ = up.send(SessionUpdate::Synced { version, buffers, hotlist }).await;
-                let every = *ping_every.borrow_and_update();
-                let mut ping_timer = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+                let mut ping_timer = keepalive(*ping_every.borrow_and_update());
+                let mut pinging: Option<Pinging> = None;
                 let reason = loop {
                     tokio::select! {
+                        answered = async { pinging.as_mut().expect("pinging").await }, if pinging.is_some() => {
+                            pinging = None;
+                            if !answered {
+                                conn.close();
+                                break Some(PING_TIMEOUT.into());
+                            }
+                        }
                         msg = rx.recv() => match msg {
                             Some(Incoming::Event(ev)) => {
                                 let after_upgrade = matches!(ev, Event::UpgradeEnded);
@@ -278,21 +323,17 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
                             None => break Some("connection closed".into()),
                         },
                         _ = ping_timer.tick() => {
-                            if !ping(&conn, cfg.ping_timeout, &up).await {
-                                conn.close();
-                                break Some(PING_TIMEOUT.into());
+                            if pinging.is_none() {
+                                pinging = Some(ping(conn.clone(), cfg.ping_timeout, up.clone()));
                             }
                         }
+                        // Asked for: the shorter probe timeout, replacing a keepalive under way.
                         _ = probe.notified() => {
                             ping_timer.reset();
-                            if !ping(&conn, cfg.probe_timeout, &up).await {
-                                conn.close();
-                                break Some(PING_TIMEOUT.into());
-                            }
+                            pinging = Some(ping(conn.clone(), cfg.probe_timeout, up.clone()));
                         }
                         Ok(()) = ping_every.changed() => {
-                            let every = *ping_every.borrow_and_update();
-                            ping_timer = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+                            ping_timer = keepalive(*ping_every.borrow_and_update());
                         }
                         _ = reconnect.changed() => {
                             immediate_retry = true;
@@ -310,12 +351,7 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
                 reason
             }
         };
-        let delay = if immediate_retry {
-            Duration::from_millis(200)
-        } else {
-            let secs = 1u64 << attempt.min(6);
-            Duration::from_secs(secs).min(cfg.max_backoff)
-        };
+        let delay = if immediate_retry { Duration::from_millis(200) } else { backoff(attempt, cfg.max_backoff) };
         attempt = attempt.saturating_add(1);
         let _ = up.send(SessionUpdate::Disconnected { error, fatal: None, retry_in: Some(delay) }).await;
         tokio::select! {
@@ -323,5 +359,31 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
             _ = retry.notified() => {}
             _ = stop.changed() => return,
         }
+        // Asked to reconnect (the network changed): the waits start again from the shortest.
+        if reconnect.has_changed().unwrap_or(false) {
+            attempt = 0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Waits double up to the most, from half of each to all of it, never shorter.
+    #[test]
+    fn waits_between_attempts_double_with_some_at_random() {
+        let max = Duration::from_secs(60);
+        for attempt in 0..10 {
+            let full = Duration::from_secs(1 << attempt.min(6)).min(max);
+            let waits: Vec<Duration> = (0..50).map(|_| backoff(attempt, max)).collect();
+            assert!(waits.iter().all(|w| *w >= full / 2 && *w <= full), "{attempt}: {waits:?}");
+            assert!(waits.iter().any(|w| *w != waits[0]), "{attempt}: not all the same");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_ping_interval_of_zero_is_the_shortest_instead() {
+        assert_eq!(keepalive(Duration::ZERO).period(), MIN_PING_INTERVAL);
     }
 }

@@ -28,6 +28,14 @@ use crate::transport::Endpoint;
 use crate::types::*;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+/// Connecting, TLS, a proxy and the WebSocket handshake together: a relay (or a network)
+/// that accepts the connection and then says nothing is given up on.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// A frame not taken by the network in this long (a peer that stopped reading): the
+/// connection is closed.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long closing waits for the close frame to go out.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A request to send over the WebSocket.
 #[derive(Debug, Clone)]
@@ -59,6 +67,23 @@ pub enum Incoming {
 
 type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<RawFrame>>>>;
 
+/// Removes its requests from [`Pending`] when dropped: answers nobody waits for any more.
+struct Forget<'a> {
+    pending: &'a Pending,
+    ids: Vec<String>,
+}
+
+impl Drop for Forget<'_> {
+    fn drop(&mut self) {
+        if !self.ids.is_empty() {
+            let mut pending = self.pending.lock();
+            for id in &self.ids {
+                pending.remove(id);
+            }
+        }
+    }
+}
+
 /// Events read from WeeChat and not yet taken (by the session): past this many, the
 /// connection has fallen too far behind and is closed, to be made again and synced, rather
 /// than holding without limit what WeeChat sends (a netsplit in many big channels is tens of
@@ -85,6 +110,14 @@ impl Connection {
     /// Frames going out are not bounded: each request waits for its answer, so there are
     /// never more than the requests being made at once.
     pub async fn connect(
+        endpoint: &Endpoint,
+        params: &AuthParams,
+        creds: &Credentials,
+    ) -> Result<(Connection, mpsc::Receiver<Incoming>)> {
+        tokio::time::timeout(CONNECT_TIMEOUT, Self::connect_within(endpoint, params, creds)).await.map_err(|_| Error::Timeout)?
+    }
+
+    async fn connect_within(
         endpoint: &Endpoint,
         params: &AuthParams,
         creds: &Credentials,
@@ -133,12 +166,13 @@ impl Connection {
             let _done = writer_done_tx;
             while let Some(msg) = out_rx.recv().await {
                 let is_close = matches!(msg, Message::Close(_));
-                if sink.send(msg).await.is_err() || is_close {
+                let limit = if is_close { CLOSE_TIMEOUT } else { WRITE_TIMEOUT };
+                if !matches!(tokio::time::timeout(limit, sink.send(msg)).await, Ok(Ok(()))) || is_close {
                     break;
                 }
             }
             writer_closed.store(true, Ordering::SeqCst);
-            let _ = sink.close().await;
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, sink.close()).await;
         });
 
         let reader_pending = pending.clone();
@@ -194,6 +228,12 @@ impl Connection {
         if self.is_closed() {
             return Err(Error::Closed);
         }
+        if requests.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Whatever ends the wait (an answer missing, a timeout, the caller giving up and
+        // dropping this future), no request of it stays waiting for its answer.
+        let mut forget = Forget { pending: &self.pending, ids: Vec::with_capacity(requests.len()) };
         let mut receivers = Vec::with_capacity(requests.len());
         let mut payload = Vec::with_capacity(requests.len());
         for r in requests {
@@ -205,41 +245,35 @@ impl Connection {
                 obj["body"] = b.clone();
             }
             payload.push(obj);
+            forget.ids.push(id.clone());
             receivers.push((id, rx));
         }
         let frame = if payload.len() == 1 { payload.pop().unwrap() } else { Value::Array(payload) };
         let sent = self.out.send(Message::Text(frame.to_string().into()));
         // Closed meanwhile: the reader may have failed the pending requests before these were added.
         if sent.is_err() || self.is_closed() {
-            let mut pending = self.pending.lock();
-            for (id, _) in &receivers {
-                pending.remove(id);
-            }
             return Err(Error::Closed);
         }
 
         // One deadline for the whole batch, not one per response.
         let deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
         let mut frames = Vec::with_capacity(receivers.len());
-        let mut receivers = receivers.into_iter();
-        while let Some((id, rx)) = receivers.next() {
-            let error = match tokio::time::timeout_at(deadline, rx).await {
-                Ok(Ok(f)) => {
-                    frames.push(f);
-                    continue;
-                }
-                Ok(Err(_)) => Error::Closed,
-                Err(_) => Error::Timeout,
-            };
-            // Nobody waits for the rest of the batch any more: forget it.
-            let mut pending = self.pending.lock();
-            pending.remove(&id);
-            for (id, _) in receivers {
-                pending.remove(&id);
+        for (_, rx) in receivers {
+            match tokio::time::timeout_at(deadline, rx).await {
+                Ok(Ok(f)) => frames.push(f),
+                Ok(Err(_)) => return Err(Error::Closed),
+                Err(_) => return Err(Error::Timeout),
             }
-            return Err(error);
         }
+        // All answered: nothing left to forget.
+        forget.ids.clear();
         Ok(frames)
+    }
+
+    /// Requests waiting for an answer (tests).
+    #[doc(hidden)]
+    pub fn waiting(&self) -> usize {
+        self.pending.lock().len()
     }
 
     /// Send one request; error codes (≥ 400) become [`Error::Request`].
@@ -533,6 +567,56 @@ fn dispatch(text: &str, pending: &Pending, events: &mpsc::Sender<Incoming>) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::HashAlgo;
+
+    fn plain() -> AuthParams {
+        AuthParams { algo: HashAlgo::Plain, iterations: 0, totp_required: false }
+    }
+
+    /// A relay that takes the connection and then says nothing is given up on.
+    #[tokio::test(start_paused = true)]
+    async fn a_relay_that_never_answers_the_handshake_is_given_up() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((s, _)) = listener.accept().await {
+                held.push(s);
+            }
+        });
+        let started = tokio::time::Instant::now();
+        let r = Connection::connect(&Endpoint::tcp("127.0.0.1", port, None), &plain(), &Credentials::new("pw")).await;
+        assert!(matches!(r, Err(Error::Timeout)), "{:?}", r.err());
+        assert!(started.elapsed() >= CONNECT_TIMEOUT);
+    }
+
+    /// A WebSocket relay that never answers a request.
+    async fn silent_relay() -> Endpoint {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(s).await else { return };
+                    while let Some(Ok(_)) = ws.next().await {}
+                });
+            }
+        });
+        Endpoint::tcp("127.0.0.1", port, None)
+    }
+
+    /// A batch its caller stopped waiting for leaves no request waiting behind it; an empty
+    /// one is answered at once.
+    #[tokio::test]
+    async fn a_batch_given_up_forgets_its_requests() {
+        let (conn, _rx) = Connection::connect(&silent_relay().await, &plain(), &Credentials::new("pw")).await.unwrap();
+        assert!(conn.batch(&[]).await.unwrap().is_empty());
+        let requests = [Request::get("/api/version"), Request::get("/api/buffers")];
+        let asked = conn.batch(&requests);
+        assert!(tokio::time::timeout(Duration::from_millis(200), asked).await.is_err());
+        assert_eq!(conn.waiting(), 0);
+        conn.close();
+    }
 
     #[test]
     fn events_past_the_bound_tell_the_reader_to_stop() {

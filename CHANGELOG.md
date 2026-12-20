@@ -31,6 +31,22 @@ versions follow [Semantic Versioning](https://semver.org/).
   uploading instead of making broken links. Links and decryption accept the same seeds.
 - An `uploads.json` that could not be read was written over by the next upload, losing its
   delete keys; it is moved aside (`uploads.json.bad-…`) now.
+- A relay that accepted the connection and then said nothing (a stuck proxy, a stopped
+  WeeChat) held the connection up for good: connecting now gives up after 30 seconds, and
+  sending after 30.
+- While a keepalive ping waited for its answer (up to 15 seconds), nothing else was done:
+  disconnecting, "Reconnect now" and the network changing waited for it. They take effect at
+  once now.
+- The network changing while connecting starts a new attempt at once, and the waits between
+  failed attempts start again from the shortest. The waits are now partly random, so clients
+  that lost the same relay do not all come back at the same instant.
+- A request given up on (a page closed, a search cancelled) no longer stays waiting for its
+  answer.
+- WeeChat's HTTP answers are read as RFC 9112 says: chunked encoding over Content-Length, a
+  malformed Content-Length refused, interim (1xx) answers skipped, and more than 64 headers
+  read (a proxy's).
+- Where the system's CA certificates cannot be found, the ones bundled with Blether are used
+  (as on Android), instead of refusing every certificate.
 
 ## [0.26.2] - 2026-12-20
 

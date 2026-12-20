@@ -531,6 +531,76 @@ async fn ping_now_replaces_a_connection_that_stopped_answering() {
     drop(wc);
 }
 
+/// Stopped (here: WeeChat with SIGSTOP), and again on `drop`, whatever the test did.
+struct Stopped(u32);
+
+impl Stopped {
+    fn new(pid: u32) -> Stopped {
+        assert!(std::process::Command::new("kill").args(["-STOP", &pid.to_string()]).status().unwrap().success());
+        Stopped(pid)
+    }
+}
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("kill").args(["-CONT", &self.0.to_string()]).status();
+    }
+}
+
+/// A keepalive waiting for its answer holds nothing up: stopping the session, or the network
+/// changing, takes effect at once rather than after the ping's timeout.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ping_waiting_for_its_answer_holds_nothing_up() {
+    let Some(wc) = tk::start() else { return };
+    let mut cfg = SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds());
+    cfg.ping_interval = Duration::from_millis(200);
+    cfg.ping_timeout = Duration::from_secs(30);
+    let (session, mut up) = Session::start(cfg.clone());
+    let mut seen = vec![];
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    {
+        let _stopped = Stopped::new(wc.pid());
+        // A ping goes out, and gets no answer.
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let asked = std::time::Instant::now();
+        session.reconnect_now();
+        session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Disconnected { error: Some(e), .. } if e == "the network changed")).await;
+        assert!(asked.elapsed() < Duration::from_secs(3), "reconnected after {:?}", asked.elapsed());
+    }
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    {
+        let _stopped = Stopped::new(wc.pid());
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let asked = std::time::Instant::now();
+        session.stop();
+        let ended = tokio::time::timeout(Duration::from_secs(3), async { while up.recv().await.is_some() {} }).await;
+        assert!(ended.is_ok(), "the session did not end: {seen:?}");
+        assert!(asked.elapsed() < Duration::from_secs(3));
+    }
+    drop(wc);
+}
+
+/// The network changing while connecting starts the next attempt at once, from the
+/// shortest wait, rather than after that attempt's timeout.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_network_changing_while_connecting_starts_again() {
+    let Some(wc) = tk::start() else { return };
+    let cfg = SessionConfig::new(Endpoint::parse(&wc.url()).unwrap(), creds());
+    let stopped = Stopped::new(wc.pid());
+    let (session, mut up) = Session::start(cfg);
+    let mut seen = vec![];
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Connecting { attempt: 0 })).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let asked = std::time::Instant::now();
+    session.reconnect_now();
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Connecting { attempt: 0 })).await;
+    assert!(asked.elapsed() < Duration::from_secs(3), "started again after {:?}", asked.elapsed());
+    drop(stopped);
+    session_until(&mut up, &mut seen, |u| matches!(u, SessionUpdate::Synced { .. })).await;
+    session.stop();
+    drop(wc);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn session_reports_fatal_auth_error() {
     let Some(wc) = tk::start() else { return };
