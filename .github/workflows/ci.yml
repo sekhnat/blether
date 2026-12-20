@@ -90,6 +90,8 @@ jobs:
             echo "::error::ui/src/lib/generated.ts is not what the Rust types give: run the command at its top and commit it"
             exit 1
           }
+      - name: UI lint (Biome)
+        run: pnpm -C ui lint
       - name: UI type check
         run: pnpm -C ui check
       - name: UI tests
