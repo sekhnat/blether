@@ -511,7 +511,7 @@ try {
     await sleep(2500); // reconciler runs ~1 s after bursts
     if ((await badgeOf('core.syncoff')) !== null) throw new Error('the reconciler brought the read count back');
     const hot = (await P.get('/api/hotlist')).find((h) => h.buffer_id === id);
-    if (!hot || hot.count[3] !== 2) throw new Error(`WeeChat's hotlist changed: ${JSON.stringify(hot)}`);
+    if (hot?.count[3] !== 2) throw new Error(`WeeChat's hotlist changed: ${JSON.stringify(hot)}`);
     if ((await P.get('/api/buffers/core.syncoff')).last_read_line_id !== marker) throw new Error("WeeChat's read marker moved");
     await P.ctl('command /print -buffer core.syncoff -tags notify_highlight,nick_dave dave unread three');
     await until('new line counts', async () => (await badgeOf('core.syncoff')) === '1');
@@ -1225,6 +1225,6 @@ try {
   await stopApp();
   process.exitCode = 1;
 } finally {
-  monitors.forEach((m) => m.kill());
+  for (const m of monitors) m.kill();
   await Promise.all(servers.map((s) => s.stop()));
 }

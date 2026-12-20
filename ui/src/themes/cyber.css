@@ -114,7 +114,6 @@
 /* ---------- Globals ---------- */
 
 :root[data-theme='cyber'] body {
-  font-size: 14px;
   font-size: calc(14px * var(--scale, 1));
 }
 :root[data-theme='cyber'] a {

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { openUrl } from '@tauri-apps/plugin-opener';
-  import { app } from '../../lib/app.svelte';
   import type { Prefs } from '../../lib/types';
   import { ANDROID } from '../../lib/platform';
   import Toggles from './Toggles.svelte';

@@ -104,6 +104,7 @@ export function applyFormat(value: string, start: number, end: number, a: Format
 }
 
 // The same codes as `color.rs` reads as mIRC fallbacks.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: IRC formatting codes are control characters
 const ANY_CODE = /[\x02\x03\x0F\x16\x1D\x1E\x1F]/;
 
 /** Whether the text has any formatting code. */

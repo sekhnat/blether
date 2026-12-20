@@ -17,14 +17,14 @@
       if (!panel.contains(e.target as Node) && !(e.target as Element).closest?.('[data-format]')) onclose();
     };
     // Escape (and Android's Back) where the message box, which closes it itself, has no focus.
-    const escape = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) onclose();
     };
     document.addEventListener('pointerdown', away, true);
-    window.addEventListener('keydown', escape);
+    window.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('pointerdown', away, true);
-      window.removeEventListener('keydown', escape);
+      window.removeEventListener('keydown', onKey);
     };
   });
 

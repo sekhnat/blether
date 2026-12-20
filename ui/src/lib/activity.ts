@@ -63,6 +63,6 @@ export function gauge(lines: readonly LineView[], now: number, slots = 24, spanM
     if (l.highlight) hl[i] = true;
   }
   const max = Math.max(0, ...out.map((s) => s.count));
-  out.forEach((s, i) => (s.level = hl[i] ? 3 : s.count === 0 ? 0 : s.count * 2 >= max ? 2 : 1));
+  for (const [i, s] of out.entries()) s.level = hl[i] ? 3 : s.count === 0 ? 0 : s.count * 2 >= max ? 2 : 1;
   return out;
 }

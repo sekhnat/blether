@@ -23,7 +23,6 @@
       .then((i) => (info = i))
       .catch((e) => (infoError = String(e)));
   });
-  const README = 'https://github.com/sekhnat/blether#readme';
 
   // Start at login (G25): the desktop's autostart entry, read each time the Connection section
   // shows (the desktop's own settings can remove it), not a preference.

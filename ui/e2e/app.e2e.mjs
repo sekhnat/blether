@@ -1881,7 +1881,7 @@ try {
         if (before.no !== before.num) throw new Error(`concrete: corner number ${before.no}, buffer table ${before.num}`);
         dev('say', 'alice', '#blether', 'looks: one more for the pace');
         // "N+" when every loaded line is from the last hour (a busy relay): it stays "N+1+".
-        const want = `${parseInt(before.pace) + 1}${before.pace.endsWith('+') ? '+' : ''}`;
+        const want = `${parseInt(before.pace, 10) + 1}${before.pace.endsWith('+') ? '+' : ''}`;
         await until(`pace counts the new line (${before.pace} → ${want})`, async () => (await block()).pace === want);
       }
       await sleep(300);

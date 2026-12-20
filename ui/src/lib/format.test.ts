@@ -61,7 +61,7 @@ describe('RowCache', () => {
     const before = cache.rows(rust.meta.id, rust.lines, opts);
     const after = cache.rows(rust.meta.id, [...rust.lines, next(9001, 'new')], opts);
     expect(after.length).toBe(before.length + 1);
-    before.forEach((row, i) => expect(after[i]).toBe(row));
+    for (const [i, row] of before.entries()) expect(after[i]).toBe(row);
     expect(before).not.toContain(after[after.length - 1]);
   });
 
@@ -71,7 +71,7 @@ describe('RowCache', () => {
     const hidden = cache.rows(rust.meta.id, rust.lines, { ...opts, showEvents: false });
     expect(hidden.some((r) => before.includes(r))).toBe(false);
     const again = cache.rows(rust.meta.id, rust.lines, { ...opts, showEvents: false });
-    again.forEach((row, i) => expect(row).toBe(hidden[i]));
+    for (const [i, row] of again.entries()) expect(row).toBe(hidden[i]);
     const other = cache.rows(rust.meta.id + 1, rust.lines, { ...opts, showEvents: false });
     expect(other.some((r) => hidden.includes(r))).toBe(false);
   });

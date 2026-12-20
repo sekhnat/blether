@@ -1,7 +1,6 @@
 // The page's types: those Rust sends come from generated.ts (made from the Rust types by
 // src-tauri/examples/ui_contract.rs and ui/scripts/gen-types.mjs); the rest are the page's own.
 
-import type { ThemeId } from './looks';
 
 // The types Rust sends are generated from its own (generated.ts); these are the page's.
 export type {

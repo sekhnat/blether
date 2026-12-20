@@ -293,7 +293,7 @@
     if (anchor) restoreAnchor();
   });
 
-  async function anchored(change: () => void | Promise<unknown>) {
+  async function anchored(change: () => unknown) {
     clearTimeout(anchorTimer);
     captureAnchor();
     await change();

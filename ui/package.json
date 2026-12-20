@@ -9,6 +9,7 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "lint": "biome lint",
     "bench": "vitest bench --run"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "katex": "^0.19.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@sveltejs/vite-plugin-svelte": "^7.0.0",
     "@tsconfig/svelte": "^5.0.4",
     "axe-core": "^4.14.1",

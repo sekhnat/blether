@@ -428,7 +428,9 @@ export async function restartApp(env = lastEnv, args = []) {
 }
 
 const notifyMonitors = [];
-process.on('exit', () => notifyMonitors.forEach((m) => m.kill()));
+process.on('exit', () => {
+  for (const m of notifyMonitors) m.kill();
+});
 
 /** Watch freedesktop notifications on the session bus (the real D-Bus path the app uses). */
 export function watchNotifications() {

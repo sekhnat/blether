@@ -400,7 +400,6 @@ try {
   });
 
   await step('Relay: Blether\'s own port kept; a port added and removed; the password changed (Blether gets in again with it); TOTP on and off; addresses that shut Blether out asked first', async () => {
-    const relayPort = new URL(P.url).port;
     await section('Relay');
     await until('ports', () => exists('[data-relay-port="ipv4.api"] [data-relay-ours]'), 10000);
     if (!(await js(`return document.querySelector('[data-relay-port="ipv4.api"] [data-relay-port-remove]').disabled`))) throw new Error('own port removable');

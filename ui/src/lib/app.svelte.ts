@@ -686,7 +686,7 @@ class AppState {
    *  has an IRC network (set up before this existed, or by hand). */
   private offerIrcSetup(profileId: string) {
     const p = this.profileById(profileId);
-    if (!p || p.target.type !== 'managed' || p.onboarded || this.ircSetup) return;
+    if (p?.target.type !== 'managed' || p.onboarded || this.ircSetup) return;
     if (this.allMetas.some((m) => this.owner[m.id] === profileId && m.plugin === 'irc' && m.kind === 'server')) this.markOnboarded(profileId);
     else this.ircSetup = { profileId, waiting: null, error: null, slow: false };
   }
