@@ -53,6 +53,28 @@ fn apply(c: &mut Criterion) {
             criterion::BatchSize::LargeInput,
         )
     });
+    // A netsplit: 2000 members, 1500 of them quitting.
+    let joined: Vec<Event> =
+        (0..2000).map(|id| Event::NickAdded { buffer_id: 1, nick: Box::new(Nick { id, name: format!("nick{id}"), visible: true, ..Nick::default() }) }).collect();
+    let split: Vec<Event> =
+        (0..1500).map(|id| Event::NickRemoving { buffer_id: 1, nick: Box::new(Nick { id: id * 4 / 3, ..Nick::default() }) }).collect();
+    c.bench_function("1500 of 2000 nicks quitting", |b| {
+        b.iter_batched(
+            || {
+                let mut m = model();
+                for ev in &joined {
+                    m.apply(ev);
+                }
+                m
+            },
+            |mut m| {
+                for ev in &split {
+                    black_box(m.apply(ev));
+                }
+            },
+            criterion::BatchSize::LargeInput,
+        )
+    });
 }
 
 fn colours(c: &mut Criterion) {

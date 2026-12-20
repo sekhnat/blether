@@ -11,6 +11,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Long messages full of links and channel names are read about fifteen times faster (a 64 KB
   line of 500 links and 500 channels: 6 ms to 0.4 ms), so a flood of them no longer slows the
   connection.
+- A netsplit in a big channel is taken in at once: members joining, changing or leaving are
+  found by their id instead of searched for (1,500 of 2,000 members quitting: 1.8 ms to
+  0.07 ms; 5,000 joining: 4.3 ms to 1.7 ms).
 
 ## [0.26.1] - 2026-12-20
 

@@ -316,11 +316,59 @@ impl Delta {
     }
 }
 
+/// A buffer's nicklist, and where each nick is in it: a nick joining, changing or leaving
+/// costs the same in a channel of thousands (a netsplit is thousands at once). The order is
+/// not kept: the page sorts the nicks.
+#[derive(Debug, Clone, Default)]
+struct Nicks {
+    list: Nicklist,
+    at: HashMap<NickId, usize>,
+}
+
+impl Nicks {
+    fn new(list: Nicklist) -> Nicks {
+        let at = list.nicks.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+        Nicks { list, at }
+    }
+
+    fn upsert(&mut self, nick: NickView) {
+        match self.at.get(&nick.id) {
+            Some(&i) => self.list.nicks[i] = nick,
+            None => {
+                self.at.insert(nick.id, self.list.nicks.len());
+                self.list.nicks.push(nick);
+            }
+        }
+    }
+
+    fn remove(&mut self, id: NickId) {
+        if let Some(i) = self.at.remove(&id) {
+            self.list.nicks.swap_remove(i);
+            if let Some(moved) = self.list.nicks.get(i) {
+                self.at.insert(moved.id, i);
+            }
+        }
+    }
+
+    fn upsert_group(&mut self, group: NickGroupView) {
+        upsert(&mut self.list.groups, group, |g| g.id);
+    }
+
+    fn remove_group(&mut self, id: NickId) {
+        self.list.groups.retain(|g| g.id != id);
+        if self.list.nicks.iter().any(|n| n.group_id == id) {
+            let mut list = std::mem::take(&mut self.list);
+            list.nicks.retain(|n| n.group_id != id);
+            *self = Nicks::new(list);
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct BufferState {
     meta: BufferMeta,
     lines: VecDeque<LineView>,
-    nicklist: Nicklist,
+    nicklist: Nicks,
     hotlist: Hotlist,
     has_more: bool,
     /// Lines and nicklist fetched (see [`BufferSnapshot::loaded`]).
@@ -344,7 +392,7 @@ impl BufferState {
         BufferState {
             meta: BufferMeta::from_buffer(b),
             lines,
-            nicklist: b.nicklist_root.as_ref().map(Nicklist::from_root).unwrap_or_default(),
+            nicklist: Nicks::new(b.nicklist_root.as_ref().map(Nicklist::from_root).unwrap_or_default()),
             hotlist: Hotlist::default(),
             has_more,
             loaded,
@@ -389,7 +437,7 @@ impl BufferState {
         BufferSnapshot {
             meta: self.meta.clone(),
             lines: self.lines.iter().cloned().collect(),
-            nicklist: self.nicklist.clone(),
+            nicklist: self.nicklist.list.clone(),
             hotlist: self.hotlist,
             has_more: self.has_more,
             loaded: self.loaded,
@@ -642,24 +690,23 @@ impl Model {
                 // A buffer not loaded gets its whole nicklist with its lines.
                 let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
                 let view = NickGroupView::from_group(group);
-                upsert(&mut state.nicklist.groups, view.clone(), |g| g.id);
+                state.nicklist.upsert_group(view.clone());
                 out.push(Delta::NickGroupUpsert { buffer_id: *buffer_id, group: view });
             }
             Event::NickGroupRemoving { buffer_id, group } => {
                 let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
-                state.nicklist.groups.retain(|g| g.id != group.id);
-                state.nicklist.nicks.retain(|n| n.group_id != group.id);
+                state.nicklist.remove_group(group.id);
                 out.push(Delta::NickGroupRemoved { buffer_id: *buffer_id, group_id: group.id });
             }
             Event::NickAdded { buffer_id, nick } | Event::NickChanged { buffer_id, nick } => {
                 let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
                 let view = NickView::from_nick(nick);
-                upsert(&mut state.nicklist.nicks, view.clone(), |n| n.id);
+                state.nicklist.upsert(view.clone());
                 out.push(Delta::NickUpsert { buffer_id: *buffer_id, nick: view });
             }
             Event::NickRemoving { buffer_id, nick } => {
                 let Some(state) = self.buffers.get_mut(buffer_id).filter(|s| s.loaded) else { return out };
-                state.nicklist.nicks.retain(|n| n.id != nick.id);
+                state.nicklist.remove(nick.id);
                 out.push(Delta::NickRemoved { buffer_id: *buffer_id, nick_id: nick.id });
             }
             Event::Upgrade | Event::UpgradeEnded | Event::Quit | Event::Unknown { .. } => {}
@@ -814,7 +861,7 @@ impl Model {
             state.has_more = true;
         }
         state.lines = lines;
-        state.nicklist = full.nicklist_root.as_ref().map(Nicklist::from_root).unwrap_or_default();
+        state.nicklist = Nicks::new(full.nicklist_root.as_ref().map(Nicklist::from_root).unwrap_or_default());
         state.loaded = true;
         if let Some(line) = self.local_read.as_ref().and_then(|l| l.get(&full.id)) {
             state.hotlist = state.counts_after(*line);
@@ -885,6 +932,32 @@ fn upsert<T, K: PartialEq>(v: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn nicks_join_change_and_leave_by_id() {
+        let nick = |id: NickId, group_id: NickId, name: &str| NickView { id, group_id, name: name.into(), prefix: String::new(), prefix_color: None, color: None, visible: true };
+        let mut n = Nicks::new(Nicklist { groups: vec![], nicks: vec![nick(1, 10, "a"), nick(2, 10, "b"), nick(3, 20, "c")] });
+        n.upsert(nick(4, 20, "d"));
+        n.upsert(nick(2, 10, "b2"));
+        n.remove(1);
+        n.remove(1);
+        fn names(n: &Nicks) -> Vec<&str> {
+            let mut v: Vec<&str> = n.list.nicks.iter().map(|x| x.name.as_str()).collect();
+            v.sort_unstable();
+            v
+        }
+        assert_eq!(names(&n), ["b2", "c", "d"]);
+        // Every position still right after a removal moved the last one.
+        assert!(n.list.nicks.iter().enumerate().all(|(i, x)| n.at[&x.id] == i));
+        assert_eq!(n.at.len(), 3);
+        n.remove_group(20);
+        assert_eq!(names(&n), ["b2"]);
+        n.upsert(nick(3, 10, "c"));
+        n.remove(2);
+        assert_eq!(names(&n), ["c"]);
+        assert_eq!(n.at[&3], 0);
+    }
 
     fn buffer(id: BufferId, name: &str) -> Buffer {
         Buffer { id, name: name.into(), lines: Some(vec![]), ..Buffer::default() }
