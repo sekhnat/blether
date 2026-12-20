@@ -97,9 +97,14 @@ cargo +nightly fuzz run event_from_frame fuzz/artifacts/event_from_frame/<crash>
 For a change to the hot path, give the benchmarks before and after it in the commit message:
 
 ```sh
-cargo bench -p weechat-model --bench model
+cargo bench -p weechat-model --bench model    # applying events, colours and links, search, nick lists
+cargo bench -p weechat-api --bench frames     # reading WeeChat's answers and events
+cargo run --release -p blether-store --example purge_bench   # trimming a million stored lines
 pnpm -C ui bench
 ```
+
+`cargo bench … -- --save-baseline before` on the code before the change, then
+`-- --baseline before` on the change, gives the difference.
 
 ## Sending a change
 
