@@ -20,7 +20,7 @@ export function setApp(path) {
 }
 const DRIVER = 'http://127.0.0.1:4444';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'; // W3C web element identifier
-export const KEY = { enter: '', tab: '', ctrl: '', escape: '', none: '' , up: '\uE013'};
+export const KEY = { enter: '', tab: '', ctrl: '', escape: '', none: '' , up: '\uE013', shift: '\uE008'};
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

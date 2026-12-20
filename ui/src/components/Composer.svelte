@@ -499,7 +499,8 @@
       suggestHidden = true;
       return;
     }
-    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
+    // Shift+Tab is left to the browser: focus goes back, out of the message box.
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       complete();
       return;

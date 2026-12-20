@@ -328,6 +328,12 @@ try {
     await type('.composer textarea', '/hel' + KEY.tab);
     await until('command completion', async () => (await composerValue()) === '/help ');
     await clearComposer();
+    // Shift+Tab leaves the message box backwards (keyboard navigation), completing nothing.
+    await type('.composer textarea', 'ali' + KEY.shift + KEY.tab + KEY.none);
+    await until('focus out of the message box', () => js(`return document.activeElement !== document.querySelector('.composer textarea')`));
+    await sleep(500);
+    if ((await composerValue()) !== 'ali') throw new Error(`Shift+Tab completed: ${JSON.stringify(await composerValue())}`);
+    await clearComposer();
   });
 
   await step('Ctrl+K switcher jumps to a buffer and clears its unread state', async () => {

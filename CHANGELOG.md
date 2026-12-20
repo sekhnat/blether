@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Accessibility: the page may be zoomed, as WCAG asks, where the system allows it. Shift+Tab
+  in the message box moves the focus back, out of it, instead of completing a nick.
+
 ### Fixed
 
 - Android: notifications and the background connection's messages could reach Android out of
