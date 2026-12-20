@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   // ssh asks for a password or key passphrase (Over SSH connections). Shown over everything,
   // because it can come during a background reconnect as well as from the connect screen.
   import { onMount } from 'svelte';
@@ -37,7 +38,7 @@
     }
   }}
 >
-  <div class="dialog ssh-prompt" role="dialog" aria-label={title} data-ssh-prompt={prompt.kind}>
+  <div class="dialog ssh-prompt" role="dialog" use:modal aria-label={title} data-ssh-prompt={prompt.kind}>
     <form onsubmit={submit}>
       <h2><Icon name="key" /> {title}</h2>
       <p>

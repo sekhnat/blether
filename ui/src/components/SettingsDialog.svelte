@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { adopt, changedKeys, copy, withEdits } from '../lib/draft';
@@ -70,7 +71,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop settings-scope" onclick={(e) => e.target === e.currentTarget && (app.settingsOpen = false)}>
-  <div class="dialog settings" role="dialog" aria-label="Settings">
+  <div class="dialog settings" role="dialog" use:modal aria-label="Settings">
     <header>
       <h2>Settings</h2>
       <button class="icon-btn" onclick={() => (app.settingsOpen = false)} aria-label="Close"><Icon name="x" /></button>

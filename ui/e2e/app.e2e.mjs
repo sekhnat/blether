@@ -23,6 +23,7 @@ import {
   composerValue,
   js,
   passedCount,
+  press,
   reportFailure,
   restartApp,
   rightClick,
@@ -334,6 +335,25 @@ try {
     await sleep(500);
     if ((await composerValue()) !== 'ali') throw new Error(`Shift+Tab completed: ${JSON.stringify(await composerValue())}`);
     await clearComposer();
+  });
+
+  await step('a dialog keeps Tab inside it, and gives the focus back when it closes (Q1)', async () => {
+    const opener = '.sidebar header [title^="Settings"]';
+    await js(`document.querySelector(arguments[0]).focus()`, opener);
+    await press(KEY.enter);
+    await until('settings dialog', () => js(`return !!document.querySelector('.dialog.settings')`));
+    if ((await js(`return document.querySelector('.dialog.settings').getAttribute('aria-modal')`)) !== 'true') throw new Error('not marked modal');
+    // Its first and last controls, as lib/dialog.ts finds them.
+    const ends = `const all = [...document.querySelectorAll('.dialog.settings :is(a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"]))')].filter((e) => e.getClientRects().length > 0);`;
+    const isEnd = (which) => js(`${ends} return document.activeElement === all[${which === 'first' ? 0 : 'all.length - 1'}]`);
+    await js(`${ends} all[0].focus()`);
+    await press(KEY.shift, KEY.tab);
+    await until('Shift+Tab from the first control goes round to the last', () => isEnd('last'));
+    await press(KEY.tab);
+    await until('Tab from the last goes round to the first', () => isEnd('first'));
+    await press(KEY.escape);
+    await until('settings closed', () => js(`return !document.querySelector('.dialog.settings')`));
+    await until('the focus back on the Settings button', () => js(`return document.activeElement === document.querySelector(arguments[0])`, opener));
   });
 
   await step('Ctrl+K switcher jumps to a buffer and clears its unread state', async () => {

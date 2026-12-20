@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   import { platformText } from '../lib/platform';
   // Confirmation before a file leaves the computer. Loaded only when uploads are used.
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -35,7 +36,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="backdrop" onkeydown={onKey}>
-  <div class="dialog sheet" role="dialog" aria-label="Upload" data-upload-sheet>
+  <div class="dialog sheet" role="dialog" use:modal aria-label="Upload" data-upload-sheet>
     <header>
       <h2>{u.file.id ? 'Upload this file?' : 'Cannot upload'}</h2>
     </header>

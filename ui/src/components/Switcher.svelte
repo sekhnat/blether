@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   import { onDestroy, tick } from 'svelte';
   import { app } from '../lib/app.svelte';
   // Jumps to buffers and people, and puts commands in the message box (nothing runs from here).
@@ -113,7 +114,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (app.switcherOpen = false)}>
-  <div class="dialog switcher" role="dialog" aria-label={sharing ? 'Share to a buffer' : 'Jump to buffer'} data-sharing={sharing || undefined}>
+  <div class="dialog switcher" role="dialog" use:modal aria-label={sharing ? 'Share to a buffer' : 'Jump to buffer'} data-sharing={sharing || undefined}>
     {#if app.cyber}<div class="cy-bar"></div>{/if}
     {#if app.look.switcherChrome}
       <div class="sw-title" data-switcher-title><span>{sharing ? 'Share to…' : 'Quick switch'}</span><span class="rule"></span><kbd>Esc</kbd></div>

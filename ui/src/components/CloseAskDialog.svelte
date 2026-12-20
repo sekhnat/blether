@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   // The first time the window is closed (with a tray available): keep running or quit.
   import { onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
@@ -6,6 +7,9 @@
   let remember = $state(true);
   let keep: HTMLButtonElement;
   onMount(() => keep.focus());
+  // One per dialog: two open at once (one over the other) must not share it.
+  const uid = $props.id();
+  const messageId = `${uid}-message`;
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -19,9 +23,9 @@
     }
   }}
 >
-  <div class="dialog close-ask" role="alertdialog" aria-label="Keep Blether running?" aria-describedby="close-ask-message" data-close-ask>
+  <div class="dialog close-ask" role="alertdialog" use:modal aria-label="Keep Blether running?" aria-describedby={messageId} data-close-ask>
     <h2>Keep Blether running?</h2>
-    <p id="close-ask-message">
+    <p id={messageId}>
       Closing the window can keep Blether in the system tray, so you stay connected and still get notifications. Click the tray
       icon to bring the window back; right-click it to quit.
     </p>

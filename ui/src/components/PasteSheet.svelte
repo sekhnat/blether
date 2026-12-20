@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   // Asked before text that would become several IRC messages is sent (paste_confirm_lines),
   // and for long pasted text, which can be uploaded instead (paste_upload_lines).
   import { onMount } from 'svelte';
@@ -19,13 +20,16 @@
       if (e.target instanceof HTMLButtonElement) e.target.click();
     }
   }
+  // One per dialog: two open at once (one over the other) must not share it.
+  const uid = $props.id();
+  const messageId = `${uid}-message`;
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && ask.cancel()} onkeydown={onKey}>
-  <div class="dialog sheet" role="alertdialog" aria-label="Long text" aria-describedby="paste-message" data-paste-sheet>
+  <div class="dialog sheet" role="alertdialog" use:modal aria-label="Long text" aria-describedby={messageId} data-paste-sheet>
     <h2>{ask.lines > 1 ? `This text has ${ask.lines} lines.` : `This text is ${Math.ceil(ask.bytes / 1024)} KB.`}</h2>
-    <p id="paste-message">
+    <p id={messageId}>
       {#if ask.messages > 1}This buffer takes one line per message, so it would be sent as {ask.messages} messages.{/if}
       {#if ask.offerUpload}It can be uploaded instead, encrypted, and sent as a link.{/if}
     </p>

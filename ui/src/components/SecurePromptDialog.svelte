@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   // WeeChat started without its /secure passphrase (weechat-headless never asks), so what it
   // keeps in its secured data (IRC and SASL passwords…) is missing until it is decrypted.
   // Blether runs `/secure decrypt` with what is typed here.
@@ -46,7 +47,7 @@
     }
   }}
 >
-  <div class="dialog secure-prompt" role="alertdialog" aria-label="Unlock WeeChat's secured data" data-secure-prompt>
+  <div class="dialog secure-prompt" role="alertdialog" use:modal aria-label="Unlock WeeChat's secured data" data-secure-prompt>
     <form onsubmit={submit}>
       <h2><Icon name="shield" /> Unlock WeeChat's secured data</h2>
       <p>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   // In-app confirmation (never window.confirm, which blocks the webview).
   import { onMount } from 'svelte';
 
@@ -21,6 +22,9 @@
     onConfirm: (value?: string) => void;
     onCancel: () => void;
   } = $props();
+  // One per dialog: two open at once (one over the other) must not share it.
+  const uid = $props.id();
+  const messageId = `${uid}-message`;
 
   let ok: HTMLButtonElement;
   let input = $state<HTMLInputElement>();
@@ -45,9 +49,9 @@
     }
   }}
 >
-  <div class="dialog confirm" role="alertdialog" aria-label={title} aria-describedby="confirm-message">
+  <div class="dialog confirm" role="alertdialog" use:modal aria-label={title} aria-describedby={messageId}>
     <h2>{title}</h2>
-    <p id="confirm-message">{message}</p>
+    <p id={messageId}>{message}</p>
     {#if field}
       <label class="field">
         <span>{field.label}</span>

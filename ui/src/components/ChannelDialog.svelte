@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   // A channel's settings (right-click a channel → Channel settings…, or the header's gear): its
   // topic, modes, key and limit, joining it when the network connects, inviting someone, and its
   // lists of bans, exceptions and invite exceptions. All as WeeChat's own commands, in the
@@ -123,7 +124,7 @@
     }
   }}
 >
-  <div class="dialog channel-settings" role="dialog" aria-label="Settings of {channel} on {server}" data-channel-settings={channel}>
+  <div class="dialog channel-settings" role="dialog" use:modal aria-label="Settings of {channel} on {server}" data-channel-settings={channel}>
     <header>
       <h2><Icon name="settings" size={18} /> {channel} <small>on {server}</small></h2>
       <button class="icon-btn" onclick={close} aria-label="Close" data-channel-close><Icon name="x" /></button>

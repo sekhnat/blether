@@ -20,7 +20,7 @@ export function setApp(path) {
 }
 const DRIVER = 'http://127.0.0.1:4444';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'; // W3C web element identifier
-export const KEY = { enter: '', tab: '', ctrl: '', escape: '', none: '' , up: '\uE013', shift: '\uE008'};
+export const KEY = { enter: '', tab: '', ctrl: '', escape: '', none: '' , up: '\uE013', down: '\uE015', shift: '\uE008' };
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -174,7 +174,7 @@ const RECORDER = `
   const t0 = performance.now();
   const add = (s) => { log.push(((performance.now() - t0) / 1000).toFixed(2) + 's ' + s); if (log.length > 200) log.shift(); };
   const desc = (el) => el && el.closest ? (el.closest('[class]')?.className?.toString().slice(0, 60) || el.tagName) : String(el);
-  addEventListener('keydown', (e) => add('keydown ' + JSON.stringify(e.key) + (e.ctrlKey ? ' +ctrl' : '') + (e.altKey ? ' +alt' : '')
+  addEventListener('keydown', (e) => add('keydown ' + JSON.stringify(e.key) + (e.key === 'Unidentified' ? ' (code ' + JSON.stringify(e.code) + ', keyCode ' + e.keyCode + ')' : '') + (e.shiftKey ? ' +shift' : '') + (e.ctrlKey ? ' +ctrl' : '') + (e.altKey ? ' +alt' : '')
     + (e.metaKey ? ' +meta' : '') + (e.isTrusted ? '' : ' (synthetic)') + ' on ' + desc(e.target)), true);
   addEventListener('click', (e) => add('click on ' + desc(e.target) + (e.button ? ' button ' + e.button : '') + (e.isTrusted ? '' : ' (synthetic)')), true);
   addEventListener('contextmenu', (e) => add('contextmenu on ' + desc(e.target) + ' button ' + e.button), true);
@@ -227,6 +227,13 @@ export async function rightClick(css) {
   await wd('DELETE', s('/actions')).catch(() => {});
 }
 export const type = async (css, text) => wd('POST', s(`/element/${await find(css)}/value`), { text });
+/** Press keys together (`KEY.shift, KEY.tab`) on whatever has the focus, as a keyboard does
+ *  (KEY.none lets the modifiers go after). */
+export async function press(...keys) {
+  const ref = await wd('GET', s('/element/active'));
+  const el = ref[ELEMENT] ?? Object.values(ref)[0];
+  await wd('POST', s(`/element/${el}/value`), { text: keys.join('') + KEY.none });
+}
 export const clear = async (css) => wd('POST', s(`/element/${await find(css)}/clear`), {});
 /** Resize the app window (WebDriver window rect); returns the page's inner size afterwards. */
 export async function windowSize(width, height) {

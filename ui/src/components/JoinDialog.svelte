@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   // Join a channel of a network: typed (with its key, if it has one), or picked from the
   // network's channels (WeeChat's /list), searched by words in the name or topic.
   import { invoke } from '@tauri-apps/api/core';
@@ -84,7 +85,7 @@
     }
   }}
 >
-  <div class="dialog join" role="dialog" aria-label="Join a channel on {server}" data-join={server}>
+  <div class="dialog join" role="dialog" use:modal aria-label="Join a channel on {server}" data-join={server}>
     <form onsubmit={submit}>
       <h2><Icon name="plus" size={18} /> Join a channel on {server}</h2>
       <div class="fields">

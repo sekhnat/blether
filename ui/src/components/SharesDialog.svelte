@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from '../lib/dialog';
   // The shares list: files uploaded from Blether in the last 12 hours (remembered in
   // uploads.json while "Remember my uploads" is on), with their links and delete links.
   import { invoke } from '@tauri-apps/api/core';
@@ -81,7 +82,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="backdrop" onkeydown={onKey} onclick={(e) => e.target === e.currentTarget && (app.sharesOpen = false)}>
-  <div class="dialog shares" role="dialog" aria-label="Shares" data-shares>
+  <div class="dialog shares" role="dialog" use:modal aria-label="Shares" data-shares>
     <header>
       <h2>Shares</h2>
       <p class="muted">
