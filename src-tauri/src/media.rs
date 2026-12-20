@@ -208,6 +208,24 @@ fn sniff(bytes: &[u8]) -> Option<String> {
     })
 }
 
+/// A text preview's source: `gist:<hex id>` or `pastebin:<id>`.
+#[derive(Debug, PartialEq, Eq)]
+enum TextSource<'a> {
+    Gist(&'a str),
+    Pastebin(&'a str),
+}
+
+/// The source of `src`, if it names one with an id (not empty, of the characters its site
+/// uses, at most 64): never a request to the site's index.
+fn text_source(src: &str) -> Option<TextSource<'_>> {
+    let id = |prefix: &str, ok: fn(char) -> bool| src.strip_prefix(prefix).filter(|id| !id.is_empty() && id.len() <= 64 && id.chars().all(ok));
+    if let Some(id) = id("gist:", |c| c.is_ascii_hexdigit()) {
+        Some(TextSource::Gist(id))
+    } else {
+        id("pastebin:", |c| c.is_ascii_alphanumeric()).map(TextSource::Pastebin)
+    }
+}
+
 fn first_lines(text: &str) -> (String, bool) {
     let mut lines = text.lines();
     let shown: Vec<&str> = lines.by_ref().take(TEXT_LINES).collect();
@@ -304,16 +322,17 @@ impl Media {
 
     async fn text(&self, src: &str) -> Result<Preview, String> {
         let mut files = Vec::new();
-        if let Some(id) = src.strip_prefix("gist:").filter(|id| id.chars().all(|c| c.is_ascii_hexdigit())) {
-            let body = self.fetch(&self.net, &format!("https://api.github.com/gists/{id}"), TEXT_BYTES).await?;
-            // Up to 2 MB of JSON: read on a blocking thread.
-            files = tokio::task::spawn_blocking(move || gist_files(&body)).await.map_err(|e| e.to_string())??;
-        } else if let Some(id) = src.strip_prefix("pastebin:").filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric())) {
-            let body = self.fetch(&self.net, &format!("https://pastebin.com/raw/{id}"), TEXT_BYTES).await?;
-            let (text, truncated) = first_lines(&String::from_utf8_lossy(&body));
-            files.push(TextFile { name: format!("pastebin.com/{id}"), text, truncated });
-        } else {
-            return Err("unknown text source".into());
+        match text_source(src).ok_or("unknown text source")? {
+            TextSource::Gist(id) => {
+                let body = self.fetch(&self.net, &format!("https://api.github.com/gists/{id}"), TEXT_BYTES).await?;
+                // Up to 2 MB of JSON: read on a blocking thread.
+                files = tokio::task::spawn_blocking(move || gist_files(&body)).await.map_err(|e| e.to_string())??;
+            }
+            TextSource::Pastebin(id) => {
+                let body = self.fetch(&self.net, &format!("https://pastebin.com/raw/{id}"), TEXT_BYTES).await?;
+                let (text, truncated) = first_lines(&String::from_utf8_lossy(&body));
+                files.push(TextFile { name: format!("pastebin.com/{id}"), text, truncated });
+            }
         }
         if files.is_empty() {
             return Err("nothing to show".into());
@@ -388,6 +407,16 @@ fn describe(e: &reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An empty id would fetch the site's index (`api.github.com/gists/`: public gists).
+    #[test]
+    fn a_text_source_needs_an_id() {
+        assert_eq!(text_source("gist:0a1b"), Some(TextSource::Gist("0a1b")));
+        assert_eq!(text_source("pastebin:Ab12"), Some(TextSource::Pastebin("Ab12")));
+        for bad in ["gist:", "pastebin:", "gist:xyz", "pastebin:a/b", "other:1", &format!("gist:{}", "a".repeat(65))] {
+            assert_eq!(text_source(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn ranges() {

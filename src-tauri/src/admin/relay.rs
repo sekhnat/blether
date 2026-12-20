@@ -87,6 +87,19 @@ pub fn relay_ports(options: &[(String, Option<String>)], ours: &OurRelay) -> Vec
     out
 }
 
+/// Whether the port `name` may be removed: not the one Blether is connected through, nor,
+/// when that one is not known (a reverse proxy in front of several api ports), any api port.
+pub fn deletable(ports: &[RelayPort], name: &str) -> Result<(), String> {
+    let port = ports.iter().find(|p| p.name == name).ok_or_else(|| format!("the relay has no port {name}"))?;
+    if port.ours {
+        return Err("Blether is connected through this one: removed, it would be cut off".into());
+    }
+    if port.protocol == "api" && !ports.iter().any(|p| p.ours) {
+        return Err("Blether cannot tell which api port it is connected through (something is in between): remove this one in WeeChat itself".into());
+    }
+    Ok(())
+}
+
 /// The clients from `/relay list`'s lines: `  3/api/127.0.0.1 (connected), started on: …`.
 pub fn parse_relay_clients(lines: &[String]) -> Vec<RelayClient> {
     lines
@@ -166,10 +179,7 @@ pub fn secured_name(value: &str) -> Option<&str> {
 
 /// A new TOTP secret: 20 random bytes in base32 (RFC 4648, no padding), 32 characters.
 pub fn new_totp_secret() -> Result<String, String> {
-    use std::io::Read;
-    let mut bytes = [0u8; 20];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).map_err(|e| format!("no randomness: {e}"))?;
-    Ok(base32(&bytes))
+    Ok(base32(&crate::settings::random_bytes(20)?))
 }
 
 fn base32(bytes: &[u8]) -> String {
@@ -215,6 +225,15 @@ mod tests {
         assert!(unknown.iter().find(|p| p.name == "ipv4.api").unwrap().ours);
         let unix = relay_ports(&opts, &OurRelay { any_unix: true, ..Default::default() });
         assert!(unix.iter().find(|p| p.name == "unix.api").unwrap().ours);
+        assert!(deletable(&p, "ipv4.api").is_err(), "ours");
+        assert!(deletable(&p, "unix.api").is_ok());
+        assert!(deletable(&p, "nope").is_err());
+        // Behind a proxy with two api ports: neither is known to be ours, so neither goes.
+        let two = [o("relay.port.ipv4.api", "9001"), o("relay.port.ipv6.api", "9003"), o("relay.port.tls.weechat", "9002")];
+        let behind = relay_ports(&two, &OurRelay { port: Some(443), ..Default::default() });
+        assert!(behind.iter().all(|p| !p.ours));
+        assert!(deletable(&behind, "ipv4.api").is_err() && deletable(&behind, "ipv6.api").is_err());
+        assert!(deletable(&behind, "tls.weechat").is_ok());
 
         let clients = parse_relay_clients(&[
             "".into(),

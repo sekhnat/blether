@@ -113,6 +113,16 @@ async fn ignores_are_listed_added_and_deleted() {
     assert_eq!((left[0].number, left[0].mask.as_str()), (1, "^b@example\\.org$"));
     assert!(core.delete_ignore(&list[2]).await.is_err());
     assert!(core.add_ignore("a b", None, None).await.is_err());
+    // Two deleted at once (two clicks): each waits for the other, and the right ones go.
+    for mask in ["one", "two", "three"] {
+        core.add_ignore(mask, None, None).await.unwrap();
+    }
+    let list = core.ignores().await.unwrap();
+    let (a, b) = tokio::join!(core.delete_ignore(&list[1]), core.delete_ignore(&list[3]));
+    a.unwrap();
+    b.unwrap();
+    let left = core.ignores().await.unwrap();
+    assert_eq!(left.iter().map(|i| i.mask.as_str()).collect::<Vec<_>>(), ["^b@example\\.org$", "^two$"]);
     until("saved", || async { std::fs::read_to_string(wc.dir().join("irc.conf")).unwrap_or_default().contains("example") }).await;
 }
 

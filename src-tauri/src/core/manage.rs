@@ -2,9 +2,12 @@
 //! plugins, secured data, the relay, proxies, its files): what [`crate::admin`] reads and
 //! writes, through this connection.
 
-use weechat_api::Line;
+use weechat_api::{Colors, Line};
 
 use super::reply::messages;
+
+/// The turn Blether's changes to the ignores take (not a buffer: the list is WeeChat's).
+const IGNORES: &str = "/ignore";
 
 use super::*;
 use crate::admin::{self, AccountAction, Alias, ChannelChange, ChannelInfo, Filter, FilterAction, Filters, Ignore, ListEntry, ListMode, NewRelayPort, OurRelay, PluginAction, Plugins, Proxies, ProxyForm, Relay, SecuredData, SignInResult, Trigger, TriggerAction, Triggers};
@@ -66,6 +69,7 @@ impl Core {
 
     pub async fn add_ignore(&self, mask: &str, server: Option<&str>, channel: Option<&str>) -> Result<(), String> {
         let add = admin::ignore_add_command(mask, server, channel)?;
+        let _turn = self.reply_turn(IGNORES).await;
         let before = self.ignores().await?.len();
         self.run_commands(CORE, &[add, "/save irc".into()]).await?;
         // The relay runs input on WeeChat's next main-loop turn: back once it is in the list,
@@ -79,19 +83,23 @@ impl Core {
         Ok(())
     }
 
-    /// Delete an ignore: found again by its mask, network and channel (its number changes when
-    /// one before it goes).
+    /// Delete an ignore: found again by its mask, network and channel just before, as WeeChat
+    /// deletes one only by its number, which changes when one before it goes. Blether's own
+    /// changes wait for each other; one made elsewhere meanwhile is told, not hidden.
     pub async fn delete_ignore(&self, ignore: &Ignore) -> Result<(), String> {
+        let same = |i: &Ignore| i.mask == ignore.mask && i.server == ignore.server && i.channel == ignore.channel;
+        let _turn = self.reply_turn(IGNORES).await;
         let now = self.ignores().await?;
-        let found = now
-            .iter()
-            .find(|i| i.mask == ignore.mask && i.server == ignore.server && i.channel == ignore.channel)
-            .ok_or("WeeChat no longer has this ignore")?;
+        let found = now.iter().find(|i| same(i)).ok_or("WeeChat no longer has this ignore")?;
         self.run_commands(CORE, &[format!("/ignore del {}", found.number), "/save irc".into()]).await?;
         // Back once it is gone, so that the numbers read by the next deletion are WeeChat's.
         for _ in 0..20 {
-            if self.ignores().await?.len() < now.len() {
-                break;
+            let after = self.ignores().await?;
+            if !after.iter().any(same) {
+                return Ok(());
+            }
+            if after.len() < now.len() {
+                return Err("WeeChat's ignores changed meanwhile, and another one was removed: look at the list again".into());
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -120,14 +128,24 @@ impl Core {
         };
         let mut info = ChannelInfo { server: server.into(), channel: channel.into(), topic, modes, ..Default::default() };
         let has_324 = |l: &[Line]| l.iter().any(|l| l.tags.iter().any(|t| t == "irc_324"));
+        let params = admin::param_modes(self.chanmodes(server).await.as_deref());
         if let Ok(lines) = self.run_for_reply(&name, "/mode", Duration::from_secs(4), has_324).await
-            && let Some((modes, key, limit)) = lines.iter().rev().find(|l| l.tags.iter().any(|t| t == "irc_324")).and_then(|l| admin::parse_mode_reply(&l.message))
+            && let Some((modes, key, limit)) = lines.iter().rev().find(|l| l.tags.iter().any(|t| t == "irc_324")).and_then(|l| admin::parse_mode_reply(&l.message, &params))
         {
             (info.modes, info.key, info.limit) = (modes, key, limit);
         }
         let autojoin = self.options(&[format!("irc.server.{server}.autojoin")]).await?.pop().and_then(|o| o.value).unwrap_or_default();
         info.autojoin = admin::in_autojoin(&autojoin, channel);
         Ok(info)
+    }
+
+    /// The server's `CHANMODES`, from the newest of its 005 lines in its buffer's last lines
+    /// (`None` if they are gone).
+    async fn chanmodes(&self, server: &str) -> Option<String> {
+        let id = self.state().model.find_by_name(&format!("irc.server.{server}"))?;
+        let conn = self.connection().await.ok()?;
+        let lines = conn.lines(id, -2000, Colors::Strip).await.ok()?;
+        lines.iter().rev().filter(|l| l.tags.iter().any(|t| t == "irc_005")).find_map(|l| admin::chanmodes_of(&l.message).map(str::to_owned))
     }
 
     /// A list of a channel (bans, exceptions or invite exceptions), asked of the server. WeeChat
@@ -415,10 +433,7 @@ impl Core {
     pub async fn delete_relay_port(&self, name: &str, ours: &OurRelay) -> Result<(), String> {
         admin::check_relay_name(name)?;
         let relay = self.relay(ours).await?;
-        let port = relay.ports.iter().find(|p| p.name == name).ok_or_else(|| format!("the relay has no port {name}"))?;
-        if port.ours {
-            return Err("Blether is connected through this one: removed, it would be cut off".into());
-        }
+        admin::deletable(&relay.ports, name)?;
         self.run_commands(CORE, &[format!("/relay del {name}"), "/save relay".into()]).await
     }
 

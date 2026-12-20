@@ -15,8 +15,9 @@ use std::io;
 use std::process::{Command, Stdio};
 #[cfg(desktop)]
 use parking_lot::Mutex;
-#[cfg(desktop)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(desktop)]
+use std::sync::Arc;
 
 #[cfg(desktop)]
 use notify_rust::{Hint, Notification};
@@ -78,42 +79,120 @@ pub fn action_of(key: &str) -> Option<Action> {
     }
 }
 
+/// At most `max` at once: a slot is taken before the work starts and given back when its
+/// [`Slot`] is dropped, whatever happened meanwhile.
+#[cfg_attr(mobile, allow(dead_code))]
+pub struct Slots {
+    taken: AtomicUsize,
+    max: usize,
+}
+
+#[cfg_attr(mobile, allow(dead_code))]
+impl Slots {
+    pub const fn new(max: usize) -> Slots {
+        Slots { taken: AtomicUsize::new(0), max }
+    }
+
+    /// A slot, if one is free.
+    pub fn take(&self) -> Option<Slot<'_>> {
+        let mut n = self.taken.load(Ordering::Acquire);
+        loop {
+            if n >= self.max {
+                return None;
+            }
+            match self.taken.compare_exchange_weak(n, n + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Some(Slot(self)),
+                Err(now) => n = now,
+            }
+        }
+    }
+}
+
+/// A slot taken; given back when dropped.
+#[cfg_attr(mobile, allow(dead_code))]
+pub struct Slot<'a>(&'a Slots);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.taken.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// Notifications waiting for an action at most (each waits on a thread of its own until the
 /// notification is closed, which some servers never report): further ones have no buttons.
 #[cfg(desktop)]
 const MAX_WAITING: usize = 32;
-
-/// Shows alerts. Blocking (D-Bus calls): call it off the async runtime.
+/// Alert threads at most: those waiting for an action, and a few showing one. Past that (the
+/// notification server not answering), alerts are dropped instead of piling up threads.
 #[cfg(desktop)]
-#[derive(Default)]
+const MAX_THREADS: usize = MAX_WAITING + 8;
+/// Sound players running at most: past that, an alert makes no sound.
+#[cfg(desktop)]
+static PLAYERS: Slots = Slots::new(4);
+
+/// Shows alerts.
+#[cfg(desktop)]
 pub struct Alerter {
     /// The notification server's capabilities, asked once and forgotten when a call fails
     /// (the server may have been replaced).
     caps: Mutex<Option<Vec<String>>>,
+    /// The session bus, for do-not-disturb (forgotten when a call fails).
+    bus: Mutex<Option<zbus::Connection>>,
     /// Notifications waiting for an action.
-    waiting: AtomicUsize,
+    waiting: Slots,
+    threads: Slots,
+}
+
+#[cfg(desktop)]
+impl Default for Alerter {
+    fn default() -> Self {
+        Alerter { caps: Mutex::default(), bus: Mutex::default(), waiting: Slots::new(MAX_WAITING), threads: Slots::new(MAX_THREADS) }
+    }
 }
 
 #[cfg(desktop)]
 impl Alerter {
     fn server_plays_sound(&self) -> bool {
-        let mut caps = self.caps.lock();
-        if caps.is_none() {
-            *caps = notify_rust::get_capabilities().ok();
+        // Asked without the lock held: D-Bus may take its time.
+        let known = self.caps.lock().clone();
+        let caps = match known {
+            Some(c) => Some(c),
+            None => {
+                let asked = notify_rust::get_capabilities().ok();
+                self.caps.lock().clone_from(&asked);
+                asked
+            }
+        };
+        caps.is_some_and(|c| c.iter().any(|c| c == "sound"))
+    }
+
+    /// Show the alert on a thread of its own (D-Bus calls and players block), unless too many
+    /// are under way. `on_action` is called on it when the user clicks the notification or one
+    /// of its buttons.
+    pub fn spawn(self: &Arc<Self>, alert: Alert, on_action: impl FnOnce(Action) + Send + 'static) {
+        if self.threads.take().map(std::mem::forget).is_none() {
+            tracing::warn!("too many alerts under way (the notification server is not answering?): one dropped");
+            return;
         }
-        caps.as_ref().is_some_and(|c| c.iter().any(|c| c == "sound"))
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let _slot = Slot(&me.threads);
+            me.alert(&alert, on_action);
+        });
     }
 
     /// Show the alert; `on_action` is called (on this thread, which waits for it) when the user
-    /// clicks the notification or one of its buttons.
+    /// clicks the notification or one of its buttons. Blocking: off the async runtime.
     pub fn alert(&self, alert: &Alert, on_action: impl FnOnce(Action)) {
         let server_sound = alert.notify && alert.sound.is_some() && self.server_plays_sound();
-        let path = plan_sound(alert.sound.is_some(), alert.notify, server_sound, inhibited);
+        let path = plan_sound(alert.sound.is_some(), alert.notify, server_sound, || self.inhibited());
         let mut shown = None;
         if alert.notify {
             let mut n = Notification::new();
             n.summary(&alert.title).body(&alert.body).auto_icon();
-            let actions = self.waiting.load(Ordering::Relaxed) < MAX_WAITING;
+            // Taken before it is shown, so that alerts at once cannot all have buttons.
+            let waiting = self.waiting.take();
+            let actions = waiting.is_some();
             if actions {
                 // Desktops without actions (GNOME Shell) ignore them.
                 n.action("default", "Open").action("mark-read", "Mark read");
@@ -130,7 +209,7 @@ impl Alerter {
                 }
             }
             match n.show() {
-                Ok(handle) if actions => shown = Some(handle),
+                Ok(handle) if actions => shown = Some((handle, waiting)),
                 Ok(_) => {}
                 Err(e) => {
                     tracing::warn!("notification failed: {e}");
@@ -144,40 +223,56 @@ impl Alerter {
         {
             tracing::warn!("could not play the notification sound: {e}");
         }
-        if let Some(handle) = shown {
-            self.waiting.fetch_add(1, Ordering::Relaxed);
+        if let Some((handle, _waiting)) = shown {
             handle.wait_for_action(|key| {
                 if let Some(action) = action_of(key) {
                     on_action(action);
                 }
             });
-            self.waiting.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the notification server is in do-not-disturb mode (its `Inhibited` property,
+    /// Desktop Notifications 1.3). Servers without the property count as not inhibited. The
+    /// session bus is connected to once, and again after a failure.
+    fn inhibited(&self) -> bool {
+        let cached = self.bus.lock().clone();
+        let check = async {
+            let conn = match cached {
+                Some(c) => c,
+                None => zbus::Connection::session().await?,
+            };
+            let proxy = zbus::Proxy::new(
+                &conn,
+                "org.freedesktop.Notifications",
+                "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications",
+            )
+            .await?;
+            let inhibited = proxy.get_property::<bool>("Inhibited").await;
+            Ok::<_, zbus::Error>((conn, inhibited))
+        };
+        match zbus::block_on(check) {
+            Ok((conn, inhibited)) => {
+                *self.bus.lock() = Some(conn);
+                inhibited.unwrap_or(false)
+            }
+            Err(_) => {
+                *self.bus.lock() = None;
+                false
+            }
         }
     }
 }
 
-/// Whether the notification server is in do-not-disturb mode (its `Inhibited` property,
-/// Desktop Notifications 1.3). Servers without the property count as not inhibited.
-#[cfg(desktop)]
-pub fn inhibited() -> bool {
-    let check = async {
-        let conn = zbus::Connection::session().await?;
-        let proxy = zbus::Proxy::new(
-            &conn,
-            "org.freedesktop.Notifications",
-            "/org/freedesktop/Notifications",
-            "org.freedesktop.Notifications",
-        )
-        .await?;
-        proxy.get_property::<bool>("Inhibited").await
-    };
-    zbus::block_on(check).unwrap_or(false)
-}
-
 /// Play a sound with libcanberra's `canberra-gtk-play`, or PipeWire's `pw-play` if that is
-/// missing or fails. Returns once a player started; it is reaped on a thread of its own.
+/// missing or fails. Returns once a player started; it is reaped on a thread of its own. A few
+/// at most play at once.
 #[cfg(desktop)]
 pub fn play_local(sound: &Sound) -> io::Result<()> {
+    let Some(slot) = PLAYERS.take() else {
+        return Err(io::Error::other("other sounds are still playing"));
+    };
     let (canberra, file): (Vec<&str>, &str) = match sound {
         Sound::Theme => (vec!["-i", THEME_SOUND], THEME_SOUND_FILE),
         Sound::File(path) => (vec!["-f", path.as_str()], path.as_str()),
@@ -191,9 +286,11 @@ pub fn play_local(sound: &Sound) -> io::Result<()> {
     let mut pw = Command::new("pw-play");
     pw.arg(file);
     quiet(&mut pw);
+    // Given back by the reaping thread once the player ends.
     match cmd.spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || {
+                let _slot = slot;
                 // canberra-gtk-play fails without a display or without the sound: fall back.
                 if !child.wait().is_ok_and(|s| s.success())
                     && let Ok(mut c) = pw.spawn()
@@ -205,7 +302,10 @@ pub fn play_local(sound: &Sound) -> io::Result<()> {
         }
         Err(_) => {
             let mut child = pw.spawn()?;
-            std::thread::spawn(move || child.wait());
+            std::thread::spawn(move || {
+                let _slot = slot;
+                child.wait()
+            });
             Ok(())
         }
     }
@@ -214,6 +314,21 @@ pub fn play_local(sound: &Sound) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No more than the slots at once; each given back when its holder ends, however it ends.
+    #[test]
+    fn slots_bound_what_runs_at_once() {
+        let slots = Slots::new(2);
+        let a = slots.take().unwrap();
+        let b = slots.take().unwrap();
+        assert!(slots.take().is_none());
+        drop(a);
+        let c = slots.take().unwrap();
+        assert!(slots.take().is_none());
+        drop((b, c));
+        let held: Vec<_> = std::thread::scope(|s| (0..8).map(|_| s.spawn(|| slots.take().map(std::mem::forget).is_some())).map(|h| h.join().unwrap()).collect());
+        assert_eq!(held.iter().filter(|h| **h).count(), 2, "two at most, taken from several threads");
+    }
 
     #[test]
     fn notification_actions() {

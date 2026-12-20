@@ -182,7 +182,7 @@ impl Uploads {
             .map(|t| t.mime_type().to_owned())
             .or_else(|| mime_hint.filter(|m| m.len() <= 255 && m.contains('/') && !m.contains(['\n', '\r'])).map(str::to_owned))
             .unwrap_or_else(|| "application/octet-stream".to_owned());
-        let id = crate::settings::random_token(12);
+        let id = crate::settings::random_token(12)?;
         let bytes = Arc::new(bytes);
         let preview = mime.starts_with("image/").then(|| {
             let key = format!("upload-{id}");

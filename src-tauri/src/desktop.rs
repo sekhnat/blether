@@ -323,7 +323,10 @@ pub(crate) async fn managed_log() -> Result<String, String> {
 pub(crate) async fn managed_setup(handle: AppHandle, app: State<'_, App>, autostart: bool) -> Result<Profile, String> {
     let m = Managed::default_location();
     let existing = app.settings.lock().profiles.iter().find(|p| matches!(p.target, Target::Managed { .. })).cloned();
-    let id = existing.as_ref().map_or_else(|| settings::random_token(9), |p| p.id.clone());
+    let id = match &existing {
+        Some(p) => p.id.clone(),
+        None => settings::random_token(9)?,
+    };
     // The keyring may wait for an unlock: not on an async worker.
     let key = id.clone();
     let have_password = tauri::async_runtime::spawn_blocking(move || secrets::get(&key, Kind::Password).is_some()).await.map_err(|e| e.to_string())?;
@@ -331,7 +334,7 @@ pub(crate) async fn managed_setup(handle: AppHandle, app: State<'_, App>, autost
         if m.is_active().await {
             m.stop().await.map_err(|e| e.to_string())?;
         }
-        let password = settings::random_token(24);
+        let password = settings::random_token(24)?;
         m.provision(&password).await.map_err(|e| e.to_string())?;
         let key = id.clone();
         tauri::async_runtime::spawn_blocking(move || secrets::set(&key, Kind::Password, &password)).await.map_err(|e| e.to_string())??;

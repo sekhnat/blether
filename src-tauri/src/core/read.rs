@@ -134,11 +134,11 @@ impl Core {
         }
         let _reading = self.reading();
         let delta = self.state().model.clear_hotlist(buffer_id);
-        if let Some(d) = delta {
-            self.emit_deltas(vec![d]);
-            if let Ok(conn) = self.connection().await {
-                let _ = conn.input(buffer_id, "/hotlist remove").await;
-            }
+        self.emit_deltas(delta.into_iter().collect());
+        // Even with no counts here (a buffer being read counts nothing), WeeChat's hotlist
+        // may hold it.
+        if let Ok(conn) = self.connection().await {
+            let _ = conn.input(buffer_id, "/hotlist remove").await;
         }
     }
 
@@ -231,28 +231,33 @@ pub(super) async fn hotlist_reconciler(core: std::sync::Weak<Core>) {
         let Ok(conn) = core.connection().await else { continue };
         let epoch = core.read_epoch.load(Ordering::SeqCst);
         if let Ok(entries) = conn.hotlist().await {
-            let view = core.state().view;
+            // The counts, and the buffers being looked at, under one lock: a buffer opened
+            // meanwhile is either looked at here or clears its counts after.
             let deltas = {
-                let model = &mut core.state().model;
+                let mut state = core.state();
                 // Something was read meanwhile, or is being told to WeeChat: its answer may
                 // predate it. Checked under the model's lock, which the read clears it under.
                 let read = core.read_epoch.load(Ordering::SeqCst) != epoch || core.reads_in_flight.load(Ordering::SeqCst) > 0;
-                (!read).then(|| model.set_hotlist(&entries))
+                (!read).then(|| {
+                    let view = state.view;
+                    let model = &mut state.model;
+                    let mut deltas = model.set_hotlist(&entries);
+                    // Never show unread counts on the buffers being looked at.
+                    for id in view.read() {
+                        deltas.retain(|d| !matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id));
+                        if model.local_read_mode() {
+                            deltas.extend(model.mark_read_local(id));
+                        } else if let Some(d) = model.clear_hotlist(id) {
+                            deltas.push(d);
+                        }
+                    }
+                    deltas
+                })
             };
-            let Some(mut deltas) = deltas else {
+            let Some(deltas) = deltas else {
                 core.hotlist_kick.notify_one();
                 continue;
             };
-            // Never show unread counts on the buffers being looked at.
-            for id in view.read() {
-                deltas.retain(|d| !matches!(d, Delta::Hotlist { buffer_id, .. } if *buffer_id == id));
-                let model = &mut core.state().model;
-                if model.local_read_mode() {
-                    deltas.extend(model.mark_read_local(id));
-                } else if let Some(d) = model.clear_hotlist(id) {
-                    deltas.push(d);
-                }
-            }
             core.emit_deltas(deltas);
         }
     }

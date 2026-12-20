@@ -107,6 +107,19 @@ pub(super) struct SecureState {
     waiters: Vec<mpsc::UnboundedSender<(String, String)>>,
 }
 
+impl SecureState {
+    /// Whether the saved passphrase is to be tried now: once, until the data is decrypted.
+    fn try_saved(&mut self) -> bool {
+        !std::mem::replace(&mut self.tried_saved, true)
+    }
+
+    /// The saved passphrase could not be tried (WeeChat did not answer, the connection
+    /// dropped): it is tried at the next lock, not the prompt shown instead.
+    fn saved_not_tried(&mut self) {
+        self.tried_saved = false;
+    }
+}
+
 impl Core {
     /// Keep WeeChat's passphrase for the connection's profile (it was changed from Blether), or
     /// forget it (`None`).
@@ -185,7 +198,9 @@ impl Core {
             // A passphrase that cannot be right: WeeChat says either that it is wrong, or that
             // there is nothing to decrypt.
             None if probe => {
-                let command = format!("/secure decrypt blether-probe-{}", crate::settings::random_token(12));
+                // Random, so that it is no one's passphrase (any other text would do, if not).
+                let token = crate::settings::random_token(12).unwrap_or_else(|_| "Qx7-not-a-passphrase-0f3".into());
+                let command = format!("/secure decrypt blether-probe-{token}");
                 match self.ask_core(&command).await {
                     Ok(r) => Some(r),
                     Err(e) => {
@@ -259,7 +274,7 @@ impl Core {
             let mut s = self.secure();
             s.known = Some(Secured::Locked);
             let Some(profile) = s.profile.clone() else { return };
-            let saved = !std::mem::replace(&mut s.tried_saved, true);
+            let saved = s.try_saved();
             (profile, saved)
         };
         let mut retry = retry;
@@ -280,6 +295,7 @@ impl Core {
                     }
                     Err(e) => {
                         tracing::warn!("decrypting WeeChat's secured data: {e}");
+                        self.secure().saved_not_tried();
                         return;
                     }
                 }
@@ -390,6 +406,17 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The saved passphrase is tried once per lock until it decrypts or is refused; one WeeChat
+    /// did not answer is tried again at the next lock.
+    #[test]
+    fn a_saved_passphrase_not_answered_is_tried_again() {
+        let mut s = SecureState::default();
+        assert!(s.try_saved());
+        assert!(!s.try_saved(), "refused: the prompt instead");
+        s.saved_not_tried();
+        assert!(s.try_saved());
+    }
 
     fn line(message: &str) -> weechat_api::Line {
         weechat_api::Line { message: message.into(), ..Default::default() }

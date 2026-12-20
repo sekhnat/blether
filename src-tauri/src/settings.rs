@@ -542,8 +542,11 @@ impl Settings {
             }
         };
         let folded = s.prefs.fold_legacy_cyber();
-        if s.migrate() || folded {
-            let _ = s.save();
+        if (s.migrate() || folded)
+            && let Err(e) = s.save()
+        {
+            // Migrated again at the next start.
+            tracing::warn!("cannot save the migrated settings to {}: {e}", path().display());
         }
         s
     }
@@ -604,23 +607,29 @@ fn with_explicit_port(url: &str, port: u16) -> String {
     let Some((scheme, rest)) = url.split_once("://") else { return url.to_owned() };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(end);
-    let has_port = match authority.rsplit_once(']') {
+    // `user:pass@host`: the colon of the credentials is not a port's.
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let has_port = match host.rsplit_once(']') {
         Some((_, after)) => after.starts_with(':'),
-        None => authority.contains(':'),
+        None => host.contains(':'),
     };
-    if has_port || authority.is_empty() {
+    if has_port || host.is_empty() {
         return url.to_owned();
     }
     format!("{scheme}://{authority}:{port}{tail}")
 }
 
+/// Random bytes from the system (an error, not a panic, when it has none to give).
+pub fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
+    let mut buf = vec![0u8; n];
+    getrandom::fill(&mut buf).map_err(|e| format!("no randomness: {e}"))?;
+    Ok(buf)
+}
+
 /// Random URL-safe token (for profile ids and generated passwords).
-pub fn random_token(bytes: usize) -> String {
+pub fn random_token(bytes: usize) -> Result<String, String> {
     use base64::Engine;
-    use std::io::Read;
-    let mut buf = vec![0u8; bytes];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut buf)).expect("/dev/urandom");
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf)
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes(bytes)?))
 }
 
 #[cfg(test)]
@@ -663,7 +672,7 @@ mod tests {
         assert!(s.prefs.notifications);
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
-        assert_eq!(random_token(18).len(), 24);
+        assert_eq!(random_token(18).unwrap().len(), 24);
     }
 
     /// A settings file as written by Blether e421803 (before version, last_buffer and the
@@ -738,6 +747,10 @@ mod tests {
         assert_eq!(url(&s, "r"), "https://chat.example.org:9000");
         assert_eq!(url(&s, "p"), "http://[::1]:9000/irc");
         assert_eq!(url(&s, "k"), "https://k.example.org:9001");
+        // Credentials in the URL: their colon is not a port.
+        assert_eq!(with_explicit_port("https://u:p@x.example", 9000), "https://u:p@x.example:9000");
+        assert_eq!(with_explicit_port("https://u:p@x.example:8443/w", 9000), "https://u:p@x.example:8443/w");
+        assert_eq!(with_explicit_port("http://u@[::1]/", 9000), "http://u@[::1]:9000/");
         assert_eq!(s.version, VERSION);
         // v2: the last profile is the one open, and the old key is not written again.
         assert_eq!((s.open_profiles.as_slice(), s.last_profile.as_deref()), (["r".to_owned()].as_slice(), None));

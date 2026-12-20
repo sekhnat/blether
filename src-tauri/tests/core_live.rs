@@ -447,6 +447,29 @@ async fn notifications_and_read_state_follow_the_view() {
     assert!(hot.as_array().unwrap().iter().all(|h| h["buffer_id"].as_f64().unwrap() as i64 != other), "{hot}");
 }
 
+/// Marking read a buffer with no counts in Blether (its lines came while it was being read)
+/// still clears WeeChat's, at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn marking_read_clears_weechats_counts_when_blether_has_none() {
+    let Some(wc) = tk::Builder::default().script("lines.py").command("/buffer add read").start() else {
+        return;
+    };
+    let (core, rec) = connected(&wc).await;
+    let read = rec.buffer_id("core.read").await;
+    core.set_view(Some(read), None, true).await;
+    wc.command("/tk_print core.read notify_message,nick_a a line while reading");
+    poll("WeeChat counts the line", || weechat_counts(&wc, read).is_some()).await;
+    let Delta::Reset { buffers, .. } = core.snapshot() else { panic!() };
+    assert!(buffers.iter().any(|b| b.meta.id == read && b.hotlist.is_empty()), "Blether counts nothing");
+    core.mark_read(read).await;
+    // Well before the read would be told after a quiet time (READ_SYNC_DELAY).
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(1000);
+    while weechat_counts(&wc, read).is_some() {
+        assert!(tokio::time::Instant::now() < deadline, "WeeChat still counts it: {}", wc.get("/api/hotlist"));
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
 /// Lines in the buffer being read raise no hotlist count, in Blether or (after a short
 /// quiet time) in WeeChat; once the buffer is not focused they count again.
 #[tokio::test(flavor = "multi_thread")]

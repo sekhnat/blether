@@ -29,6 +29,7 @@ pub mod watch;
 pub mod secrets;
 pub mod settings;
 pub mod settings_io;
+pub mod profiles;
 pub mod ssh_login;
 #[cfg(desktop)]
 mod tray_badge;
@@ -42,7 +43,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State};
 use weechat_api::{BufferId, Completion};
@@ -149,10 +150,9 @@ impl Hub for TauriShell {
         // also waits for the notification's buttons; it holds no lock meanwhile.
         #[cfg(desktop)]
         {
-            let alerter = self.alerter.clone();
             let app = self.app.clone();
             let buffer_id = alert.buffer_id;
-            std::thread::spawn(move || alerter.alert(&alert, |action| notification_action(&app, buffer_id, action)));
+            self.alerter.spawn(alert, move |action| notification_action(&app, buffer_id, action));
         }
         #[cfg(mobile)]
         mobile::alert(alert);

@@ -221,21 +221,11 @@ impl Managed {
         run(Command::new("systemctl").args(["--user", "restart", &self.service()])).await.map(drop)
     }
 
-    /// When the service last started (seconds since the epoch), while it runs.
+    /// When the service last started (seconds since the epoch), while it runs. `None` also
+    /// with systemd before 248, which cannot give it as such.
     pub async fn active_since(&self) -> Option<i64> {
-        let out = run(Command::new("systemctl").args(["--user", "show", "-p", "ActiveEnterTimestampMonotonic,ActiveState", &self.service()]))
-            .await
-            .ok()?;
-        let field = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).map(str::to_owned);
-        if field("ActiveState").as_deref() != Some("active") {
-            return None;
-        }
-        let since_boot_us: i64 = field("ActiveEnterTimestampMonotonic")?.parse().ok().filter(|v| *v > 0)?;
-        // Monotonic (since boot) is unaffected by the clock's format; the boot time comes from
-        // /proc/uptime.
-        let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
-        Some((now - uptime + since_boot_us as f64 / 1e6) as i64)
+        let out = run(Command::new("systemctl").args(["--user", "show", "--timestamp=unix", "-p", "ActiveEnterTimestamp,ActiveState", &self.service()])).await.ok()?;
+        active_since_of(&out)
     }
 
     /// The service's last `lines` lines of the journal (what systemd and WeeChat printed).
@@ -353,9 +343,28 @@ pub(crate) async fn wait_for(mut cond: impl FnMut() -> bool, timeout: Duration, 
     Ok(())
 }
 
+/// The start time in `systemctl show --timestamp=unix` (`ActiveEnterTimestamp=@<seconds>`),
+/// while the service is active. On the wall clock, as now is: no clocks to match (a monotonic
+/// one stops while suspended, the boot one does not).
+fn active_since_of(show: &str) -> Option<i64> {
+    let field = |k: &str| show.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('='));
+    if field("ActiveState") != Some("active") {
+        return None;
+    }
+    field("ActiveEnterTimestamp")?.strip_prefix('@')?.trim().parse().ok().filter(|t| *t > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_time_is_read_on_the_wall_clock() {
+        assert_eq!(active_since_of("ActiveState=active\nActiveEnterTimestamp=@1797772180\n"), Some(1_797_772_180));
+        assert_eq!(active_since_of("ActiveEnterTimestamp=@1797772180\nActiveState=inactive\n"), None);
+        assert_eq!(active_since_of("ActiveState=active\nActiveEnterTimestamp=\n"), None, "never started");
+        assert_eq!(active_since_of("ActiveState=active\nActiveEnterTimestamp=Sat 2026-12-20 10:00:00 UTC\n"), None);
+    }
 
     #[test]
     fn unit_file_quotes_paths() {

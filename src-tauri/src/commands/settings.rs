@@ -196,105 +196,17 @@ pub(crate) fn sync_css_watcher(handle: &AppHandle, slot: &Mutex<Option<custom_cs
     }
 }
 
-#[derive(Deserialize)]
-pub(crate) struct ProfileInput {
-    id: Option<String>,
-    name: String,
-    target: Target,
-    #[serde(default = "yes")]
-    remember_password: bool,
-}
-
-pub(crate) fn yes() -> bool {
-    true
-}
-
 /// Keyring calls (D-Bus) can wait for the user to unlock the wallet: this runs on a blocking
 /// thread, and never holds the settings lock while it does.
 #[tauri::command]
 pub(crate) async fn save_profile(
     handle: AppHandle,
-    profile: ProfileInput,
+    profile: crate::profiles::ProfileInput,
     password: Option<String>,
     totp_secret: Option<String>,
     forget_ssh_secret: Option<bool>,
 ) -> Result<Profile, String> {
-    blocking(&handle, move |app| save_profile_now(app, profile, password, totp_secret, forget_ssh_secret)).await?
-}
-
-fn save_profile_now(app: &App, profile: ProfileInput, password: Option<String>, totp_secret: Option<String>, forget_ssh_secret: Option<bool>) -> Result<Profile, String> {
-    let (id, existing) = {
-        let settings = app.settings.lock();
-        let id = profile.id.unwrap_or_else(|| settings::random_token(9));
-        let existing = settings.profile(&id).cloned();
-        (id, existing)
-    };
-    let mut p = Profile {
-        id: id.clone(),
-        name: profile.name.trim().to_owned(),
-        target: profile.target,
-        has_totp_secret: existing.as_ref().is_some_and(|e| e.has_totp_secret),
-        remember_password: profile.remember_password,
-        has_ssh_secret: existing.as_ref().is_some_and(|e| e.has_ssh_secret),
-        has_secure_passphrase: existing.as_ref().is_some_and(|e| e.has_secure_passphrase),
-        onboarded: existing.as_ref().is_some_and(|e| e.onboarded),
-        history: existing.as_ref().is_some_and(|e| e.history),
-    };
-    // A proxy is checked here, so a typo shows in the form (empty: none).
-    if let Target::Remote { proxy, .. } = &mut p.target {
-        *proxy = proxy.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned);
-        if let Some(x) = proxy.as_deref() {
-            weechat_api::Proxy::parse(x)?;
-        }
-    }
-    // Keep a pinned certificate when the URL did not change.
-    if let (Some(Profile { target: Target::Remote { url: old_url, pinned_cert: Some(pin), .. }, .. }), Target::Remote { url, pinned_cert, .. }) =
-        (&existing, &mut p.target)
-        && old_url == url
-        && pinned_cert.is_none()
-    {
-        *pinned_cert = Some(pin.clone());
-    }
-    if !remembers_password(&p) {
-        // Never written; any password stored earlier is removed.
-        secrets::delete_kind(&id, Kind::Password);
-    } else if let Some(pw) = password.filter(|p| !p.is_empty()) {
-        secrets::set(&id, Kind::Password, &pw)?;
-    }
-    match totp_secret.as_deref().map(str::trim) {
-        Some("") => {
-            secrets::delete_kind(&id, Kind::TotpSecret);
-            p.has_totp_secret = false;
-        }
-        Some(secret) => {
-            weechat_api::auth::totp_code(secret, 0).map_err(|e| e.to_string())?;
-            secrets::set(&id, Kind::TotpSecret, secret)?;
-            p.has_totp_secret = true;
-        }
-        None => {}
-    }
-    #[cfg(mobile)]
-    mobile::keep_ssh_key(&id, &p.target)?;
-    if p.has_ssh_secret && (forget_ssh_secret == Some(true) || !matches!(p.target, Target::Ssh { .. })) {
-        secrets::delete_kind(&id, Kind::SshPassword);
-        secrets::delete_kind(&id, Kind::SshPassphrase);
-        p.has_ssh_secret = false;
-    }
-    let mut settings = app.settings.lock();
-    // A /secure passphrase saved or forgotten meanwhile stays so.
-    if let Some(now) = settings.profile(&id) {
-        p.has_secure_passphrase = now.has_secure_passphrase;
-    }
-    // An SSH secret saved meanwhile (a connection in progress) stays known.
-    if let Some(now) = settings.profile(&id)
-        && !matches!(forget_ssh_secret, Some(true))
-        && matches!(p.target, Target::Ssh { .. })
-    {
-        p.has_ssh_secret |= now.has_ssh_secret;
-    }
-    settings.upsert(p.clone());
-    settings.save().map_err(|e| e.to_string())?;
-    Ok(p)
+    blocking(&handle, move |app| crate::profiles::save(&app.settings, profile, password, totp_secret, forget_ssh_secret)).await?
 }
 
 /// Where a password or secret saved now would go: the keyring, or `secrets.json` when no

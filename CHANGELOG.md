@@ -60,6 +60,25 @@ versions follow [Semantic Versioning](https://semver.org/).
 - With read-state sync off, a buffer closed, or turned free, kept its read line, and a closed
   buffer still counted as being read.
 - A search longer than the snippet shown (a pasted sentence) was found but not highlighted.
+- Saving a connection checks the TOTP secret before writing anything, and forgets a password
+  or secret only once the settings are saved; if they cannot be, the secrets are as before.
+- Marking a buffer read tells WeeChat even when Blether had no count for it (its lines came
+  while it was being read), so WeeChat's hotlist no longer keeps it for a while.
+- A saved `/secure` passphrase WeeChat did not answer in time is tried again at the next lock,
+  instead of the prompt.
+- A channel's key and limit are read by the server's own modes (its `CHANMODES`): with a
+  mode taking a value that Blether did not know, they were read wrong.
+- Behind a reverse proxy with several `api` ports, Blether cannot tell which one it uses, and
+  no longer offers to remove any of them. Deleting an ignore tells when WeeChat's list changed
+  meanwhile and another went.
+- Settings from the first versions with credentials in a relay URL (`user:pass@host`) get
+  their port on migrating; a migration that cannot be saved is logged. No randomness from the
+  system is an error, not a crash.
+- Desktop alerts: a burst of them no longer gives every notification buttons, nor starts a
+  thread each when the notification server stops answering; a few sounds at most play at
+  once; do-not-disturb is asked over one session-bus connection.
+- The built-in WeeChat's start time was off by the time the computer spent suspended.
+- A gist or pastebin link without an id is not previewed (it asked the site's index).
 
 ## [0.26.2] - 2026-12-20
 
