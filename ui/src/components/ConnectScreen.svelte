@@ -25,7 +25,9 @@
   let editing = $state<Profile | null>(null);
   let creating = $state(app.settings.profiles.length === 0);
   $effect(() => {
-    if (creating && !ANDROID && storage === null) {
+    // Asked for the form, and for a two-factor question (it says where the secret would go).
+    const asks = problems.some((p) => p.problem.type === 'totp_required' || p.problem.type === 'totp_invalid');
+    if ((creating || asks) && !ANDROID && storage === null) {
       invoke<Backend>('secret_storage').then(
         (b) => (storage = b),
         () => {},
@@ -50,16 +52,20 @@
   let keyPassphrase = $state('');
   let keyError = $state<string | null>(null);
   let copied = $state(false);
+  // The answers to each connection's problem, by profile id: one panel's never shows in
+  // another's.
   /** The new fingerprint of a changed certificate was checked (S3). */
-  let checkedNewCert = $state(false);
+  let checkedNewCert = $state<Record<string, boolean>>({});
   let forgetSsh = $state(false);
   let password = $state('');
   let rememberPassword = $state(true);
-  let askedPassword = $state('');
+  let askedPassword = $state<Record<string, string>>({});
   let totpSecret = $state('');
   let busy = $state(false);
   let error = $state<string | null>(null);
-  let totpCode = $state('');
+  let totpCode = $state<Record<string, string>>({});
+  /** What went wrong answering a connection's problem. */
+  let problemError = $state<Record<string, string>>({});
   let managed = $state<ManagedStatus | null>(null);
   let autostart = $state(true);
 
@@ -148,7 +154,7 @@
         return {
           type: 'ssh',
           destination: destination.trim(),
-          port: sshPort ? Number(sshPort) : null,
+          port: sshPort.trim() ? sshPortNumber(sshPort) : null,
           remote_socket: remoteSocket.trim() || null,
           remote_port: remoteSocket.trim() ? null : Number(remotePort) || 9000,
           options: sshOptions
@@ -161,6 +167,14 @@
       case 'managed':
         return { type: 'managed', dir: null };
     }
+  }
+
+  /** The SSH port typed: a whole number from 1 to 65535. */
+  function sshPortNumber(text: string): number {
+    const t = text.trim();
+    const n = Number(t);
+    if (!/^\d+$/.test(t) || n < 1 || n > 65535) throw new Error('The SSH port is a number from 1 to 65535.');
+    return n;
   }
 
   function defaultName(): string {
@@ -206,9 +220,22 @@
     }
   }
 
-  async function remove(p: Profile) {
-    await app.deleteProfile(p.id);
-    if (!app.settings.profiles.length) startNew();
+  function remove(p: Profile) {
+    app.ask = {
+      title: `Remove ${p.name}?`,
+      message: `The connection and the passwords and secrets saved for it are removed from Blether. WeeChat itself is not changed.`,
+      confirmLabel: 'Remove',
+      danger: true,
+      onConfirm: async () => {
+        error = null;
+        try {
+          await app.deleteProfile(p.id);
+          if (!app.settings.profiles.length) startNew();
+        } catch (e) {
+          error = `${p.name} was not removed: ${e instanceof Error ? e.message : String(e)}`;
+        }
+      },
+    };
   }
 
   async function newKey() {
@@ -245,18 +272,31 @@
 
   async function trustHostKey(failedProfile: Profile, problem: Problem) {
     if (problem.type !== 'unknown_host_key') return;
+    delete problemError[failedProfile.id];
+    try {
+      await invoke('trust_host_key', { profileId: failedProfile.id, fingerprint: problem.fingerprint });
+    } catch (e) {
+      problemError[failedProfile.id] = `The host key was not kept: ${String(e)}`;
+      return;
+    }
     // Connects again, as Connect does: back to the buffers.
     app.connectOpen = false;
-    await invoke('trust_host_key', { profileId: failedProfile.id, fingerprint: problem.fingerprint }).catch(() => {});
   }
 
   async function trust(failedProfile: Profile, problem: Problem) {
     if (problem.type !== 'untrusted_certificate') return;
     const replace = problem.pinned !== null;
-    if (replace && !checkedNewCert) return;
-    checkedNewCert = false;
-    await app.trustCertificate(failedProfile.id, problem.fingerprint, replace);
-    await app.connect(failedProfile.id);
+    const id = failedProfile.id;
+    if (replace && !checkedNewCert[id]) return;
+    delete checkedNewCert[id];
+    delete problemError[id];
+    try {
+      await app.trustCertificate(id, problem.fingerprint, replace);
+    } catch (e) {
+      problemError[id] = `The certificate was not kept: ${String(e)}`;
+      return;
+    }
+    await app.connect(id);
   }
 
   /** Why a certificate seen for the first time is not trusted. */
@@ -269,17 +309,17 @@
 
   async function submitPassword(e: Event, failedProfile: Profile) {
     e.preventDefault();
-    if (!askedPassword) return;
-    const pw = askedPassword;
-    askedPassword = '';
+    const pw = askedPassword[failedProfile.id];
+    if (!pw) return;
+    delete askedPassword[failedProfile.id];
     await app.connect(failedProfile.id, { password: pw });
   }
 
   async function submitTotp(e: Event, failedProfile: Profile) {
     e.preventDefault();
-    if (!/^\d{6}$/.test(totpCode)) return;
-    const code = totpCode;
-    totpCode = '';
+    const code = totpCode[failedProfile.id] ?? '';
+    if (!/^\d{6}$/.test(code)) return;
+    delete totpCode[failedProfile.id];
     await app.connect(failedProfile.id, { totpCode: code });
   }
 
@@ -301,6 +341,7 @@
 
 {#snippet problemPanel(failedProfile: Profile, problem: Problem)}
       <div class="problem" data-problem-for={failedProfile.name}>
+        {#if problemError[failedProfile.id]}<p class="bad" data-problem-error>{problemError[failedProfile.id]}</p>{/if}
         {#if problem.type === 'untrusted_certificate' && problem.pinned}
           <div class="ptitle danger" data-cert-changed><Icon name="shield" /> Certificate changed</div>
           <p>
@@ -314,11 +355,11 @@
           <code class="fp">{formatFingerprint(problem.fingerprint)}</code>
           <p class="hint">On the server: <code>openssl x509 -in relay.pem -noout -fingerprint -sha256</code></p>
           <label class="check">
-            <input type="checkbox" bind:checked={checkedNewCert} data-cert-checked /> I compared the new fingerprint with the server's
+            <input type="checkbox" bind:checked={checkedNewCert[failedProfile.id]} data-cert-checked /> I compared the new fingerprint with the server's
           </label>
           <div class="actions">
             <button class="btn" onclick={() => app.disconnect(failedProfile.id)}>Cancel</button>
-            <button class="btn danger" disabled={!checkedNewCert} onclick={() => trust(failedProfile, problem)} data-cert-replace
+            <button class="btn danger" disabled={!checkedNewCert[failedProfile.id]} onclick={() => trust(failedProfile, problem)} data-cert-replace
               >Replace and connect</button
             >
           </div>
@@ -355,8 +396,8 @@
           </p>
           <form onsubmit={(e) => submitPassword(e, failedProfile)} class="totp password-ask">
             <!-- svelte-ignore a11y_autofocus -->
-            <input class="input" type="password" autocomplete="off" bind:value={askedPassword} autofocus />
-            <button class="btn primary" disabled={!askedPassword}>Connect</button>
+            <input class="input" type="password" autocomplete="off" bind:value={askedPassword[failedProfile.id]} autofocus />
+            <button class="btn primary" disabled={!askedPassword[failedProfile.id]}>Connect</button>
           </form>
         {:else if problem.type === 'totp_invalid' && failedProfile.has_totp_secret}
           <div class="ptitle danger"><Icon name="key" /> Two-factor code rejected</div>
@@ -374,8 +415,8 @@
           {/if}
           <form onsubmit={(e) => submitTotp(e, failedProfile)} class="totp">
             <!-- svelte-ignore a11y_autofocus -->
-            <input class="input" inputmode="numeric" maxlength="6" placeholder="123456" bind:value={totpCode} autofocus />
-            <button class="btn primary" disabled={!/^\d{6}$/.test(totpCode)}>Connect</button>
+            <input class="input" inputmode="numeric" maxlength="6" placeholder="123456" bind:value={totpCode[failedProfile.id]} autofocus />
+            <button class="btn primary" disabled={!/^\d{6}$/.test(totpCode[failedProfile.id] ?? '')}>Connect</button>
           </form>
           <p class="hint">To skip this, edit the connection and store the TOTP secret {STORE}.</p>
         {:else if problem.type === 'auth'}

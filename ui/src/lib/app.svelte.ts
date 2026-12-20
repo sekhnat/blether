@@ -346,7 +346,11 @@ class AppState {
       if (!known) return;
       // Shown when it went (reconnecting closes it first): shown again once it is back.
       const shown = this.current !== null && this.owner[this.current] === profileId ? this.store.buffers[this.current]?.meta.name : undefined;
-      if (shown) this.lostView = { profileId, name: shown };
+      if (shown) {
+        // The latest last: the one being read when it went.
+        this.lostViews.delete(profileId);
+        this.lostViews.set(profileId, shown);
+      }
       this.conns = this.conns.filter((c) => c.profileId !== profileId);
       this.sshPrompts = this.sshPrompts.filter((p) => p.profileId !== profileId);
       if (this.securePrompt?.profileId === profileId) this.securePrompt = null;
@@ -380,8 +384,9 @@ class AppState {
   /** Connections asked for from the connection screen, until they connect or need something. */
   private connecting = new Set<string>();
 
-  /** The buffer shown when its connection closed, to show again when it is back. */
-  private lostView: { profileId: string; name: string } | null = null;
+  /** The buffer shown when its connection closed, by connection (the latest last), to show
+   *  again when it is back. */
+  private lostViews = new Map<string, string>();
 
   /** Connections in the order of their profiles (as Settings lists them). */
   private ordered(conns: Conn[]): Conn[] {
@@ -537,9 +542,13 @@ class AppState {
     if (d.type === 'reset') {
       this.offerIrcSetup(profileId);
       if (this.split !== null && !this.store.buffers[this.split]) this.split = null;
-      const lost = this.lostView?.profileId === profileId && d.buffers.length ? this.lostView : null;
-      const back = lost && this.metas.find((m) => this.owner[m.id] === profileId && m.name === lost.name);
-      if (lost) this.lostView = null;
+      const lostName = d.buffers.length ? this.lostViews.get(profileId) : undefined;
+      // Shown again if it was the latest read when connections went, or nothing is shown
+      // now: not over a buffer of another connection read since.
+      const latest = [...this.lostViews.keys()].at(-1) === profileId;
+      const gone = this.current === null || !this.store.buffers[this.current];
+      const back = lostName !== undefined && (latest || gone) ? this.metas.find((m) => this.owner[m.id] === profileId && m.name === lostName) : undefined;
+      if (lostName !== undefined) this.lostViews.delete(profileId);
       if (back) {
         this.select(back.id);
       } else if (this.current === null || !this.store.buffers[this.current]) {
@@ -553,7 +562,7 @@ class AppState {
       } else {
         this.notifyView();
       }
-    } else if (d.type === 'buffer_opened' && this.pendingJoin && d.buffer.meta.name.toLowerCase() === this.pendingJoin.name) {
+    } else if (d.type === 'buffer_opened' && this.pendingJoin?.profileId === profileId && d.buffer.meta.name.toLowerCase() === this.pendingJoin.name) {
       if (Date.now() < this.pendingJoin.until) this.select(d.buffer.meta.id);
       this.pendingJoin = null;
     } else if (d.type === 'line_added' && this.ircSetup && d.line.tags.includes('irc_001')) {
@@ -709,7 +718,7 @@ class AppState {
     const name = `irc.${server}.${channel.startsWith('#') || channel.startsWith('&') ? channel : `#${channel}`}`.toLowerCase();
     const open = this.metas.find((m) => m.name.toLowerCase() === name && this.owner[m.id] === profileId);
     if (open) return this.select(open.id);
-    this.pendingJoin = { name, until: Date.now() + 15_000 };
+    this.pendingJoin = { profileId, name, until: Date.now() + 15_000 };
     await invoke('join_channel', { profileId, server, channel, key });
   }
 
@@ -830,8 +839,7 @@ class AppState {
     if (!profileId) return;
     const others = this.watchListOf(profileId).filter((w) => w.toLowerCase() !== nick.toLowerCase());
     const nicks = on ? [...others, nick] : others;
-    this.settings = { ...this.settings, watch: { ...this.settings.watch, [profileId]: nicks } };
-    await invoke('set_watch', { profileId, nicks });
+    await this.saveForProfile('watch', profileId, nicks, () => invoke('set_watch', { profileId, nicks }));
   }
 
   // ---- find in the buffer (Ctrl+F, W2) ----
@@ -957,6 +965,11 @@ class AppState {
     return n;
   }
 
+  /** Whether a connection is open (connected or trying to). */
+  private isOpen(profileId: string): boolean {
+    return this.conns.some((c) => c.profileId === profileId);
+  }
+
   /** Load the mention history of a profile, or (none given) of every open one. */
   async loadMentions(profileId?: string) {
     const ids = profileId ? [profileId] : this.conns.map((c) => c.profileId);
@@ -967,6 +980,8 @@ class AppState {
       } catch {
         // None shown for it.
       }
+      // Closed meanwhile: its mentions went with it.
+      if (!this.isOpen(id)) continue;
       this.mentionHistory = byDate([...this.mentionHistory.filter((m) => m.profile !== id), ...list]);
     }
   }
@@ -981,6 +996,7 @@ class AppState {
       } catch {
         // None shown for it.
       }
+      if (!this.isOpen(id)) continue;
       this.saved = byDate([...this.saved.filter((m) => m.profile !== id), ...list]);
     }
   }
@@ -1063,6 +1079,8 @@ class AppState {
   }
 
   select(id: number) {
+    // Gone meanwhile (closed while a menu was open): nothing changes.
+    if (!this.store.buffers[id]) return;
     // Shown in the other pane of a split: typed in there.
     if (id === this.split && this.splitBuffer) {
       this.view = 'buffer';
@@ -1071,8 +1089,6 @@ class AppState {
     if (id === this.split) this.split = null;
     const prev = this.current;
     this.leaving(prev);
-    const b = this.store.buffers[id];
-    if (!b) return;
     this.view = 'buffer';
     if (id !== this.current) this.find = null;
     this.current = id;
@@ -1316,6 +1332,11 @@ class AppState {
     } catch {
       return;
     }
+    // Closed meanwhile: read again when it opens.
+    if (!this.isOpen(profileId)) {
+      this.draftsProfiles.delete(profileId);
+      return;
+    }
     for (const [name, e] of Object.entries(stored)) {
       const key = `${profileId}\n${name}`;
       if (e.draft && !this.drafts.has(key)) this.drafts.set(key, e.draft);
@@ -1462,8 +1483,9 @@ class AppState {
 
   // ---- channel links ----
 
-  /** A channel joined from a link: selected when its buffer opens (within 15 s). */
-  private pendingJoin: { name: string; until: number } | null = null;
+  /** A channel joined from a link: selected when its buffer opens in that connection (within
+   *  15 s). */
+  private pendingJoin: { profileId: string; name: string; until: number } | null = null;
 
   /** Open an IRC channel from a link: select its buffer, or join it on that server; in the
    *  connection `profileId` (else the current buffer's, else any). */
@@ -1473,8 +1495,9 @@ class AppState {
     const open = metas.find((m) => m.name.toLowerCase() === name);
     if (open) return this.select(open.id);
     const srv = metas.find((m) => m.plugin === 'irc' && m.kind === 'server' && m.server === server);
-    if (!srv) return;
-    this.pendingJoin = { name, until: Date.now() + 15_000 };
+    const owner = srv && this.owner[srv.id];
+    if (!srv || !owner) return;
+    this.pendingJoin = { profileId: owner, name, until: Date.now() + 15_000 };
     await invoke('send_input', { bufferId: srv.id, text: `/join ${channel}` });
   }
 
@@ -1490,7 +1513,8 @@ class AppState {
     const name = `irc.${meta.server}.${nick}`.toLowerCase();
     const open = this.metas.find((m) => m.name.toLowerCase() === name && this.owner[m.id] === this.owner[meta.id]);
     if (open) return this.select(open.id);
-    this.pendingJoin = { name, until: Date.now() + 15_000 };
+    const owner = this.owner[meta.id];
+    if (owner) this.pendingJoin = { profileId: owner, name, until: Date.now() + 15_000 };
     await this.command(meta.id, `/query ${nick}`);
   }
 
@@ -1566,8 +1590,7 @@ class AppState {
     const mine = { ...(this.settings.notify_overrides[profileId] ?? {}) };
     if (value === null) delete mine[name];
     else mine[name] = value;
-    this.settings = { ...this.settings, notify_overrides: { ...this.settings.notify_overrides, [profileId]: mine } };
-    await invoke('set_notify_override', { profileId, buffer: name, value });
+    await this.saveForProfile('notify_overrides', profileId, mine, () => invoke('set_notify_override', { profileId, buffer: name, value }));
   }
   async setMediaOverride(meta: BufferMeta, on: boolean | null) {
     const profileId = this.profileOf(meta.id);
@@ -1576,8 +1599,7 @@ class AppState {
     const mine = { ...(this.settings.media_overrides[profileId] ?? {}) };
     if (on === null) delete mine[name];
     else mine[name] = on;
-    this.settings = { ...this.settings, media_overrides: { ...this.settings.media_overrides, [profileId]: mine } };
-    await invoke('set_media_override', { profileId, buffer: name, on });
+    await this.saveForProfile('media_overrides', profileId, mine, () => invoke('set_media_override', { profileId, buffer: name, on }));
   }
 
   /** Up1 servers whose links are previewed (decrypted by Blether). */
@@ -1602,8 +1624,31 @@ class AppState {
     const name = m.name;
     const current = this.settings.pins[profileId] ?? [];
     const names = on ? [...current.filter((n) => n !== name), name] : current.filter((n) => n !== name);
-    this.settings = { ...this.settings, pins: { ...this.settings.pins, [profileId]: names } };
-    await invoke('set_pins', { profileId, names });
+    await this.saveForProfile('pins', profileId, names, () => invoke('set_pins', { profileId, names }));
+  }
+
+  /** Show a profile's new `value` for `key` at once and save it; put back what it was if the
+   *  save fails (unless something changed it since). */
+  private async saveForProfile<K extends 'watch' | 'notify_overrides' | 'media_overrides' | 'pins'>(
+    key: K,
+    profileId: string,
+    value: Settings[K][string],
+    save: () => Promise<unknown>,
+  ) {
+    const set = (v: Settings[K][string] | undefined) => {
+      const all = { ...this.settings[key] } as Settings[K];
+      if (v === undefined) delete all[profileId];
+      else all[profileId] = v;
+      this.settings = { ...this.settings, [key]: all };
+    };
+    const before = this.settings[key][profileId] as Settings[K][string] | undefined;
+    set(value);
+    try {
+      await save();
+    } catch (e) {
+      if (this.settings[key][profileId] === value) set(before);
+      throw e;
+    }
   }
 
   /** A buffer being unpinned that is also pinned by WeeChat's variable (asks what to do). */

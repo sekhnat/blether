@@ -10,7 +10,7 @@
    * `context`: the buffer the text belongs to, for message text and topics. Without it
    * (prefixes, nicks) spans render plainly: no channel links, swatches or maths.
    */
-  let { spans, context = null }: { spans: Span[]; context?: { plugin: string; server: string | null } | null } = $props();
+  let { spans, context = null }: { spans: Span[]; context?: { id: number; plugin: string; server: string | null } | null } = $props();
 
   const segments = $derived(context && app.prefs.math ? mathSegments(spans) : [{ kind: 'spans' as const, spans }]);
   const swatches = $derived(!!context && app.prefs.colour_swatches);
@@ -25,7 +25,8 @@
 
   function join(e: MouseEvent, channel: string) {
     e.preventDefault();
-    if (context?.server) app.openChannel(context.server, channel);
+    // In the buffer's connection, not the one of the pane typed in.
+    if (context?.server) app.openChannel(context.server, channel, app.profileOf(context.id));
   }
 </script>
 

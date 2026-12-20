@@ -75,7 +75,7 @@
   });
   const h24 = $derived(app.prefs.time_format_24h);
   /** Buffer context for message text: channel links (IRC), swatches, maths. */
-  const ctx = $derived({ plugin: buffer.meta.plugin, server: buffer.meta.server });
+  const ctx = $derived({ id: buffer.meta.id, plugin: buffer.meta.plugin, server: buffer.meta.server });
 
   // Buffer switch: reset the window and jump to the unread marker or the bottom.
   $effect(() => {

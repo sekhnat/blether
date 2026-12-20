@@ -146,7 +146,7 @@ pub(crate) async fn connect_saved(app: &App, profile_id: &str, totp_code: Option
     if app.settings.lock().profile(&profile_id).is_none() {
         return Err("unknown profile".into());
     }
-    let core = app.conns.open(&profile_id);
+    let core = app.conns.open_when_closed(&profile_id).await;
     let (profile, opened) = {
         let mut settings = app.settings.lock();
         let p = settings.profile(&profile_id).cloned().ok_or("unknown profile")?;

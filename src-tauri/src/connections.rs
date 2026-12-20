@@ -200,7 +200,27 @@ pub struct Connections {
     hub: Arc<dyn Hub>,
     shared: Arc<Shared>,
     cores: Mutex<Vec<(String, Arc<Core>)>>,
+    /// Profiles being closed: each until its sender is dropped, when the close is over.
+    closing: Mutex<HashMap<String, tokio::sync::watch::Receiver<()>>>,
     config: Mutex<Config>,
+}
+
+/// A profile being closed, while it lives ([`Connections::close`]).
+#[doc(hidden)]
+pub struct Closing<'a> {
+    conns: &'a Connections,
+    profile_id: String,
+    _done: tokio::sync::watch::Sender<()>,
+}
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        // Only its own: a second close of the profile, begun meanwhile, keeps its mark.
+        let mut closing = self.conns.closing.lock();
+        if closing.get(&self.profile_id).is_some_and(|r| r.same_channel(&self._done.subscribe())) {
+            closing.remove(&self.profile_id);
+        }
+    }
 }
 
 impl Connections {
@@ -209,6 +229,7 @@ impl Connections {
             hub,
             shared: Arc::default(),
             cores: Mutex::new(Vec::new()),
+            closing: Mutex::default(),
             config: Mutex::new(Config { prefs, watch: HashMap::new(), notify_overrides: HashMap::new(), off_screen: false }),
         })
     }
@@ -234,9 +255,31 @@ impl Connections {
         core
     }
 
+    /// The core of a profile to connect, as [`open`](Self::open), once a close of it under way
+    /// is over: a connect asked for then (a disconnect, and Save and connect at once) would get
+    /// the core being closed, which never connects.
+    pub async fn open_when_closed(&self, profile_id: &str) -> Arc<Core> {
+        loop {
+            let Some(mut done) = self.closing.lock().get(profile_id).cloned() else {
+                return self.open(profile_id);
+            };
+            // Over when its sender is dropped (at once, if it already was).
+            while done.changed().await.is_ok() {}
+        }
+    }
+
+    /// Mark a profile as being closed until the guard is dropped (public for tests).
+    #[doc(hidden)]
+    pub fn closing(&self, profile_id: &str) -> Closing<'_> {
+        let (done, waiting) = tokio::sync::watch::channel(());
+        self.closing.lock().insert(profile_id.to_owned(), waiting);
+        Closing { conns: self, profile_id: profile_id.to_owned(), _done: done }
+    }
+
     /// Disconnect a profile and close its connection: the page drops its buffers.
     pub async fn close(&self, profile_id: &str) {
         let Some(core) = self.get(profile_id) else { return };
+        let _closing = self.closing(profile_id);
         // For good: a connect of it still on its way (reading a password) never connects.
         core.close().await;
         self.cores.lock().retain(|(p, _)| p != profile_id);

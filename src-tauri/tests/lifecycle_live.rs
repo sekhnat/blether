@@ -96,6 +96,36 @@ async fn a_connection_closed_while_it_was_set_up_never_connects() {
     assert!(core.holds_no_connection(), "{:?}", core.status());
 }
 
+/// A connect asked for while the same connection is still closing (a disconnect, then Save
+/// and connect at once) waits for the close and connects a new core, not the one closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connect_while_the_connection_closes_connects_anew() {
+    let Some(wc) = tk::start() else { return };
+    let conns = Connections::new(Arc::new(Quiet::default()), Prefs::default());
+    let first = conns.open("a");
+    first.connect(&profile("a", unix(&wc)), Credentials::new(tk::PASSWORD)).await.unwrap();
+    until("connected", || first.status().state == ConnState::Connected).await;
+    // A close under way (its teardown waiting on WeeChat): the connect waits for its end.
+    let closing = conns.closing("a");
+    let opened = std::sync::atomic::AtomicBool::new(false);
+    let (core, ()) = tokio::join!(
+        async {
+            let core = conns.open_when_closed("a").await;
+            opened.store(true, std::sync::atomic::Ordering::SeqCst);
+            core
+        },
+        async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!opened.load(std::sync::atomic::Ordering::SeqCst), "a core was given while the connection was closing");
+            conns.close("a").await;
+            drop(closing);
+        },
+    );
+    assert!(!Arc::ptr_eq(&core, &first), "the core being closed was given to the connect");
+    core.connect(&profile("a", unix(&wc)), Credentials::new(tk::PASSWORD)).await.unwrap();
+    until("connected again", || core.status().state == ConnState::Connected).await;
+}
+
 /// (b) A disconnect while ssh is still opening the tunnel (the server never answers) ends the
 /// attempt at once: idle, with nothing kept.
 #[tokio::test(flavor = "multi_thread")]

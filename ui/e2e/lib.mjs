@@ -137,7 +137,8 @@ export async function startApp(env, args = []) {
       // desktop does not take over the launch.
       // A test's own config directory gets its own data directory too (drafts.json), next to it.
       env: appEnv(env),
-      stdio: ['ignore', 'ignore', 'inherit'],
+      // BLETHER_E2E_APP_LOG=1: the app's log (it writes to stdout) in the suite's output.
+      stdio: ['ignore', process.env.BLETHER_E2E_APP_LOG ? 'inherit' : 'ignore', 'inherit'],
       detached: true,
     });
     await until('tauri-driver', () => fetch(`${DRIVER}/status`).then((r) => r.ok), 10000);
@@ -274,6 +275,14 @@ export async function runAsked(command) {
 }
 
 /** RFC 6238 TOTP code for a base32 secret (what an authenticator app shows). */
+/** A TOTP code that stays current for a few seconds more: waits for the next one when the
+ *  current one is about to change (WeeChat would get it after it changed, and refuse it). */
+export async function freshTotp(secretB32) {
+  const left = 30_000 - (Date.now() % 30_000);
+  if (left < 5_000) await sleep(left + 200);
+  return totp(secretB32);
+}
+
 export function totp(secretB32, at = Date.now()) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';

@@ -6,11 +6,20 @@ import type { BufferSnapshot } from './types';
 const calls: { cmd: string; args: unknown }[] = [];
 let finishUpload: (link: string) => void = () => {};
 let failUpload: (e: string) => void = () => {};
+/** A command answered with this error once. */
+const failing = new Map<string, string>();
 
 vi.mock('@tauri-apps/api/core', () => ({
   Channel: class {},
   invoke: (cmd: string, args?: unknown) => {
     calls.push({ cmd, args });
+    const fail = failing.get(cmd);
+    if (fail !== undefined) {
+      failing.delete(cmd);
+      return Promise.reject(new Error(fail));
+    }
+    if (cmd === 'drafts') return Promise.resolve({});
+    if (cmd === 'mentions' || cmd === 'saved_lines') return Promise.resolve([]);
     if (cmd === 'upload_start')
       return new Promise((resolve, reject) => {
         finishUpload = (link) => resolve({ link, ident: 'x' });
@@ -80,5 +89,67 @@ describe('an upload', () => {
     finishUpload('https://up/cat');
     await done;
     expect(app.insertRequest).toEqual({ bufferId: a.meta.id, text: 'https://up/cat', raw: true });
+  });
+});
+
+describe('two connections', () => {
+  const page = app as unknown as { onEvent(e: unknown): void; readMarkers: Map<number, number> };
+  const status = (profileId: string) => ({ state: 'connected', profile_id: profileId, latency_ms: null, message: null, offline_history: false, problem: null });
+  const closed = { state: 'idle', profile_id: null, latency_ms: null, message: null, offline_history: false, problem: null };
+  const snap = (id: number, name: string) => ({ ...a, meta: { ...a.meta, id, name, kind: 'channel' as const } });
+  const open = (profileId: string, ...buffers: ReturnType<typeof snap>[]) => {
+    page.onEvent({ kind: 'status', profile_id: profileId, status: status(profileId) });
+    page.onEvent({ kind: 'deltas', profile_id: profileId, deltas: [{ type: 'reset', buffers, version: null }] });
+  };
+  const close = (profileId: string) => page.onEvent({ kind: 'status', profile_id: profileId, status: closed });
+
+  beforeEach(() => {
+    calls.length = 0;
+    for (const c of [...app.conns]) close(c.profileId);
+    app.current = null;
+    app.split = null;
+    open('p1', snap(101, 'irc.libera.#one'), snap(102, 'irc.libera.#two'));
+    open('p2', snap(201, 'irc.oftc.#three'));
+  });
+
+  it('shows a channel joined when it opens in the connection it was joined in, not another', async () => {
+    await app.joinChannel('p1', 'libera', '#new');
+    const opened = (profileId: string, id: number) =>
+      page.onEvent({ kind: 'deltas', profile_id: profileId, deltas: [{ type: 'buffer_opened', buffer: snap(id, 'irc.libera.#new') }] });
+    app.select(201);
+    opened('p2', 202);
+    expect(app.current).toBe(201);
+    opened('p1', 103);
+    expect(app.current).toBe(103);
+  });
+
+  it('shows again, when its connection is back, the buffer read when it went, though another went after', () => {
+    app.select(102);
+    close('p1');
+    // Reading the other connection's buffer, which goes too.
+    app.select(201);
+    close('p2');
+    open('p1', snap(101, 'irc.libera.#one'), snap(102, 'irc.libera.#two'));
+    expect(app.current).toBe(102);
+    // The latest read when connections went.
+    open('p2', snap(201, 'irc.oftc.#three'));
+    expect(app.current).toBe(201);
+  });
+
+  it('puts a pin back when it cannot be saved', async () => {
+    const before = app.settings.pins.p1;
+    failing.set('set_pins', 'disk full');
+    await expect(app.setPinned(app.store.buffers[101].meta, true)).rejects.toThrow('disk full');
+    expect(app.settings.pins.p1).toEqual(before);
+    await app.setPinned(app.store.buffers[101].meta, true);
+    expect(app.settings.pins.p1).toEqual(['irc.libera.#one']);
+  });
+
+  it('leaves the buffer shown as it is when the one asked for is gone', () => {
+    app.select(101);
+    page.readMarkers.delete(101);
+    app.select(999);
+    expect(app.current).toBe(101);
+    expect(page.readMarkers.has(101)).toBe(false);
   });
 });

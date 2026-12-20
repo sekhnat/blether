@@ -79,6 +79,19 @@ versions follow [Semantic Versioning](https://semver.org/).
   once; do-not-disturb is asked over one session-bus connection.
 - The built-in WeeChat's start time was off by the time the computer spent suspended.
 - A gist or pastebin link without an id is not previewed (it asked the site's index).
+- A connection disconnected and connected again at once (Disconnect, then Save and connect)
+  could stay disconnected without a word: the connect went to the connection still closing.
+  It now waits for the close, then connects.
+- Several connections: a channel link clicked in a buffer opens in that buffer's connection; a
+  channel joined from one connection while another sent a join of the same name opens the
+  right one; the view lost when a connection drops is restored only for the latest loss; a
+  pin, a watched nick or a notification and preview override that cannot be saved is put
+  back (and the error shown); mentions, saved lines and drafts arriving after their
+  connection closed are dropped; "Unhide all" shows the hidden buffers of every connection.
+- Connections screen: a certificate checked, a password asked or a code typed belongs to its
+  own profile, not to whichever is shown; trusting a host key or a certificate that fails says
+  so; removing a profile asks first and tells when it fails; an SSH port outside 1–65535 is
+  refused.
 
 ## [0.26.2] - 2026-12-20
 

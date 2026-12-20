@@ -26,6 +26,7 @@ import {
   restartApp,
   selectBuffer,
   send,
+  serveErgo,
   serveWeechat,
   setPref,
   setShotsDir,
@@ -38,9 +39,10 @@ import {
   step,
   stopApp,
   text,
-  totp,
+  freshTotp,
   type,
   until,
+  windowSize,
   windowTitle,
   watchNotifications,
   runAsked,
@@ -836,7 +838,7 @@ try {
     await until('code rejected', async () => (await text('.problem p.bad'))[0]?.includes('not accepted'));
     if ((await statusText()).startsWith('Connected')) throw new Error('connected with a wrong TOTP code');
     await shot('14b-totp-rejected');
-    await type('.totp input', totp(TOTP_SECRET));
+    await type('.totp input', await freshTotp(TOTP_SECRET));
     await click('.totp button');
     await connectedTo(tlsName);
   });
@@ -850,6 +852,8 @@ try {
       li.querySelector('button[title="Edit"]').click();`, tlsName);
     await until('edit form', () => js(`return !!document.querySelector('.form')`));
     await type('input[placeholder="Base32, if 2FA is enabled"]', TOTP_SECRET);
+    // Blether makes the code: not just before it changes.
+    await freshTotp(TOTP_SECRET);
     await click('.form button.primary');
     await connectedTo(tlsName);
     if (!settings().profiles.find((p) => p.name === tlsName)?.has_totp_secret) throw new Error('has_totp_secret not saved');
@@ -1149,6 +1153,37 @@ try {
     await selectBuffer('core.one');
     await until('one selected', async () => (await bufferTitle()) === 'one');
     await until('read', async () => (await badgeOf('core.one')) === null);
+  });
+
+  await step("a channel link in the pane beside opens that pane's WeeChat's channel, not the other's", async () => {
+    const ERGO = await serveErgo();
+    if (!ERGO) throw new Error('no IRC server (podman and the ergo image are needed)');
+    servers.push(ERGO);
+    // Both WeeChats on the same network, in the same channels.
+    for (const [Q, nick] of [[Q1, 'one'], [Q2, 'two']]) {
+      await Q.ctl(`command /server add ergo 127.0.0.1/${ERGO.port} -notls -nicks=${nick} -autojoin=#shared,#common`);
+      await Q.ctl('command /connect ergo');
+    }
+    await until('#common in both', async () => (await listedIn(host1, 'irc.ergo.#common')) && (await listedIn(host2, 'irc.ergo.#common')), 30000);
+    await until("#shared in the second's", () => listedIn(host2, 'irc.ergo.#shared'));
+    const [w, h] = await js('return [outerWidth, outerHeight]');
+    await windowSize(1500, 900);
+    // The first WeeChat's buffer typed in, the second's #shared beside it.
+    await selectBuffer('core.one');
+    await until('one selected', async () => (await bufferTitle()) === 'one');
+    const item = (name, buffer) => `.sidebar section[data-group^=${JSON.stringify(`${idOf(name)}:`)}] .item[title=${JSON.stringify(buffer)}]`;
+    await js(`document.querySelector(arguments[0]).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))`, item(host2, 'irc.ergo.#shared'));
+    await until('#shared beside', () => js(`return document.querySelector('[data-split] [data-pane="beside"]')?.dataset.buffer === 'irc.ergo.#shared'`));
+    await Q2.ctl('command /print -buffer irc.ergo.#shared over in #common');
+    const link = `[data-split] [data-pane="beside"] .timeline a.channel[href="##common"]`;
+    await until('the channel link', () => js(`return !!document.querySelector(arguments[0])`, link));
+    // A click alone (a mouse press would first make the pane the one typed in): the link
+    // goes by the connection of its own buffer, not of the pane typed in.
+    await js(`document.querySelector(arguments[0]).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))`, link);
+    await until("the second's #common shown", () => js(`return !!document.querySelector(arguments[0] + '.active')`, item(host2, 'irc.ergo.#common')));
+    if (await js(`return !!document.querySelector(arguments[0] + '.active')`, item(host1, 'irc.ergo.#common'))) throw new Error("the first WeeChat's #common opened");
+    for (const Q of [Q1, Q2]) await Q.ctl('command /disconnect ergo');
+    await windowSize(w, h);
   });
 
   await step('disconnecting one keeps the other; launch connects again the ones left open', async () => {

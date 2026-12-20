@@ -226,7 +226,15 @@
         id: 'unhide-all',
         label: `Unhide all (${hidden.length} hidden)`,
         icon: 'eye',
-        onSelect: () => app.command(hidden[0].id, '/buffer unhide -all').catch(() => {}),
+        // In every connection with some hidden: each WeeChat its own.
+        onSelect: () => {
+          const one = new Map<string, number>();
+          for (const m of hidden) {
+            const p = app.profileOf(m.id);
+            if (p && !one.has(p)) one.set(p, m.id);
+          }
+          for (const id of one.values()) app.command(id, '/buffer unhide -all').catch(() => {});
+        },
       });
     }
     return items;

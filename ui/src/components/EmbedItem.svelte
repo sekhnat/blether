@@ -19,7 +19,8 @@
     auto,
   }: { embed: Embed; lineId: number; buffer: string; profileId: string | null; auto: boolean } = $props();
 
-  const key = $derived(`${lineId} ${embed.url}`);
+  // Line ids are a buffer's own, in a connection.
+  const key = $derived(`${profileId ?? ''}\n${buffer}\n${lineId}\n${embed.url}`);
   let el = $state<HTMLElement>();
   let shown = $state(false);
   let preview = $state<MediaPreview | null>(null);
