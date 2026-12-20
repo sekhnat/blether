@@ -6,8 +6,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.26.4] - 2026-12-20
-
 ### Changed
 
 - Accessibility: the page may be zoomed on the desktop, as WCAG asks (on Android, where a pinch
@@ -21,8 +19,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   list as a tab panel; buttons shown as an icon only have a name; and in the Classic IRC layout,
   a line with no nick (a join, a server's notice) is no longer a button.
 - Dialogs and drawers close on a click beside them, and on Escape, the same way in every one.
-- Faint text is easier to read: at least 4.5:1 against its background in the dark theme and in
-  Cyber (buffer numbers, counts and times included), as WCAG asks.
+- Faint text is easier to read: at least 4.5:1 against its background in the light and dark
+  themes and in Cyber (buffer numbers, counts and times included), as WCAG asks.
 
 ### Fixed
 
@@ -45,6 +43,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   (`/save trigger`), so a WeeChat that ends without saving its settings keeps it. When the
   distributor changes the push address, a WeeChat not connected then gets the new address
   when it next connects; before, it kept pinging the old one.
+
+## [0.26.4] - 2026-12-20
+
+Not published: its release checks failed. Its changes are in 0.26.5.
 
 ## [0.26.3] - 2026-12-20
 

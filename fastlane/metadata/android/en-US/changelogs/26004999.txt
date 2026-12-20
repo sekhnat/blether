@@ -1,1 +1,0 @@
-Accessibility (zoom on the desktop, dialogs that keep the keyboard, names and roles for screen readers, readable faint text); Android: notifications in order, alerts past the first 25 buffers, a push reconnects a failed connection, Quit and Reply within their time; the push trigger saved in WeeChat.
