@@ -1,0 +1,1 @@
+Fixes for history paging, uploads, relay connections, the buffer model, settings and alerts; several connections kept apart (links, joins, pins, the connection screen); a reconnect during a disconnect no longer lost; scrolling back keeps its place; the settings dialog keeps outside changes.

@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "blether"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "base64 0.22.1",
  "blether-net",
@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "blether-net"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "parking_lot",
  "reqwest",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "blether-ssh"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "parking_lot",
  "ring",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "blether-store"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -6557,7 +6557,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "up1"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -6903,7 +6903,7 @@ dependencies = [
 
 [[package]]
 name = "weechat-api"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6934,7 +6934,7 @@ dependencies = [
 
 [[package]]
 name = "weechat-local"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -6945,7 +6945,7 @@ dependencies = [
 
 [[package]]
 name = "weechat-model"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "chrono",
  "criterion",
@@ -6960,7 +6960,7 @@ dependencies = [
 
 [[package]]
 name = "weechat-testkit"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "base64 0.22.1",
  "data-encoding",
