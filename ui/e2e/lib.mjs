@@ -51,6 +51,18 @@ export async function step(name, fn) {
 }
 export const passedCount = () => passed;
 
+/** False with `BLETHER_E2E_NO_PLASMA=1` (CI): no Plasma session, so no notification server
+ *  with actions and sounds, and no tray host. The steps that need one are skipped, by name. */
+export const PLASMA = process.env.BLETHER_E2E_NO_PLASMA !== '1';
+let skipped = 0;
+/** A step left out: said in the log, and counted in the total. */
+export function skipStep(name, why) {
+  skipped++;
+  console.log(`  – ${name} (skipped: ${why})`);
+}
+/** `n passed`, with the steps skipped if any. */
+export const passedSummary = () => `${passed} passed${skipped ? `, ${skipped} skipped` : ''}`;
+
 /** For a suite's top-level catch: the error, unless a failing step already printed it. */
 export function reportFailure(e) {
   if (!e?.reported) console.log(`  ✗ ${e?.stack ?? e}`);

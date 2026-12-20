@@ -20,7 +20,8 @@ import {
   closeSettings,
   js,
   openSettings,
-  passedCount,
+  PLASMA,
+  passedSummary,
   reportFailure,
   sniPixmap,
   restartApp,
@@ -33,6 +34,7 @@ import {
   sh,
   shot,
   sidebarItem,
+  skipStep,
   sleep,
   startApp,
   statusText,
@@ -60,6 +62,9 @@ const settings = () => JSON.parse(readFileSync(SETTINGS, 'utf8'));
 const secrets = () => (existsSync(join(config, 'blether/secrets.json')) ? JSON.parse(readFileSync(join(config, 'blether/secrets.json'), 'utf8')) : {});
 const isListed = (name) => js(`return !!(${sidebarItem(name)})`);
 const badgeOf = (name) => js(`return ${sidebarItem(name)}?.querySelector('.badge')?.textContent.trim() ?? null`);
+
+/** A step that needs Plasma's notification server or tray host: skipped without one (CI). */
+const plasmaStep = (name, fn) => (PLASMA ? step(name, fn) : skipStep(name, 'needs a Plasma session'));
 
 const servers = [];
 const monitors = [];
@@ -306,7 +311,7 @@ try {
     await shot('11-history-start');
   });
 
-  await step('highlights and private messages raise desktop notifications (D-Bus)', async () => {
+  await plasmaStep('highlights and private messages raise desktop notifications (D-Bus)', async () => {
     const mon = watchNotifications();
     await sleep(500);
     await P.ctl('command /tk_print core.notifyme notify_highlight,nick_carol carol ping from carol');
@@ -323,7 +328,7 @@ try {
     mon.stop();
   });
 
-  await step('notifications offer Open and Mark read: Mark read clears the buffer, Open shows it (G7)', async () => {
+  await plasmaStep('notifications offer Open and Mark read: Mark read clears the buffer, Open shows it (G7)', async () => {
     const mon = watchNotifyIds();
     await P.ctl('command /buffer add actme');
     await until('actme listed', () => js(`return !!${sidebarItem('core.actme')}`));
@@ -345,7 +350,7 @@ try {
     mon.stop();
   });
 
-  await step('notification sound: with the notification, or played here; none when off (F8)', async () => {
+  await plasmaStep('notification sound: with the notification, or played here; none when off (F8)', async () => {
     // The e2e window has focus (viewing core.notifyme), so sound must be allowed while focused.
     await setPref('sound_when_focused', true, SETTINGS);
     await setSound('theme');
@@ -394,7 +399,7 @@ try {
   };
   const isRed = ([r, g, b, a]) => r > 200 && g < 100 && b < 100 && a > 200;
 
-  await step('tray icon shows a red badge for mentions and clears it when read', async () => {
+  await plasmaStep('tray icon shows a red badge for mentions and clears it when read', async () => {
     const tray = await until('tray item on D-Bus', () => trayItem(), 10000);
     const badge = () => trayBadge(tray);
     await P.ctl('command /buffer add trayme');
@@ -474,26 +479,28 @@ try {
   // ---- Glowing Bear parity, phase 1 (docs/specs/glowing-bear-parity.md) ----
 
   await step('unread indicators: tray badge and title count, each can be turned off (F7)', async () => {
-    const tray = await until('tray item on D-Bus', () => trayItem(), 10000);
+    // Without a tray host (no Plasma), the title count only.
+    const tray = PLASMA ? await until('tray item on D-Bus', () => trayItem(), 10000) : null;
+    const red = () => tray !== null && isRed(trayBadge(tray));
     await P.ctl('command /buffer add indicators');
     await until('indicators', () => js(`return !!${sidebarItem('core.indicators')}`));
     await P.ctl('command /print -buffer core.indicators -tags notify_highlight,nick_carol carol ping for indicators');
     await until('title count', async () => /^\(\d+\) Blether$/.test(await windowTitle()));
-    await until('red badge', () => isRed(trayBadge(tray)));
+    if (tray) await until('red badge', red);
     await setPref('tray_badge', false, SETTINGS);
-    await until('badge gone', () => !isRed(trayBadge(tray)));
+    await until('badge gone', () => !red());
     if (!/^\(\d+\) Blether$/.test(await windowTitle())) throw new Error(`title count lost: ${await windowTitle()}`);
     await setPref('title_unread_count', false, SETTINGS);
     await until('plain title', async () => (await windowTitle()) === 'Blether');
     await P.ctl('command /print -buffer core.indicators -tags notify_highlight,nick_carol carol another ping');
     await until('unread badge in sidebar', async () => (await badgeOf('core.indicators')) === '2');
     await sleep(500);
-    if ((await windowTitle()) !== 'Blether' || isRed(trayBadge(tray))) throw new Error('an indicator came back while off');
+    if ((await windowTitle()) !== 'Blether' || red()) throw new Error('an indicator came back while off');
     await setPref('tray_badge', true, SETTINGS);
     await setPref('title_unread_count', true, SETTINGS);
-    await until('both back', async () => isRed(trayBadge(tray)) && /^\(\d+\) Blether$/.test(await windowTitle()));
+    await until('both back', async () => (!tray || red()) && /^\(\d+\) Blether$/.test(await windowTitle()));
     await selectBuffer('core.indicators');
-    await until('read', async () => (await windowTitle()) === 'Blether' && !isRed(trayBadge(tray)));
+    await until('read', async () => (await windowTitle()) === 'Blether' && !red());
   });
 
   await step('read-state sync off: reading clears Blether only, WeeChat keeps its hotlist (F2)', async () => {
@@ -955,7 +962,7 @@ try {
     if (await sshPrompt()) throw new Error('asked again after Cancel');
   });
 
-  await step('closing asks once; "keep running" hides to the tray, a left click on it brings the window back', async () => {
+  await plasmaStep('closing asks once; "keep running" hides to the tray, a left click on it brings the window back', async () => {
     const win = (cmd) => js(`return window.__TAURI_INTERNALS__.invoke('plugin:window|' + arguments[0], { label: 'main' })`, cmd);
     const tray = await until('tray item on D-Bus', () => trayItem(), 10000);
     // Left click activates (ItemIsMenu false); right click opens the exported menu.
@@ -1023,7 +1030,7 @@ try {
     // As at login: hidden, in the tray, connected.
     await restartApp(undefined, ['--tray']);
     if ((await win('is_visible')) !== false) throw new Error('window shown when started with --tray');
-    await until('tray item on D-Bus', () => trayItem(), 10000);
+    if (PLASMA) await until('tray item on D-Bus', () => trayItem(), 10000);
     await until('connected while hidden', async () => (await statusText()).startsWith('Connected'), 20000);
     // Starting Blether again (from the menu) shows the running one.
     const again = spawn(APP, [], { env: appEnv(), stdio: 'ignore' });
@@ -1217,11 +1224,11 @@ try {
     await until('the first back', bothConnected, 30000);
   });
 
-  console.log(`\n${passedCount()} passed`);
+  console.log(`\n${passedSummary()}`);
   await stopApp();
 } catch (e) {
   reportFailure(e);
-  console.log(`\n${passedCount()} passed, 1 failed`);
+  console.log(`\n${passedSummary()}, 1 failed`);
   await stopApp();
   process.exitCode = 1;
 } finally {
