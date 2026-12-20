@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::Receiver;
 use weechat_api::auth::{AuthParams, Totp};
 use weechat_api::connection::Incoming;
 use weechat_api::event::BufferChange;
@@ -10,7 +10,7 @@ use weechat_api::session::{FatalError, SessionUpdate};
 use weechat_api::*;
 use weechat_testkit as tk;
 
-async fn connect(ep: &Endpoint, creds: &Credentials, offer: &[HashAlgo]) -> Result<(Connection, UnboundedReceiver<Incoming>)> {
+async fn connect(ep: &Endpoint, creds: &Credentials, offer: &[HashAlgo]) -> Result<(Connection, Receiver<Incoming>)> {
     let params = http::handshake(ep, offer).await?;
     Connection::connect(ep, &params, creds).await
 }
@@ -20,7 +20,7 @@ fn creds() -> Credentials {
 }
 
 /// Wait for the first event matching `pred`, failing after 5 s.
-async fn wait_event(rx: &mut UnboundedReceiver<Incoming>, mut pred: impl FnMut(&Event) -> bool) -> Event {
+async fn wait_event(rx: &mut Receiver<Incoming>, mut pred: impl FnMut(&Event) -> bool) -> Event {
     let fut = async {
         loop {
             match rx.recv().await {
@@ -382,7 +382,7 @@ async fn session_resyncs_after_weechat_restart() {
     cfg.ping_timeout = Duration::from_secs(1);
     let (session, mut up) = Session::start(cfg);
 
-    async fn next_synced(up: &mut UnboundedReceiver<SessionUpdate>) -> Vec<Buffer> {
+    async fn next_synced(up: &mut Receiver<SessionUpdate>) -> Vec<Buffer> {
         let fut = async {
             loop {
                 match up.recv().await.expect("session ended") {
@@ -546,7 +546,7 @@ async fn session_reports_fatal_auth_error() {
 
 /// Collect session updates until `pred` matches one (20 s timeout).
 async fn session_until(
-    up: &mut UnboundedReceiver<SessionUpdate>,
+    up: &mut Receiver<SessionUpdate>,
     seen: &mut Vec<String>,
     mut pred: impl FnMut(&SessionUpdate) -> bool,
 ) -> SessionUpdate {
@@ -642,7 +642,7 @@ async fn relay_behind_reverse_proxy_under_a_path() {
         eprintln!("skipping: podman, openssl or the nginx image is unavailable");
         return;
     };
-    async fn synced(up: &mut UnboundedReceiver<SessionUpdate>, want: &str) {
+    async fn synced(up: &mut Receiver<SessionUpdate>, want: &str) {
         let mut seen = vec![];
         session_until(up, &mut seen, |u| matches!(u, SessionUpdate::Synced { buffers, .. } if buffers.iter().any(|b| b.name == want)))
             .await;

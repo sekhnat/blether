@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::auth::{Credentials, HashAlgo};
-use crate::connection::{Connection, Eager, Incoming};
+use crate::connection::{Connection, EVENTS_QUEUED, Eager, FELL_BEHIND, Incoming};
 use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::transport::{CertProblem, Endpoint};
@@ -113,10 +113,13 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn start(config: SessionConfig) -> (Session, mpsc::UnboundedReceiver<SessionUpdate>) {
+    /// The updates are bounded ([`EVENTS_QUEUED`]): events past it close the connection,
+    /// to be made again and synced (see [`crate::connection::FELL_BEHIND`]); the session's own
+    /// news (connecting, synced, disconnected) waits for room instead.
+    pub fn start(config: SessionConfig) -> (Session, mpsc::Receiver<SessionUpdate>) {
         let (conn_tx, conn_rx) = watch::channel(None);
         let (stop_tx, stop_rx) = watch::channel(false);
-        let (up_tx, up_rx) = mpsc::unbounded_channel();
+        let (up_tx, up_rx) = mpsc::channel(EVENTS_QUEUED);
         let retry = Arc::new(Notify::new());
         let (reconnect, reconnect_rx) = watch::channel(0);
         let (ping_interval, ping_rx) = watch::channel(config.ping_interval);
@@ -190,7 +193,7 @@ impl Drop for Session {
 
 async fn connect_once(
     cfg: &SessionConfig,
-) -> Result<(Connection, mpsc::UnboundedReceiver<Incoming>, Version, Vec<Buffer>, Vec<HotlistEntry>)> {
+) -> Result<(Connection, mpsc::Receiver<Incoming>, Version, Vec<Buffer>, Vec<HotlistEntry>)> {
     let mut offer = cfg.hash_algos.clone();
     if !cfg.endpoint.is_secure() {
         offer.retain(|a| *a != HashAlgo::Plain);
@@ -207,24 +210,25 @@ async fn connect_once(
 }
 
 /// One keepalive ping; false if it got no answer within `timeout`.
-async fn ping(conn: &Connection, timeout: Duration, up: &mpsc::UnboundedSender<SessionUpdate>) -> bool {
+async fn ping(conn: &Connection, timeout: Duration, up: &mpsc::Sender<SessionUpdate>) -> bool {
     match tokio::time::timeout(timeout, conn.ping()).await {
         Ok(Ok(rtt)) => {
-            let _ = up.send(SessionUpdate::Latency(rtt));
+            // Shown in the status bar: one missed is no loss.
+            let _ = up.try_send(SessionUpdate::Latency(rtt));
             true
         }
         _ => false,
     }
 }
 
-async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up: mpsc::UnboundedSender<SessionUpdate>, control: Control) {
+async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up: mpsc::Sender<SessionUpdate>, control: Control) {
     let Control { mut stop, retry, mut reconnect, ping_interval: mut ping_every, probe } = control;
     let mut attempt: u32 = 0;
     loop {
         if *stop.borrow() {
             return;
         }
-        let _ = up.send(SessionUpdate::Connecting { attempt });
+        let _ = up.send(SessionUpdate::Connecting { attempt }).await;
         reconnect.borrow_and_update();
         let result = tokio::select! {
             r = connect_once(&cfg) => r,
@@ -234,7 +238,7 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
         let error = match result {
             Err(e) => {
                 if let Some(f) = fatal(&e) {
-                    let _ = up.send(SessionUpdate::Disconnected { error: Some(e.to_string()), fatal: Some(f), retry_in: None });
+                    let _ = up.send(SessionUpdate::Disconnected { error: Some(e.to_string()), fatal: Some(f), retry_in: None }).await;
                     return;
                 }
                 Some(e.to_string())
@@ -242,7 +246,7 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
             Ok((conn, mut rx, version, buffers, hotlist)) => {
                 attempt = 0;
                 conn_tx.send_replace(Some(conn.clone()));
-                let _ = up.send(SessionUpdate::Synced { version, buffers, hotlist });
+                let _ = up.send(SessionUpdate::Synced { version, buffers, hotlist }).await;
                 let every = *ping_every.borrow_and_update();
                 let mut ping_timer = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
                 let reason = loop {
@@ -254,7 +258,12 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
                                 if matches!(ev, Event::Upgrade) {
                                     ping_timer.reset_after(UPGRADE_CHECK);
                                 }
-                                let _ = up.send(SessionUpdate::Event(ev));
+                                if let Err(mpsc::error::TrySendError::Full(_)) = up.try_send(SessionUpdate::Event(ev)) {
+                                    tracing::warn!("{FELL_BEHIND} ({EVENTS_QUEUED} updates waiting): reconnecting");
+                                    immediate_retry = true;
+                                    conn.close();
+                                    break Some(FELL_BEHIND.to_owned());
+                                }
                                 if after_upgrade {
                                     // Pointers/ids survive /upgrade but resync to be safe.
                                     immediate_retry = true;
@@ -308,7 +317,7 @@ async fn run(cfg: SessionConfig, conn_tx: watch::Sender<Option<Connection>>, up:
             Duration::from_secs(secs).min(cfg.max_backoff)
         };
         attempt = attempt.saturating_add(1);
-        let _ = up.send(SessionUpdate::Disconnected { error, fatal: None, retry_in: Some(delay) });
+        let _ = up.send(SessionUpdate::Disconnected { error, fatal: None, retry_in: Some(delay) }).await;
         tokio::select! {
             _ = tokio::time::sleep(delay) => {}
             _ = retry.notified() => {}

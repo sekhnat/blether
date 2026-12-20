@@ -10,14 +10,14 @@ use weechat_testkit as tk;
 
 const LINES: i32 = -10_000;
 
-async fn connect(wc: &tk::TestWeechat) -> (Connection, tokio::sync::mpsc::UnboundedReceiver<Incoming>) {
+async fn connect(wc: &tk::TestWeechat) -> (Connection, tokio::sync::mpsc::Receiver<Incoming>) {
     let ep = Endpoint::parse(&wc.url()).unwrap();
     let params = http::handshake(&ep, &HashAlgo::ALL).await.unwrap();
     Connection::connect(&ep, &params, &Credentials::new(tk::PASSWORD)).await.unwrap()
 }
 
 /// Apply events until `marker` appears as a line in core.weechat (all prior commands done).
-async fn drain_until_marker(model: &mut Model, rx: &mut tokio::sync::mpsc::UnboundedReceiver<Incoming>, marker: &str) -> Vec<Delta> {
+async fn drain_until_marker(model: &mut Model, rx: &mut tokio::sync::mpsc::Receiver<Incoming>, marker: &str) -> Vec<Delta> {
     let mut deltas = Vec::new();
     let fut = async {
         loop {

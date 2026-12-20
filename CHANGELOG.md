@@ -40,6 +40,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 - WeeChat's answers are read in one pass, straight into what they hold, instead of into a JSON
   tree first: the answer to a sync of 200 buffers (5 MB) is read in 22 ms instead of 36 ms,
   without the tree's memory, and each new line a little quicker.
+- What WeeChat sends and Blether has not taken in yet is bounded. Past 32,768 events
+  waiting, the connection is made again and synced, instead of the backlog growing without
+  limit. Lines waiting to be written to the local history stop at 8,192 writes; past that
+  they are let go, and the next sync writes them again. After connecting, the buffer shown is
+  marked read in the background, so events, and a disconnect, are not held up behind
+  WeeChat's answer.
 - The preview size limit is held at 200 MB even when the settings file says more, as the page
   already did. Audio and video are not handed over once previews are turned off.
 

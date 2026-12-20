@@ -227,10 +227,18 @@ impl Core {
         }
         // 6. WeeChat's secured data, left encrypted?
         self.secure_synced(&buffers);
-        // 7. The shown buffer is read.
+        // 7. The shown buffer is read: in the background, so that the pump goes on with what
+        // WeeChat sends (and a disconnect) instead of waiting for WeeChat's answers.
         let read = self.state().view.read();
-        for id in read {
-            self.mark_read(id).await;
+        if !read.is_empty() {
+            let weak = Arc::downgrade(self);
+            let task = tokio::spawn(async move {
+                for id in read {
+                    let Some(core) = weak.upgrade() else { return };
+                    core.mark_read(id).await;
+                }
+            });
+            self.state().keep_task(task.abort_handle());
         }
         // 8. Lines older than WeeChat's, from the history, in the background.
         if self.history().is_some() {
@@ -273,7 +281,7 @@ pub(super) const RESTART_SETTLE: Duration = Duration::from_secs(1);
 /// Updates already queued are taken together: consecutive relay events go through
 /// [`Core::handle_events`] at once and reach the page as one update; the others are handled
 /// in their place.
-pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::UnboundedReceiver<SessionUpdate>) {
+pub(super) async fn pump(core: std::sync::Weak<Core>, mut rx: mpsc::Receiver<SessionUpdate>) {
     let mut updates = Vec::new();
     let mut events = Vec::new();
     while rx.recv_many(&mut updates, PUMP_BATCH).await > 0 {

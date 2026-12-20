@@ -13,6 +13,7 @@
 use std::fs::{DirBuilder, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -98,10 +99,18 @@ enum Write {
 /// Handle to the history file. Cheap to share behind an `Arc`; dropping the last handle
 /// commits what is queued and closes the file.
 pub struct Store {
-    tx: Option<mpsc::Sender<Op>>,
+    tx: Option<mpsc::SyncSender<Op>>,
     thread: Option<JoinHandle<()>>,
     path: PathBuf,
+    /// Writes let go because [`WRITES_QUEUED`] were waiting.
+    dropped: AtomicU64,
 }
+
+/// Writes waiting for the store's thread at most. It takes them as they come and commits
+/// them in batches; they only pile up while it is held up (compacting the file at start
+/// takes seconds on a phone). Past this, a write is let go: the lines are WeeChat's, and the
+/// next sync writes them again.
+pub const WRITES_QUEUED: usize = 8192;
 
 impl Store {
     /// Open (or create) the history file.
@@ -127,14 +136,14 @@ impl Store {
         // Done by the store's thread before anything queued: compacting a large file takes
         // seconds on a phone, and the caller is starting the app.
         let forget = (1..2).contains(&version);
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(WRITES_QUEUED);
         let thread = std::thread::Builder::new().name("blether-store".into()).spawn(move || {
             if forget && let Err(e) = forget_unkept_lines(&mut conn) {
                 tracing::warn!("history: removing lines no longer kept: {e}");
             }
             writer(conn, rx)
         })?;
-        Ok(Store { tx: Some(tx), thread: Some(thread), path: path.to_owned() })
+        Ok(Store { tx: Some(tx), thread: Some(thread), path: path.to_owned(), dropped: AtomicU64::new(0) })
     }
 
     pub fn path(&self) -> &Path {
@@ -158,9 +167,20 @@ impl Store {
     }
 
     fn send(&self, w: Write) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(Op::Write(w));
+        if let Some(tx) = &self.tx
+            && let Err(mpsc::TrySendError::Full(_)) = tx.try_send(Op::Write(w))
+        {
+            let n = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
+            // The first, then ever fewer: 1, 2, 4, 8…
+            if n.is_power_of_two() {
+                tracing::warn!("history: {n} writes let go, {WRITES_QUEUED} waiting already");
+            }
         }
+    }
+
+    /// Writes let go so far because too many were waiting.
+    pub fn dropped(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
     }
 
     /// Run `f` on the writer thread after committing what is queued, and wait for it.
@@ -512,6 +532,28 @@ mod tests {
 
     fn mode(p: &Path) -> u32 {
         std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn writes_past_the_bound_are_let_go_while_the_thread_is_held_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("history.db")).unwrap();
+        let b = buffer("irc.libera.#rust");
+        // Hold the thread up (as compacting the file at start does).
+        let (held, release) = mpsc::channel::<()>();
+        let (started, running) = mpsc::channel::<()>();
+        store.tx.as_ref().unwrap().send(Op::Run(Box::new(move |_| {
+            started.send(()).unwrap();
+            let _ = release.recv();
+        }))).unwrap();
+        running.recv().unwrap();
+        for i in 0..WRITES_QUEUED as i64 + 5 {
+            store.write_lines("p", &b.name, &[line(i, 100 + i, "x")]);
+        }
+        assert_eq!(store.dropped(), 5, "never waits, never holds more");
+        drop(held);
+        // What was queued is written.
+        assert_eq!(store.count("p").unwrap(), WRITES_QUEUED as i64);
     }
 
     #[test]

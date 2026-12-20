@@ -59,6 +59,15 @@ pub enum Incoming {
 
 type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<RawFrame>>>>;
 
+/// Events read from WeeChat and not yet taken (by the session): past this many, the
+/// connection has fallen too far behind and is closed, to be made again and synced, rather
+/// than holding without limit what WeeChat sends (a netsplit in many big channels is tens of
+/// thousands at once, taken in well within this when nothing holds the reader of them up).
+pub const EVENTS_QUEUED: usize = 32_768;
+
+/// Why a connection that fell behind its events was closed.
+pub const FELL_BEHIND: &str = "Blether fell behind WeeChat's events";
+
 /// Handle to a live connection. Cheap to clone; the socket closes when [`Connection::close`]
 /// is called or every handle is dropped.
 #[derive(Clone)]
@@ -73,11 +82,13 @@ pub struct Connection {
 
 impl Connection {
     /// Open and authenticate the WebSocket. `params` come from [`crate::http::handshake`].
+    /// Frames going out are not bounded: each request waits for its answer, so there are
+    /// never more than the requests being made at once.
     pub async fn connect(
         endpoint: &Endpoint,
         params: &AuthParams,
         creds: &Credentials,
-    ) -> Result<(Connection, mpsc::UnboundedReceiver<Incoming>)> {
+    ) -> Result<(Connection, mpsc::Receiver<Incoming>)> {
         let stream = endpoint.connect().await?;
         let mut req = format!("ws://{}{}", endpoint.host_header(), endpoint.http_path("/api")).into_client_request()?;
         for (k, v) in creds.headers_blocking(params).await? {
@@ -108,7 +119,7 @@ impl Connection {
 
         let (mut sink, mut source) = ws.split();
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
-        let (in_tx, in_rx) = mpsc::unbounded_channel::<Incoming>();
+        let (in_tx, in_rx) = mpsc::channel::<Incoming>(EVENTS_QUEUED);
         let pending: Pending = Arc::default();
         let closed = Arc::new(AtomicBool::new(false));
 
@@ -145,13 +156,10 @@ impl Connection {
                     Some(Err(e)) => break Some(e.to_string()),
                     Some(Ok(m)) => m,
                 };
-                let text = match msg {
-                    Message::Text(t) => t,
+                let kept_up = match msg {
+                    Message::Text(t) => dispatch(&t, &reader_pending, &in_tx),
                     Message::Binary(b) => match std::str::from_utf8(&b) {
-                        Ok(s) => {
-                            dispatch(s, &reader_pending, &in_tx);
-                            continue;
-                        }
+                        Ok(s) => dispatch(s, &reader_pending, &in_tx),
                         Err(_) => continue,
                     },
                     Message::Ping(p) => {
@@ -163,12 +171,18 @@ impl Connection {
                     Message::Close(frame) => break frame.map(|f| f.reason.to_string()).filter(|r| !r.is_empty()),
                     _ => continue,
                 };
-                dispatch(&text, &reader_pending, &in_tx);
+                if !kept_up {
+                    if let Some(out) = reader_out.upgrade() {
+                        let _ = out.send(Message::Close(None));
+                    }
+                    break Some(FELL_BEHIND.to_owned());
+                }
             };
             reader_closed.store(true, Ordering::SeqCst);
             // Fail all outstanding requests.
             reader_pending.lock().clear();
-            let _ = in_tx.send(Incoming::Closed(reason));
+            // Waited for: the session takes the events before it, and then this.
+            let _ = in_tx.send(Incoming::Closed(reason)).await;
         });
 
         Ok((Connection { out: out_tx, pending, next_id: Arc::new(AtomicU64::new(1)), closed }, in_rx))
@@ -491,12 +505,17 @@ pub fn decode(text: &str) -> Vec<RawFrame> {
         .collect()
 }
 
-fn dispatch(text: &str, pending: &Pending, events: &mpsc::UnboundedSender<Incoming>) {
+/// Hand a message's frames on: events to the session, answers to who asked. False when the
+/// events queued are at their bound ([`EVENTS_QUEUED`]).
+fn dispatch(text: &str, pending: &Pending, events: &mpsc::Sender<Incoming>) -> bool {
     for frame in decode(text) {
         if frame.is_event() {
             match Event::from_frame(frame) {
                 Ok(ev) => {
-                    let _ = events.send(Incoming::Event(ev));
+                    if let Err(mpsc::error::TrySendError::Full(_)) = events.try_send(Incoming::Event(ev)) {
+                        tracing::warn!("{FELL_BEHIND} ({EVENTS_QUEUED} waiting): reconnecting");
+                        return false;
+                    }
                 }
                 Err(e) => tracing::warn!("cannot decode event: {e}"),
             }
@@ -508,11 +527,29 @@ fn dispatch(text: &str, pending: &Pending, events: &mpsc::UnboundedSender<Incomi
             tracing::debug!("uncorrelated response: {} {}", frame.code, frame.message);
         }
     }
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn events_past_the_bound_tell_the_reader_to_stop() {
+        let (tx, mut rx) = mpsc::channel(2);
+        let pending = Pending::default();
+        let ev = r#"{"code":0,"message":"","event_name":"upgrade","body":null}"#;
+        assert!(dispatch(&format!("[{ev},{ev}]"), &pending, &tx));
+        assert!(!dispatch(ev, &pending, &tx), "a third waiting is past the bound");
+        // Taken: room again.
+        assert!(matches!(rx.try_recv(), Ok(Incoming::Event(Event::Upgrade))));
+        assert!(dispatch(ev, &pending, &tx));
+        // Answers are not queued: they go to who asked, whatever is waiting.
+        let (answer_tx, mut answer) = oneshot::channel();
+        pending.lock().insert("9".into(), answer_tx);
+        assert!(dispatch(r#"{"code":200,"message":"OK","request_id":"9"}"#, &pending, &tx));
+        assert_eq!(answer.try_recv().unwrap().code, 200);
+    }
 
     #[test]
     fn frames_are_read_one_by_one_their_bodies_when_asked() {

@@ -16,7 +16,7 @@ const LINES: i32 = -1000;
 /// Lines kept per buffer while recording (instead of `MAX_LINES`), for a trim to happen.
 const MAX_LINES: usize = 40;
 
-async fn drain(model: &mut Model, rx: &mut tokio::sync::mpsc::UnboundedReceiver<Incoming>, marker: &str, out: &mut Vec<Delta>) {
+async fn drain(model: &mut Model, rx: &mut tokio::sync::mpsc::Receiver<Incoming>, marker: &str, out: &mut Vec<Delta>) {
     let fut = async {
         loop {
             match rx.recv().await {
