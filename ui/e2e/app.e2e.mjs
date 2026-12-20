@@ -211,7 +211,7 @@ try {
     if (!hl.some((t) => t.includes('can you check'))) throw new Error(`highlights: ${hl}`);
   });
 
-  await step('no serious accessibility problems on the main screen, in Settings, Mentions or a menu (axe) (B6)', async () => {
+  await step('no serious accessibility problems on the main screen, in Settings, a menu, the quick switcher, dialogs or Mentions (axe) (B6, Q1)', async () => {
     // axe-core, run in the page: what it reports as serious or critical fails the step.
     const axeSource = readFileSync(join(ROOT, 'ui/node_modules/axe-core/axe.min.js'), 'utf8');
     if (!(await js('return !!window.axe'))) await js(`${axeSource}; return true;`);
@@ -243,6 +243,25 @@ try {
     await audit('a buffer menu');
     await click('[role=menu] [data-menu-item=copy-name]');
     await until('the menu closed', () => js(`return !document.querySelector('[role=menu]')`));
+    // The quick switcher with its matches.
+    await type('.composer textarea', KEY.ctrl + 'k' + KEY.none);
+    await until('the switcher', () => js(`return !!document.querySelector('.switcher [role=option]')`));
+    await audit('the quick switcher');
+    await type('.switcher input', KEY.escape);
+    await until('the switcher closed', () => js(`return !document.querySelector('.switcher')`));
+    // Dialogs, each closed by a click on its backdrop (lib/dialog.ts `backdrop`).
+    const closeByBackdrop = async (dialog) => {
+      await js(`document.querySelector(arguments[0]).closest('.backdrop').click()`, dialog);
+      await until(`${dialog} closed`, () => js(`return !document.querySelector(arguments[0])`, dialog));
+    };
+    await js(`document.querySelector('[data-join-open]').click()`);
+    await until('the join dialog', () => js(`return !!document.querySelector('[data-join]')`));
+    await audit('the join dialog');
+    await closeByBackdrop('[data-join]');
+    await js(`document.querySelector('[data-channel-settings-open]').click()`);
+    await until("the channel's settings", () => js(`return !!document.querySelector('[data-channel-settings]')`));
+    await audit("a channel's settings");
+    await closeByBackdrop('[data-channel-settings]');
     // The mentions count and the Latest button show only at times (a mention came; the view is
     // scrolled up): each run shows both, so that their colours are always checked. Once the
     // scripted chatter (dev-relay.sh) has ended with bob's private message, and its mention of
@@ -256,6 +275,10 @@ try {
     await until('the Latest button', () => js(`return !!document.querySelector('.jump-latest')`));
     await sleep(300); // its pop in
     await audit('the core buffer scrolled up, with the mentions count');
+    // Opening Mentions marks them seen: after the count was checked.
+    await click('[data-mentions-entry]');
+    await until('the Mentions view', () => js(`return !!document.querySelector('[data-mentions-view] [role=tabpanel]')`));
+    await audit('Mentions');
     await js(`${sidebarItem('irc.ergo.#blether')}.click()`);
     await until('#blether again', async () => (await bufferTitle())?.includes('blether'));
     if (problems.length) throw new Error(`accessibility problems:\n${JSON.stringify(problems, null, 1)}`);

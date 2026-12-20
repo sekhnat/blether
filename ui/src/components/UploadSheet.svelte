@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from '../lib/dialog';
+  import { backdrop, modal } from '../lib/dialog';
   import { platformText } from '../lib/platform';
   // Confirmation before a file leaves the computer. Loaded only when uploads are used.
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -26,16 +26,9 @@
   let ok = $state<HTMLButtonElement>();
   onMount(() => ok?.focus());
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      app.cancelUpload();
-    }
-  }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="backdrop" onkeydown={onKey}>
+<div class="backdrop" use:backdrop={{ close: () => app.cancelUpload(), outside: false }}>
   <div class="dialog sheet" role="dialog" use:modal aria-label="Upload" data-upload-sheet>
     <header>
       <h2>{u.file.id ? 'Upload this file?' : 'Cannot upload'}</h2>

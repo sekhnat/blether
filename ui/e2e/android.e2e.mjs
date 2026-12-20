@@ -253,6 +253,33 @@ try {
     check((await p.js(`visualViewport.scale`)) === 1, 'zoomed');
   });
 
+  await step('no serious accessibility problems in the phone layout: the main screen, the drawer, Settings (axe) (Q1)', async () => {
+    if (!(await p.js('!!window.axe'))) await p.js(`${readFileSync(join(ROOT, 'ui/node_modules/axe-core/axe.min.js'), 'utf8')}; true`);
+    const problems = [];
+    const audit = async (where) => {
+      await a.sleep(500); // what opened has finished opening
+      const found = await p.js(`axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations
+        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+        .map((v) => ({ id: v.id, help: v.help, nodes: v.nodes.slice(0, 4).map((n) => n.target.join(' ') + ': ' + n.failureSummary) })))`);
+      for (const f of found) problems.push({ where, ...f });
+    };
+    await audit('main screen');
+    await click('button[aria-label="Buffers"]');
+    await p.until(`document.querySelector('.shell.drawer.open')`, { what: 'the drawer' });
+    await audit('the drawer');
+    await click('.sidebar button[title^="Settings"]');
+    await p.until(`document.querySelector('.dialog.settings')`, { what: 'Settings' });
+    await audit('Settings');
+    a.key(4);
+    await p.until(`!document.querySelector('.dialog.settings')`, { what: 'Settings closed' });
+    // The drawer closes on a tap beside it (its scrim: lib/dialog.ts `backdrop`).
+    if (await p.js(`!!document.querySelector('[data-sidebar-scrim]')`)) {
+      await p.js(`document.querySelector('[data-sidebar-scrim]').click()`);
+      await p.until(`!document.querySelector('.shell.drawer.open')`, { what: 'the drawer closed' });
+    }
+    check(problems.length === 0, `accessibility problems:\n${JSON.stringify(problems, null, 1)}`);
+  });
+
   await step('the composer completes nicks with its button and sends', async () => {
     await click('.sidebar .item[data-buffer="irc.ergo.#blether"]');
     check((await p.js(`document.querySelector('.composer textarea').enterKeyHint`)) === 'send', 'enterkeyhint');

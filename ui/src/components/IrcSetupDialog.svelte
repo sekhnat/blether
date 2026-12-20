@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from '../lib/dialog';
+  import { backdrop, modal } from '../lib/dialog';
   // "Set up your IRC" (spec ergonomics-and-history G18), offered by the built-in WeeChat with no
   // network yet; also "Add an IRC network" and "Edit <network>" from Settings → Networks, for
   // any connection: a network, a nick, how to sign in and the channels to join. Blether turns
@@ -94,16 +94,7 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="backdrop"
-  onkeydown={(e) => {
-    if (e.key === 'Escape' && !busy) {
-      e.stopPropagation();
-      app.closeIrcSetup(false);
-    }
-  }}
->
+<div class="backdrop" use:backdrop={{ close: () => app.closeIrcSetup(false), outside: false, canClose: () => !busy }}>
   <div class="dialog setup" role="dialog" use:modal aria-label={title} data-irc-setup data-irc-edit={edit?.name}>
   <form onsubmit={submit}>
     <h2><Icon name="globe" size={18} /> {title}</h2>

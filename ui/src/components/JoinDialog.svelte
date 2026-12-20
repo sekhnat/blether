@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from '../lib/dialog';
+  import { backdrop, modal } from '../lib/dialog';
   // Join a channel of a network: typed (with its key, if it has one), or picked from the
   // network's channels (WeeChat's /list), searched by words in the name or topic.
   import { invoke } from '@tauri-apps/api/core';
@@ -74,17 +74,7 @@
   const users = (n: number) => `${n} ${n === 1 ? 'user' : 'users'}`;
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="backdrop"
-  onclick={(e) => e.target === e.currentTarget && close()}
-  onkeydown={(e) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      close();
-    }
-  }}
->
+<div class="backdrop" use:backdrop={{ close }}>
   <div class="dialog join" role="dialog" use:modal aria-label="Join a channel on {server}" data-join={server}>
     <form onsubmit={submit}>
       <h2><Icon name="plus" size={18} /> Join a channel on {server}</h2>

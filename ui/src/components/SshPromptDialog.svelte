@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from '../lib/dialog';
+  import { backdrop, modal } from '../lib/dialog';
   // ssh asks for a password or key passphrase (Over SSH connections). Shown over everything,
   // because it can come during a background reconnect as well as from the connect screen.
   import { onMount } from 'svelte';
@@ -28,16 +28,7 @@
   const cancel = () => app.answerSshPrompt(prompt, null, false);
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="backdrop"
-  onkeydown={(e) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      cancel();
-    }
-  }}
->
+<div class="backdrop" use:backdrop={{ close: cancel, outside: false }}>
   <div class="dialog ssh-prompt" role="dialog" use:modal aria-label={title} data-ssh-prompt={prompt.kind}>
     <form onsubmit={submit}>
       <h2><Icon name="key" /> {title}</h2>

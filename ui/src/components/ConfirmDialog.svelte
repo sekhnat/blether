@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from '../lib/dialog';
+  import { backdrop, modal } from '../lib/dialog';
   // In-app confirmation (never window.confirm, which blocks the webview).
   import { onMount } from 'svelte';
 
@@ -34,21 +34,10 @@
   const confirm = () => onConfirm(field ? value : undefined);
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="backdrop"
-  onclick={(e) => e.target === e.currentTarget && onCancel()}
-  onkeydowncapture={(e) => {
+<div class="backdrop" use:backdrop={{ close: onCancel, onKeyCapture: (e) => {
     // Enter held down to send a command must not go on to answer the question it raised.
     if (e.key === 'Enter' && e.repeat) e.preventDefault();
-  }}
-  onkeydown={(e) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      onCancel();
-    }
-  }}
->
+  } }}>
   <div class="dialog confirm" role="alertdialog" use:modal aria-label={title} aria-describedby={messageId}>
     <h2>{title}</h2>
     <p id={messageId}>{message}</p>

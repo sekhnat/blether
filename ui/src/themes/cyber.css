@@ -64,7 +64,9 @@
   --border-strong: #2c3442;
   --fg: #e8ecf2;
   --fg-muted: #8b95a7;
-  --fg-faint: #566074;
+  /* At least 4.5:1 (WCAG 1.4.3) up to a selected row's background. */
+  --fg-faint: #808897;
+  /* Lines and borders; text dimmed this far would not be readable (1.9:1): --fg-faint. */
   --cy-dim: #3a4352;
   --accent: var(--acc);
   --accent-fg: #07080b;
@@ -415,12 +417,13 @@
   font-family: var(--font-mono);
   font-size: calc(10px * var(--k-sidebar-marks, 1));
   font-weight: 400;
-  color: var(--cy-dim);
+  color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .sidebar .item.active .detail,
 :root[data-theme='cyber'] .sidebar .item.active .pin-mark,
 :root[data-theme='cyber'] .sidebar .item.active .index {
-  color: rgba(7, 8, 11, 0.55);
+  /* Dimmed, yet 4.5:1 on each accent (red is the closest: 4.8:1). */
+  color: rgba(7, 8, 11, 0.85);
 }
 :root[data-theme='cyber'] .sidebar .empty {
   margin: calc(28px * var(--k-sidebar, 1)) calc(12px * var(--k-sidebar, 1));
@@ -743,7 +746,7 @@
 :root[data-theme='cyber'] .timeline.compact .events-toggle .marker {
   border-right: 0;
   padding-right: 0;
-  color: var(--cy-dim);
+  color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .timeline .events-toggle .more {
   color: var(--acc);
@@ -1000,7 +1003,7 @@
   font-family: var(--font-mono);
   font-weight: 400;
   letter-spacing: 0;
-  color: var(--cy-dim);
+  color: var(--fg-faint);
 }
 :root[data-theme='cyber'] .nicklist li button {
   gap: calc(4px * var(--k-members-nicks, 1));

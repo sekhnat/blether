@@ -1,6 +1,7 @@
 <script lang="ts">
   import { platformText } from '../lib/platform';
   import { app } from '../lib/app.svelte';
+  import { backdrop } from '../lib/dialog';
   import { keyLabel, kindGlyph, pace, plain, shortLabel } from '../lib/format';
   import { layout } from '../lib/layout.svelte';
   import type { BufferState } from '../lib/store';
@@ -308,8 +309,7 @@
   {:else if showNicklist}
     <Nicklist {buffer} />
   {:else if nicklistOverlay}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="scrim" style:top="{headerHeight}px" onclick={() => (layout.nicklistOpen = false)} data-nicklist-scrim></div>
+    <div class="scrim" style:top="{headerHeight}px" use:backdrop={{ close: () => (layout.nicklistOpen = false) }} data-nicklist-scrim></div>
     <div class="overlay" style:top="{headerHeight}px" data-nicklist-overlay><Nicklist {buffer} /></div>
   {/if}
 </div>

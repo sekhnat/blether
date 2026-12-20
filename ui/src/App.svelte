@@ -24,6 +24,7 @@
   import { hex, isLight, topColor } from './lib/bars';
   import TopBar from './components/TopBar.svelte';
   import { app } from './lib/app.svelte';
+  import { backdrop } from './lib/dialog';
   import { importantUnread } from './lib/format';
   import { factor, sizeVars } from './lib/sizes';
   import { accentOf } from './lib/looks';
@@ -408,8 +409,7 @@
   >
     <Sidebar />
     {#if !layout.sidebarInline && layout.sidebarOpen}
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="scrim" onclick={() => (layout.sidebarOpen = false)} data-sidebar-scrim></div>
+      <div class="scrim" use:backdrop={{ close: () => (layout.sidebarOpen = false) }} data-sidebar-scrim></div>
     {/if}
     <main>
       {#if app.view === 'mentions'}

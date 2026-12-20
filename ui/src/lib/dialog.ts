@@ -70,3 +70,47 @@ export function modal(node: HTMLElement) {
     },
   };
 }
+
+export type Backdrop = {
+  /** Closes what the backdrop holds. */
+  close: () => void;
+  /** `false` where a click outside must not close it (a question to answer, a setup to finish). */
+  outside?: boolean;
+  /** `false` while it may not close (busy). */
+  canClose?: () => boolean;
+  /** Other keys pressed inside. */
+  onKey?: (e: KeyboardEvent) => void;
+  /** Keys pressed inside, before what has the focus sees them. */
+  onKeyCapture?: (e: KeyboardEvent) => void;
+};
+
+/** A dialog's backdrop, or a drawer's scrim, as a Svelte action (`use:backdrop={{ close }}`): a
+ *  click on it, outside what it holds, closes that, and so does Escape pressed inside. Each has
+ *  a keyboard equivalent (Escape, the dialog's own buttons), so the plain element is no control. */
+export function backdrop(node: HTMLElement, options: Backdrop) {
+  let o = options;
+  const onClick = (e: Event) => {
+    if (e.target === node && o.outside !== false) o.close();
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      if (o.canClose?.() === false) return;
+      e.stopPropagation();
+      o.close();
+    } else o.onKey?.(e);
+  };
+  const onKeyCapture = (e: KeyboardEvent) => o.onKeyCapture?.(e);
+  node.addEventListener('click', onClick);
+  node.addEventListener('keydown', onKeyDown as EventListener);
+  node.addEventListener('keydown', onKeyCapture as EventListener, true);
+  return {
+    update(next: Backdrop) {
+      o = next;
+    },
+    destroy() {
+      node.removeEventListener('click', onClick);
+      node.removeEventListener('keydown', onKeyDown as EventListener);
+      node.removeEventListener('keydown', onKeyCapture as EventListener, true);
+    },
+  };
+}

@@ -18,6 +18,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   sidebar; the full topic opens from the keyboard too; the Mentions and Saved tabs show their
   list as a tab panel; buttons shown as an icon only have a name; and in the Classic IRC layout,
   a line with no nick (a join, a server's notice) is no longer a button.
+- Dialogs and drawers close on a click beside them, and on Escape, the same way in every one.
+- Faint text is easier to read: at least 4.5:1 against its background in the dark theme and in
+  Cyber (buffer numbers, counts and times included), as WCAG asks.
 
 ### Fixed
 

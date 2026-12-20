@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { focusLost, isTab, trapTarget } from './dialog';
+import { backdrop, focusLost, isTab, trapTarget } from './dialog';
 
 describe('trapTarget', () => {
   const items = ['first', 'middle', 'last'];
@@ -48,5 +48,58 @@ describe('isTab', () => {
     expect(isTab({ key: 'Unidentified', code: 'Tab' })).toBe(true);
     expect(isTab({ key: 'Unidentified', code: 'Unidentified' })).toBe(false);
     expect(isTab({ key: 'a', code: 'KeyA' })).toBe(false);
+  });
+});
+
+describe('backdrop', () => {
+  // The backdrop, and what it holds (a click inside the dialog reaches the backdrop too).
+  const setup = (options: Omit<Parameters<typeof backdrop>[1], 'close'>) => {
+    const node = new EventTarget();
+    let closed = 0;
+    const action = backdrop(node as unknown as HTMLElement, { close: () => closed++, ...options });
+    const click = (inside = false) => {
+      const e = new Event('click');
+      // One inside the dialog bubbles up to the backdrop, from what was clicked.
+      if (inside) Object.defineProperty(e, 'target', { value: {} });
+      node.dispatchEvent(e);
+    };
+    const key = (key: string) => node.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
+    return { closed: () => closed, action, click, key };
+  };
+
+  it('closes on a click on the backdrop itself, not on one inside', () => {
+    const t = setup({});
+    t.click(true);
+    expect(t.closed()).toBe(0);
+    t.click();
+    expect(t.closed()).toBe(1);
+  });
+
+  it('does not close on a click where the dialog asks to be answered', () => {
+    const t = setup({ outside: false });
+    t.click();
+    expect(t.closed()).toBe(0);
+  });
+
+  it('closes on Escape, unless it may not close now; other keys go to onKey', () => {
+    let busy = true;
+    const keys: string[] = [];
+    const t = setup({ canClose: () => !busy, onKey: (e: KeyboardEvent) => keys.push(e.key) });
+    t.key('Escape');
+    expect(t.closed()).toBe(0);
+    busy = false;
+    t.key('Escape');
+    expect(t.closed()).toBe(1);
+    t.key('Enter');
+    expect(t.closed()).toBe(1);
+    expect(keys).toEqual(['Enter']);
+  });
+
+  it('stops working once destroyed', () => {
+    const t = setup({});
+    t.action.destroy();
+    t.click();
+    t.key('Escape');
+    expect(t.closed()).toBe(0);
   });
 });

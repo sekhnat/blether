@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from '../lib/dialog';
+  import { backdrop, modal } from '../lib/dialog';
   // WeeChat started without its /secure passphrase (weechat-headless never asks), so what it
   // keeps in its secured data (IRC and SASL passwords…) is missing until it is decrypted.
   // Blether runs `/secure decrypt` with what is typed here.
@@ -37,16 +37,7 @@
   };
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="backdrop"
-  onkeydown={(e) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      later();
-    }
-  }}
->
+<div class="backdrop" use:backdrop={{ close: later, outside: false }}>
   <div class="dialog secure-prompt" role="alertdialog" use:modal aria-label="Unlock WeeChat's secured data" data-secure-prompt>
     <form onsubmit={submit}>
       <h2><Icon name="shield" /> Unlock WeeChat's secured data</h2>

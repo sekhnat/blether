@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from '../lib/dialog';
+  import { backdrop, modal } from '../lib/dialog';
   // Asked before text that would become several IRC messages is sent (paste_confirm_lines),
   // and for long pasted text, which can be uploaded instead (paste_upload_lines).
   import { onMount } from 'svelte';
@@ -9,11 +9,9 @@
   let ok = $state<HTMLButtonElement>();
   onMount(() => ok?.focus());
 
+  // Escape cancels (the backdrop).
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      ask.cancel();
-    } else if (e.key === 'Enter') {
+    if (e.key === 'Enter') {
       // Handled here so the Enter does not reach the message box focused after closing.
       e.preventDefault();
       e.stopPropagation();
@@ -25,8 +23,7 @@
   const messageId = `${uid}-message`;
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="backdrop" onclick={(e) => e.target === e.currentTarget && ask.cancel()} onkeydown={onKey}>
+<div class="backdrop" use:backdrop={{ close: () => ask.cancel(), onKey }}>
   <div class="dialog sheet" role="alertdialog" use:modal aria-label="Long text" aria-describedby={messageId} data-paste-sheet>
     <h2>{ask.lines > 1 ? `This text has ${ask.lines} lines.` : `This text is ${Math.ceil(ask.bytes / 1024)} KB.`}</h2>
     <p id={messageId}>

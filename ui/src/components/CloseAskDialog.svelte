@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modal } from '../lib/dialog';
+  import { backdrop, modal } from '../lib/dialog';
   // The first time the window is closed (with a tray available): keep running or quit.
   import { onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
@@ -12,17 +12,7 @@
   const messageId = `${uid}-message`;
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="backdrop"
-  onclick={(e) => e.target === e.currentTarget && app.closeChoice(null, false)}
-  onkeydown={(e) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      app.closeChoice(null, false);
-    }
-  }}
->
+<div class="backdrop" use:backdrop={{ close: () => app.closeChoice(null, false) }}>
   <div class="dialog close-ask" role="alertdialog" use:modal aria-label="Keep Blether running?" aria-describedby={messageId} data-close-ask>
     <h2>Keep Blether running?</h2>
     <p id={messageId}>
