@@ -67,6 +67,11 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.26.4" date="2026-12-20">
+      <description>
+        <p>Accessibility (zoom on the desktop, dialogs that keep the keyboard, names and roles for screen readers, readable faint text); Android: notifications in order, alerts past the first 25 buffers, a push reconnects a failed connection, Quit and Reply within their time; the push trigger saved in WeeChat.</p>
+      </description>
+    </release>
     <release version="0.26.3" date="2026-12-20">
       <description>
         <p>Fixes for history paging, uploads, relay connections, the buffer model, settings and alerts; several connections kept apart (links, joins, pins, the connection screen); a reconnect during a disconnect no longer lost; scrolling back keeps its place; the settings dialog keeps outside changes.</p>
