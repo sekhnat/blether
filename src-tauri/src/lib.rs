@@ -3,6 +3,8 @@ pub mod alerted;
 mod alerts;
 #[cfg(desktop)]
 mod autostart;
+#[cfg(any(mobile, test))]
+mod bounded;
 mod chosen;
 mod commands;
 pub mod connections;

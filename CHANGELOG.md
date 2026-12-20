@@ -19,6 +19,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   and a connection closed by hand meanwhile is not connected again when Blether comes back.
   Coming back on screen while Blether disconnects after five minutes away keeps the
   connections not yet closed, and reconnects those that were.
+- Android: Quit, from the connection notification, writes the local history even when a
+  WeeChat stops answering (the connections close side by side, for at most 3 s, then the
+  history is written), and saves settings changed just before. A reply from a notification
+  ends within its 8 s, including marking its buffer read.
 
 ## [0.26.3] - 2026-12-20
 

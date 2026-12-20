@@ -36,7 +36,8 @@ const BACKGROUND_GRACE: Duration = Duration::from_secs(5 * 60);
 const CHECK_AFTER: Duration = Duration::from_secs(30);
 /// How long a reply from a notification may take (Android allows its receiver about 10 s).
 const REPLY_TIMEOUT: Duration = Duration::from_secs(8);
-/// How long quitting waits for the connection to close and the history to be written.
+/// How long quitting waits for the connections to close (each tells WeeChat what was read);
+/// the history is written after, whether they closed or not.
 const QUIT_TIMEOUT: Duration = Duration::from_secs(3);
 /// A push woke Blether (A1): how long it waits for the connection and sync…
 const WAKE_CONNECT: Duration = Duration::from_secs(20);
@@ -905,17 +906,20 @@ fn app_handle() -> Option<&'static AppHandle> {
 /// Quit from the connection notification: close the connection and write what is queued for
 /// the local history, before Kotlin ends the process.
 fn quit() {
-    let Some(conns) = connections() else { return };
     tracing::info!("quitting");
-    tauri::async_runtime::block_on(async move {
-        let _ = tokio::time::timeout(QUIT_TIMEOUT, async {
-            for core in conns.cores() {
-                core.disconnect().await;
-                let _ = tauri::async_runtime::spawn_blocking(move || core.flush_history()).await;
-            }
-        })
-        .await;
-    });
+    // Settings changed within their save delay are written too.
+    if let Some(app) = app_state() {
+        app.flush_settings();
+    }
+    let Some(conns) = connections() else { return };
+    tauri::async_runtime::block_on(crate::bounded::quit_all(
+        conns.cores(),
+        QUIT_TIMEOUT,
+        async |core| core.disconnect().await,
+        async |core| {
+            let _ = tauri::async_runtime::spawn_blocking(move || core.flush_history()).await;
+        },
+    ));
 }
 
 /// A reply typed into a notification (`key`: its buffer): sent to its buffer, which is then
@@ -924,17 +928,17 @@ fn quit() {
 fn reply(key: &str, text: String) -> Result<(), String> {
     let conns = connections().ok_or(NOT_CONNECTED)?;
     let buffer_id = conns.notice_buffer(key).ok_or(NOT_CONNECTED)?;
-    tauri::async_runtime::block_on(async move {
-        match tokio::time::timeout(REPLY_TIMEOUT, conns.send_input(buffer_id, &text)).await {
-            Err(_) => return Err("it took too long".to_owned()),
-            Ok(Err(e)) if e == "not connected" || e == "unknown buffer" => return Err(NOT_CONNECTED.to_owned()),
-            Ok(Err(e)) => return Err(e),
-            Ok(Ok(())) => {}
+    // Sent and marked read within the limit, as a whole: Android waits for the answer.
+    tauri::async_runtime::block_on(crate::bounded::within(REPLY_TIMEOUT, async move {
+        match conns.send_input(buffer_id, &text).await {
+            Err(e) if e == "not connected" || e == "unknown buffer" => return Err(NOT_CONNECTED.to_owned()),
+            Err(e) => return Err(e),
+            Ok(()) => {}
         }
         tracing::info!("replied from a notification");
         conns.mark_read_from_notification(buffer_id).await;
         Ok(())
-    })
+    }))
 }
 
 /// A notification's Mark read (`key`: its buffer).
