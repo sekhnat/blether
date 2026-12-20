@@ -62,6 +62,10 @@ fn colours(c: &mut Criterion) {
     // A URL followed by closing parentheses (anyone in a channel can send one).
     let parens = format!("see http://x.org/a_(b){}", ")".repeat(2000));
     c.bench_function("find the URL of a line ending in 2000 closing parentheses", |b| b.iter(|| color::find_urls(black_box(&parens))));
+    // 64 KB: 500 URLs and 500 channels, a colour change every few words.
+    let crowded: String = (0..500).map(|i| format!("\u{19}F{:02}see https://example.org/{i} and #chan{i}, then words {} ", i % 16, "y".repeat(80))).collect();
+    assert!(crowded.len() > 60_000);
+    c.bench_function("parse a 64 KB line with 500 URLs and 500 channels", |b| b.iter(|| color::parse(black_box(&crowded))));
 }
 
 criterion_group!(benches, apply, colours);

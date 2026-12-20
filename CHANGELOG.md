@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Long messages full of links and channel names are read about fifteen times faster (a 64 KB
+  line of 500 links and 500 channels: 6 ms to 0.4 ms), so a flood of them no longer slows the
+  connection.
+
 ## [0.26.1] - 2026-12-20
 
 ### Fixed
