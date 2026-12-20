@@ -8,13 +8,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- In the light scheme, red text (Clear and Close in a buffer's menu, and other actions that
-  remove something) was a little too faint to read easily on menus and hovered rows.
-
-## [0.26.0] - 2026-12-19
-
-### Fixed
-
 - Settings that read WeeChat's answer to a command (filters, ignores, an option's help, channel
   keys and lists, NickServ, the sign-in test, secured data) could time out, or read another
   command's output, when two were asked at once or other lines were printed meanwhile. They now
@@ -27,6 +20,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   WeeChat, or move the read marker of the buffer shown, after the switch.
 - Android: when the network changed while Blether's own SSH tunnel was being reopened, the
   attempt on the old network ran to its end before trying again.
+- In the light scheme, red text (Clear and Close in a buffer's menu, and other actions that
+  remove something) was a little too faint to read easily on menus and hovered rows.
 
 ### Changed
 
@@ -43,6 +38,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   looked up without redoing the work for every message at each update, and the sidebar and the
   Mentions view are no longer rebuilt for each message that arrives.
 - Drafts typed in the last second before Blether is closed (or put away by Android) are kept.
+
+## [0.26.0] - 2026-12-19
+
+Not published: its release checks failed. Its changes are in 0.26.1.
 
 ## [0.25.10] - 2026-12-19
 
